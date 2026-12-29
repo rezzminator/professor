@@ -9,17 +9,14 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
-// launchdServiceManager is the doctor's launchd rows: the pfm MCP daemon
-// label staged by the installer (internal/installer/assets/launchd/
-// com.professor.pfm.mcp.plist, installer/launchd.go's mcpLaunchdLabel — the
-// daemon M48 names) and the StartInterval job that runs pfm internal
+// launchdServiceManager is the doctor's launchd rows: the status-line source
+// daemon and the StartInterval job that runs pfm internal
 // schedule-fire every five minutes. That job is armed when loaded: it sits
 // loaded and waiting between fires and reads `running` only mid-fire, so
 // Active would report a healthy schedule as dead.
 var launchdServiceManager = serviceManagerProbe{
 	manager:        "launchd",
 	binary:         servicemanager.LaunchctlBinary,
-	mcpUnit:        "com.professor.pfm.mcp",
 	scheduleUnit:   "com.professor.pfm.schedule",
 	statuslineUnit: "com.professor.pfm.statusline",
 	probeUnit:      probeLaunchdLabel,

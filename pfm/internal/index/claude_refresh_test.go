@@ -20,14 +20,8 @@ func TestRefreshClaudeTranscriptFollowsItsFile(t *testing.T) {
 	}
 	ctx := context.Background()
 	database, err := store.OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	must(t, err)
+	t.Cleanup(func() { closeAndReport(t, database) })
 	path := filepath.Join(t.TempDir(), id+".jsonl")
 	row := store.Transcript{UUID: id, Path: path}
 	type prompts struct {
@@ -42,9 +36,7 @@ func TestRefreshClaudeTranscriptFollowsItsFile(t *testing.T) {
 		{"grown", prompt("first") + prompt("second"), prompts{"first", "second", 2}},
 		{"shrunk", prompt("other"), prompts{"other", "other", 1}},
 	} {
-		if err := os.WriteFile(path, []byte(step.body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, []byte(step.body), 0o600))
 		if err := RefreshClaudeTranscript(ctx, database, row); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
@@ -55,9 +47,7 @@ func TestRefreshClaudeTranscriptFollowsItsFile(t *testing.T) {
 			t.Fatalf("%s: prompts = %+v, want %+v", step.name, got, step.want)
 		}
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(path))
 	if err := RefreshClaudeTranscript(ctx, database, row); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("refresh of a deleted file = %v, want os.ErrNotExist", err)
 	}

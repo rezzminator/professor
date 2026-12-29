@@ -83,9 +83,7 @@ func TestClaudeToolResponsesMatchCapturedKeys(t *testing.T) {
 }
 
 func TestClaudeHeadlessToolStepDoesNotFirePostToolUse(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0), Steps: []Step{
+	fix := play(t, Scenario{Steps: []Step{
 		{Type: StepToolCall, Tool: "Bash"}, {Type: StepTurn, Reply: "finished"},
 	}})
 	mark := filepath.Join(fix.recordDir, "post")
@@ -96,9 +94,7 @@ func TestClaudeHeadlessToolStepDoesNotFirePostToolUse(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("headless exit %d stderr=%s", code, stderr)
 	}
-	if _, err := os.Stat(mark); !os.IsNotExist(err) {
-		t.Fatalf("headless post hook: %v", err)
-	}
+	wantAbsent(t, "headless post hook", mark)
 }
 
 // toolResult is what a tool_result record says: its content and whether it is an error.

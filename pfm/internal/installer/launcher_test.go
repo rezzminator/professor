@@ -18,25 +18,17 @@ func TestClaudeLauncherInstallDisplacementAndRepair(t *testing.T) {
 	nativeOne := filepath.Join(home, ".local", "share", "claude", "versions", "1.0.0")
 	nativeTwo := filepath.Join(home, ".local", "share", "claude", "versions", "2.0.0")
 	for _, binary := range []string{nativeOne, nativeTwo} {
-		if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, filepath.Dir(binary))
+		must(t, testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	}
-	if err := os.MkdirAll(filepath.Dir(canonical), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(nativeOne, canonical); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(canonical))
+	must(t, os.Symlink(nativeOne, canonical))
 
 	apply := func() {
 		t.Helper()
 		if _, err := Run(context.Background(), Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+			ConfigPath: testConfigPath(t),
+			Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -45,23 +37,15 @@ func TestClaudeLauncherInstallDisplacementAndRepair(t *testing.T) {
 	managed := filepath.Join(home, ".local", "share", "pfm", "install", "bin", "claude")
 	assertLink(t, canonical, managed)
 	content, err := os.ReadFile(filepath.Join(home, ".local", "share", "pfm", "install", "launcher.state"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !strings.Contains(string(content), nativeOne) {
 		t.Fatalf("launcher.state=%q, want displaced target %q", content, nativeOne)
 	}
 
-	if err := os.Remove(canonical); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(nativeTwo, canonical); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(canonical))
+	must(t, os.Symlink(nativeTwo, canonical))
 	status, err := InspectClaudeLauncher(home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if status.State != LauncherDisplaced || status.Target != nativeTwo {
 		t.Fatalf("displaced status=%#v, want target %s", status, nativeTwo)
 	}
@@ -71,12 +55,8 @@ func TestClaudeLauncherInstallDisplacementAndRepair(t *testing.T) {
 	if changed, err := RepairClaudeLauncher(home); err != nil || changed {
 		t.Fatalf("idempotent repair changed=%t err=%v", changed, err)
 	}
-	if err := os.Remove(canonical); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(nativeTwo, canonical); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(canonical))
+	must(t, os.Symlink(nativeTwo, canonical))
 	if changed, err := RepairClaudeLauncher(home); err != nil || !changed {
 		t.Fatalf("displaced repair changed=%t err=%v", changed, err)
 	}
@@ -86,17 +66,13 @@ func TestClaudeLauncherInstallDisplacementAndRepair(t *testing.T) {
 func TestClaudeLauncherAssetIsExactExecShim(t *testing.T) {
 	t.Parallel()
 	raw, err := readAsset("bin/claude")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !strings.HasSuffix(string(raw), "\n"+`exec "$HOME/.local/bin/pfm" internal claude-launch "$@"`+"\n") ||
 		!strings.HasPrefix(string(raw), "#!/bin/sh\n") {
 		t.Fatalf("bin/claude=%q, want a sh shim ending in the pfm claude-launch exec", raw)
 	}
 	assets, err := assetFiles(nativeScheduler())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, asset := range assets {
 		if asset.path == "bin/claude" {
 			if asset.mode != 0o755 {
@@ -110,9 +86,7 @@ func TestClaudeLauncherAssetIsExactExecShim(t *testing.T) {
 
 func TestStaticShimIsNotStaged(t *testing.T) {
 	assets, err := assetFiles(nativeScheduler())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, asset := range assets {
 		if asset.path == "shim/pfm.zsh" {
 			t.Fatal("static clone shim staged under managed root")
@@ -124,15 +98,11 @@ func TestResolveClaudeBinaryUsesConfiguredThenNewestThenPATH(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	newest := filepath.Join(versions, "2.1.270")
 	writeExecutable(t, newest)
 	pathDir := filepath.Join(home, "path-bin")
-	if err := os.MkdirAll(pathDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, pathDir)
 	pathBinary := filepath.Join(pathDir, "claude")
 	writeExecutable(t, pathBinary)
 	configured := filepath.Join(home, "configured-claude")
@@ -142,16 +112,12 @@ func TestResolveClaudeBinaryUsesConfiguredThenNewestThenPATH(t *testing.T) {
 	if err != nil || resolved != configured {
 		t.Fatalf("configured resolution=%q err=%v, want %q", resolved, err, configured)
 	}
-	if err := os.Chmod(configured, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(configured, 0o600))
 	resolved, err = ResolveClaudeBinary(home, configured, pathDir)
 	if err != nil || resolved != newest {
 		t.Fatalf("version resolution=%q err=%v, want %q", resolved, err, newest)
 	}
-	if err := os.Remove(newest); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(newest))
 	resolved, err = ResolveClaudeBinary(home, configured, pathDir)
 	if err != nil || resolved != pathBinary {
 		t.Fatalf("PATH resolution=%q err=%v, want %q", resolved, err, pathBinary)
@@ -162,15 +128,11 @@ func TestResolveClaudeBinaryUsesRelativeConfiguredCommandFromSuppliedPATH(t *tes
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	newest := filepath.Join(versions, "9.9.9")
 	writeExecutable(t, newest)
 	pathDir := filepath.Join(home, "path-bin")
-	if err := os.MkdirAll(pathDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, pathDir)
 	configured := filepath.Join(pathDir, "claude-nightly")
 	writeExecutable(t, configured)
 
@@ -184,14 +146,10 @@ func TestResolveClaudeBinaryMissingRelativeConfiguredCommandFails(t *testing.T) 
 	t.Parallel()
 	home := t.TempDir()
 	newest := filepath.Join(home, ".local", "share", "claude", "versions", "9.9.9")
-	if err := os.MkdirAll(filepath.Dir(newest), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(newest))
 	writeExecutable(t, newest)
 	pathDir := filepath.Join(home, "path-bin")
-	if err := os.MkdirAll(pathDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, pathDir)
 	writeExecutable(t, filepath.Join(pathDir, "claude"))
 
 	resolved, err := ResolveClaudeBinary(home, "claude-nightly", pathDir)
@@ -208,9 +166,7 @@ func TestResolveClaudeBinaryDefaultNameStillUsesNativeFallback(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	newest := filepath.Join(home, ".local", "share", "claude", "versions", "9.9.9")
-	if err := os.MkdirAll(filepath.Dir(newest), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(newest))
 	writeExecutable(t, newest)
 
 	resolved, err := ResolveClaudeBinary(home, "claude", t.TempDir())
@@ -223,29 +179,19 @@ func TestResolveClaudeBinarySkipsManagedAliasesAndHonorsPATHOrder(t *testing.T) 
 	t.Parallel()
 	home := t.TempDir()
 	managed := managedClaudeLauncher(home)
-	if err := os.MkdirAll(filepath.Dir(managed), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(managed))
 	writeExecutable(t, managed)
 	canonical := canonicalClaudeLauncher(home)
-	if err := os.MkdirAll(filepath.Dir(canonical), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(managed, canonical); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(canonical))
+	must(t, os.Symlink(managed, canonical))
 	aliasDir := filepath.Join(home, "alias-bin")
 	firstRealDir := filepath.Join(home, "first-real-bin")
 	secondRealDir := filepath.Join(home, "second-real-bin")
 	for _, directory := range []string{aliasDir, firstRealDir, secondRealDir} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, directory)
 	}
 	alias := filepath.Join(aliasDir, "claude")
-	if err := os.Link(managed, alias); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Link(managed, alias))
 	firstReal := filepath.Join(firstRealDir, "claude")
 	writeExecutable(t, firstReal)
 	writeExecutable(t, filepath.Join(secondRealDir, "claude"))
@@ -287,12 +233,8 @@ func TestResolveClaudeBinaryNamesAbsenceAndInspectionFailure(t *testing.T) {
 
 	brokenHome := t.TempDir()
 	versions := claudeVersionsDir(brokenHome)
-	if err := os.MkdirAll(filepath.Dir(versions), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(versions, []byte("not a directory\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(versions))
+	must(t, os.WriteFile(versions, []byte("not a directory\n"), 0o600))
 	if _, err := ResolveClaudeBinary(brokenHome, "", ""); err == nil ||
 		!strings.Contains(err.Error(), "inspect Claude versions") {
 		t.Fatalf("inspection error=%v, want wrapped context", err)
@@ -303,12 +245,8 @@ func TestInspectClaudeLauncherRejectsBrokenManagedTarget(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	canonical := canonicalClaudeLauncher(home)
-	if err := os.MkdirAll(filepath.Dir(canonical), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(managedClaudeLauncher(home), canonical); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(canonical))
+	must(t, os.Symlink(managedClaudeLauncher(home), canonical))
 	target := filepath.Join(managedRootForHome(home), "bin", "claude")
 	want := "inspect managed Claude launcher: stat " + target + ": no such file or directory"
 	if _, err := InspectClaudeLauncher(home); err == nil || err.Error() != want {
@@ -320,27 +258,15 @@ func TestClaudeAbsentIdentifiesOnlyPfmsLauncherAtExit127(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	canonical := canonicalClaudeLauncher(home)
-	if err := os.MkdirAll(filepath.Dir(canonical), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(managedClaudeLauncher(home)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteExecutableNeverRun(
+	makeDirs(t, filepath.Dir(canonical))
+	makeDirs(t, filepath.Dir(managedClaudeLauncher(home)))
+	must(t, testjail.WriteExecutableNeverRun(
 		managedClaudeLauncher(home), []byte("#!/bin/sh\nexit 0\n"), 0o700,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(managedClaudeLauncher(home), canonical); err != nil {
-		t.Fatal(err)
-	}
+	))
+	must(t, os.Symlink(managedClaudeLauncher(home), canonical))
 	elsewhere := filepath.Join(home, "elsewhere", "claude")
-	if err := os.MkdirAll(filepath.Dir(elsewhere), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteExecutableNeverRun(elsewhere, []byte("#!/bin/sh\nexit 127\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(elsewhere))
+	must(t, testjail.WriteExecutableNeverRun(elsewhere, []byte("#!/bin/sh\nexit 127\n"), 0o700))
 
 	if !ClaudeAbsent(home, canonical, 127) {
 		t.Fatal("pfm's own launcher at exit 127 was not recognised as absent")
@@ -357,22 +283,14 @@ func TestResolveClaudeBinaryNeverReturnsAnyHomesLauncherShim(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir() // owns no launcher: rejection cannot lean on this home
 	shimBody, err := readAsset("bin/claude")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	foreign := managedClaudeLauncher(filepath.Join(t.TempDir(), "other-home"))
-	if err := os.MkdirAll(filepath.Dir(foreign), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(foreign))
 	writeExecutable(t, foreign)
 	dirA, dirB, dirC := t.TempDir(), t.TempDir(), t.TempDir()
-	if err := os.Symlink(foreign, filepath.Join(dirA, "claude")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(foreign, filepath.Join(dirA, "claude")))
 	copied := filepath.Join(dirB, "claude")
-	if err := testjail.WriteExecutableNeverRun(copied, shimBody, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(copied, shimBody, 0o755))
 	realClaude := filepath.Join(dirC, "claude")
 	writeExecutable(t, realClaude)
 

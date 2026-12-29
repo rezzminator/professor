@@ -23,6 +23,7 @@ import (
 
 const (
 	nativeSeatLive  = "live"
+	seatStateFailed = "failed"
 	internalCommand = "internal"
 )
 
@@ -46,9 +47,7 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 		}
 	}()
 	if end, resumed := (paths.OSEnv{}).Lookup(paths.EnvSeatHostEnd); resumed {
-		if code, reloading := resumeSeatHostEnd(ctx, db, args[0], end, stderr, runtime); !reloading {
-			return code
-		}
+		return resumeSeatHostEnd(ctx, db, args[0], end, stderr, runtime)
 	}
 	seat, found, err := db.Seat(ctx, args[0])
 	if err != nil || !found || seat.Backend != spawn.BackendHerdr {
@@ -108,14 +107,11 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 	}()
 	input := bufio.NewReader(terminal)
 	for {
-		// Every engine start (the first, a retry, a reload) runs the installed pfm.
+		// Every engine start (the first, a retry) runs the installed pfm.
 		refreshSeatHostImage(image, imageErr, syscall.Exec, os.Environ(), stderr)
-		run, runErr := db.ReadSeatRun(seat.SeatID)
+		run, runErr := seatStartRun(ctx, db, seat, runtime, stderr)
 		var argv []string
 		var options deps.StartOptions
-		if runErr == nil {
-			run, runErr = refreshSeatRun(run, seat, runtime, stderr)
-		}
 		if runErr == nil {
 			argv, options, runErr = seatCommand(run, descriptor.Binary, terminal, stdout, stderr)
 		}
@@ -140,7 +136,6 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 				[]string{paths.EnvStateDB, herdr.EnvSocket, herdr.EnvPane, herdr.EnvWorkspace, herdr.EnvTab},
 			)
 			options.Env = armSeatCostLedger(options.Env, run.CostLedger, stderr)
-			acknowledge := seat.ReloadPending
 			engineStart := clock.Real.Now()
 			status, started, runErr = runSeatEngine(runner, argv, options, tty, func() error {
 				current, found, err := db.Seat(ctx, seat.SeatID)
@@ -155,13 +150,10 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 					return fmt.Errorf("prove started seat: %w", err)
 				}
 				before := current
-				if current.State == "failed" {
+				if current.State == seatStateFailed {
 					current.LostNote = startedSeatNote(current.LostNote)
 				}
 				current.State = nativeSeatLive
-				if acknowledge {
-					current.ReloadPending = false
-				}
 				current.UpdatedAt = clock.Real.Now().Unix()
 				if err := db.UpdateSeat(ctx, before, current); err != nil {
 					return fmt.Errorf("record started seat: %w", err)
@@ -188,12 +180,14 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 		}
 		if !started {
 			failedSeatStart(ctx, db, seat, runErr, stderr)
-			quit, code, asked := seatRetryChoice(input, int(tty.Fd()), stderr)
+			quit, code, asked := seatRetryChoice(input, func() (bool, error) {
+				return seatTerminalHungUp(int(terminal.Fd()))
+			}, stderr)
 			if !asked {
 				return code
 			}
 			if quit {
-				// Closed on the installed pfm, as an ended engine is; faulted, so a pending reload never starts.
+				// Closed on the installed pfm, as an ended engine is; faulted.
 				refreshSeatHostImage(image, imageErr, syscall.Exec, seatHostEndEnviron(0, true), stderr)
 				return closeSeat(ctx, db, seat, 0, stderr, runtime)
 			}
@@ -217,10 +211,6 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 		}
 		// The chat ends on the installed pfm: an install's newer schema refuses the replaced image.
 		refreshSeatHostImage(image, imageErr, syscall.Exec, seatHostEndEnviron(status, runErr != nil), stderr)
-		next, reloading, code := seatEngineEnded(ctx, db, seat, status, runErr != nil, stderr, runtime)
-		if !reloading {
-			return code
-		}
-		seat = next
+		return seatEngineEnded(ctx, db, seat, status, runErr != nil, stderr, runtime)
 	}
 }

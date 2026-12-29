@@ -1,7 +1,6 @@
 package call
 
 import (
-	"context"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -40,25 +39,23 @@ func requireTmuxRecord(t *testing.T, recorder *obs.Recorder, index int, subcmd, 
 }
 
 // TestTmuxCallerRecordsEveryInvocation: the call façade terminates
-// through the observed tmux command — SendPaste is two records (load-buffer,
-// paste-buffer) and the pasted text never reaches the file.
+// through the observed tmux command — one record per call, and
+// the typed text never reaches the file.
 func TestTmuxCallerRecordsEveryInvocation(t *testing.T) {
 	ctx, recorder := obs.Test(t)
 	ctx = pfmtmux.WithClientRunner(ctx, testjail.TmuxRunner(deps.RunResult{}))
 	tmux := TmuxCaller{Binary: "tmux"}
-	if err := tmux.SendPaste(ctx, "/sockets/cc-1", "%5", "PLANTED message body"); err != nil {
+	if err := tmux.SendLiteral(ctx, "/sockets/cc-1", "%5", "PLANTED message body"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tmux.SendKey(ctx, "/sockets/cc-1", "%5", "Enter"); err != nil {
 		t.Fatal(err)
 	}
-	requireTmuxRecord(t, recorder, 0, "load-buffer", "")
-	requireTmuxRecord(t, recorder, 1, "paste-buffer", "%5")
-	requireTmuxRecord(t, recorder, 2, "send-keys", "%5")
-	if raw := recorder.Raw(); len(recorder.Records()) != 3 || containsPlanted(raw) {
+	requireTmuxRecord(t, recorder, 0, "send-keys", "%5")
+	requireTmuxRecord(t, recorder, 1, "send-keys", "%5")
+	if raw := recorder.Raw(); len(recorder.Records()) != 2 || containsPlanted(raw) {
 		t.Fatalf("records: %s", raw)
 	}
-	_ = context.Background
 }
 
 func containsPlanted(raw string) bool {

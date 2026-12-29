@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -73,23 +74,27 @@ func TestStatuslineSourcesSurviveMarshalAndShowByName(t *testing.T) {
 		t,
 		`, "statusline": {"sources": [{"name":"weather","argv":["w","-s"],"ttl":"5m","timeout":"3s"}]}`,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	body, err := Marshal(loaded, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, body, 0o600))
 	again, err := Load(path, filepath.Join(t.TempDir(), "home"), nil)
 	want := []StatuslineSource{
 		{Name: "weather", Argv: []string{"w", "-s"}, TTL: 5 * time.Minute, Timeout: 3 * time.Second},
 	}
 	if err != nil || !reflect.DeepEqual(again.Statusline.Sources, want) {
 		t.Fatalf("reloaded %+v (%v), want %+v", again.Statusline.Sources, err, want)
+	}
+	shown, err := Marshal(loaded, true)
+	var document struct {
+		Statusline struct {
+			Sources []struct{ Argv []string }
+		}
+	}
+	if err != nil || json.Unmarshal(shown, &document) != nil || len(document.Statusline.Sources) != 1 ||
+		!reflect.DeepEqual(document.Statusline.Sources[0].Argv, []string{"w", "<redacted>"}) {
+		t.Fatalf("redacted output %s, err %v; want the command and its argument redacted", shown, err)
 	}
 	if got, line := again.StatuslineSummary(), "config statusline.sources=weather (file)\n"; got != line {
 		t.Fatalf("summary %q, want %q", got, line)

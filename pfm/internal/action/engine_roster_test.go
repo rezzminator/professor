@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
@@ -33,16 +32,15 @@ func TestCodexLaunchesUseTheSelectedRosterHome(t *testing.T) {
 		}
 	}
 
-	picker, err := Synthesize(Request{
-		Row:            compose.Row{Kind: compose.NewCodex, CWD: "/work/project"},
-		PrimaryAccount: 7,
-		Config:         machine,
+	first, err := HeadlessRun(HeadlessRequest{
+		Engine: pfmengine.Codex, Name: "worker", CWD: "/work/project",
+		PrimaryAccount: 7, Config: machine,
 	})
 	if err != nil {
-		t.Fatalf("Synthesize() error = %v", err)
+		t.Fatalf("HeadlessRun() error = %v", err)
 	}
-	if picker.Line != "(cd -- '/work/project' && CODEX_HOME='/codex/one' cx)" {
-		t.Fatalf("picker line = %q", picker.Line)
+	if !strings.Contains(first.Run, "CODEX_HOME='/codex/one'") {
+		t.Fatalf("headless run %q lacks the first account's home", first.Run)
 	}
 
 	_, err = HeadlessRun(HeadlessRequest{

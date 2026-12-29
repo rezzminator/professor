@@ -2,9 +2,11 @@
 // set and, at a managed root, a project's, which sets only the scope keys (scope.go).
 //
 // projects.go: projects.searchDirs, the extra directories pfm install searches for adopted projects.
+// account_home.go: a roster number's engine home, for crosschat's --home.
 // name_sync.go: nameSync.interval, the window-name convergence schedule.
 // herdr.go: herdr.keys, the user's Herdr keymap pfm install merges over its own.
 // herdr_settings.go: herdr.settings, Herdr config.toml values pfm install adds where the file lacks them; the herdr block's marshal and `pfm config show` lines.
+// claude_settings.go: claude.settings layering, the machine's under an account's accounts[].claude.settings.
 // claude_statusline.go: claude.statusLine, the command a launch's status line runs instead of pfm's own.
 // scope_unread.go: the keys a file sets that its scope never reads, retired or machine-only.
 // runtime_reload.go: Runtime.Reload, the machine file read again for a long-lived process.
@@ -34,9 +36,8 @@ import (
 )
 
 const (
-	Version        = 2
-	FileName       = "pfm.config.json"
-	DefaultMCPPort = 18377
+	Version  = 2
+	FileName = "pfm.config.json"
 )
 
 const (
@@ -110,7 +111,7 @@ type ClaudePrefs struct {
 	// false 5m, to the cache-live-control plugin as CACHE_LIVE_CONTROL_MAIN_TTL
 	// in the launch's process environment; the plugin owns the TTL from then on,
 	// and sub-agents are the plugin's (and their frontmatter's) to decide.
-	// Defaults true — see decodeClaudePrefs and defaultsWithMCPServers.
+	// Defaults true — see decodeClaudePrefs and Defaults.
 	Cache1H bool
 	// RemoteControl starts interactive Claude sessions with Remote Control requested.
 	// Claude still enforces its login and endpoint eligibility. Defaults true.
@@ -136,7 +137,8 @@ type ClaudePrefs struct {
 	// unset. Machine-wide: an account may not set it.
 	Env map[string]string
 	// Settings is claude.settings: a Claude settings object laid over every Claude launch's
-	// --settings (scope.go); nil when unset. Machine-wide: an account may not set it.
+	// --settings (scope.go); nil when unset. An account's is its own overlay, which EffectiveClaude
+	// lays over the machine's (claude_settings.go).
 	Settings map[string]any
 	// StatusLine is claude.statusLine: the command the launch's statusLine runs instead of pfm's
 	// own, kept verbatim; empty when unset. Machine-wide: an account may not set it.
@@ -183,19 +185,8 @@ type OpenCodeAccount struct {
 
 type EngineCounts map[pfmengine.ID]int
 
-type MCPServer struct {
-	Enabled bool
-}
-
-type MCPHTTP struct {
-	Port int
-}
-
 type MCPConfig struct {
-	Servers      map[string]MCPServer
-	OtherServers map[string]json.RawMessage
-	HTTP         MCPHTTP
-	ThirdParty   map[string]json.RawMessage
+	ThirdParty map[string]json.RawMessage
 }
 
 type EnginePrefs struct {
@@ -238,7 +229,6 @@ type Config struct {
 	Doctor           Doctor
 	Projects         Projects
 	Log              Log
-	MCPServers       map[string]MCPServer
 	MCP              MCPConfig
 	Ask              AskConfig
 
@@ -255,12 +245,6 @@ type Config struct {
 	Path    string
 	Exists  bool
 	Sources map[string]Source
-}
-
-func productionMCPServers() map[string]MCPServer {
-	return map[string]MCPServer{
-		"chat": {Enabled: false},
-	}
 }
 
 type State struct {
@@ -377,16 +361,10 @@ type rawCodexPrefs struct {
 
 type rawMCP struct {
 	ThirdParty map[string]json.RawMessage `json:"thirdParty,omitempty"`
-	Servers    map[string]json.RawMessage `json:"servers,omitempty"`
-	HTTP       *rawMCPHTTP                `json:"http,omitempty"`
-}
-
-type rawMCPServer struct {
-	Enabled *bool `json:"enabled,omitempty"`
-}
-
-type rawMCPHTTP struct {
-	Port int `json:"port"`
+	// The retired keys configured pfm's own chat server, which crosschat replaced. They accept old
+	// config files under the strict decoder; they are never read or written.
+	RetiredServers json.RawMessage `json:"servers,omitempty"`
+	RetiredHTTP    json.RawMessage `json:"http,omitempty"`
 }
 
 type rawAsk struct {
@@ -427,23 +405,14 @@ func (raw *rawAsk) UnmarshalJSON(content []byte) error {
 	return nil
 }
 
-// Defaults returns today's effective behavior over the supplied discovery
-// roots. The roots are preserved byte-for-byte as discovery inputs; only the
-// corresponding launch directory is derived.
-func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
-	return defaultsWithMCPServers(home, projectRoots, productionMCPServers(), codexHomes...)
-}
-
 func engineConfigKey(id pfmengine.ID, field string) string {
 	return pfmengine.MustLookup(id).LongName + "." + field
 }
 
-func defaultsWithMCPServers(
-	home string,
-	projectRoots []string,
-	registered map[string]MCPServer,
-	codexHomes ...string,
-) Config {
+// Defaults returns today's effective behavior over the supplied discovery
+// roots. The roots are preserved byte-for-byte as discovery inputs; only the
+// corresponding launch directory is derived.
+func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 	accounts := make([]Account, 0, len(projectRoots))
 	var accountSkips []AccountSkip
 	if len(projectRoots) == 0 ||
@@ -512,12 +481,10 @@ func defaultsWithMCPServers(
 		engineConfigKey(pfmengine.Codex, engineKeyBinary):    SourceDefault,
 		engineConfigKey(pfmengine.Codex, "homes"):            SourceDefault,
 		engineConfigKey(pfmengine.OpenCode, engineKeyBinary): SourceDefault,
-		"mcp.http.port":                                      SourceDefault,
 		"ask.engine":                                         SourceDefault,
 		"chat.backend":                                       SourceDefault,
 		"chat.herdrTabStatus":                                SourceDefault,
-		"chat.router":                                        SourceDefault,
-		"chat.crosschat_bin":                                 SourceDefault,
+		KeyChatMemoryLimitGB:                                 SourceDefault,
 		KeyHerdrKeys:                                         SourceDefault,
 		KeyHerdrSettings:                                     SourceDefault,
 		"tmux.titles.enabled":                                SourceDefault,
@@ -530,11 +497,7 @@ func defaultsWithMCPServers(
 		sources["ask."+name+".model"] = SourceDefault
 		sources["ask."+name+".effort"] = SourceDefault
 	}
-	servers := make(map[string]MCPServer, len(registered))
-	for name, server := range registered {
-		servers[name] = server
-		sources["mcp.servers."+name+".enabled"] = SourceDefault
-	}
+
 	return Config{
 		Chat:             defaultChatConfig(),
 		Version:          Version,
@@ -558,13 +521,11 @@ func defaultsWithMCPServers(
 			Plugins:               DefaultClaudePlugins(),
 			PluginSource:          PluginSourceRelease,
 		},
-		Codex:      Codex{Yolo: true, Binary: pfmengine.MustLookup(pfmengine.Codex).Binary},
-		OpenCode:   OpenCode{Binary: pfmengine.MustLookup(pfmengine.OpenCode).Binary},
-		Tmux:       Tmux{Titles: DefaultTmuxTitles()},
-		NameSync:   DefaultNameSync(),
-		Log:        DefaultLog(),
-		MCPServers: servers,
-		MCP:        MCPConfig{Servers: cloneMCPServers(servers), HTTP: MCPHTTP{Port: DefaultMCPPort}},
+		Codex:    Codex{Yolo: true, Binary: pfmengine.MustLookup(pfmengine.Codex).Binary},
+		OpenCode: OpenCode{Binary: pfmengine.MustLookup(pfmengine.OpenCode).Binary},
+		Tmux:     Tmux{Titles: DefaultTmuxTitles()},
+		NameSync: DefaultNameSync(),
+		Log:      DefaultLog(),
 		Ask: AskConfig{
 			Engine: defaultAskEngine,
 			Prefs: map[pfmengine.ID]EnginePrefs{
@@ -575,14 +536,6 @@ func defaultsWithMCPServers(
 		},
 		Sources: sources,
 	}
-}
-
-func cloneMCPServers(values map[string]MCPServer) map[string]MCPServer {
-	cloned := make(map[string]MCPServer, len(values))
-	for name, server := range values {
-		cloned[name] = server
-	}
-	return cloned
 }
 
 // DefaultEmoji is the config-owned conventional badge for an account id.
@@ -693,16 +646,7 @@ func skipsOutsideDir(skips []AccountSkip, root string) []AccountSkip {
 // Load reads a machine config over defaults. An absent file returns defaults;
 // an unusable marker returns defaults and its error, and present-file errors carry the path.
 func Load(path, home string, projectRoots []string, codexHomes ...string) (Config, error) {
-	return loadWithMCPServers(path, home, projectRoots, productionMCPServers(), codexHomes...)
-}
-
-func loadWithMCPServers(
-	path, home string,
-	projectRoots []string,
-	registered map[string]MCPServer,
-	codexHomes ...string,
-) (Config, error) {
-	result := defaultsWithMCPServers(home, projectRoots, registered, codexHomes...)
+	result := Defaults(home, projectRoots, codexHomes...)
 	if path == "" {
 		var err error
 		path, err = ResolvePath(home)
@@ -768,14 +712,18 @@ func loadWithMCPServers(
 			result.Sources[engineConfigKey(pfmengine.Claude, "permissionMode")] = SourceFile
 			result.Claude.PermissionMode = prefs.PermissionMode
 		}
-		if raw.Claude.Binary != nil {
-			result.Sources[engineConfigKey(pfmengine.Claude, engineKeyBinary)] = SourceFile
-			result.Claude.Binary = prefs.Binary
-		}
-		if raw.Claude.Cache1H != nil {
-			result.Sources[engineConfigKey(pfmengine.Claude, "cache1h")] = SourceFile
-			result.Claude.Cache1H = prefs.Cache1H
-		}
+		fromFile(
+			result.Sources,
+			engineConfigKey(pfmengine.Claude, engineKeyBinary),
+			&result.Claude.Binary,
+			raw.Claude.Binary,
+		)
+		fromFile(
+			result.Sources,
+			engineConfigKey(pfmengine.Claude, "cache1h"),
+			&result.Claude.Cache1H,
+			raw.Claude.Cache1H,
+		)
 		applyClaudeLaunchPrefs(&result.Claude, *raw.Claude, result.Sources, name, -1)
 		if err := applyTheme(&result.Claude, raw.Claude.Theme, name, -1, result.Sources); err != nil {
 			return Config{}, fmt.Errorf("config %s: %w", result.Path, err)
@@ -852,18 +800,17 @@ func loadWithMCPServers(
 		}
 	}
 	if raw.Codex != nil {
-		prefs, err := decodeCodexPrefs(*raw.Codex, result.Path, pfmengine.MustLookup(pfmengine.Codex).LongName, -1)
+		_, err := decodeCodexPrefs(*raw.Codex, result.Path, pfmengine.MustLookup(pfmengine.Codex).LongName, -1)
 		if err != nil {
 			return Config{}, err
 		}
-		if raw.Codex.Yolo != nil {
-			result.Codex.Yolo = prefs.Yolo
-			result.Sources[engineConfigKey(pfmengine.Codex, engineKeyYolo)] = SourceFile
-		}
-		if raw.Codex.Binary != nil {
-			result.Codex.Binary = prefs.Binary
-			result.Sources[engineConfigKey(pfmengine.Codex, engineKeyBinary)] = SourceFile
-		}
+		fromFile(result.Sources, engineConfigKey(pfmengine.Codex, engineKeyYolo), &result.Codex.Yolo, raw.Codex.Yolo)
+		fromFile(
+			result.Sources,
+			engineConfigKey(pfmengine.Codex, engineKeyBinary),
+			&result.Codex.Binary,
+			raw.Codex.Binary,
+		)
 		if raw.Codex.Homes != nil {
 			accounts, err := validateCodexHomes(*raw.Codex.Homes, home, result.CodexAccounts, result.Path)
 			if err != nil {
@@ -884,9 +831,8 @@ func loadWithMCPServers(
 		}
 	}
 
-	if raw.Tmux != nil && raw.Tmux.Titles != nil && raw.Tmux.Titles.Enabled != nil {
-		result.Tmux.Titles.Enabled = *raw.Tmux.Titles.Enabled
-		result.Sources["tmux.titles.enabled"] = SourceFile
+	if raw.Tmux != nil && raw.Tmux.Titles != nil {
+		fromFile(result.Sources, "tmux.titles.enabled", &result.Tmux.Titles.Enabled, raw.Tmux.Titles.Enabled)
 	}
 	if raw.NameSync != nil && raw.NameSync.Interval != nil {
 		interval, err := parseNameSyncInterval(*raw.NameSync.Interval, result.Path)
@@ -930,34 +876,6 @@ func loadWithMCPServers(
 		if raw.MCP.ThirdParty != nil {
 			result.Sources["mcp.thirdParty"] = SourceFile
 		}
-		result.MCP.OtherServers = make(map[string]json.RawMessage)
-		for name, rawServer := range raw.MCP.Servers {
-			if _, known := registered[name]; !known {
-				result.MCP.OtherServers[name] = rawServer
-				continue
-			}
-			var server rawMCPServer
-			if err := DecodeStrict(rawServer, &server, multipleJSONValues); err != nil {
-				return Config{}, fmt.Errorf("config %s: mcp.servers.%s: %w", result.Path, name, err)
-			}
-			if server.Enabled == nil {
-				return Config{}, fmt.Errorf(
-					"config %s: required key %q is missing",
-					result.Path,
-					"mcp.servers."+name+".enabled",
-				)
-			}
-			result.MCPServers[name] = MCPServer{Enabled: *server.Enabled}
-			result.MCP.Servers[name] = MCPServer{Enabled: *server.Enabled}
-			result.Sources["mcp.servers."+name+".enabled"] = SourceFile
-		}
-		if raw.MCP.HTTP != nil {
-			if raw.MCP.HTTP.Port < 1 || raw.MCP.HTTP.Port > 65535 {
-				return Config{}, fmt.Errorf("config %s: mcp.http.port must be between 1 and 65535", result.Path)
-			}
-			result.MCP.HTTP.Port = raw.MCP.HTTP.Port
-			result.Sources["mcp.http.port"] = SourceFile
-		}
 	}
 	if err := applyChatAndAsk(&result, raw); err != nil {
 		return Config{}, err
@@ -970,6 +888,13 @@ func loadWithMCPServers(
 		}
 	}
 	return result, nil
+}
+
+// fromFile takes a key the file set and records the file as its source.
+func fromFile[T any](sources map[string]Source, key string, target, value *T) {
+	if value != nil {
+		*target, sources[key] = *value, SourceFile
+	}
 }
 
 // multipleJSONValues is the machine config's refusal of a second value.
@@ -1186,6 +1111,7 @@ func (config Config) EffectiveClaude(id int) ClaudePrefs {
 			result.SystemPromptDefault = false
 		}
 	}
+	result.Settings = config.layerAccountClaudeSettings(id, result.Settings)
 	return result
 }
 
@@ -1230,14 +1156,6 @@ func (config Config) EffectiveCodex(id int) CodexPrefs {
 	return result
 }
 
-// EmojiFor returns the configured account badge or the honest unknown marker.
-func (config Config) EmojiFor(id int) string {
-	if account, ok := config.AccountByID(id); ok && account.Emoji != "" {
-		return account.Emoji
-	}
-	return "·"
-}
-
 func (config Config) AccountIDs() []int {
 	ids := make([]int, 0, len(config.Accounts))
 	for _, account := range config.Accounts {
@@ -1252,13 +1170,6 @@ func (config Config) CodexAccountIDs() []int {
 		ids = append(ids, account.ID)
 	}
 	return ids
-}
-
-func (config Config) CodexEmojiFor(id int) string {
-	if account, ok := config.CodexAccountByID(id); ok && account.Emoji != "" {
-		return account.Emoji
-	}
-	return "·"
 }
 
 func (config Config) Engines() EngineCounts {
@@ -1374,17 +1285,6 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 		}
 		codexHomes = append(codexHomes, value)
 	}
-	servers := make(map[string]json.RawMessage, len(config.MCP.Servers)+len(config.MCP.OtherServers))
-	for name, raw := range config.MCP.OtherServers {
-		servers[name] = raw
-	}
-	for name, server := range config.MCP.Servers {
-		encoded, err := json.Marshal(map[string]any{jsonKeyEnabled: server.Enabled})
-		if err != nil {
-			return nil, fmt.Errorf("encode MCP server %s: %w", name, err)
-		}
-		servers[name] = encoded
-	}
 	codexValue := map[string]any{
 		engineKeyYolo:   config.Codex.Yolo,
 		engineKeyBinary: config.Codex.Binary,
@@ -1416,15 +1316,11 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 			"titles": map[string]any{jsonKeyEnabled: config.Tmux.Titles.Enabled},
 		},
 		"nameSync": map[string]any{"interval": config.NameSync.Interval.String()},
-		"mcp": map[string]any{
-			"servers": servers,
-			"http":    map[string]any{jsonKeyPort: config.MCP.HTTP.Port},
-		},
-		"ask": askValue,
-		"log": MarshalLog(config.Log),
+		"ask":      askValue,
+		"log":      MarshalLog(config.Log),
 	}
 	if len(config.MCP.ThirdParty) != 0 {
-		value["mcp"].(map[string]any)["thirdParty"] = config.MCP.ThirdParty
+		value["mcp"] = map[string]any{"thirdParty": config.MCP.ThirdParty}
 	}
 	// installPing is written only when the file set it or it is off, so `pfm config init` writes a
 	// file a pfm that predates the key still decodes: its loader refuses an unknown key.

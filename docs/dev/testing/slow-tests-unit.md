@@ -40,30 +40,6 @@ seedOpenCodeStress; store.Open temp DB; three goroutines call syncOpenCodeMirror
 
 U — both databases are temp/local and the concurrency seam is in-process.
 
-### TestDeliverThenRefusesWhenTheBaselineCaptureFailed
-
-**Source:** [pfm/internal/reload/reload_then_proof_test.go](../../../pfm/internal/reload/reload_then_proof_test.go) line 226 · **Observed:** 0.00s · **Class:** injected fake seams
-
-fakeReloadTmux; fakeReloadProc; clock.NewFake; testwait.Drive; deliverThen.
-
-U — no process or real clock; reload proof is already seam-driven.
-
-### TestDeliverThenRefusesAStalePlaceholderLeftInScrollback
-
-**Source:** [pfm/internal/reload/reload_then_proof_test.go](../../../pfm/internal/reload/reload_then_proof_test.go) line 148 · **Observed:** 0.00s · **Class:** injected fake seams
-
-stalePlaceholderScrollbackTmux; fakeReloadProc; clock.NewFake; testwait.Drive; deliverThen.
-
-U — local fake tmux/process and fake clock isolate the proof.
-
-### TestRunReturnsAnErrorAndSavesTheSentinelWhenSubmitIsNeverConfirmed
-
-**Source:** [pfm/internal/reload/reload_then_proof_test.go](../../../pfm/internal/reload/reload_then_proof_test.go) line 307 · **Observed:** 0.01s · **Class:** injected fake seams/filesystem
-
-stuckSubmitTmux; fakeReloadProc; clock.NewFake; Run; sentinel file read.
-
-U — no real process; fake reload and process interfaces expose the error path.
-
 ### TestUIStress
 
 **Source:** [pfm/internal/ui/stress_test.go](../../../pfm/internal/ui/stress_test.go) line 16 · **Observed:** 3.23s · **Class:** CPU/memory
@@ -103,22 +79,6 @@ U — temp files and in-process refresh/index seams; no child process is launche
 seedOpenCodeStore; SQLite mutations via sql.Open/Exec; ReadOpenCodeSessions keeps each session past a malformed row and warns.
 
 U — temp SQLite and parser validation are local package seams.
-
-### TestAwaitAnswersTheLatestQuestion
-
-**Source:** [pfm/internal/headless/converse_test.go](../../../pfm/internal/headless/converse_test.go) line 335 · **Observed:** 2.02s · **Class:** timer/file concurrency
-
-newConversation file transcript; run.step drives each write; Await polls and settles on a fake clock.
-
-mock seam — inject wait/clock boundary so latest-question ordering stays U without wall-clock settle time.
-
-### TestApplyNeverDeletesANoncanonicalProjection
-
-**Source:** [pfm/internal/heal/heal_test.go](../../../pfm/internal/heal/heal_test.go) line 573 · **Observed:** 0.97s · **Class:** filesystem/state
-
-newCodexJail; temp projection files/cursors; heal.New.Run(Apply); row/backup checks.
-
-U — all state is temp and runner receives a local clock; no process/network.
 
 ### TestRetireRenamedGlobalAgentsDeletesOnlyTheInstallersOwnFrrLeftover
 

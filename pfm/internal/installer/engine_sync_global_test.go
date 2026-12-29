@@ -196,7 +196,7 @@ func TestWireEngineSyncGlobalWithoutTheBinaryFailsTheStep(t *testing.T) {
 					t.Fatalf("wireEngineSyncGlobal = %v, want it to wrap the UnavailableError", err)
 				}
 				for _, repair := range []string{
-					"claude plugin install engine-sync@professor",
+					"claude plugin install engine-sync --marketplace rezzminator/professor",
 					"start a new Claude session",
 					"pfm update",
 					"pfm install --yes",
@@ -221,13 +221,13 @@ func TestInstallWithoutEngineSyncNamesTheRepair(t *testing.T) {
 	}
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, SourceRepo: clone,
+		ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, SourceRepo: clone,
 		Runner: &fakeRunner{}, Stdout: &output,
 	})
 	binary := filepath.Join(home, ".local", "share", "engine-sync", "bin", "engine-sync")
 	want := "engine-sync binary unavailable: " + binary + ": stat " + binary + ": no such file or directory" +
-		" — install the engine-sync plugin: run `claude plugin marketplace add rezzminator/professor`," +
-		" then `claude plugin install engine-sync@professor`, start a new Claude session so the plugin wrapper" +
+		" — install the engine-sync plugin: run `claude plugin install engine-sync --marketplace rezzminator/professor`," +
+		" start a new Claude session so the plugin wrapper" +
 		" downloads and links the binary, then rerun pfm update (or pfm install --yes)"
 	if err == nil || err.Error() != want {
 		t.Fatalf("Run = %v, want the step failure %q\n%s", err, want, output.String())
@@ -255,7 +255,7 @@ func TestBinaryOnlyInstallWithoutEngineSync(t *testing.T) {
 	t.Run("preview", func(t *testing.T) {
 		installer, output, _ := engineSyncGlobalEngine(t, ModeDryRun, []string{})
 		installer.options.SourceRepo = ""
-		installer.options.MCPConfigPath = testConfigPath(t)
+		installer.options.ConfigPath = testConfigPath(t)
 		installer.options.Runner = &fakeRunner{}
 		if _, err := Run(context.Background(), installer.options); err != nil {
 			t.Fatalf("binary-only preview: %v\n%s", err, output.String())
@@ -272,7 +272,7 @@ func TestInstallAndUninstallRunEngineSyncGlobal(t *testing.T) {
 		var output bytes.Buffer
 		if _, err := Run(context.Background(), Options{
 			EngineSyncRunner: engineSync,
-			MCPConfigPath:    testConfigPath(t),
+			ConfigPath:       testConfigPath(t),
 			Mode:             mode, Home: home, Stdout: &output, Runner: &fakeRunner{},
 		}); err != nil {
 			t.Fatalf("mode %d: %v\n%s", mode, err, output.String())
@@ -328,7 +328,7 @@ func installRunsAgainstTheCapabilitiesItWrites(t *testing.T, mode Mode) {
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
 		EngineSyncRunner: engineSync,
-		MCPConfigPath:    testConfigPath(t), SourceRepo: clone,
+		ConfigPath:       testConfigPath(t), SourceRepo: clone,
 		Mode: mode, Home: home, Stdout: &output, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatalf("install: %v\n%s", err, output.String())
@@ -374,7 +374,7 @@ func TestInstallRefreshesPluginCopiesBeforeEngineSyncGlobal(t *testing.T) {
 	// the copy refresh and engine-sync global both land before it is reported.
 	_, err := Run(context.Background(), Options{
 		EngineSyncRunner: probe,
-		MCPConfigPath:    testConfigPath(t), SourceRepo: clone, Mode: ModeApply, Home: home,
+		ConfigPath:       testConfigPath(t), SourceRepo: clone, Mode: ModeApply, Home: home,
 		ConfigDir: filepath.Join(home, "account"), ClaudePluginsFromCheckout: true,
 		ClaudePluginCheckoutRoot: root, ClaudePlugins: bareList(name),
 		Stdout: &output, Runner: &fakeRunner{},
@@ -549,7 +549,7 @@ func TestUninstallEngineSyncFaultIsNotAPreflightRefusal(t *testing.T) {
 			_, engineSync := testjail.FakeEngineSyncRunner(t, `{"ok":true,"events":[],"error":""}`, 0)
 			if _, err := Run(context.Background(), Options{
 				EngineSyncRunner: engineSync,
-				MCPConfigPath:    testConfigPath(t), Mode: ModeApply, Home: home, Runner: runner,
+				ConfigPath:       testConfigPath(t), Mode: ModeApply, Home: home, Runner: runner,
 				scheduler: schedulerFor(test.kind),
 			}); err != nil {
 				t.Fatal(err)
@@ -562,7 +562,7 @@ func TestUninstallEngineSyncFaultIsNotAPreflightRefusal(t *testing.T) {
 			runner.calls = nil
 			_, err := Run(context.Background(), Options{
 				EngineSyncRunner: faultSync,
-				MCPConfigPath:    testConfigPath(t), Mode: ModeUninstall, Home: home, Runner: runner,
+				ConfigPath:       testConfigPath(t), Mode: ModeUninstall, Home: home, Runner: runner,
 				scheduler: schedulerFor(test.kind),
 			})
 			if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "preflight") {
@@ -648,7 +648,7 @@ func TestUninstallWithoutEngineSyncStillTearsDownEverythingPfmOwns(t *testing.T)
 	if _, err := Run(context.Background(), Options{
 		EngineSyncRunner: engineSync,
 		scheduler:        schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath:    testConfigPath(t), Mode: ModeApply, Home: home, Runner: runner,
+		ConfigPath:       testConfigPath(t), Mode: ModeApply, Home: home, Runner: runner,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -664,8 +664,8 @@ func TestUninstallWithoutEngineSyncStillTearsDownEverythingPfmOwns(t *testing.T)
 	runner.calls = nil
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home, Stdout: &output, Runner: runner,
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
+		ConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home, Stdout: &output, Runner: runner,
 	})
 	if err == nil || !strings.Contains(err.Error(), engineSyncAbsentText) ||
 		!strings.Contains(err.Error(), "engine-sync binary unavailable: ") ||
@@ -705,7 +705,7 @@ func TestUninstallEngineSyncFailureStillUnwiresTheSchedulerAndTargets(t *testing
 	if _, err := Run(context.Background(), Options{
 		EngineSyncRunner: engineSync,
 		scheduler:        schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath:    testConfigPath(t), Mode: ModeApply, Home: home, Runner: runner,
+		ConfigPath:       testConfigPath(t), Mode: ModeApply, Home: home, Runner: runner,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -717,7 +717,7 @@ func TestUninstallEngineSyncFailureStillUnwiresTheSchedulerAndTargets(t *testing
 	options, err := normalizeInstallerOptions(Options{
 		EngineSyncRunner: engineSync,
 		scheduler:        schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath:    testConfigPath(t), Mode: ModeUninstall, Home: home, Runner: runner,
+		ConfigPath:       testConfigPath(t), Mode: ModeUninstall, Home: home, Runner: runner,
 	})
 	if err != nil {
 		t.Fatal(err)

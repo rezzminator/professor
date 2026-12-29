@@ -3,5 +3,8 @@
   "locate",
   "New Desk"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "renamed"
+ ]
 }

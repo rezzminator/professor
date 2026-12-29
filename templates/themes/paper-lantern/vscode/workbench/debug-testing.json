@@ -15,7 +15,6 @@
   "debugIcon.disconnectForeground": "#cf3a2c",
   "debugIcon.pauseForeground": "#2a409b",
   "debugIcon.restartForeground": "#427231",
-  "debugIcon.startForeground": "#427231",
   "debugIcon.stepBackForeground": "#2a409b",
   "debugIcon.stepIntoForeground": "#2a409b",
   "debugIcon.stepOutForeground": "#2a409b",

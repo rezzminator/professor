@@ -16,15 +16,21 @@
 //   - scenario_step.go: one scripted step — its kinds, fields and validation.
 //   - pane.go: the TUI every engine shares — the idle loop, a turn and its steps, /exit.
 //   - pane_busy.go: a busy turn — its footer, its end on the mock's clock or its gate file, keys meanwhile.
+//   - pane_trust.go: Claude Code's folder-trust dialog the pane opens on.
+//   - pane_resize.go: the pump of keys from stdin, and the redraw a resized terminal takes.
 //   - pane_screen.go: the screen the TUI repaints — history, footer or menu, composer, statusline.
 //   - agents.go: the background agents behind an idle composer — their rows, Claude's wait row, a
 //     gated agent's end and the turn that reports it.
 //   - tty.go: the raw terminal and the key decoder.
+//   - codex_serve.go: `codex app-server`, one request a line over stdio, and the thread a listening one hosts.
+//   - codex_serve_screen.go: the app server listening on a unix socket and the `--remote` screen on it.
 //   - claude.go: Claude Code — its pane, hooks fired per beat, transcript, statusline, headless -p.
 //   - claude_record.go: the Claude transcript records and their writer.
 //   - claude_turn_end.go: how a Claude turn ends short of a reply — an interrupt, an API error — and its AI title.
+//   - claude_live.go: what a running Claude shows others — its sessions record, its messaging socket.
+//   - claude_module.go: crosschat's module inside Claude Code — the orders it takes and answers.
 //   - claude_permission.go: Claude's tool permission dialog — the call it holds, Yes going on, No or Escape rejecting.
-//   - claude_mcp_discover.go: the server/discover probe Claude's MCP client sends before initialize.
+//   - claude_mcp.go: the MCP servers a launch or a plugin declares, and the server/discover probe Claude's client sends before initialize.
 //   - claude_config.go: an engine's self-doctor, and the global config backup and write a Claude start makes.
 //   - claude_api.go: the Messages request a headless Claude sends ANTHROPIC_BASE_URL, settings env applied.
 //   - claude_background_job.go: a chat sent to a background job — continued-in record, successor, bg-spare daemon.
@@ -33,14 +39,19 @@
 //   - claude_shell_snapshot.go: the tool shell — Claude's zsh snapshot of the owner's shell, sh otherwise.
 //   - hooks.go: the settings hook documents and the answers a hook gives.
 //   - hooks_run.go: running one hook command under its timeout, its output in files an orphan cannot hold.
+//   - hook_continue.go: the turn that goes on with what a hook told the model — a Stop block, crosschat's messages.
 //   - statusline.go: a settings layer's statusLine and one run of its command, aborted as Claude aborts it.
 //   - session_end.go: SessionEnd hooks that outlive a hangup on every engine, and Claude's session end.
-//   - codex.go: Codex — its pane, rollout, app-server and MCP handshake.
+//   - codex.go: Codex — its pane, rollout and MCP handshake.
+//   - codex_serve.go: `codex app-server`, and the screen `codex --remote` runs on it.
 //   - codex_hooks.go: Codex's hook trust and its hooks.json state.
 //   - codex_fire.go: the trusted hooks.json handlers a Codex session fires, at each beat it plays.
+//   - codex_live.go: what a running Codex keeps for others — crosschat's server and the `codex queue` it reads.
 //   - opencode.go: OpenCode — `opencode run`, its TUI and session store.
 //   - opencode_serve.go: OpenCode's `serve` HTTP API.
 //   - opencode_plugin.go: pfm's Herdr reporter plugin as OpenCode loads it — start, working, title, idle and end.
+//   - opencode_screen.go: the message box, prompts and terminal title OpenCode draws.
+//   - opencode_live.go: crosschat's OpenCode plugin — one watch told what the session does.
 //   - cli.go: the engines' non-chat verbs (plugin marketplace and install records).
 //   - control.go: the Scenario.Control FIFO's reader and the commands it applies to the mock's clock (only
 //     its test moves it), its timed waits and its looks.
@@ -112,6 +123,10 @@ type process struct {
 	abort context.CancelCauseFunc
 	// hostLinks hold the write ends of the links a bg-spare reads its host's life from.
 	hostLinks []*os.File
+	// unplayed are the texts put before the model that no turn has answered yet, stopBlocks the blocks in a row the
+	// Stop hooks of this turn answered (hook_continue.go).
+	unplayed   []string
+	stopBlocks int
 }
 
 // Main is the whole mock: argv0 selects the engine, args are its command line,

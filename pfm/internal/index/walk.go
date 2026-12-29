@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
@@ -27,7 +27,7 @@ type diskFile struct {
 // for. Only a cancelled ctx or an unresolvable root path is an error.
 func walkClaudeRoots(ctx context.Context, roots []string) ([]diskFile, bool, error) {
 	seenRoots := make(map[string]struct{})
-	filesByPath := make(map[string]diskFile)
+	var files []diskFile
 	complete := true
 
 	for _, root := range roots {
@@ -49,79 +49,45 @@ func walkClaudeRoots(ctx context.Context, roots []string) ([]diskFile, bool, err
 		}
 		seenRoots[absolute] = struct{}{}
 
-		var paths []string
-		var entries []fs.DirEntry
-		// The trailing "/." makes WalkDir descend a symlinked root; filepath.Join would clean it away.
-		walkRoot := fmt.Sprintf("%s%c.", absolute, os.PathSeparator)
-		err = filepath.WalkDir(walkRoot, func(path string, entry fs.DirEntry, walkErr error) error {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			if errors.Is(walkErr, fs.ErrNotExist) {
-				return nil // removed mid-walk: gone, not unread
-			}
-			if walkErr != nil {
-				warnUnreadable(ctx, "claude directory", path, walkErr)
-				complete = false
-				if entry != nil && entry.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-
-			relative, err := filepath.Rel(walkRoot, path)
-			if err != nil {
-				return err
-			}
-			depth := 0
-			if relative != "." {
-				depth = strings.Count(relative, string(os.PathSeparator)) + 1
-			}
-			if entry.IsDir() {
-				if depth >= 2 {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if depth > 2 ||
-				entry.Type()&os.ModeSymlink != 0 ||
-				filepath.Ext(entry.Name()) != ".jsonl" {
-				return nil
-			}
-
-			paths = append(paths, filepath.Clean(path))
-			entries = append(entries, entry)
-			return nil
-		})
+		// The trailing "/." names the directory a symlinked root points at.
+		found, unread, err := filestat.Walk(ctx, fmt.Sprintf("%s%c.", absolute, os.PathSeparator), 2,
+			func(name string) bool { return filepath.Ext(name) == ".jsonl" })
 		if err != nil {
 			return nil, false, fmt.Errorf("walk Claude root %q: %w", absolute, err)
 		}
-		for position, info := range filestat.Entries(entries) {
-			path := paths[position]
-			if errors.Is(info.Err, fs.ErrNotExist) {
+		for _, missed := range unread {
+			if errors.Is(missed.Err, fs.ErrNotExist) {
 				continue // removed mid-walk: gone, not unread
 			}
-			if info.Err != nil {
-				warnUnreadable(ctx, "claude transcript", path, info.Err)
-				complete = false
-				continue
+			kind := "claude transcript"
+			if missed.Dir {
+				kind = "claude directory"
 			}
-			filesByPath[path] = diskFile{
-				ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
-				Path:    path,
-				Size:    info.Size(),
-				MTimeNS: info.ModTime().UnixNano(),
-			}
+			warnUnreadable(ctx, kind, missed.Path, missed.Err)
+			complete = false
+		}
+		for _, file := range found {
+			files = append(files, diskFile{
+				ID:      strings.TrimSuffix(filepath.Base(file.Path), ".jsonl"),
+				Path:    file.Path,
+				Size:    file.Size,
+				MTimeNS: file.MTimeNS,
+			})
 		}
 	}
 
-	return sortedDiskFiles(filesByPath), complete, nil
+	// Roots are distinct, so one path comes twice only where a root lies in another.
+	slices.SortFunc(files, func(left, right diskFile) int { return strings.Compare(left.Path, right.Path) })
+	files = slices.CompactFunc(files, func(left, right diskFile) bool { return left.Path == right.Path })
+	return files, complete, nil
 }
 
 // walkCodexRollouts lists codexHome's live rollouts. The index reads sessions/
 // only: an archived thread is no live or resumable seat. What the walk could
 // not read is warned and complete is false, the rollouts it did list kept;
 // only a cancelled ctx is an error.
+// A rollout's ID is left empty: its parse reads it from the name, and only a new
+// or changed file is parsed.
 func walkCodexRollouts(ctx context.Context, codexHome string) ([]diskFile, bool, error) {
 	rollouts, errs := codexmeta.WalkRollouts(ctx, codexHome, codexmeta.SessionsDir)
 	if err := ctx.Err(); err != nil {
@@ -133,22 +99,10 @@ func walkCodexRollouts(ctx context.Context, codexHome string) ([]diskFile, bool,
 	files := make([]diskFile, 0, len(rollouts))
 	for _, rollout := range rollouts {
 		files = append(files, diskFile{
-			ID:      codexmeta.RolloutID(filepath.Base(rollout.Path)),
 			Path:    rollout.Path,
 			Size:    rollout.Size,
 			MTimeNS: rollout.ModTime.UnixNano(),
 		})
 	}
 	return files, len(errs) == 0, nil
-}
-
-func sortedDiskFiles(filesByPath map[string]diskFile) []diskFile {
-	files := make([]diskFile, 0, len(filesByPath))
-	for _, file := range filesByPath {
-		files = append(files, file)
-	}
-	sort.Slice(files, func(left, right int) bool {
-		return files[left].Path < files[right].Path
-	})
-	return files
 }

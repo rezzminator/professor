@@ -102,24 +102,25 @@ func (sampler *LimitsSampler) probeFailure(account LimitAccount) string {
 	return recorded
 }
 
-func needsCredentialRefresh(err error) bool {
-	return isCredentialRejection(err)
-}
-
 // ackRunner starts the credential-refresh child; nil is headless/run's own runner, the real process
 // table. A test points it at a deps.FakeRunner.
 var ackRunner deps.Runner
 
 func defaultAck(ctx context.Context, account LimitAccount) error {
+	var roster pfmconfig.Config
+	if account.Roster != nil {
+		roster = *account.Roster
+	}
+	seat, id := roster.QuerySeat(account.ConfigDir, account.ClaudeBinary)
+	if roster.AccountOwningConfigDir(account.ConfigDir) == 0 {
+		id, seat.Accounts[0].ID = account.ID, account.ID
+	}
 	result, err := headlessrun.Run(ctx, headlessrun.Request{
-		Engine: pfmengine.Claude, Account: account.ID,
+		Engine: pfmengine.Claude, Account: id,
 		Model: "claude-haiku-4-5", Prompt: "ACK", Native: true, Runner: ackRunner,
 		Args:     []string{"--max-turns", "1"},
 		Settings: map[string]any{"systemPrompt": "lean"},
-		Config: pfmconfig.Config{
-			Claude:   pfmconfig.ClaudePrefs{Binary: account.ClaudeBinary},
-			Accounts: []pfmconfig.Account{{ID: account.ID, ConfigDir: account.ConfigDir}},
-		},
+		Config:   seat,
 	})
 	if err != nil {
 		return fmt.Errorf(

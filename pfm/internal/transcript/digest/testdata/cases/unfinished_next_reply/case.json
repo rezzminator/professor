@@ -3,5 +3,8 @@
   "show",
   "{CLAUDE}"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "unfinished_next_reply"
+ ]
 }

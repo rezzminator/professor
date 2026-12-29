@@ -20,8 +20,6 @@ import (
 // launchdLabel is the job's name, and the handle launchctl addresses it by.
 const launchdLabel = "com.professor.pfm.name-sync"
 
-const mcpLaunchdLabel = "com.professor.pfm.mcp"
-
 // launchd is the calling user's GUI domain, asked through the install's runner
 // and pausing through its own pause.
 func (installer *engine) launchd() servicemanager.Launchd {
@@ -33,8 +31,6 @@ func (installer *engine) launchd() servicemanager.Launchd {
 }
 
 const launchdAsset = "launchd/" + launchdLabel + ".plist"
-
-const mcpLaunchdAsset = "launchd/" + mcpLaunchdLabel + ".plist"
 
 // launchdLogDir is where both agents' StandardOutPath/StandardErrorPath
 // point: __PFM_HOME__/Library/Logs/pfm. launchd starts an agent with whatever
@@ -65,10 +61,6 @@ func (installer *engine) ensureLaunchdLogDir() error {
 // launchAgentPath returns where macOS expects a per-user agent to live.
 func (installer *engine) launchAgentPath() string {
 	return filepath.Join(paths.LaunchAgentsDir(installer.options.Home), launchdLabel+".plist")
-}
-
-func (installer *engine) mcpLaunchAgentPath() string {
-	return filepath.Join(paths.LaunchAgentsDir(installer.options.Home), mcpLaunchdLabel+".plist")
 }
 
 // wireLaunchAgent installs the macOS half of the name-sync scheduler.
@@ -113,42 +105,7 @@ func (installer *engine) wireLaunchAgent(ctx context.Context) error {
 		installer.say("")
 		return nil
 	}
-	return installer.reloadLaunchAgent(ctx, path, plistChanged)
-}
-
-func (installer *engine) wireMCPLaunchAgent(ctx context.Context) error {
-	path := installer.mcpLaunchAgentPath()
-	if !installer.options.MCPEnabled[chatName] {
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			return nil
-		} else if err != nil {
-			return err
-		}
-		message := fmt.Sprintf("remove %s (no MCP server is enabled in %s)", path, installer.options.MCPConfigPath)
-		return installer.retireLaunchAgent(ctx, path, mcpLaunchdLabel, message)
-	}
-	template, err := readAsset(mcpLaunchdAsset)
-	if err != nil {
-		return fmt.Errorf("read embedded MCP launch agent: %w", err)
-	}
-	if err := installer.ensureAgentLauncher(); err != nil {
-		return err
-	}
-	wanted, err := renderLaunchAgentTemplate(template, installer.options.Home)
-	if err == nil {
-		wanted, err = renderServiceEnv(wanted, installer.options.Home)
-	}
-	if err != nil {
-		return fmt.Errorf("render MCP launch agent: %w", err)
-	}
-	plistChanged, err := installer.writeLaunchAgent(path, wanted)
-	if err != nil {
-		return err
-	}
-	if !installer.apply {
-		return nil
-	}
-	return installer.reloadLaunchAgentWithLabel(ctx, path, mcpLaunchdLabel, plistChanged)
+	return installer.reloadLaunchAgentWithLabel(ctx, path, launchdLabel, plistChanged)
 }
 
 // writeLaunchAgent writes wanted as the real plist file at path, keeping a
@@ -168,11 +125,6 @@ func (installer *engine) writeLaunchAgent(path string, wanted []byte) (bool, err
 		return atomicfile.Write(path, wanted, 0o644)
 	})
 	return err == nil, err
-}
-
-// reloadLaunchAgent re-registers the job so an edited plist takes effect.
-func (installer *engine) reloadLaunchAgent(ctx context.Context, path string, plistChanged bool) error {
-	return installer.reloadLaunchAgentWithLabel(ctx, path, launchdLabel, plistChanged)
 }
 
 // reloadLaunchAgentWithLabel re-registers a job ONLY when re-registering can
@@ -262,8 +214,8 @@ const launchdSpawnFailed = 78
 // running). A job running a pfm build the latest install replaced is NOT stale:
 // every agent runs through the stable launcher, so a rebuild changes nothing
 // launchd or Background Task Management registered, and a reload — a bootout
-// and bootstrap — would itself re-register the item. The MCP daemon restarts on
-// the new build by itself (binwatch exits it, KeepAlive relaunches it), and the
+// and bootstrap — would itself re-register the item. The status-line daemon
+// restarts on the new build by itself (KeepAlive relaunches it), and the
 // interval agents start the new build on their next tick. An error means the
 // state could not be read, never "healthy".
 func (installer *engine) launchAgentStale(ctx context.Context, label string) (string, error) {
@@ -333,22 +285,22 @@ func (installer *engine) unwireLaunchAgent(ctx context.Context) error {
 	path := installer.launchAgentPath()
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		installer.skip("no launch agent at " + path)
-		return installer.unwireMCPLaunchAgent(ctx)
+		return installer.retireChatAgent(ctx)
 	}
 	if err := installer.retireLaunchAgent(ctx, path, launchdLabel, "remove "+path); err != nil {
 		return err
 	}
-	return installer.unwireMCPLaunchAgent(ctx)
+	return installer.retireChatAgent(ctx)
 }
 
-func (installer *engine) unwireMCPLaunchAgent(ctx context.Context) error {
-	path := installer.mcpLaunchAgentPath()
+// retirePresentLaunchAgent is retireLaunchAgent when a plist stands at path.
+func (installer *engine) retirePresentLaunchAgent(ctx context.Context, path, label, message string) error {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	return installer.retireLaunchAgent(ctx, path, mcpLaunchdLabel, "remove "+path)
+	return installer.retireLaunchAgent(ctx, path, label, message)
 }
 
 // retireLaunchAgent unloads label (when applying) and removes its plist at

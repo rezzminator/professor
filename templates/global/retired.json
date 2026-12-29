@@ -42,6 +42,12 @@
       "match": "exact"
     },
     {
+      "name": "/imagine",
+      "kind": "command",
+      "successor": "imaginator",
+      "match": "family"
+    },
+    {
       "name": "/integration-suite:use",
       "kind": "command",
       "successor": "/design:test-suite",
@@ -189,6 +195,12 @@
       "name": "lander-inventory",
       "kind": "skill",
       "match": "exact"
+    },
+    {
+      "name": "mcp__chat-professor__",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__",
+      "match": "prefix"
     },
     {
       "name": "subagent_type: \"reviewer\"",

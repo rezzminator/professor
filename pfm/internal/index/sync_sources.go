@@ -35,10 +35,10 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 	files = prioritizeClaudeFiles(files, counters.options.PriorityCWD, existing, counters.options.PriorityOnly)
 	counters.FilesSeen += len(files)
 
-	byPath := make(map[string]store.Transcript, len(existing))
+	byPath := make(map[string]*store.Transcript, len(existing))
 	for i := range existing {
 		transcript := &existing[i]
-		byPath[transcript.Path] = *transcript
+		byPath[transcript.Path] = transcript
 	}
 
 	updates := make([]store.Transcript, 0)
@@ -48,7 +48,7 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 	for _, file := range files {
 		presentPaths[file.Path] = struct{}{}
 		presentIDs[file.ID] = struct{}{}
-		previous, found := byPath[file.Path]
+		previous, found := indexedRow(byPath, file.Path)
 		if shouldSkip(file, found, previous.Size, previous.MTimeNS, forceFull) {
 			counters.FilesSkipped++
 			continue
@@ -57,7 +57,7 @@ func SyncClaude(ctx context.Context, database *store.Store, roots []string, coun
 		base := store.Transcript{}
 		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull || parser.older) {
 			start = previous.ParsedOffset
-			base = previous
+			base = *previous
 			counters.DeltaParsed++
 		} else {
 			counters.FullParsed++
@@ -122,12 +122,12 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 	}
 	walkComplete := !slices.ContainsFunc(homes, func(home codexHomeRead) bool { return !home.walkComplete })
 	counters.FilesSeen += len(files)
-	byPath := make(map[string]store.Rollout, len(existing))
-	byID := make(map[string]store.Rollout, len(existing))
+	byPath := make(map[string]*store.Rollout, len(existing))
+	byID := make(map[string]*store.Rollout, len(existing))
 	for i := range existing {
 		rollout := &existing[i]
-		byPath[rollout.Path] = *rollout
-		byID[rollout.ID] = *rollout
+		byPath[rollout.Path] = rollout
+		byID[rollout.ID] = rollout
 	}
 
 	updates := make([]store.Rollout, 0)
@@ -136,7 +136,7 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 	unreadable := 0
 	for _, file := range files {
 		presentPaths[file.Path] = struct{}{}
-		previous, found := byPath[file.Path]
+		previous, found := indexedRow(byPath, file.Path)
 		if shouldSkip(file, found, previous.Size, previous.MTimeNS, forceFull) {
 			counters.FilesSkipped++
 			presentIDs[previous.ID] = struct{}{}
@@ -146,7 +146,7 @@ func SyncCodex(ctx context.Context, database *store.Store, roots []string, count
 		base := store.Rollout{}
 		if shouldDelta(file, found, previous.Size, previous.ParsedOffset, forceFull || parser.older) {
 			start = previous.ParsedOffset
-			base = previous
+			base = *previous
 			counters.DeltaParsed++
 		} else {
 			counters.FullParsed++

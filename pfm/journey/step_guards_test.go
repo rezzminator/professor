@@ -60,6 +60,11 @@ func newChatSelected(term *harness.Terminal) {
 // synchronized update: until the picker hears that the terminal keeps them, late on a loaded machine, any of
 // its frames may show half drawn, and a row read beside another frame's dossier walks past the row asked for.
 func pickerSelect(term *harness.Terminal, what string, is func(cells string) bool) {
+	pickerWalk(term, harness.Down, what, is)
+}
+
+// pickerWalk is pickerSelect stepping with step, the up or the down key.
+func pickerWalk(term *harness.Terminal, step harness.Key, what string, is func(cells string) bool) {
 	term.WaitScreen("the picker drawing in synchronized updates", func(string) bool {
 		return bytes.Contains(term.Raw(), []byte(ansi.ResetModeSynchronizedOutput))
 	})
@@ -81,7 +86,7 @@ func pickerSelect(term *harness.Terminal, what string, is func(cells string) boo
 		walked = append(walked, on)
 		// Two chats may share a row's cells: the dossier's session tells them apart.
 		session := dossierSession.FindString(term.Screen())
-		term.Press(harness.Down)
+		term.Press(step)
 		term.WaitScreen("the picker's cursor off "+on, func(screen string) bool {
 			now := selected(screen)
 			return now != "" && (!pickerSameRow(now, on) || dossierSession.FindString(screen) != session)

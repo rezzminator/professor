@@ -33,9 +33,19 @@ var codexHerdrRows = []struct {
 	{"Stop", "idle", 5},
 	{"Interrupt", "idle", 3},
 	{"SessionEnd", "end", 3},
+	{"SessionStart", "crosschat", 10},
+	{"UserPromptSubmit", "crosschat", 10},
+	{"PermissionRequest", "crosschat", 10},
+	{"Stop", "crosschat", 10},
+	{"SessionEnd", "crosschat", 3},
 }
 
+// codexHerdrCommand is the command of a row: a Herdr report, or crosschat's own hook.
 func codexHerdrCommand(home, verb string) string {
+	if verb == "crosschat" {
+		binary := "'" + home + "/.local/share/crosschat/bin/crosschat'"
+		return "[ ! -x " + binary + " ] || " + binary + " hook codex"
+	}
 	return filepath.Join(home, ".local", "bin", "pfm") + " internal herdr-state --engine codex " + verb
 }
 

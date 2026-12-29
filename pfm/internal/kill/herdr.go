@@ -376,6 +376,11 @@ func (client herdrKiller) PaneExists(ctx context.Context, _, _ string) (bool, er
 	return client.enginePresent(ctx, socket, pane)
 }
 
+// PaneProcess is the seat's supervisor, which outlives the engine and closes the pane.
+func (client herdrKiller) PaneProcess(context.Context, string, string) (int, error) {
+	return client.seat.SeatHostPID, nil
+}
+
 // enginePresent reads the pane's foreground from Herdr's pane.process_info.
 func (client herdrKiller) enginePresent(ctx context.Context, socket, pane string) (bool, error) {
 	processes, err := herdr.ReadPaneProcesses(ctx, socket, pane)

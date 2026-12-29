@@ -72,7 +72,9 @@ func (installer *engine) clearFullscreenAutoDisable() error {
 	seen := map[string]bool{}
 	var failures []error
 	for _, account := range installer.options.ClaudeAccounts {
-		wants, err := claudelaunch.WantsFullscreen(account.ConfigDir, installer.options.ClaudeSettings)
+		roster := pfmconfig.Config{Accounts: installer.options.ClaudeAccounts}
+		roster.Claude.Settings = installer.options.ClaudeSettings
+		wants, err := claudelaunch.WantsFullscreen(account.ConfigDir, roster.EffectiveClaude(account.ID).Settings)
 		if err != nil {
 			failures = append(failures, installer.fail(fmt.Errorf(
 				"claude fullscreen canary for account %d: settings unreadable, state unknown: %w", account.ID, err,
@@ -130,14 +132,8 @@ func (installer *engine) clearFullscreenAutoDisable() error {
 			))
 			continue
 		}
-		if err := installer.change(
-			"clear Claude's fullscreen auto-disable in "+physical,
-			func() error {
-				locks := installer.claudeMCPLockAliases(path, physical)
-				return withClaudeMCPLocks(locks, func(check func() error) error {
-					return installer.writeRegistryFileIf(path, raw, cleared, true, info.Mode().Perm(), check)
-				})
-			},
+		if err := installer.rewriteClaudeRegistry(
+			"clear Claude's fullscreen auto-disable in "+physical, path, physical, raw, cleared, info.Mode().Perm(),
 		); err != nil {
 			failures = append(failures, installer.fail(fmt.Errorf(
 				"clear claude fullscreen auto-disable in %s: %w", physical, err,
@@ -145,4 +141,18 @@ func (installer *engine) clearFullscreenAutoDisable() error {
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// rewriteClaudeRegistry replaces the registry at path (physical, its symlinks
+// followed) with updated, under Claude's MCP locks and only while it still
+// holds raw, reporting the change as message.
+func (installer *engine) rewriteClaudeRegistry(
+	message, path, physical string, raw, updated []byte, mode fs.FileMode,
+) error {
+	return installer.change(message, func() error {
+		locks := installer.claudeMCPLockAliases(path, physical)
+		return withClaudeMCPLocks(locks, func(check func() error) error {
+			return installer.writeRegistryFileIf(path, raw, updated, true, mode, check)
+		})
+	})
 }

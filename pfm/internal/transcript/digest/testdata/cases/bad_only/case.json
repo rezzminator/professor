@@ -5,5 +5,7 @@
   "--only",
   "chats"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

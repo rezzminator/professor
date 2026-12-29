@@ -21,7 +21,8 @@ import (
 )
 
 // goldenCase is one captured run of the Python reader this package replaced,
-// or one OpenCode case written for the port: its argument list, the empty
+// or one OpenCode case written for the port: its argument list, the shared
+// homes (testdata/homes/{name}) copied in order under its own home/, the empty
 // directories its home held, its home's symlinks (path under the home → link
 // text, as readlink prints it), and the OpenCode store seed built into the
 // home at test time (testdata/opencode/{name}.sql over schema.sql). Links and
@@ -30,6 +31,7 @@ import (
 // is committed.
 type goldenCase struct {
 	Args     []string          `json:"args"`
+	Homes    []string          `json:"homes"`
 	Dirs     []string          `json:"dirs"`
 	Links    map[string]string `json:"links"`
 	OpenCode string            `json:"opencode"`
@@ -73,11 +75,13 @@ func replayGolden(t *testing.T, folder string) {
 		t.Fatalf("case.json: %v", err)
 	}
 	home := filepath.Join(t.TempDir(), "home")
-	if !hasEntry(t, folder, "home") {
-		if err := os.MkdirAll(home, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	} else {
+	if err := os.MkdirAll(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range golden.Homes {
+		copyHome(t, filepath.Join("testdata", "homes", name), home)
+	}
+	if hasEntry(t, folder, "home") {
 		copyHome(t, filepath.Join(folder, "home"), home)
 	}
 	for _, dir := range golden.Dirs {
@@ -228,11 +232,14 @@ func hasEntry(t *testing.T, folder, name string) bool {
 }
 
 // compareGolden compares got with the case's override file label.intended, else its
-// capture label.
+// capture label; a case with no exit file exits 0.
 func compareGolden(t *testing.T, folder, label, got string) {
 	t.Helper()
 	var want []byte
 	var err error
+	if label == "exit" {
+		want = []byte("0\n")
+	}
 	for _, name := range []string{label + ".intended", label} {
 		if hasEntry(t, folder, name) {
 			want, err = os.ReadFile(filepath.Join(folder, name))

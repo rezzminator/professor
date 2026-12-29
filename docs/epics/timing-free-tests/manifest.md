@@ -16,7 +16,7 @@ The owner's ask, 2026-11-18: tests must not depend on timing and timeouts, so a 
 Done means: no pfm test passes or fails because of how much wall-clock time elapsed, and the gate check with no allowlist reads zero.
 
 - A test of time-dependent logic owns a fake clock.
-- A test that drives a real process (tmux, the tagged e2e tier, the journey) waits as a bounded poll on a named condition, never a fixed sleep. The law: `plugins/flights/plugins/flights/rules/testing.md` ("Poll a named condition, bounded; never a fixed sleep or wait") and `.claude/rules/pfm-os-doors.md` ("A test waits on a named condition, never on the Linux fence's speed").
+- A test that drives a real process (tmux, the tagged e2e tier, the journey) waits as a bounded poll on a named condition, never a fixed sleep. The law: `plugins/flights/plugins/flights/agent-rules/code.md` § Tests ("Wait on a condition with a bound, never a fixed sleep") and `.claude/rules/pfm-test-waits.md`.
 - The full gate passes at high host load without a TIMEOUT attributed to contention.
 
 ## Key Decisions
@@ -30,7 +30,7 @@ Owner rulings:
 - 2026-11-22: "write a rule in the local .claude therefor (if there's one already then just extend thereto)"
 - 2026-11-22: "Make a worktree and do it in phases using foremans there"
 
-The rulings that still bind a later change are in `update.md` § State of work. The rule is `.claude/rules/pfm-test-waits.md`; `.claude/rules/pfm-os-doors.md` points to it; the run commands are in `.claude/commands/pfm-testing-manual.md`.
+The rulings that still bind a later change are in `update.md` § State of work. The rule is `.claude/rules/pfm-test-waits.md`; `.claude/rules/pfm-os-doors.md` points to it; the run commands are in root `CLAUDE.md` § Fence.
 
 ## The doors and the checks
 
@@ -55,8 +55,8 @@ Every wait a test needs goes through a door; three checks hold it, none with an 
 "Zero" means no test outcome decided by elapsed time. Real time remains in three places:
 
 - Inside the door: look pacing (1 ms doubling to 50 ms) and the one 30-minute hung-only limit, cut by the test's own deadline. A test waiting on another process must look again somehow; the limit ends a hung test, it never decides a pass.
-- Production's own limits, where a test runs the real binary and does not replace the clock: the journey (pfm's 5 s launch watch) and one jail-tier test that waits for a production limit to fire against a frozen real server (`TestWatchLadderAFrozenTmuxServerIsNeverAnExit`). Load cannot fail them; a slow machine only makes them slower.
-- Limits whose timer lives outside pfm, kept short on purpose and verified by hand, not by a check: `pfm/cmd/pfm/headless_exec_jail_test.go` (`--timeout 0.000001`, enforced by the child) and the os/exec grace periods (`WaitDelay`) in `pfm/internal/deps/runner_jail_test.go`, `pfm/internal/installer/skill_sources_jail_test.go` and `pfm/internal/headless/run/web_search_budget_test.go`. The clock check does not see a `WaitDelay` set inside an options literal.
+- Production's own limits, where a test runs the real binary and does not replace the clock: the journey and one jail-tier test that waits for a production limit to fire against a frozen real server (`TestWatchLadderAFrozenTmuxServerIsNeverAnExit`). Load cannot fail them; a slow machine only makes them slower.
+- Limits whose timer lives outside pfm, kept short on purpose and verified by hand, not by a check: `pfm/cmd/pfm/headless_exec_jail_test.go` (`--timeout 0.000001`, enforced by the child) and the os/exec grace periods (`WaitDelay`) in `pfm/internal/deps/runner_jail_test.go` and `pfm/internal/installer/skill_sources_jail_test.go`. The clock check does not see a `WaitDelay` set inside an options literal.
 
 ## Progress Log
 

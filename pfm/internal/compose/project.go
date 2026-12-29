@@ -6,15 +6,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// projectName is the project label a chat lists under: the basename of the
-// repository its cwd belongs to (gitroot.RepoRoot), so a chat in a linked
-// worktree or a repo subdirectory files under the repo. "?" names a cwd with
-// no usable basename. A row's CWD stays the literal cwd; only the label moves.
-func projectName(cwd string) string {
-	return resolveProject(cwd).name
-}
-
-// projectRef is one cwd's repository root and the label derived from it.
+// projectRef is one cwd's repository root and the label derived from it: the
+// basename of the repository the cwd belongs to (gitroot.RepoRoot), so a chat in
+// a linked worktree or a repo subdirectory files under the repo. "?" names a cwd
+// with no usable basename. A row's CWD stays the literal cwd; only the label moves.
 type projectRef struct {
 	root, name string
 }

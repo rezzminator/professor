@@ -12,52 +12,56 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// callDead: from his plain terminal the owner ends the child with `pfm chat end` and calls it: a
-// Claude chat that ended with turns in its transcript is dormant, so pfm resumes the call into its own
-// session and its transcript grows by that one user record, its footer a block below the text. The
-// chat then inspects the ended child at both doors and reopens it (deadChildDoors), ends it, reopens
-// and ends it again (reopenedDoors).
+// callDead: from his plain terminal the owner ends the child with `pfm chat end` and calls it: the call
+// waits for the ended chat, whose transcript stays as it was. The chat then inspects the ended child at both
+// doors and reopens it (deadChildDoors): the call arrives and is answered. The owner ends it, and the chat
+// reopens and ends it again (reopenedDoors).
 func callDead(c *harness.Ctx, s State) State {
 	owner := c.Terminal(meshOwner)
 	child := s.Mesh.ChildName
 	out, errs, code := typedRun(c, owner, "end-child", "pfm chat end "+child)
-	if want := "end scheduled " + s.Mesh.Child.Session + "\n"; code != 0 || out != want || errs != "" {
-		c.Failf("pfm chat end %s: exit %d, stdout %q, stderr %q; want exit 0, stdout %q", child, code, out, errs, want)
+	ended := regexp.MustCompile(`^(end scheduled|ended) ` + s.Mesh.Child.Session + `\n$`)
+	if code != 0 || !ended.MatchString(out) || errs != "" {
+		c.Failf(
+			"pfm chat end %s: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s",
+			child,
+			code,
+			out,
+			errs,
+			ended,
+		)
 	}
 	notLive(c, child)
 	before := entries(c, child)
 	out, errs, code = typedRun(c, owner, "call-ended", "pfm chat call --allow-unsigned "+child+" ping")
-	resumed := regexp.MustCompile(`^called RESUME user turn \S+ \(parent \S+\) into session ` +
-		regexp.QuoteMeta(s.Mesh.Child.Session) + ` — answered on next reopen; backup: \S+\n$`)
-	// pfm identifies the sender once for the live attempt and the resumed turn it signs, and says once that a
-	// plain terminal is no chat.
-	if want := unsignedFromOwner; code != 0 || !resumed.MatchString(out) || errs != want {
-		c.Failf("pfm chat call %s once it ended: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, "+
-			"stderr %q", child, code, out, errs, resumed, want)
+	if want := waitsForReopen(child) + "\n"; code != 0 || out != want || errs != unsignedFromOwner {
+		c.Failf("pfm chat call %s once it ended: exit %d, stdout %q, stderr %q; want exit 0, stdout %q, stderr %q",
+			child, code, out, errs, want, unsignedFromOwner)
 	}
-	if got, want := entries(
-		c,
-		child,
-	), append(
-		slices.Clone(before),
-		entry{"user", "ping\n\n— " + strings.TrimPrefix(unsignedFooter, "  — ")},
-	); !slices.Equal(
-		got,
-		want,
-	) {
-		c.Failf("%s's transcript after the resumed call = %+v, want %+v", child, got, want)
+	if got := entries(c, child); !slices.Equal(got, before) {
+		c.Failf("%s's transcript after a call to the ended chat = %+v, want it unchanged: %+v", child, got, before)
 	}
 
 	term := c.Terminal(s.Term)
 	deadChildDoors(c, term, &s)
+	answered := append(slices.Clone(before), entry{"user", "ping" + unsignedFooter}, entry{"assistant", "ok"})
+	c.Poll("the reopened "+child+" holding the call that waited, and its answer", func() (bool, string) {
+		got := entries(c, child)
+		return slices.Equal(got, answered), fmt.Sprintf("%+v\nwant %+v", got, answered)
+	})
+	if out, errs, code = typedRun(c, owner, "end-reopened", "pfm chat end "+child); code != 0 || errs != "" ||
+		!ended.MatchString(out) {
+		c.Failf("pfm chat end %s: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s", child, code, out,
+			errs, ended)
+	}
 	reopenedDoors(c, term, &s)
 	return s
 }
 
 // deadChat: from his plain terminal the owner starts a Claude chat by name and ends it before its
-// first prompt, so its transcript holds its title alone, and calls it: pfm answers it is dead with
-// exit 3, names how to revive it, and its transcript stays as it was (escape chat-mesh/call-dead-refused,
-// never another transcript matched instead). The chat then plays the dead chat at both doors.
+// first prompt, so its transcript holds its title alone, and calls it: pfm answers that the call waits
+// until the chat is opened, and its transcript stays as it was (escape chat-mesh/call-dead-refused,
+// never another transcript matched instead). The chat then plays every function on the dead chat.
 func deadChat(c *harness.Ctx, s *State) {
 	owner := c.Terminal(meshOwner)
 	owner.WaitFor(prompt)
@@ -98,18 +102,12 @@ func deadChat(c *harness.Ctx, s *State) {
 		c.Failf("%s's transcript %s before the call = %q, want its title alone: %q", dead, transcript, title, want)
 	}
 	out, errs, code = typedRun(c, owner, "call-dead", "pfm chat call --allow-unsigned "+dead+" ping")
-	refused := fmt.Sprintf(
-		"%q is dead (engine cc, session %s); revive it with: pfm chat open %s\n",
-		dead,
-		session,
-		dead,
-	)
-	if code != 3 || out != "" || !strings.HasSuffix(errs, "\n"+refused) {
-		c.Failf("pfm chat call %s: exit %d, stdout %q, stderr %q; want exit 3, no stdout, stderr ending %q",
-			dead, code, out, errs, refused)
+	if want := waitsForReopen(dead) + "\n"; code != 0 || out != want || errs != unsignedFromOwner {
+		c.Failf("pfm chat call %s: exit %d, stdout %q, stderr %q; want exit 0, stdout %q, stderr %q",
+			dead, code, out, errs, want, unsignedFromOwner)
 	}
 	if got := read(c, "sh", "-c", "cat "+transcript); got != title {
-		c.Failf("%s's transcript %s after the refused call = %q, want it unchanged: %q", dead, transcript, got, title)
+		c.Failf("%s's transcript %s after the call = %q, want it unchanged: %q", dead, transcript, got, title)
 	}
 	deadChatDoors(c, c.Terminal(s.Term), s, dead, session)
 }
@@ -122,19 +120,6 @@ func notLive(c *harness.Ctx, name string) {
 			State string `json:"state"`
 		}
 		return r.Code == 3 && json.Unmarshal([]byte(r.Stdout), &status) == nil && status.State == "dead",
-			fmt.Sprintf("exit %d: %s%s", r.Code, r.Stdout, r.Stderr)
-	})
-}
-
-// vanished waits until `pfm chat status` names no chat called name, its exit 4: a fork that ended before
-// its first prompt, as Claude writes a fork's transcript only then, leaves nothing to resume.
-func vanished(c *harness.Ctx, name string) {
-	c.Poll(name+" gone", func() (bool, string) {
-		r := c.Read("pfm", "chat", "status", name, "--json")
-		var status struct {
-			State string `json:"state"`
-		}
-		return r.Code == 4 && json.Unmarshal([]byte(r.Stdout), &status) == nil && status.State == "not-found",
 			fmt.Sprintf("exit %d: %s%s", r.Code, r.Stdout, r.Stderr)
 	})
 }

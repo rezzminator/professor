@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 )
 
 // retirePluginLogDirs removes {root}/{name} for each bare name of ids and each
@@ -226,7 +225,7 @@ func pluginNameHeld(dirs []string, name string, ids []string) (held bool, unread
 				}
 			}
 		}
-		installs, err := claudeplugin.ReadInstalls(dir)
+		installs, err := readClaudeInstalls(dir)
 		if err != nil {
 			return false, nil, blocks(filepath.Join(dir, claudePlugins, "installed_plugins.json"), err)
 		}

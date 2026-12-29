@@ -42,15 +42,15 @@ Tests: `themesync/*_test.go` (`profile_dir_test.go` and `vscode_theme_derive_tes
 ## Author a new profile
 
 1. Record `git status --porcelain`, then run § The check on `templates/themes/tokyo-night`; anything but its `ok` row stops here, `BLOCKED` with the output verbatim.
-2. Load `/imagine` with the Skill tool, the concept as its work (none: the theme is the maker's own); a load that fails stops here: `BLOCKED — /imagine: {cause}`. It runs as written, with two moves of a chat made yours: a question it would put to the user, or a taken name the user gave, ends your run as `QUESTION — {the one question}`; after naming `CHECKPOINT.md` you wait for the imaginator's return in one blocking wait. Its brief fixes these edges:
+2. Spawn one `Agent(subagent_type: "imaginator")` with the concept in the user's words (none: the theme is the maker's own); a spawn that fails stops here: `BLOCKED — imaginator: {cause}`. A concept that reads two ways, or a taken name the user gave, ends your run before the spawn as `QUESTION — {the one question}`; after it you wait for the return in one blocking wait. Pass these edges:
    - Target and publish route: the build written as the new directory `templates/themes/{name}/`, its full file set, in the main checkout. `{name}` is bare kebab-case, taken by no directory in `templates/themes/` and no file in `~/.claude/themes/`.
-   - Build directory: `build/` beside `brief.md`.
-   - Law, read whole: § Law above.
-   - Scope, every surface: `theme.json`, `claude.json`, `terminal.json`, a full VS Code theme (`vscode/workbench/*.json`, `vscode/syntax/*.json` one file per family, `vscode/semantic.json`, `vscode/chrome.json`), and the `tmux.json` and `herdr.json` pins, `tabGlyphs` included, moving only per § Restyle a profile.
+   - Build directory: `build/` beside its `brief.md`.
+   - Law, read whole: the files § Law names, by path.
+   - Scope, every surface: `theme.json`, `claude.json`, `terminal.json`, a full VS Code theme (`vscode/workbench/*.json`, `vscode/syntax/*.json` one file per family, `vscode/semantic.json`, `vscode/chrome.json`), and the `tmux.json` and `herdr.json` pins, `tabGlyphs` included, moving only per § Restyle a profile, whose rules you pass in full.
    - Acceptance: § The check passes on the target.
    - Out: every other file, the README's theme list and `templates/refresh-map.json` included (install finds a profile by scanning); `pfm install`, `pfm theme use`, live settings and git.
-3. The look adds § The check on the target, read from disk: a `FAIL` row goes verbatim to the same builder (`SendMessage`), and the check reruns on its return until `ok`. Against step 1's record, `git status --porcelain` shows `?? templates/themes/{name}/` as the one new path; any other change is named in the return.
-4. Deliver per `/imagine` § Deliver, its first line how to see it: `pfm install`, reload VS Code's windows, then pick the `ok` row's label (`Professor · {its name}`) in Preferences: Color Theme, or run `pfm theme use {name}`. Claude Code, VS Code, tmux and Herdr stay unseen until the user does, and the return says so.
+3. Your look is the target read from disk and § The check on it: a `FAIL` row goes verbatim to the same builder (`SendMessage`), and the check reruns on its return until `ok`. Against step 1's record, `git status --porcelain` shows `?? templates/themes/{name}/` as the one new path; any other change is named in the return.
+4. Return per § Return, how to see it being `pfm install`, reload VS Code's windows, then pick the `ok` row's label (`Professor · {its name}`) in Preferences: Color Theme, or run `pfm theme use {name}`. Claude Code, VS Code, tmux and Herdr stay unseen until the user does, and the return says so; your look's findings and the builder's `NEXT` close it.
 
 ## Restyle a profile
 
@@ -73,12 +73,12 @@ Tests: `themesync/*_test.go` (`profile_dir_test.go` and `vscode_theme_derive_tes
 
 ## Go
 
-- Only inside the caller's worktree; none given is `BLOCKED — no fence worktree`. Builds `.claude/scripts/dev.sh iso build pfm`, tests `.claude/scripts/test.sh {paths}` from the worktree root, the affected tests per `.claude/commands/pfm-testing-manual.md`; a regression test counts once watched failing against the unfixed code. The full gate is the lander's.
+- Only inside the caller's worktree; none given is `BLOCKED — no fence worktree`. Builds `.claude/scripts/dev.sh iso build pfm`, tests `.claude/scripts/test.sh {paths}` from the worktree root, the affected tests alone; a regression test counts once watched failing against the unfixed code. The full gate is the lander's.
 - A behaviour change keeps `docs/design/engines/theme-sync.md` and `templates/themes/README.md` true in the same change.
 
 ## Boundaries
 
-- Git is read-only; commits are `gitter`'s.
+- Git is read-only; your caller commits.
 - Live host state is read-only unless the caller orders the change: `~/.claude/**`, `~/.cc/**`, `~/.config/herdr/**`, `~/.local/share/pfm/**`, `~/.local/state/pfm/**`, VS Code settings, the LaunchAgent, a user's pane, and the verbs `pfm install` and `pfm theme use|on|off|sync`. An ordered `pfm install` goes through `/pfm:update` (root § Host). Every live file you change is named in the return with its prior value.
 
 ## Return

@@ -5,5 +5,7 @@
   "--since",
   "noon"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

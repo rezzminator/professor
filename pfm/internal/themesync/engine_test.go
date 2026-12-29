@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,15 +30,33 @@ const (
 	settingsRel    = ".claude/settings.json"
 	tokyoNightRel  = ".claude/themes/tokyo-night.json"
 
+	herdrConfigRel    = ".config/herdr/config.toml"
+	vscodeSettingsRel = "Library/Application Support/Code/User/settings.json"
+	stateRel          = ".local/state/pfm/theme/state.json"
+	contractRel       = ".local/state/pfm/theme/current.json"
+	vscodeAckRel      = ".local/state/pfm/theme/vscode-ack.json"
+	followerPlistRel  = "Library/LaunchAgents/com.professor.pfm.theme.plist"
+	// oldState is an enabled state written before state.json carried the applied theme.
+	oldState = `{"enabled":true,"palette":"tokyo-night","mode":"auto","generation":4}`
+
 	herdrRegistryRel = ".config/herdr/plugins.json"
 	herdrManifestRel = ".config/herdr/pfm-indicators/herdr-plugin.toml"
 )
 
 type fakeTmux struct {
+	mu         sync.Mutex // the engine asks from concurrent goroutines
 	servers    map[string]map[string]string
 	failShow   map[string]bool
 	failApply  map[string]error
 	applyCalls int
+	// born is a chat server that starts right after the first listing, once.
+	born string
+	// ends is a chat server that ends right after listing number endsAt, counted from when it is set.
+	ends   string
+	endsAt int
+	// loses is a chat server whose theme value another hand replaces right after the second listing.
+	loses    string
+	listings int
 }
 
 func newFakeTmux(sockets ...string) *fakeTmux {
@@ -61,15 +80,34 @@ func (fake *fakeTmux) addServer(socket string) {
 }
 
 func (fake *fakeTmux) Sockets(context.Context) ([]string, error) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	var sockets []string
 	for socket := range fake.servers {
 		sockets = append(sockets, socket)
 	}
 	sort.Strings(sockets)
+	fake.listings++
+	if fake.loses != "" && fake.listings == 2 {
+		fake.servers[fake.loses]["@pfm-theme"] = "other"
+	}
+	if fake.born != "" {
+		fake.addServer(fake.born)
+		fake.born = ""
+	}
+	if fake.ends != "" {
+		fake.endsAt--
+		if fake.endsAt == 0 {
+			delete(fake.servers, fake.ends)
+			fake.ends = ""
+		}
+	}
 	return sockets, nil
 }
 
 func (fake *fakeTmux) Show(_ context.Context, socket, name string) (string, error) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	options, ok := fake.servers[socket]
 	if !ok || fake.failShow[socket] {
 		return "", fmt.Errorf("tmux %s: server unreachable", socket)
@@ -104,6 +142,8 @@ func showEach(
 }
 
 func (fake *fakeTmux) Apply(_ context.Context, socket string, commands [][]string) error {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
 	fake.applyCalls++
 	if err := fake.failApply[socket]; err != nil {
 		return err
@@ -156,9 +196,7 @@ func newHarness(t *testing.T) *harness {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("HERDR_CONFIG_PATH", "")
-	if err := os.Unsetenv("HERDR_CONFIG_PATH"); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Unsetenv("HERDR_CONFIG_PATH"))
 	harness := &harness{
 		t:             t,
 		home:          home,
@@ -173,9 +211,9 @@ func newHarness(t *testing.T) *harness {
 	}
 	harness.write(tokyoNightRel, shippedClaudeTheme(t, tokyoNightName))
 	harness.write(settingsRel, `{"theme":"custom:tokyo-night","model":"opus"}`)
-	harness.write(".config/herdr/config.toml", fixtureHerdr)
+	harness.write(herdrConfigRel, fixtureHerdr)
 	harness.write(herdrRegistryRel, `[{"plugin_id":"professor.indicators","name":"x"}]`)
-	harness.write("Library/Application Support/Code/User/settings.json", fixtureVscode)
+	harness.write(vscodeSettingsRel, fixtureVscode)
 	harness.rearm()
 	return harness
 }
@@ -184,20 +222,33 @@ func (h *harness) path(rel string) string { return filepath.Join(h.home, filepat
 
 func (h *harness) write(rel, content string) {
 	h.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(h.path(rel)), 0o755); err != nil {
+	h.must(os.MkdirAll(filepath.Dir(h.path(rel)), 0o755))
+	h.must(os.WriteFile(h.path(rel), []byte(content), 0o644))
+}
+
+func (h *harness) must(err error) {
+	h.t.Helper()
+	if err != nil {
 		h.t.Fatal(err)
 	}
-	if err := os.WriteFile(h.path(rel), []byte(content), 0o644); err != nil {
-		h.t.Fatal(err)
-	}
+}
+
+func (h *harness) stat(rel string) os.FileInfo {
+	h.t.Helper()
+	info, err := os.Stat(h.path(rel))
+	h.must(err)
+	return info
+}
+
+func (h *harness) age(rel string, at time.Time) {
+	h.t.Helper()
+	h.must(os.Chtimes(h.path(rel), at, at))
 }
 
 func (h *harness) read(rel string) string {
 	h.t.Helper()
 	content, err := os.ReadFile(h.path(rel))
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	h.must(err)
 	return string(content)
 }
 
@@ -262,9 +313,7 @@ func (h *harness) procTable() gather.ProcFS {
 	root := h.t.TempDir()
 	for index, argv := range h.processes {
 		dir := filepath.Join(root, fmt.Sprint(index+1))
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			h.t.Fatal(err)
-		}
+		h.must(os.Mkdir(dir, 0o755))
 		if argv == nil {
 			continue
 		}
@@ -272,40 +321,49 @@ func (h *harness) procTable() gather.ProcFS {
 		if cmdline != "" {
 			cmdline += "\x00"
 		}
-		if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline), 0o644); err != nil {
-			h.t.Fatal(err)
-		}
+		h.must(os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline), 0o644))
 	}
 	table, err := gather.OpenProcFS(root)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	h.must(err)
 	return table
+}
+
+// run is a verb that must not fail.
+func (h *harness) run(name string, verb func() (Report, error)) Report {
+	h.t.Helper()
+	report, err := verb()
+	if err != nil {
+		h.t.Fatalf("%s: %v", name, err)
+	}
+	return report
 }
 
 func (h *harness) on() Report {
 	h.t.Helper()
-	report, err := On(context.Background(), h.env)
-	if err != nil {
-		h.t.Fatalf("On: %v", err)
-	}
-	return report
+	return h.run("On", func() (Report, error) { return On(context.Background(), h.env) })
 }
 
 func (h *harness) sync(force bool) Report {
 	h.t.Helper()
-	report, err := Sync(context.Background(), h.env, force)
-	if err != nil {
-		h.t.Fatalf("Sync: %v", err)
-	}
-	return report
+	return h.run("Sync", func() (Report, error) { return Sync(context.Background(), h.env, force) })
 }
 
 func (h *harness) status() Report {
 	h.t.Helper()
-	report, err := ReadBack(context.Background(), h.env)
-	if err != nil {
-		h.t.Fatalf("ReadBack: %v", err)
+	return h.run("ReadBack", func() (Report, error) { return ReadBack(context.Background(), h.env) })
+}
+
+func (h *harness) off() Report {
+	h.t.Helper()
+	return h.run("Off", func() (Report, error) { return Off(context.Background(), h.env) })
+}
+
+// restoreAll is an off every surface of which restored.
+func (h *harness) restoreAll() Report {
+	h.t.Helper()
+	report := h.off()
+	if !report.OK() {
+		h.t.Fatalf("Off = %+v, want every surface restored", report.Surfaces)
 	}
 	return report
 }
@@ -313,19 +371,49 @@ func (h *harness) status() Report {
 func (h *harness) state() themeState {
 	h.t.Helper()
 	state, _, err := stateStore{dir: h.stateDir}.load()
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	h.must(err)
 	return state
 }
 
 func (h *harness) ackVscode(generation int) {
 	h.t.Helper()
-	ack := fmt.Sprintf(
+	h.write(vscodeAckRel, fmt.Sprintf(
 		`{"generation":%d,"appliedAt":"2026-10-16T03:00:00Z","keys":["terminal.background"],"error":""}`,
 		generation,
-	)
-	h.write(".local/state/pfm/theme/vscode-ack.json", ack)
+	))
+}
+
+// wantOptions asserts each named tmux option of one server ("" = unset).
+func (h *harness) wantOptions(label, socket string, want map[string]string) {
+	h.t.Helper()
+	for name, value := range want {
+		if got := h.tmux.servers[socket][name]; got != value {
+			h.t.Errorf("%s: %s %s = %q, want %q", label, socket, name, got, value)
+		}
+	}
+}
+
+// withChips sets the user's own host chips on cc-a and returns cc-a's options as they then stand.
+func (h *harness) withChips() map[string]string {
+	maps.Copy(h.tmux.servers["cc-a"], userChips)
+	return maps.Clone(h.tmux.servers["cc-a"])
+}
+
+// wantRestored asserts off returned cc-a to exactly the options it had: no @p_red, no @pfm-* left.
+func (h *harness) wantRestored(original map[string]string) {
+	h.t.Helper()
+	h.restoreAll()
+	if got := h.tmux.servers["cc-a"]; !maps.Equal(got, original) {
+		h.t.Errorf("cc-a after off = %v, want its original %v", got, original)
+	}
+}
+
+// flipAt pins the clock a flip's offsets are measured on for one test.
+func flipAt(t *testing.T, times ...time.Time) {
+	t.Helper()
+	previous := flipClock
+	flipClock = &scriptedClock{times: times}
+	t.Cleanup(func() { flipClock = previous })
 }
 
 func row(t *testing.T, report Report, surface string) SurfaceResult {
@@ -353,11 +441,7 @@ func wantVerdict(t *testing.T, report Report, surface string, want Verdict, deta
 func TestOnReadBackOffRoundTrip(t *testing.T) {
 	h := newHarness(t)
 	claudeBefore := h.read(settingsRel) + h.read(tokyoNightRel)
-	herdrBefore, vscodeBefore := h.read(
-		".config/herdr/config.toml",
-	), h.read(
-		"Library/Application Support/Code/User/settings.json",
-	)
+	herdrBefore, vscodeBefore := h.read(herdrConfigRel), h.read(vscodeSettingsRel)
 
 	report := h.on()
 	if !report.Enabled || report.Generation != 1 || !report.Changed || report.Servers != 2 {
@@ -370,23 +454,17 @@ func TestOnReadBackOffRoundTrip(t *testing.T) {
 	}
 	wantVerdict(t, report, "claude", VerdictSource, "~/.claude · custom:tokyo-night · Tokyo Night · neon pink")
 	wantVerdict(t, report, "tmux", VerdictInSync, "2 servers")
-	for _, surface := range []string{"herdr", "follower"} {
-		wantVerdict(t, report, surface, VerdictInSync, "")
-	}
+	wantVerdict(t, report, "herdr", VerdictInSync, "")
+	wantVerdict(t, report, "follower", VerdictInSync, "")
 	wantVerdict(t, report, "vscode", VerdictPending, "applies when VS Code starts")
-	if !h.state().Enabled || !h.exists("Library/LaunchAgents/com.professor.pfm.theme.plist") {
+	if !h.state().Enabled || !h.exists(followerPlistRel) {
 		t.Fatal("On wrote no enabled state or no follower plist")
 	}
 	for _, socket := range []string{"cc-a", "cc-b"} {
-		got := h.tmux.servers[socket]
-		for name, want := range map[string]string{
+		h.wantOptions("after on", socket, map[string]string{
 			"@pfm-c-bg": "#0f0f1a", "@pfm-state-working": "#2d9bff", "@pfm-state-blocked": "#ffd23f",
 			"@pfm-state-done": "#00ffa3", "@pfm-state-idle": "#9b8fd6", "@pfm-theme": "custom:tokyo-night",
-		} {
-			if got[name] != want {
-				t.Errorf("%s %s = %q, want %q", socket, name, got[name], want)
-			}
-		}
+		})
 	}
 	status := h.status()
 	wantVerdict(t, status, "tmux", VerdictInSync, "2 servers")
@@ -395,35 +473,26 @@ func TestOnReadBackOffRoundTrip(t *testing.T) {
 	h.ackVscode(1)
 	wantVerdict(t, h.status(), "vscode", VerdictInSync, "")
 
-	off, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !off.OK() || off.Enabled {
-		t.Fatalf("Off = %+v, want every surface restored", off)
+	off := h.restoreAll()
+	if off.Enabled {
+		t.Fatalf("Off = %+v, want it disabled", off)
 	}
 	wantVerdict(t, off, "claude", VerdictSource, "never written")
 	if got := h.read(settingsRel) + h.read(tokyoNightRel); got != claudeBefore {
 		t.Error("the Claude settings or theme file changed across on and off")
 	}
-	if h.read(".config/herdr/config.toml") != herdrBefore {
+	if h.read(herdrConfigRel) != herdrBefore {
 		t.Error("herdr config.toml is not byte-identical after off")
 	}
-	if got := h.tmux.servers["cc-a"]; got["status-style"] != "bg=green,fg=black" || got["@pfm-theme"] != "" {
-		t.Errorf("tmux cc-a after off = %v, want the prior styles and no @pfm-* options", got)
-	}
-	if h.exists("Library/LaunchAgents/com.professor.pfm.theme.plist") {
+	h.wantOptions("after off", "cc-a", map[string]string{"status-style": "bg=green,fg=black", "@pfm-theme": ""})
+	if h.exists(followerPlistRel) {
 		t.Error("off left the follower plist")
 	}
 	var contract vscodeContract
-	if err := json.Unmarshal(
-		[]byte(h.read(".local/state/pfm/theme/current.json")),
-		&contract,
-	); err != nil ||
-		contract.Enabled {
+	if err := json.Unmarshal([]byte(h.read(contractRel)), &contract); err != nil || contract.Enabled {
 		t.Errorf("current.json after off = %+v (%v), want disabled", contract, err)
 	}
-	if h.read("Library/Application Support/Code/User/settings.json") != vscodeBefore {
+	if h.read(vscodeSettingsRel) != vscodeBefore {
 		t.Error("pfm edited the VS Code settings.json")
 	}
 }
@@ -432,22 +501,14 @@ func TestSyncWithNothingChangedWritesAndRunsNothing(t *testing.T) {
 	h := newHarness(t)
 	h.on()
 	h.ackVscode(1)
-	before, err := os.Stat(filepath.Join(h.stateDir, StateFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := h.stat(stateRel)
 	applies := h.tmux.applyCalls
 	report := h.sync(false)
 	if report.Changed || !report.OK() || report.Generation != 1 {
-		t.Fatalf(
-			"Sync with nothing changed = changed %v ok %v gen %d, want a silent gen 1",
-			report.Changed,
-			report.OK(),
-			report.Generation,
-		)
+		t.Fatalf("Sync with nothing changed = changed %v ok %v gen %d, want a silent gen 1",
+			report.Changed, report.OK(), report.Generation)
 	}
-	after, _ := os.Stat(filepath.Join(h.stateDir, StateFileName))
-	if !os.SameFile(before, after) || h.tmux.applyCalls != applies {
+	if !os.SameFile(before, h.stat(stateRel)) || h.tmux.applyCalls != applies {
 		t.Error("a sync that changed nothing wrote state.json or applied a tmux server")
 	}
 }
@@ -458,22 +519,15 @@ func TestSyncFollowsASourceChangeAndBumpsOneGeneration(t *testing.T) {
 	h.write(settingsRel, `{"theme":"light"}`)
 	report := h.sync(false)
 	if report.Generation != 2 || !report.Changed || report.Appearance != Light || report.Source.Value != "light" {
-		t.Fatalf(
-			"Sync = gen %d changed %v appearance %s source %+v, want gen 2 light",
-			report.Generation,
-			report.Changed,
-			report.Appearance,
-			report.Source,
-		)
+		t.Fatalf("Sync = gen %d changed %v appearance %s source %+v, want gen 2 light",
+			report.Generation, report.Changed, report.Appearance, report.Source)
 	}
-	if got := h.tmux.servers["cc-a"]["@pfm-c-bg"]; got != "#ffffff" {
-		t.Errorf("tmux @pfm-c-bg = %q, want the light theme's #ffffff", got)
-	}
-	if block := h.read(".config/herdr/config.toml"); !strings.Contains(block, `name = "tokyo-night-day"`) ||
+	h.wantOptions("the light theme", "cc-a", map[string]string{"@pfm-c-bg": "#ffffff"})
+	if block := h.read(herdrConfigRel); !strings.Contains(block, `name = "tokyo-night-day"`) ||
 		!strings.Contains(block, `panel_bg = "#ffffff"`) || !strings.Contains(block, "gen 2 >>>") {
 		t.Errorf("herdr config not at the light theme, gen 2:\n%s", block)
 	}
-	if !strings.Contains(h.read(".local/state/pfm/theme/current.json"), `"generation": 2`) {
+	if !strings.Contains(h.read(contractRel), `"generation": 2`) {
 		t.Error("the VS Code contract is not at generation 2")
 	}
 }
@@ -482,7 +536,7 @@ func TestAutoSourceFollowsTheSystemAppearance(t *testing.T) {
 	h := newHarness(t)
 	h.write(settingsRel, `{"theme":"auto"}`)
 	h.on()
-	herdr := h.read(".config/herdr/config.toml")
+	herdr := h.read(herdrConfigRel)
 	if !strings.Contains(herdr, "auto_switch = true") || !strings.Contains(herdr, "[theme.custom.light]") ||
 		h.tmux.servers["cc-a"]["@pfm-c-bg"] != "#000000" {
 		t.Fatalf("auto under a dark system is not herdr auto plus tmux dark:\n%s", herdr)
@@ -508,13 +562,9 @@ func TestAutoSourceKeepsTheLastSideWhenTheSystemAppearanceCannotBeRead(t *testin
 	h.appearanceFail = "defaults: broken plist"
 	h.rearm()
 	report := h.sync(true)
-	wantVerdict(
-		t,
-		report,
-		"claude",
-		VerdictSource,
-		"~/.claude · auto · auto · system appearance unreadable, drawing light: themesync: defaults read AppleInterfaceStyle exited 1: defaults: broken plist",
-	)
+	wantVerdict(t, report, "claude", VerdictSource,
+		"~/.claude · auto · auto · system appearance unreadable, drawing light: "+
+			"themesync: defaults read AppleInterfaceStyle exited 1: defaults: broken plist")
 	if report.Appearance != Light || h.tmux.servers["cc-a"]["@pfm-c-bg"] != "#ffffff" {
 		t.Errorf("an unreadable system side gave appearance %s tmux bg %q, want the last side light #ffffff",
 			report.Appearance, h.tmux.servers["cc-a"]["@pfm-c-bg"])
@@ -524,20 +574,15 @@ func TestAutoSourceKeepsTheLastSideWhenTheSystemAppearanceCannotBeRead(t *testin
 func TestSourceErrorNamesTheFileAndWritesNoSurface(t *testing.T) {
 	h := newHarness(t)
 	h.write(settingsRel, `{"theme":"custom:missing"}`)
-	herdrBefore := h.read(".config/herdr/config.toml")
+	herdrBefore := h.read(herdrConfigRel)
 	report := h.on()
 	if len(report.Surfaces) != 1 || report.OK() {
 		t.Fatalf("On with a missing custom theme = %+v, want only the failed claude row", report.Surfaces)
 	}
-	wantVerdict(
-		t,
-		report,
-		"claude",
-		VerdictError,
-		"{tmp}/.claude/settings.json: custom theme missing: open {tmp}/.claude/themes/missing.json: no such file or directory",
-	)
-	if h.exists(".local/state/pfm/theme/state.json") || h.read(".config/herdr/config.toml") != herdrBefore ||
-		h.tmux.applyCalls != 0 {
+	wantVerdict(t, report, "claude", VerdictError,
+		"{tmp}/.claude/settings.json: custom theme missing: "+
+			"open {tmp}/.claude/themes/missing.json: no such file or directory")
+	if h.exists(stateRel) || h.read(herdrConfigRel) != herdrBefore || h.tmux.applyCalls != 0 {
 		t.Error("a source error wrote the state, a surface or a tmux server")
 	}
 
@@ -545,13 +590,8 @@ func TestSourceErrorNamesTheFileAndWritesNoSurface(t *testing.T) {
 	h.on()
 	h.write(settingsRel, `{"theme":`)
 	status := h.status()
-	wantVerdict(
-		t,
-		status,
-		"claude",
-		VerdictError,
-		"themesync: parse {tmp}/.claude/settings.json: unexpected end of JSON input",
-	)
+	wantVerdict(t, status, "claude", VerdictError,
+		"themesync: parse {tmp}/.claude/settings.json: unexpected end of JSON input")
 	wantVerdict(t, status, "tmux", VerdictInSync, "2 servers")
 	synced := h.sync(false)
 	if synced.OK() || synced.Generation != 1 || synced.Changed {
@@ -567,13 +607,9 @@ func TestSourceGovernsFromTheAccountsThatRead(t *testing.T) {
 	h := newHarness(t)
 	h.write(".cc/2/settings.json", `{"theme":`)
 	report := h.on()
-	wantVerdict(
-		t,
-		report,
-		"claude",
-		VerdictSource,
-		"~/.claude · custom:tokyo-night · Tokyo Night · neon pink · account skipped: themesync: parse {tmp}/.cc/2/settings.json: unexpected end of JSON input",
-	)
+	wantVerdict(t, report, "claude", VerdictSource,
+		"~/.claude · custom:tokyo-night · Tokyo Night · neon pink · account skipped: "+
+			"themesync: parse {tmp}/.cc/2/settings.json: unexpected end of JSON input")
 	wantVerdict(t, report, "tmux", VerdictInSync, "2 servers")
 }
 
@@ -593,14 +629,9 @@ func (c *scriptedClock) Now() time.Time {
 func TestLastFlipRecordsEverySurfaceOffsetFromTheSourceMtime(t *testing.T) {
 	h := newHarness(t)
 	origin := time.Date(2026, 10, 16, 21, 0, 0, 0, time.UTC)
-	for _, rel := range []string{settingsRel, tokyoNightRel} {
-		if err := os.Chtimes(h.path(rel), origin.Add(-time.Hour), origin.Add(-time.Hour)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	previous := flipClock
-	flipClock = &scriptedClock{times: []time.Time{origin.Add(72 * time.Hour)}}
-	t.Cleanup(func() { flipClock = previous })
+	h.age(settingsRel, origin.Add(-time.Hour))
+	h.age(tokyoNightRel, origin.Add(-time.Hour))
+	flipAt(t, origin.Add(72*time.Hour))
 	// A first On applies a theme nothing was showing before: it is no flip,
 	// and the source's hour-old mtime is no latency.
 	h.on()
@@ -609,53 +640,140 @@ func TestLastFlipRecordsEverySurfaceOffsetFromTheSourceMtime(t *testing.T) {
 	}
 
 	h.write(settingsRel, `{"theme":"light"}`)
-	if err := os.Chtimes(h.path(settingsRel), origin, origin); err != nil {
-		t.Fatal(err)
-	}
-	flipClock = &scriptedClock{times: []time.Time{
-		origin.Add(410 * time.Millisecond), origin.Add(630 * time.Millisecond), origin.Add(640 * time.Millisecond),
-	}}
+	h.age(settingsRel, origin)
+	flipAt(t, origin.Add(410*time.Millisecond), origin.Add(630*time.Millisecond), origin.Add(640*time.Millisecond))
 	h.sync(false)
 	flip := h.state().LastFlip
 	if flip == nil || flip.Tmux == nil || *flip.Tmux != 0.41 ||
 		flip.Herdr == nil || *flip.Herdr != 0.63 || flip.VSCode == nil || *flip.VSCode != 0.64 ||
 		flip.Source != h.path(settingsRel) || flip.At != origin.Format(time.RFC3339Nano) {
-		t.Fatalf(
-			"lastFlip = %+v, want tmux 0.41 herdr 0.63 vscode 0.64 from %s at %s",
-			flip,
-			h.path(settingsRel),
-			origin,
-		)
+		t.Fatalf("lastFlip = %+v, want tmux 0.41 herdr 0.63 vscode 0.64 from %s at %s",
+			flip, h.path(settingsRel), origin)
 	}
-	h.write(".local/state/pfm/theme/vscode-ack.json",
-		`{"generation":2,"appliedAt":"2026-10-16T21:00:01.2Z","keys":[],"error":""}`)
+	h.write(vscodeAckRel, `{"generation":2,"appliedAt":"2026-10-16T21:00:01.2Z","keys":[],"error":""}`)
 	if got := h.status().LastFlip; got == nil || got.Ack == nil || *got.Ack != 1.2 {
 		t.Fatalf("status lastFlip = %+v, want the ack at +1.2 s", got)
+	}
+}
+
+// A chat whose tmux server starts between the apply's listing and the read-back's is themed by the run that
+// meets it, never reported as drift; a server that lost its theme after the run themed it still is, and so is a
+// newborn that refuses the theme (escape install/day: `pfm theme on` while chats were opening).
+func TestATmuxServerBornDuringAThemeRunIsThemedByIt(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		run     func(h *harness) Report
+		refused error
+		loses   string
+		verdict Verdict
+		detail  string
+	}{
+		{
+			name: "a themed server that lost its theme before the read-back", run: (*harness).on, loses: "cc-a",
+			verdict: VerdictDrift, detail: `tmux cc-a: @pfm-theme = "other", want "custom:tokyo-night"`,
+		},
+		{name: "on", run: (*harness).on, verdict: VerdictInSync, detail: "3 servers"},
+		{name: "forced sync", run: func(h *harness) Report {
+			h.on()
+			h.tmux.born = "cc-born"
+			return h.sync(true)
+		}, verdict: VerdictInSync, detail: "3 servers"},
+		{
+			name: "a newborn that refuses the theme", run: (*harness).on, refused: errors.New("refused"),
+			verdict: VerdictError, detail: "tmux cc-born: apply: refused",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.tmux.loses = tc.loses
+			if tc.name != "forced sync" && tc.loses == "" {
+				h.tmux.born = "cc-born"
+			}
+			h.tmux.failApply["cc-born"] = tc.refused
+			report := tc.run(h)
+			var tmux SurfaceResult
+			for _, row := range report.Surfaces {
+				if row.Surface == surfaceTmux {
+					tmux = row
+				}
+			}
+			if tmux.Verdict != tc.verdict || tmux.Detail != tc.detail {
+				t.Fatalf("tmux row = %s %q, want %s %q", tmux.Verdict, tmux.Detail, tc.verdict, tc.detail)
+			}
+			if tc.loses != "" {
+				return
+			}
+			if tc.refused != nil {
+				h.wantOptions("the newborn that refused", "cc-born", map[string]string{
+					"status-style": "bg=green,fg=black", "@pfm-theme": "", "@pfm-theme-generation": "",
+				})
+				return
+			}
+			want := maps.Clone(tokyoNightChips)
+			maps.Copy(want, map[string]string{
+				"status-style": "bg=#221634,fg=#ff9ed6", "@pfm-theme": "custom:tokyo-night",
+				"@pfm-theme-prior-status-style": "v:bg=green,fg=black", "@pfm-theme-generation": "1",
+				"@pfm-theme-chips": "1",
+			})
+			h.wantOptions("the chat born during the run", "cc-born", want)
+		})
+	}
+}
+
+// A chat that ends between a listing and the run's read or write of its server leaves nothing to theme, read or
+// restore: it is left out of the row, never an ERROR.
+func TestATmuxServerEndingDuringAThemeRunIsLeftOut(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		themed  bool
+		run     func(h *harness) Report
+		ends    string
+		endsAt  int
+		alone   bool
+		verdict Verdict
+		detail  string
+	}{
+		{name: "before the apply", run: (*harness).on, endsAt: 1, verdict: VerdictInSync, detail: "1 server"},
+		{name: "before the read-back", run: (*harness).on, endsAt: 2, verdict: VerdictInSync, detail: "1 server"},
+		{name: "before a status read", themed: true, run: (*harness).status, endsAt: 1, verdict: VerdictInSync, detail: "1 server"},
+		{name: "before an off restores it", themed: true, run: (*harness).off, endsAt: 1, verdict: VerdictRestored, detail: "1 server"},
+		{name: "the only server", run: (*harness).on, endsAt: 1, alone: true, verdict: VerdictAbsent, detail: noTmuxServers},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.themed {
+				h.on()
+			}
+			if tc.alone {
+				delete(h.tmux.servers, "cc-b")
+			}
+			h.tmux.ends, h.tmux.endsAt = "cc-a", tc.endsAt
+			var tmux SurfaceResult
+			for _, row := range tc.run(h).Surfaces {
+				if row.Surface == surfaceTmux {
+					tmux = row
+				}
+			}
+			if tmux.Verdict != tc.verdict || tmux.Detail != tc.detail {
+				t.Fatalf("tmux row = %s %q, want %s %q", tmux.Verdict, tmux.Detail, tc.verdict, tc.detail)
+			}
+		})
 	}
 }
 
 func TestApplyTmuxServerIsInertUntilOnThenThemesOneSocket(t *testing.T) {
 	h := newHarness(t)
 	h.tmux.addServer("cc-born")
-	if err := ApplyTmuxServer(
-		context.Background(),
-		h.tmux,
-		h.stateDir,
-		"cc-born",
-	); err != nil ||
+	if err := ApplyTmuxServer(context.Background(), h.tmux, h.stateDir, "cc-born"); err != nil ||
 		h.tmux.applyCalls != 0 {
 		t.Fatalf("ApplyTmuxServer before on = %v, %d applies, want a no-op", err, h.tmux.applyCalls)
 	}
 	h.on()
 	h.tmux.addServer("cc-late")
-	if err := ApplyTmuxServer(context.Background(), h.tmux, h.stateDir, "cc-late"); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.tmux.servers["cc-late"]; got["@pfm-theme"] != "custom:tokyo-night" ||
-		got["@pfm-c-bg"] != "#0f0f1a" ||
-		got["@pfm-theme-generation"] != "1" {
-		t.Errorf("a server born after on = %v, want the applied theme at generation 1 with no source read", got)
-	}
+	h.must(ApplyTmuxServer(context.Background(), h.tmux, h.stateDir, "cc-late"))
+	h.wantOptions("a server born after on, no source read", "cc-late", map[string]string{
+		"@pfm-theme": "custom:tokyo-night", "@pfm-c-bg": "#0f0f1a", "@pfm-theme-generation": "1",
+	})
 }
 
 func TestSurfaceFailuresNameThemselvesAndNeverReadInSync(t *testing.T) {
@@ -666,53 +784,28 @@ func TestSurfaceFailuresNameThemselvesAndNeverReadInSync(t *testing.T) {
 	report := h.on()
 	wantVerdict(t, report, "tmux", VerdictError, "1 of 2 servers failed: tmux cc-b: apply: lost connection")
 	wantVerdict(t, report, "herdr", VerdictError, "themesync: herdr server reload-config exited 2: bad config")
-	if got := h.tmux.servers["cc-a"]["@pfm-theme"]; got != "custom:tokyo-night" {
-		t.Errorf("one dead tmux server stopped the others: cc-a @pfm-theme = %q", got)
-	}
+	h.wantOptions("one dead tmux server stops no other", "cc-a", map[string]string{"@pfm-theme": "custom:tokyo-night"})
 	if report.OK() {
 		t.Error("a report with failed surfaces is OK")
 	}
-	h.write("Library/Application Support/Code/User/settings.json", "{}")
-	if err := os.Remove(h.path("Library/Application Support/Code/User/settings.json")); err != nil {
-		t.Fatal(err)
-	}
-	wantVerdict(
-		t,
-		h.status(),
-		"vscode",
-		VerdictAbsent,
-		"no VS Code settings.json at {tmp}/Library/Application Support/Code/User/settings.json, {tmp}/Library/Application Support/Code - Insiders/User/settings.json, {tmp}/Library/Application Support/VSCodium/User/settings.json, {tmp}/Library/Application Support/Cursor/User/settings.json",
-	)
+	h.must(os.Remove(h.path(vscodeSettingsRel)))
+	wantVerdict(t, h.status(), "vscode", VerdictAbsent,
+		"no VS Code settings.json at {tmp}/Library/Application Support/Code/User/settings.json, "+
+			"{tmp}/Library/Application Support/Code - Insiders/User/settings.json, "+
+			"{tmp}/Library/Application Support/VSCodium/User/settings.json, "+
+			"{tmp}/Library/Application Support/Cursor/User/settings.json")
 }
 
 func TestOffAndReadBackWhenNeverOnDoNothing(t *testing.T) {
 	h := newHarness(t)
-	if report, err := Off(context.Background(), h.env); err != nil || len(report.Surfaces) != 0 {
-		t.Fatalf("Off never on = %+v, %v, want an empty report", report, err)
+	if report := h.off(); len(report.Surfaces) != 0 {
+		t.Fatalf("Off never on = %+v, want an empty report", report)
 	}
 	if report := h.status(); report.Enabled || len(report.Surfaces) != 0 {
 		t.Fatalf("ReadBack never on = %+v, want an empty report", report)
 	}
-	if report := h.sync(false); report.Enabled || h.exists(".local/state/pfm/theme/state.json") {
+	if report := h.sync(false); report.Enabled || h.exists(stateRel) {
 		t.Fatalf("Sync never on = %+v, want it inert", report)
-	}
-}
-
-func TestLogOnceDedupesTheSameLineUntilCleared(t *testing.T) {
-	h := newHarness(t)
-	h.on()
-	steps := []struct {
-		line  string
-		fresh bool
-	}{{"boom", true}, {"boom", false}, {"other", true}, {"", true}, {"", false}, {"boom", true}}
-	for _, step := range steps {
-		fresh, err := LogOnce(h.env, step.line)
-		if err != nil || fresh != step.fresh {
-			t.Fatalf("LogOnce(%q) = %v, %v, want %v", step.line, fresh, err, step.fresh)
-		}
-	}
-	if h.state().LastLog != "boom" {
-		t.Errorf("lastLog = %q, want boom", h.state().LastLog)
 	}
 }
 
@@ -721,21 +814,11 @@ func TestVscodeRowFollowsTheAckAndTheProcessTable(t *testing.T) {
 	h.on()
 	h.processes = [][]string{{"/Applications/Visual Studio Code.app/Contents/MacOS/Electron"}}
 	h.rearm()
-	old := time.Now().Add(-time.Minute)
-	if err := os.Chtimes(h.path(".local/state/pfm/theme/current.json"), old, old); err != nil {
-		t.Fatal(err)
-	}
-	wantVerdict(
-		t,
-		h.status(),
-		"vscode",
-		VerdictPending,
-		"reload a VS Code window once: no Professor extension has acknowledged a theme yet ({tmp}/.local/state/pfm/theme/vscode-ack.json absent)",
-	)
-	h.write(
-		".local/state/pfm/theme/vscode-ack.json",
-		`{"generation":1,"appliedAt":"x","keys":[],"error":"cannot write settings"}`,
-	)
+	h.age(contractRel, time.Now().Add(-time.Minute))
+	wantVerdict(t, h.status(), "vscode", VerdictPending,
+		"reload a VS Code window once: no Professor extension has acknowledged a theme yet "+
+			"({tmp}/.local/state/pfm/theme/vscode-ack.json absent)")
+	h.write(vscodeAckRel, `{"generation":1,"appliedAt":"x","keys":[],"error":"cannot write settings"}`)
 	wantVerdict(t, h.status(), "vscode", VerdictError, "extension reported: cannot write settings")
 	h.ackVscode(1)
 	wantVerdict(t, h.status(), "vscode", VerdictInSync, "")
@@ -746,13 +829,8 @@ func TestFollowerRowReportsAnUnloadedAgentAsDrift(t *testing.T) {
 	h.on()
 	h.launchctlPrintFail = true
 	h.rearm()
-	wantVerdict(
-		t,
-		h.status(),
-		"follower",
-		VerdictDrift,
-		"launch agent is not loaded in gui/"+strconv.Itoa(os.Getuid())+"/com.professor.pfm.theme",
-	)
+	wantVerdict(t, h.status(), "follower", VerdictDrift,
+		"launch agent is not loaded in gui/"+strconv.Itoa(os.Getuid())+"/com.professor.pfm.theme")
 }
 
 func TestStatusShowsASourceChangeAsDriftUntilSynced(t *testing.T) {
@@ -760,13 +838,9 @@ func TestStatusShowsASourceChangeAsDriftUntilSynced(t *testing.T) {
 	h.on()
 	h.write(settingsRel, `{"theme":"light"}`)
 	status := h.status()
-	wantVerdict(
-		t,
-		status,
-		"tmux",
-		VerdictDrift,
-		"tmux cc-a: status-style = \"bg=#221634,fg=#ff9ed6\", want \"bg=#f0f0f0,fg=#000000\"; tmux cc-b: status-style = \"bg=#221634,fg=#ff9ed6\", want \"bg=#f0f0f0,fg=#000000\"",
-	)
+	wantVerdict(t, status, "tmux", VerdictDrift,
+		"tmux cc-a: status-style = \"bg=#221634,fg=#ff9ed6\", want \"bg=#f0f0f0,fg=#000000\"; "+
+			"tmux cc-b: status-style = \"bg=#221634,fg=#ff9ed6\", want \"bg=#f0f0f0,fg=#000000\"")
 	wantVerdict(t, status, "claude", VerdictSource, "~/.claude · light · light")
 	if h.state().Generation != 1 {
 		t.Error("status persisted a generation bump")
@@ -775,27 +849,17 @@ func TestStatusShowsASourceChangeAsDriftUntilSynced(t *testing.T) {
 
 func TestAnOldShapedEnabledStateIsAppliedByTheNextSync(t *testing.T) {
 	h := newHarness(t)
-	h.write(
-		".local/state/pfm/theme/state.json",
-		`{"enabled":true,"palette":"tokyo-night","mode":"auto","generation":4}`,
-	)
+	h.write(stateRel, oldState)
 	report := h.sync(false)
 	if !report.Changed || report.Generation != 5 || h.state().Applied == nil {
-		t.Fatalf(
-			"Sync over an old state = gen %d changed %v applied %v, want gen 5 applied",
-			report.Generation,
-			report.Changed,
-			h.state().Applied,
-		)
+		t.Fatalf("Sync over an old state = gen %d changed %v applied %v, want gen 5 applied",
+			report.Generation, report.Changed, h.state().Applied)
 	}
 }
 
 func TestStatusOverAnOldShapedEnabledStateShowsTheResolvedSource(t *testing.T) {
 	h := newHarness(t)
-	h.write(
-		".local/state/pfm/theme/state.json",
-		`{"enabled":true,"palette":"tokyo-night","mode":"auto","generation":4}`,
-	)
+	h.write(stateRel, oldState)
 	status := h.status()
 	if !status.Enabled {
 		t.Fatalf("ReadBack over an old state = %+v, want it enabled", status)
@@ -813,13 +877,8 @@ func TestStatusOverAnOldShapedEnabledStateShowsTheResolvedSource(t *testing.T) {
 
 	h.write(settingsRel, `{"theme":`)
 	failed := h.status()
-	wantVerdict(
-		t,
-		failed,
-		"claude",
-		VerdictError,
-		"themesync: parse {tmp}/.claude/settings.json: unexpected end of JSON input",
-	)
+	wantVerdict(t, failed, "claude", VerdictError,
+		"themesync: parse {tmp}/.claude/settings.json: unexpected end of JSON input")
 	if failed.Source != nil {
 		t.Errorf("report source over an unresolvable old state = %+v, want none", failed.Source)
 	}
@@ -838,46 +897,16 @@ var userChips = map[string]string{
 	"@host_accent": "#00e5ff", "@p_g0": "#0e1c20", "@p_g3": "#1d3238", "@p_fg": "#e6f1f3", "@p_fg1": "#9fb6bb",
 }
 
-func copyOptions(options map[string]string) map[string]string {
-	out := make(map[string]string, len(options))
-	for name, value := range options {
-		out[name] = value
-	}
-	return out
-}
-
-func wantChips(t *testing.T, label string, options map[string]string) {
-	t.Helper()
-	for name, want := range tokyoNightChips {
-		if got := options[name]; got != want {
-			t.Errorf("%s: %s = %q, want the render's %q", label, name, got, want)
-		}
-	}
-}
-
 func TestChipsAreThemedOnAndRestoredExactlyOff(t *testing.T) {
 	h := newHarness(t)
-	for name, value := range userChips {
-		h.tmux.servers["cc-a"][name] = value
-	}
-	original := copyOptions(h.tmux.servers["cc-a"])
-
+	original := h.withChips()
 	h.on()
-	wantChips(t, "cc-a after on", h.tmux.servers["cc-a"])
-	wantChips(t, "cc-b after on", h.tmux.servers["cc-b"])
-	if got := h.tmux.servers["cc-a"]["@pfm-theme-prior-@host_accent"]; got != "v:#00e5ff" {
-		t.Errorf("host accent prior = %q, want v:#00e5ff", got)
-	}
-	if got := h.tmux.servers["cc-a"]["@pfm-theme-prior-@p_red"]; got != "u:" {
-		t.Errorf("unset @p_red prior = %q, want the unset sentinel u:", got)
-	}
-
-	if off, err := Off(context.Background(), h.env); err != nil || !off.OK() {
-		t.Fatalf("Off = %+v, %v, want every surface restored", off.Surfaces, err)
-	}
-	if got := h.tmux.servers["cc-a"]; !reflect.DeepEqual(got, original) {
-		t.Errorf("cc-a after off = %v, want its original %v (no @p_red, no @pfm-* left)", got, original)
-	}
+	h.wantOptions("after on", "cc-a", tokyoNightChips)
+	h.wantOptions("after on", "cc-b", tokyoNightChips)
+	h.wantOptions("priors, an unset @p_red as the sentinel u:", "cc-a", map[string]string{
+		"@pfm-theme-prior-@host_accent": "v:#00e5ff", "@pfm-theme-prior-@p_red": "u:",
+	})
+	h.wantRestored(original)
 	for name := range h.tmux.servers["cc-b"] {
 		if strings.HasPrefix(name, "@") {
 			t.Errorf("cc-b kept %s after off, want a server that carried no chip options clean", name)
@@ -887,45 +916,28 @@ func TestChipsAreThemedOnAndRestoredExactlyOff(t *testing.T) {
 
 func TestAChipReadThatFailsCapturesNoPriorSoOffNeverErasesTheValue(t *testing.T) {
 	h := newHarness(t)
-	for name, value := range userChips {
-		h.tmux.servers["cc-a"][name] = value
-	}
-	original := copyOptions(h.tmux.servers["cc-a"])
+	original := h.withChips()
 	flaky := h.env
 	flaky.Tmux = flakyPriorTmux{fakeTmux: h.tmux, option: "@host_accent"}
 	report, err := On(context.Background(), flaky)
 	if err != nil {
 		t.Fatalf("On: %v", err)
 	}
-	wantVerdict(
-		t,
-		report,
-		"tmux",
-		VerdictError,
-		"2 of 2 servers failed: tmux cc-a: read @host_accent: tmux: server timed out; tmux cc-b: read @host_accent: tmux: server timed out",
-	)
+	wantVerdict(t, report, "tmux", VerdictError,
+		"2 of 2 servers failed: tmux cc-a: read @host_accent: tmux: server timed out; "+
+			"tmux cc-b: read @host_accent: tmux: server timed out")
 	if got, held := h.tmux.servers["cc-a"]["@pfm-theme-prior-@host_accent"]; held {
 		t.Errorf("a failed read of @host_accent captured the prior %q, want none", got)
 	}
-
 	h.sync(false)
-	if got := h.tmux.servers["cc-a"]["@pfm-theme-prior-@host_accent"]; got != "v:#00e5ff" {
-		t.Errorf("host accent prior once the read answers = %q, want v:#00e5ff", got)
-	}
-	if off, err := Off(context.Background(), h.env); err != nil || !off.OK() {
-		t.Fatalf("Off = %+v, %v, want every surface restored", off.Surfaces, err)
-	}
-	if got := h.tmux.servers["cc-a"]; !reflect.DeepEqual(got, original) {
-		t.Errorf("cc-a after off = %v, want its original %v", got, original)
-	}
+	h.wantOptions("once the read answers", "cc-a", map[string]string{"@pfm-theme-prior-@host_accent": "v:#00e5ff"})
+	h.wantRestored(original)
 }
 
 func TestAServerThemedBeforeChipsGetsThemCapturedOnTheNextSync(t *testing.T) {
 	h := newHarness(t)
-	original := copyOptions(h.tmux.servers["cc-a"])
-	for name, value := range userChips {
-		original[name] = value
-	}
+	original := maps.Clone(h.tmux.servers["cc-a"])
+	maps.Copy(original, userChips)
 	h.on()
 	// Shape cc-a as the previous follower left it: styles themed with their
 	// priors and the generation marker, no chip marker, chips at the user values.
@@ -935,46 +947,27 @@ func TestAServerThemedBeforeChipsGetsThemCapturedOnTheNextSync(t *testing.T) {
 		delete(legacy, "@pfm-theme-prior-"+name)
 	}
 	delete(legacy, "@pfm-theme-chips")
-	for name, value := range userChips {
-		legacy[name] = value
-	}
+	maps.Copy(legacy, userChips)
 
 	h.sync(false)
-	wantChips(t, "cc-a after the sync", legacy)
-	if got := legacy["@pfm-theme-prior-@host_accent"]; got != "v:#00e5ff" {
-		t.Errorf("host accent prior after the sync = %q, want v:#00e5ff", got)
-	}
-	if got := legacy["@pfm-theme-prior-@p_red"]; got != "u:" {
-		t.Errorf("@p_red prior after the sync = %q, want u:", got)
-	}
-	if got := legacy["@pfm-theme-prior-status-style"]; got != "v:bg=green,fg=black" {
-		t.Errorf("the sync recaptured status-style's prior as %q, want v:bg=green,fg=black", got)
-	}
-
-	if off, err := Off(context.Background(), h.env); err != nil || !off.OK() {
-		t.Fatalf("Off = %+v, %v, want every surface restored", off.Surfaces, err)
-	}
-	if got := h.tmux.servers["cc-a"]; !reflect.DeepEqual(got, original) {
-		t.Errorf("cc-a after off = %v, want its original %v", got, original)
-	}
+	h.wantOptions("after the sync", "cc-a", tokyoNightChips)
+	h.wantOptions("priors, status-style's not recaptured", "cc-a", map[string]string{
+		"@pfm-theme-prior-@host_accent": "v:#00e5ff", "@pfm-theme-prior-@p_red": "u:",
+		"@pfm-theme-prior-status-style": "v:bg=green,fg=black",
+	})
+	h.wantRestored(original)
 }
 
 func TestAConfigResourceResetsAChipAndTheSyncHealsItKeepingThePrior(t *testing.T) {
 	h := newHarness(t)
-	for name, value := range userChips {
-		h.tmux.servers["cc-a"][name] = value
-	}
+	h.withChips()
 	h.on()
 	wantVerdict(t, h.status(), "tmux", VerdictInSync, "2 servers")
 
 	h.tmux.servers["cc-a"]["@host_accent"] = "#00e5ff" // a user `tmux source-file`
 	wantVerdict(t, h.status(), "tmux", VerdictDrift, "tmux cc-a: @host_accent = \"#00e5ff\", want \"#c95cff\"")
-	report := h.sync(false)
-	wantVerdict(t, report, "tmux", VerdictInSync, "2 servers")
-	if got := h.tmux.servers["cc-a"]["@host_accent"]; got != "#c95cff" {
-		t.Errorf("@host_accent after the sync = %q, want the accent #c95cff", got)
-	}
-	if got := h.tmux.servers["cc-a"]["@pfm-theme-prior-@host_accent"]; got != "v:#00e5ff" {
-		t.Errorf("host accent prior after the heal = %q, want v:#00e5ff kept", got)
-	}
+	wantVerdict(t, h.sync(false), "tmux", VerdictInSync, "2 servers")
+	h.wantOptions("after the heal", "cc-a", map[string]string{
+		"@host_accent": "#c95cff", "@pfm-theme-prior-@host_accent": "v:#00e5ff",
+	})
 }

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -20,7 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
-	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 var (
@@ -77,136 +74,11 @@ func TargetIn(
 	return found, nil
 }
 
-// DormantCallTarget decides whether a call every live namespace missed runs
-// the dormant ladder, and on what. A CodeUnknown result that names no
-// ambiguity is answered from the registry first: a dead Claude chat it knows
-// resumes through its own transcript, the returned ladder target, once that
-// transcript holds a turn to continue from; any other dead chat becomes a CodeDead result naming its engine, session and how to
-// revive it, and a registry that could not be read a CodeUndelivered one. A
-// target the registry does not know, or a live row the call engine missed,
-// reaches the ladder as typed. dormant is false when the result stands.
-func DormantCallTarget(
-	ctx context.Context,
-	result pfmcall.Result,
-	name string,
-	runtime *pfmconfig.Runtime,
-) (answer pfmcall.Result, ladderTarget string, dormant bool) {
-	if result.Code != pfmcall.CodeUnknown || strings.Contains(strings.ToLower(result.Message), "ambiguous") {
-		return result, name, false
-	}
-	chat, err := Target(ctx, name, runtime)
-	switch {
-	case errors.Is(err, ErrUnknownChat):
-		return result, name, true
-	case err != nil:
-		result.Code = pfmcall.CodeUndelivered
-		result.Message = fmt.Sprintf("registry lookup of %q failed: %v", name, err)
-		return result, name, false
-	case chat.Live:
-		return result, name, true
-	}
-	if chat.Engine == pfmengine.Claude && chat.Path != "" {
-		info, statErr := os.Stat(chat.Path)
-		if statErr == nil && info.Mode().IsRegular() {
-			raw, readErr := os.ReadFile(chat.Path)
-			if readErr != nil {
-				result.Code = pfmcall.CodeUndelivered
-				result.Message = fmt.Sprintf("read transcript of %q: %v", name, readErr)
-				return result, name, false
-			}
-			_, tailErr := transcript.LastUUIDEvent(raw)
-			if tailErr == nil {
-				return result, chat.Path, true
-			}
-			if !errors.Is(tailErr, transcript.ErrNoUUIDEvent) {
-				result.Code = pfmcall.CodeUndelivered
-				result.Message = fmt.Sprintf("read transcript of %q: %v", name, tailErr)
-				return result, name, false
-			}
-		}
-		if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
-			result.Code = pfmcall.CodeUndelivered
-			result.Message = fmt.Sprintf("stat transcript of %q: %v", name, statErr)
-			return result, name, false
-		}
-	}
-	dead := pfmcall.DeadChat(name, string(chat.Engine), chat.ID)
-	result.Status, result.Code, result.Message = dead.Status, dead.Code, dead.Message
-	return result, name, false
-}
-
-// DeliverName sends a rename command to one live chat. A concrete pane is an
-// immutable scoped target; a pane-less aggregate must pass through the normal
-// resolution ladder so a split socket is refused as ambiguous.
-func DeliverName(
-	ctx context.Context,
-	chat headless.Chat,
-	name string,
-	runtime *pfmconfig.Runtime,
-) (int, string, error) {
-	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\x00\r\n") {
-		return 1, "", errors.New("chat name must be nonempty and contain no NUL or newline")
-	}
-	if err := naming.ValidateLabel(name); err != nil {
-		return 1, "", err
-	}
-	engine, err := NewCallEngine(false, runtime)
-	if err != nil {
-		return 1, "", err
-	}
-	request := pfmcall.Request{
-		Target: PaneTarget(chat), Message: "/rename " + name,
-	}
-	if chat.Pane == "" {
-		result, callErr := engine.Call(ctx, request)
-		return result.Code, result.Message, callErr
-	}
-	values, err := targetPaths(runtime)
-	if err != nil {
-		return 1, "", err
-	}
-	socketPath, err := targetSocket(values, chat.Backend, chat.Socket)
-	if err != nil {
-		return 1, "", err
-	}
-	target := pfmcall.Target{
-		Backend: chat.Backend, SeatID: chat.SeatID, HerdrWorkspace: chat.HerdrWorkspace,
-		SocketPath: socketPath, Pane: chat.Pane, Engine: string(chat.Engine),
-		Name: chat.Name, ID: chat.ID, Session: chat.Session,
-	}
-	request.Target = chat.Pane
-	result, err := engine.CallTarget(ctx, target, request)
-	if err == nil && result.Code == 0 && chat.Backend == spawn.BackendHerdr {
-		err = renameHerdr(ctx, chat, name, values)
-		if err != nil {
-			return 1, result.Message, err
-		}
-	}
-	return result.Code, result.Message, err
-}
-
-// Resolve finds a chat by name, id, or socket over a read-only fleet scan —
-// the same rows the picker shows, so a chat the user can see is a chat every
-// verb can address. "self" and "me" are the caller's own chat. Ambiguity is
-// refused rather than guessed at. warn is where gather's probe warnings go:
-// the read verbs pass io.Discard, since they answer about ONE chat and a
-// warning about somebody else's dead socket is noise in a machine-facing
-// answer; `chat new` keeps them.
-func Resolve(
-	ctx context.Context,
-	name string,
-	warn io.Writer,
-	runtime *pfmconfig.Runtime,
-) (headless.Chat, bool, error) {
-	return ResolveIn(ctx, name, func(ctx context.Context) ([]compose.Row, error) {
-		return Rows(ctx, warn, runtime)
-	}, warn, runtime)
-}
-
-// ResolveIn is Resolve over a scan the caller already holds: rows answers the
-// roster (and the self enrichment) instead of a fresh fleet scan each time, so
-// a watch resolving every target of one poll pays for one scan. The ladder,
-// its rungs and its refusals are Resolve's own.
+// ResolveIn finds a chat by name, id, or socket over a scan the caller holds:
+// rows answers the roster (and the self enrichment), so a watch resolving every
+// target of one poll pays for one scan. "self" and "me" are the caller's own
+// chat; ambiguity is refused rather than guessed at. warn takes gather's probe
+// warnings.
 func ResolveIn(
 	ctx context.Context,
 	name string,
@@ -216,11 +88,6 @@ func ResolveIn(
 ) (headless.Chat, bool, error) {
 	normalized := resolve.NormalizeTarget(name)
 	selfTarget := normalized == "self" || normalized == "me"
-	if selfTarget {
-		if self, ok := ScopedSelf(ctx); ok {
-			return self, true, nil
-		}
-	}
 	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{CodexSeats: CodexSeats(runtime)})
 	if err != nil {
 		return headless.Chat{}, false, err
@@ -233,27 +100,10 @@ func ResolveIn(
 	if err != nil {
 		return headless.Chat{}, false, err
 	}
-	var requestIdentity *resolve.Identity
-	if resolve.IsRawPane(normalized) {
-		if scoped, ok := ScopedSelf(ctx); ok {
-			identity := resolve.Identity{
-				Backend:        scoped.Backend,
-				SeatID:         scoped.SeatID,
-				HerdrWorkspace: scoped.HerdrWorkspace,
-			}
-			if scoped.Socket != "" {
-				identity.SocketPath, err = targetSocket(values, scoped.Backend, scoped.Socket)
-				if err != nil {
-					return headless.Chat{}, false, fmt.Errorf("resolve scoped caller socket: %w", err)
-				}
-			}
-			requestIdentity = &identity
-		}
-	}
 	var rosterMatch headless.Chat
 	roster := resolve.RosterFunc(func(
 		ctx context.Context,
-		name, requiredEngine string,
+		name string,
 	) (resolve.Seat, int, string, error) {
 		roster, rowsErr := rows(ctx)
 		if rowsErr != nil {
@@ -267,7 +117,7 @@ func ResolveIn(
 			}
 			return resolve.Seat{}, resolve.CodeUndelivered, "", matchErr
 		}
-		if !found || (requiredEngine != "" && string(matched.Engine) != requiredEngine) {
+		if !found {
 			return resolve.Seat{}, resolve.CodeUnknown, "", nil
 		}
 		rosterMatch = matched
@@ -296,8 +146,7 @@ func ResolveIn(
 	})
 	seat, code, detail, err := (resolve.Ladder{
 		Roster: roster, Raw: raw, Self: identifier,
-		RequestIdentity: requestIdentity,
-		Env:             paths.OSEnv{}, Session: pfmcall.TmuxCaller{},
+		Env: paths.OSEnv{}, Session: pfmcall.TmuxCaller{},
 	}).Resolve(ctx, name, resolve.LadderOptions{})
 	if err != nil {
 		return headless.Chat{}, false, err
@@ -466,7 +315,7 @@ func RosterCandidates(rows []compose.Row) []resolve.RosterCandidate {
 			Name: row.Name, ID: row.ID, Socket: row.Socket,
 			Session: row.SessionName, Pane: row.PaneID,
 			Engine: string(compose.EngineForKind(row.Kind)),
-			Live:   rowLive(row), ActivityNS: row.ActivityNS,
+			Live:   headless.RowLive(row), ActivityNS: row.ActivityNS,
 		})
 	}
 	return candidates
@@ -487,7 +336,7 @@ func Match(rows []compose.Row, name string) (headless.Chat, bool, error) {
 		row := rows[index]
 		if row.SeatID == match.SeatID && row.ID == match.ID && row.Socket == match.Socket &&
 			row.PaneID == match.Pane && row.Name == match.Name {
-			return FromRow(row), true, nil
+			return headless.FromRow(row), true, nil
 		}
 	}
 	return headless.Chat{}, false, fmt.Errorf("resolved roster row disappeared from the same snapshot")
@@ -519,7 +368,7 @@ func continuedMatch(rows []compose.Row, id string) (headless.Chat, bool, error) 
 	if matched < 0 {
 		return headless.Chat{}, false, nil
 	}
-	return FromRow(rows[matched]), true, nil
+	return headless.FromRow(rows[matched]), true, nil
 }
 
 // continuedRank orders continuedMatch's candidates: live, then lost, then killed.
@@ -539,37 +388,6 @@ func continuedRank(row *compose.Row) int {
 // Claude Code continued its chat in (compose.ContinuedSegment).
 func answersTo(row *compose.Row, id string) bool {
 	return row.ID == id || (id != "" && compose.ContinuedSegment(row) == id)
-}
-
-// FromRow is a composed row in the shape every verb operates on.
-func FromRow(row compose.Row) headless.Chat {
-	return headless.Chat{
-		Backend: row.Backend, SeatID: row.SeatID, HerdrWorkspace: row.HerdrWorkspace,
-		Name:    row.Name,
-		ID:      row.ID,
-		Engine:  compose.EngineForKind(row.Kind),
-		Path:    row.Path,
-		CWD:     row.CWD,
-		Socket:  row.Socket,
-		Session: row.SessionName,
-		Pane:    row.PaneID,
-		Live:    rowLive(row),
-		PanePID: panePID(row.PanePIDs),
-	}
-}
-
-// rowLive is the one liveness of a composed row to the verbs and the roster:
-// an addressable kind the user has not killed.
-func rowLive(row compose.Row) bool {
-	return row.Kind.IsAddressable() && !row.Killed
-}
-
-// panePID is a row's one pane root, or 0 when it has none or several.
-func panePID(pids []int) int {
-	if len(pids) != 1 {
-		return 0
-	}
-	return pids[0]
 }
 
 // CodexSeats supplies the live fleet rows for Identify's final Codex-thread rung.

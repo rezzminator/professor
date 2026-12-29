@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // lockFileName is the flock file that serialises set, sync and off.
@@ -37,7 +37,6 @@ type themeState struct {
 	Accounts   map[string]string `json:"accounts,omitempty"`
 	Applied    *Applied          `json:"applied,omitempty"`
 	LastFlip   *Flip             `json:"lastFlip,omitempty"`
-	LastLog    string            `json:"lastLog,omitempty"`
 	Herdr      *herdrSnapshot    `json:"herdr,omitempty"`
 	VSCode     map[string]string `json:"vscode,omitempty"`
 	// VSCodePick is the VS Code scope whose pick made this generation (vscode_pick.go).
@@ -114,7 +113,8 @@ func LockState(home string) (release func() error, err error) {
 	return (stateStore{dir: DefaultStateDir(home)}).lock()
 }
 
-// lock takes the exclusive flock; the returned release unlocks and closes it.
+// lock takes the exclusive flock, giving up on a hung holder (filelock.Await);
+// the returned release unlocks and closes it.
 func (store stateStore) lock() (release func() error, err error) {
 	if err := os.MkdirAll(store.dir, 0o700); err != nil {
 		return nil, fmt.Errorf("themesync: create %s: %w", store.dir, err)
@@ -124,10 +124,10 @@ func (store stateStore) lock() (release func() error, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("themesync: open %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Await(file); err != nil {
 		return nil, errors.Join(fmt.Errorf("themesync: lock %s: %w", path, err), file.Close())
 	}
 	return func() error {
-		return errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
+		return errors.Join(filelock.Unlock(file), file.Close())
 	}, nil
 }

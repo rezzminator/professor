@@ -220,7 +220,7 @@ func TestUninstallRetiresTheGlobalFile(t *testing.T) {
 			var output bytes.Buffer
 			if _, err := Run(context.Background(), Options{
 				EngineSyncRunner: engineSync,
-				MCPConfigPath:    testConfigPath(t), SourceRepo: clone,
+				ConfigPath:       testConfigPath(t), SourceRepo: clone,
 				Mode: ModeUninstall, Home: home, Stdout: &output, Runner: &fakeRunner{},
 			}); err != nil {
 				t.Fatalf("uninstall: %v\n%s", err, output.String())

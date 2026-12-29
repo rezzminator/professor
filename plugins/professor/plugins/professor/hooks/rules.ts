@@ -392,7 +392,8 @@ export function registerRules(on: On, doors: DoorsState, started: { rules?: Rule
   });
 
   // Names the loop the next SessionStart (compact) belongs to; a vetoed or precomputed compaction fires none.
-  on('session.compact', async ($, e, next) => {
+  // Matched on a message: over an empty conversation the hook stays out, as `next(e)` there is refused ("empty messages"), and Claude Code answers as with no plugin.
+  on('session.compact', { messages: { role: ['user', 'assistant'] } }, async ($, e, next) => {
     const key = e.agentId ?? MAIN;
     state.compacting.push(key);
     const result = await next(e);

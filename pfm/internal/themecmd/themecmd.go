@@ -65,7 +65,6 @@ type Ops struct {
 	ReadBack func(context.Context, themesync.Env) (themesync.Report, error)
 	Off      func(context.Context, themesync.Env) (themesync.Report, error)
 	SyncOn   func(stateDir string) bool
-	LogOnce  func(env themesync.Env, line string) (fresh bool, err error)
 	List     func(themesync.Env) (themesync.ThemeList, error)
 	Use      func(env themesync.Env, name string) (themesync.UseResult, error)
 	// UseSession is use --herdr-session: themesync.UseHerdrSessionTheme.
@@ -85,8 +84,8 @@ type Deps struct {
 func RealOps() Ops {
 	return Ops{
 		On: themesync.On, Sync: themesync.Sync, ReadBack: themesync.ReadBack, Off: themesync.Off,
-		SyncOn: themesync.SyncOn, LogOnce: themesync.LogOnce,
-		List: themesync.ListThemes,
+		SyncOn: themesync.SyncOn,
+		List:   themesync.ListThemes,
 		Use: func(env themesync.Env, name string) (themesync.UseResult, error) {
 			return themesync.UseTheme(env, name, installer.EditSettings)
 		},
@@ -221,6 +220,9 @@ func (run runner) flagged(verb string, args []string) int {
 	}
 	env, err := run.deps.Env()
 	if err != nil {
+		if verb == verbSync {
+			obs.Logger(run.ctx).Error("theme sync failed", obs.FieldErr, err.Error())
+		}
 		return run.fail(err)
 	}
 	quiet := verb == verbSync && env.LaunchdJob == themesync.FollowerLabel && !cmd.asJSON
@@ -244,8 +246,16 @@ func (run runner) flagged(verb string, args []string) int {
 	default:
 		report, err = run.deps.Ops.Off(run.ctx, env)
 	}
+	if verb == verbSync {
+		if line := syncFailure(report, err); line != "" {
+			obs.Logger(run.ctx).Error("theme sync failed", obs.FieldErr, line)
+			if quiet || err == nil {
+				fmt.Fprintln(run.stderr, line)
+			}
+		}
+	}
 	if quiet {
-		return run.quiet(env, report, err)
+		return run.quiet(report, err)
 	}
 	if err != nil {
 		return run.fail(err)
@@ -253,38 +263,26 @@ func (run runner) flagged(verb string, args []string) int {
 	return run.printReport(report, cmd.asJSON)
 }
 
-// quiet is the follower's sync: nothing printed when nothing changed and
-// every surface reads back; one line per apply; one line per failure, the
-// same failure twice printed once (themesync.LogOnce keeps the last line).
-func (run runner) quiet(env themesync.Env, report themesync.Report, runErr error) int {
-	line, failed := "", false
+// syncFailure is why a sync failed, "" for one that did not.
+func syncFailure(report themesync.Report, runErr error) string {
 	switch {
 	case runErr != nil:
-		line, failed = "theme sync: "+pyvalue.OneLine(runErr.Error()), true
+		return "theme sync: " + pyvalue.OneLine(runErr.Error())
 	case !report.OK():
-		line = fmt.Sprintf("theme sync gen %d failed: %s", report.Generation, badSurfaces(report))
-		failed = true
-	case report.Changed && report.Source != nil:
-		line = fmt.Sprintf("theme sync gen %d: %s (%s) from %s · tmux %d · herdr · vscode contract",
+		return fmt.Sprintf("theme sync gen %d failed: %s", report.Generation, badSurfaces(report))
+	}
+	return ""
+}
+
+// quiet is the follower's sync: nothing printed when nothing changed and every surface reads back, one
+// line per apply; a failure was already said.
+func (run runner) quiet(report themesync.Report, runErr error) int {
+	if runErr != nil || !report.OK() {
+		return 1
+	}
+	if report.Changed && report.Source != nil {
+		fmt.Fprintf(run.stdout, "theme sync gen %d: %s (%s) from %s · tmux %d · herdr · vscode contract\n",
 			report.Generation, report.Source.Value, report.Appearance, report.Source.Path, report.Servers)
-	}
-	record := ""
-	if failed {
-		record = line
-	}
-	fresh, err := run.deps.Ops.LogOnce(env, record)
-	if err != nil {
-		fmt.Fprintf(run.stderr, "pfm theme: record the follower log line: %v\n", err)
-		return 1
-	}
-	switch {
-	case failed && fresh:
-		fmt.Fprintln(run.stderr, line)
-	case !failed && line != "":
-		fmt.Fprintln(run.stdout, line)
-	}
-	if failed {
-		return 1
 	}
 	return 0
 }

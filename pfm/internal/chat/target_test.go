@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -168,36 +169,6 @@ func TestMatchAcceptsAFullSocketPathAndTheBareName(t *testing.T) {
 	}
 }
 
-// TestFromRowCarriesTheRowAndItsLiveness pins the one shape every verb
-// operates on: a booting seat already has a server, so it is live; a
-// resumable row has none.
-func TestFromRowCarriesTheRowAndItsLiveness(t *testing.T) {
-	row := compose.Row{
-		Kind: compose.Booting, ID: "id-1", Name: "seat", Path: "/t/id-1.jsonl", CWD: "/work",
-		Socket: "cc-1-2-3", SessionName: "cc-1-2-3", PaneID: "%4", PanePIDs: []int{77},
-	}
-	want := headless.Chat{
-		Name: "seat", ID: "id-1", Engine: compose.EngineForKind(compose.Booting),
-		Path: "/t/id-1.jsonl", CWD: "/work", Socket: "cc-1-2-3", Session: "cc-1-2-3",
-		Pane: "%4", Live: true, PanePID: 77,
-	}
-	if got := FromRow(row); got != want {
-		t.Fatalf("FromRow() = %#v, want %#v", got, want)
-	}
-	// A row with no pane root, or a socket's several, names no one pane root.
-	for _, pids := range [][]int{nil, {77, 78}} {
-		row.PanePIDs = pids
-		if got := FromRow(row).PanePID; got != 0 {
-			t.Fatalf("FromRow(PanePIDs %v).PanePID = %d, want 0", pids, got)
-		}
-	}
-	for _, kind := range []compose.Kind{compose.ResumeClaude, compose.ResumeCodex} {
-		if kind.IsAddressable() {
-			t.Fatalf("IsAddressable(%v) = true for a resumable row", kind)
-		}
-	}
-}
-
 // TestTargetErrorKeepsAScanFailureDistinctFromAbsence pins the root law at
 // the verb layer: a scan that could not look is not "no such chat".
 func TestTargetErrorKeepsAScanFailureDistinctFromAbsence(t *testing.T) {
@@ -207,7 +178,7 @@ func TestTargetErrorKeepsAScanFailureDistinctFromAbsence(t *testing.T) {
 	}
 }
 
-func TestScopedRawPaneUsesOnlyTheCallerSocket(t *testing.T) {
+func TestRawPaneRefusesAnUnprovenEnvironment(t *testing.T) {
 	memoryFleet(t)
 	values, err := paths.Resolve()
 	if err != nil {
@@ -217,50 +188,12 @@ func TestScopedRawPaneUsesOnlyTheCallerSocket(t *testing.T) {
 	t.Setenv("CHAT_CALL_SOCKET", daemonSocket)
 	t.Setenv("TMUX", filepath.Join(values.TmuxDir, "cc-other")+",123,0")
 
-	t.Run("scoped socket wins without copying caller identity", func(t *testing.T) {
-		ctx := WithResolvedSelf(
-			pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-			headless.Chat{
-				Socket: "cx-caller", Session: "caller-session", Pane: "%1", ID: "thread-caller",
-			},
-		)
-		for _, target := range []string{"%2", " %2 ", `"%2"`} {
-			got, found, err := Resolve(ctx, target, io.Discard, nil)
-			if err != nil || !found || got.Socket != "cx-caller" || got.Pane != "%2" {
-				t.Fatalf("Resolve(scoped %q) = %+v found=%t err=%v", target, got, found, err)
-			}
-			if got.ID != "" || got.Session != "" {
-				t.Fatalf("scoped raw pane %q inherited caller identity: %+v", target, got)
-			}
-		}
-	})
-
-	t.Run("missing scoped socket refuses ambient fallback", func(t *testing.T) {
-		ctx := WithResolvedSelf(
-			pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-			headless.Chat{
-				Session: "caller-session", Pane: "%1", ID: "thread-caller",
-			},
-		)
-		for _, target := range []string{"%2", " %2 ", `"%2"`} {
-			got, found, err := Resolve(ctx, target, io.Discard, nil)
-			if err != nil || found || got != (headless.Chat{}) {
-				t.Fatalf("Resolve(scoped %q without socket) = %+v found=%t err=%v", target, got, found, err)
-			}
-		}
-	})
-
-	t.Run("metadata-free raw pane refuses an unproved environment", func(t *testing.T) {
-		got, found, err := Resolve(
-			pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()),
-			"%3",
-			io.Discard,
-			nil,
-		)
-		if !errors.Is(err, resolve.ErrNotInChat) || found || got != (headless.Chat{}) {
-			t.Fatalf("Resolve(ambient %%3) = %+v found=%t err=%v", got, found, err)
-		}
-	})
+	got, found, err := Resolve(
+		pfmtmux.WithClientRunner(context.Background(), testjail.AbsentTmuxRunner()), "%3", io.Discard, nil,
+	)
+	if !errors.Is(err, resolve.ErrNotInChat) || found || got != (headless.Chat{}) {
+		t.Fatalf("Resolve(ambient %%3) = %+v found=%t err=%v", got, found, err)
+	}
 }
 
 func TestAmbientSelfEnrichmentRestoresTheRosterPaneAndSession(t *testing.T) {
@@ -419,19 +352,9 @@ func TestHerdrRosterPreservesTargetOwnedAddress(t *testing.T) {
 		ID:             "sid1",
 		Name:           "REVIEW",
 	}
-	chat := FromRow(row)
+	chat := headless.FromRow(row)
 	if chat.Backend != "herdr" || chat.SeatID != "seat1" || chat.HerdrWorkspace != "w6" {
 		t.Fatalf("native projection lost: %+v", chat)
-	}
-	values, err := paths.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, code, _, err := seatTarget(values, []compose.Row{row}, "REVIEW")
-	if err != nil || code != 0 || target.Backend != "herdr" || target.SocketPath != row.Socket ||
-		target.SeatID != "seat1" ||
-		target.HerdrWorkspace != "w6" {
-		t.Fatalf("target=%+v code=%d err=%v", target, code, err)
 	}
 }
 
@@ -457,10 +380,6 @@ func TestResolvedHandleSurvivesNativeSessionReplacement(t *testing.T) {
 			current, found, err := ResolveIn(ctx, initial.Handle(), scan, io.Discard, nil)
 			if err != nil || !found || current.ID != "reported-thread" || current.Path != "/fixture/reported.jsonl" {
 				t.Fatalf("follow after identity swap: chat=%+v found=%t err=%v", current, found, err)
-			}
-			target, code, detail, err := rosterTarget(resolvedPaths(t), rows, "", initial.Handle())
-			if err != nil || code != 0 || target.SeatID != row.SeatID || target.ID != "reported-thread" {
-				t.Fatalf("delivery after identity swap: target=%+v code=%d detail=%q err=%v", target, code, detail, err)
 			}
 			// Neither a reused name, nor a new thread, nor a label spoofing the handle
 			// may capture a reference to a seat which has genuinely gone.
@@ -511,3 +430,15 @@ type emptyIdentityProcesses struct{}
 
 func (emptyIdentityProcesses) Environ(int) (map[string]string, error) { return nil, nil }
 func (emptyIdentityProcesses) Parent(int) (int, error)                { return 1, nil }
+
+// Resolve is ResolveIn over a fresh fleet scan.
+func Resolve(
+	ctx context.Context,
+	name string,
+	warn io.Writer,
+	runtime *pfmconfig.Runtime,
+) (headless.Chat, bool, error) {
+	return ResolveIn(ctx, name, func(ctx context.Context) ([]compose.Row, error) {
+		return Rows(ctx, warn, runtime)
+	}, warn, runtime)
+}

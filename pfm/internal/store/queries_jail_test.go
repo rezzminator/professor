@@ -18,13 +18,9 @@ import (
 func TestV4MigrationAddsCxNameProvenanceIdempotently(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
 	database, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, statement := range []string{schemaV1, schemaV2, schemaV3} {
 		if _, err := database.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -41,17 +37,13 @@ func TestV4MigrationAddsCxNameProvenanceIdempotently(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 
 	migrated := openFileTestStore(t)
 	// The whole chain runs from v3, not just migration_v4.sql in isolation.
 	assertSchemaVersion(t, migrated, SchemaVersion)
 	records, err := migrated.CxNameRecords(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	record, found := records["pre-v4"]
 	if !found ||
 		record.ThreadName != "OLD NAME" ||
@@ -63,9 +55,7 @@ func TestV4MigrationAddsCxNameProvenanceIdempotently(t *testing.T) {
 			found,
 		)
 	}
-	if err := migrated.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, migrated.Close())
 
 	// Reopening an already-v4 database is the other half of "idempotent":
 	// the migration loop must not attempt migration_v4.sql again.
@@ -73,9 +63,7 @@ func TestV4MigrationAddsCxNameProvenanceIdempotently(t *testing.T) {
 	t.Cleanup(func() { _ = reopened.Close() })
 	assertSchemaVersion(t, reopened, SchemaVersion)
 	records, err = reopened.CxNameRecords(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if record := records["pre-v4"]; record.ThreadName != "OLD NAME" {
 		t.Fatalf("pre-v4 row after reopen = %#v", record)
 	}
@@ -89,13 +77,9 @@ func TestV4MigrationAddsCxNameProvenanceIdempotently(t *testing.T) {
 func TestEnsureOpenCodeSessionsAssistantCountAddsColumnIdempotently(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
 	database, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, statement := range migrations {
 		if _, err := database.ExecContext(ctx, statement); err != nil {
 			t.Fatal(err)
@@ -107,31 +91,23 @@ func TestEnsureOpenCodeSessionsAssistantCountAddsColumnIdempotently(t *testing.T
 	if hasOpenCodeSessionsAssistantCount(t, database) {
 		t.Fatal("fixture already carries assistant_count — it must start without the column")
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 
 	opened := openFileTestStore(t)
 	assertSchemaVersion(t, opened, SchemaVersion)
 	if !hasOpenCodeSessionsAssistantCount(t, opened.db) {
 		t.Fatal("opening a pre-assistant_count schema-8 database did not add the column")
 	}
-	if err := opened.ReplaceOpenCodeSessions(
+	must(t, opened.ReplaceOpenCodeSessions(
 		ctx,
 		[]OpenCodeSession{{ID: "ses-1", Title: "fixture", AssistantCount: 3}},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	sessions, err := opened.OpenCodeSessions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(sessions) != 1 || sessions[0].AssistantCount != 3 {
 		t.Fatalf("round-tripped sessions = %#v, want one session with AssistantCount 3", sessions)
 	}
-	if err := opened.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, opened.Close())
 
 	// Reopening must not attempt ALTER TABLE a second time — that fails with
 	// "duplicate column name" — and the earlier row must survive untouched.
@@ -139,9 +115,7 @@ func TestEnsureOpenCodeSessionsAssistantCountAddsColumnIdempotently(t *testing.T
 	t.Cleanup(func() { _ = reopened.Close() })
 	assertSchemaVersion(t, reopened, SchemaVersion)
 	sessions, err = reopened.OpenCodeSessions(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(sessions) != 1 || sessions[0].AssistantCount != 3 {
 		t.Fatalf("round-tripped sessions after reopen = %#v", sessions)
 	}

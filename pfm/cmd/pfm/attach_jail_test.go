@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -28,6 +29,7 @@ func TestPFMAttachHelper(t *testing.T) {
 	}
 	// The helper is the CLI of a jail fixture over a real tmux server.
 	testjail.TmuxServer(t)
+	showAttachTarget()
 	separator := -1
 	for index, argument := range os.Args {
 		if argument == "--" {
@@ -41,13 +43,30 @@ func TestPFMAttachHelper(t *testing.T) {
 	os.Exit(run(os.Args[separator+1:], os.Stdout, os.Stderr))
 }
 
+// showAttachTarget puts under this helper's CLI a crosschat whose one chat runs in the jail's one cc- tmux server.
+func showAttachTarget() {
+	bin := os.Getenv(chatrouter.EnvBin)
+	fake := &chatrouter.FakeCrosschat{Answer: func(call chatrouter.FakeCall) chatrouter.FakeAnswer {
+		servers, err := filepath.Glob(filepath.Join(os.Getenv("PFM_TMUX_DIR"), "cc-*"))
+		if err != nil || len(servers) != 1 {
+			return chatrouter.FakeAnswer{
+				Exit: 1, Failed: true, Text: fmt.Sprintf("chat servers of the jail = %q (%v), want one", servers, err),
+			}
+		}
+		return showsChat(attachChatID, "tmux:"+servers[0]+":%0")(call)
+	}}
+	commandRunner = fake.Runner(bin, commandRunner)
+}
+
+// attachChatID is the one chat of an attach jail.
+const attachChatID = "b1111111-1111-4111-8111-111111111111"
+
 type attachJail struct {
 	root       string
 	home       string
 	tmuxDir    string
 	sidDir     string
 	transcript string
-	id         string
 	env        []string
 	shim       string
 }
@@ -136,12 +155,11 @@ func newAttachJail(t *testing.T) *attachJail {
 	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const id = "b1111111-1111-4111-8111-111111111111"
 	transcriptDir := filepath.Join(claudeRoot, "attach-project")
 	if err := os.MkdirAll(transcriptDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	transcript := filepath.Join(transcriptDir, id+".jsonl")
+	transcript := filepath.Join(transcriptDir, attachChatID+".jsonl")
 	content := `{"type":"user","cwd":` + strconv.Quote(project) +
 		`,"message":{"content":"JAILATTACH proof"}}` + "\n"
 	if err := os.WriteFile(transcript, []byte(content), 0o600); err != nil {
@@ -158,6 +176,10 @@ func newAttachJail(t *testing.T) *attachJail {
 	if err := testjail.WriteExecutable(binary, []byte(wrapper), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	crosschat := filepath.Join(home, ".local", "bin", "crosschat")
+	if err := testjail.WriteExecutable(crosschat, []byte("#!/bin/sh\nexit 97\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +187,8 @@ func newAttachJail(t *testing.T) *attachJail {
 	path := filepath.Join(home, ".local", "bin") + string(os.PathListSeparator) +
 		os.Getenv("PATH")
 	env := replaceAttachEnv(os.Environ(), map[string]string{
-		attachHelperEnv: "1",
+		attachHelperEnv:   "1",
+		chatrouter.EnvBin: crosschat,
 		// The fixture's target pane runs sleep rather than Claude, so gather
 		// correctly has no 1h birth marker to observe. Match that explicit 5m
 		// posture now that the product default is 1h; otherwise the cache gate
@@ -189,7 +212,6 @@ func newAttachJail(t *testing.T) *attachJail {
 		tmuxDir:    tmuxDir,
 		sidDir:     sidDir,
 		transcript: transcript,
-		id:         id,
 		env:        env,
 		shim: filepath.Clean(filepath.Join(
 			cwd, "..", "..", "internal", "installer", "assets", "shim", "pfm.zsh",
@@ -237,7 +259,7 @@ func (jail *attachJail) proveAttach(
 	})
 
 	marker := filepath.Join(jail.root, suffix+".done")
-	commandText := `pfm chat open ` + shellQuote(jail.id)
+	commandText := `pfm chat open ` + attachChatID
 	switch flow {
 	case "picker":
 		commandText = `pfm ls`

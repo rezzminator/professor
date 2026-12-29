@@ -18,7 +18,6 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
@@ -239,8 +238,7 @@ func CommitWorkbenchLaunch(ctx context.Context, created bool, name string, launc
 }
 
 func (claim NameReservation) settle(created bool, launchErr error) error {
-	var partial *spawn.SessionCreatedError
-	if created || errors.As(launchErr, &partial) {
+	if created {
 		if err := claim.Commit(); err != nil {
 			return errors.Join(launchErr, fmt.Errorf("record live workbench name claim: %w", err))
 		}

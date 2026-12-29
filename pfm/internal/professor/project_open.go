@@ -25,22 +25,17 @@ type OpenRow struct {
 	Action string
 }
 
-// OpenProjectRows is the project report without its diffs, reduced to the
+func buildProjectReport(root, home string) (projectReport, error) {
+	return buildProjectReportWithContext(context.Background(), root, home)
+}
+
+// OpenProjectRowsWithContext is the project report without its diffs, reduced to the
 // rows no verb has closed: every review row, every pin or template the report
 // could not read, every file with a retired-name
 // hit left open (one row per file, with its hit count), every file the
 // retired-name scan could not read and every file it read only in part — the
 // report ends `clean` only without any of them. An error is a report that could not be
-// built, never an empty list.
-func OpenProjectRows(root, home string, scan RetiredNameScanner) ([]OpenRow, error) {
-	return OpenProjectRowsWithContext(context.Background(), root, home, scan)
-}
-
-func buildProjectReport(root, home string) (projectReport, error) {
-	return buildProjectReportWithContext(context.Background(), root, home)
-}
-
-// OpenProjectRowsWithContext bounds the blueprint git probe with ctx. A scanner
+// built, never an empty list. ctx bounds the blueprint git probe; a scanner
 // that performs subprocess work must close over the same context.
 func OpenProjectRowsWithContext(ctx context.Context, root, home string, scan RetiredNameScanner) ([]OpenRow, error) {
 	report, err := buildProjectReportWithContext(ctx, root, home)

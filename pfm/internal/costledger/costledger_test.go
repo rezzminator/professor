@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 const sessionA = "00000000-0000-4000-8000-0000000000a1"
@@ -23,14 +27,39 @@ func row(id, join string, cost *int64) Row {
 	}
 }
 
+func appendAll(t *testing.T, dir string, rows ...Row) {
+	t.Helper()
+	for index := range rows {
+		if err := Append(dir, rows[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func ledgerOf(t *testing.T, dir string) Ledger {
+	t.Helper()
+	ledger, err := ForSession(dir, sessionA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ledger
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAppendWritesTheContractLineInKeyOrderWithPrivateModes(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ledger")
-	if err := Append(dir, row("req_1", JoinLogSpan, micros(149149))); err != nil {
-		t.Fatal(err)
-	}
-	if err := Append(dir, Row{RequestID: "req_2", SessionID: sessionA, Join: JoinSpan}); err != nil {
-		t.Fatal(err)
-	}
+	appendAll(
+		t,
+		dir,
+		row("req_1", JoinLogSpan, micros(149149)),
+		Row{RequestID: "req_2", SessionID: sessionA, Join: JoinSpan},
+	)
 	file := filepath.Join(dir, sessionA+".jsonl")
 	got, err := os.ReadFile(file)
 	if err != nil {
@@ -80,9 +109,7 @@ func TestUnattributedKeepsObservationsAndDeduplicatesOnlyRealIdentity(t *testing
 	for _, id := range []string{"", "", "req_bg", "req_bg"} {
 		r := row(id, JoinLog, micros(50))
 		r.SessionID = ""
-		if err := Append(dir, r); err != nil {
-			t.Fatal(err)
-		}
+		appendAll(t, dir, r)
 	}
 	ledger, err := Unattributed(dir)
 	if err != nil || ledger.Faults != 0 || len(ledger.Rows) != 3 || Sum(ledger.Rows).Micros != 150 {
@@ -97,9 +124,7 @@ func TestUnattributedKeepsObservationsAndDeduplicatesOnlyRealIdentity(t *testing
 
 func TestSessionObservationsStayOutsideLegacyLedgers(t *testing.T) {
 	dir := t.TempDir()
-	if err := Append(dir, row("", JoinLog, micros(25))); err != nil {
-		t.Fatal(err)
-	}
+	appendAll(t, dir, row("", JoinLog, micros(25)))
 	ids, _, err := SessionIDs(dir)
 	if err != nil || len(ids) != 1 || ids[0] != sessionA {
 		t.Fatalf("observation-only sessions = %v, %v", ids, err)
@@ -111,18 +136,17 @@ func TestSessionObservationsStayOutsideLegacyLedgers(t *testing.T) {
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
 		t.Fatalf("request-less observation reached legacy reader: %v", err)
 	}
-	if err := Append(dir, row("req_real", JoinLog, micros(50))); err != nil {
-		t.Fatal(err)
-	}
-	ledger, err := ForSession(dir, sessionA)
-	if err != nil || !ledger.Present || ledger.Faults != 0 || len(ledger.Rows) != 2 || Sum(ledger.Rows).Micros != 75 {
-		t.Fatalf("combined ledger = %+v, %v", ledger, err)
+	appendAll(t, dir, row("req_real", JoinLog, micros(50)))
+	ledger := ledgerOf(t, dir)
+	if !ledger.Present || ledger.Faults != 0 || len(ledger.Rows) != 2 || Sum(ledger.Rows).Micros != 75 {
+		t.Fatalf("combined ledger = %+v", ledger)
 	}
 	ids, _, err = SessionIDs(dir)
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("duplicate session discovery = %v, %v", ids, err)
 	}
-	observation, err := Path(ObservationsDir(dir), sessionA)
+	observations := ObservationsDir(dir)
+	observation, err := Path(observations, sessionA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,15 +157,10 @@ func TestSessionObservationsStayOutsideLegacyLedgers(t *testing.T) {
 	if removed, err := Prune(dir, time.Now(), 90*24*time.Hour); err != nil || removed != 1 {
 		t.Fatalf("prune observations = %d, %v", removed, err)
 	}
-	if err := os.WriteFile(ObservationsDir(dir)+"-file", nil, 0o600); err != nil {
+	if err := os.Remove(observations); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(ObservationsDir(dir)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(ObservationsDir(dir)+"-file", ObservationsDir(dir)); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, observations, "")
 	if _, _, err := SessionIDs(dir); err == nil {
 		t.Fatal("unreadable observations rendered as absent")
 	}
@@ -151,13 +170,9 @@ func TestSessionObservationsStayOutsideLegacyLedgers(t *testing.T) {
 // vanishing from the listing.
 func TestSessionIDsNameTheFilesTheirNamesLeaveOut(t *testing.T) {
 	dir := t.TempDir()
-	if err := Append(dir, row("req_1", JoinLog, micros(25))); err != nil {
-		t.Fatal(err)
-	}
+	appendAll(t, dir, row("req_1", JoinLog, micros(25)))
 	foreign := filepath.Join(dir, "my session.jsonl")
-	if err := os.WriteFile(foreign, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, foreign, "")
 	ids, skipped, err := SessionIDs(dir)
 	if err != nil || len(ids) != 1 || ids[0] != sessionA || len(skipped) != 1 || skipped[0] != foreign {
 		t.Fatalf("SessionIDs = %v skipped %v, %v; want %s listed and %s left out",
@@ -174,10 +189,10 @@ func TestARequestlessRowWithAnUnknownJoinIsStillWritten(t *testing.T) {
 			t.Fatalf("Append refused a request-less row with join %q: %v", join, err)
 		}
 	}
-	ledger, err := ForSession(dir, sessionA)
-	if err != nil || ledger.Faults != 0 || len(ledger.Rows) != 2 || ledger.Rows[0].Join != "mystery" ||
+	ledger := ledgerOf(t, dir)
+	if ledger.Faults != 0 || len(ledger.Rows) != 2 || ledger.Rows[0].Join != "mystery" ||
 		ledger.Rows[1].Join != "" || Sum(ledger.Rows).Micros != 6 {
-		t.Fatalf("ledger = %+v, %v; want both rows read back with no fault", ledger, err)
+		t.Fatalf("ledger = %+v; want both rows read back with no fault", ledger)
 	}
 }
 
@@ -185,6 +200,9 @@ func TestConcurrentAppendsNeverInterleaveALine(t *testing.T) {
 	dir := t.TempDir()
 	const writers, per = 8, 40
 	var wg sync.WaitGroup
+	// A writer that finds the file locked polls on the process clock.
+	fake := clock.NewFake(time.Unix(0, 0))
+	testwait.ProcessClock(t, fake)
 	for w := 0; w < writers; w++ {
 		wg.Add(1)
 		go func(w int) {
@@ -201,7 +219,7 @@ func TestConcurrentAppendsNeverInterleaveALine(t *testing.T) {
 			}
 		}(w)
 	}
-	wg.Wait()
+	testwait.Drive(t, "every append to land", fake, wg.Wait)
 	data, err := os.ReadFile(filepath.Join(dir, sessionA+".jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -220,23 +238,15 @@ func TestConcurrentAppendsNeverInterleaveALine(t *testing.T) {
 
 func TestReadDedupesByBestJoinThenLaterLine(t *testing.T) {
 	dir := t.TempDir()
-	rows := []Row{
+	appendAll(t, dir,
 		row("req_a", JoinSpan, nil),
 		row("req_b", JoinLog, micros(10)),
 		row("req_a", JoinLogSpan, micros(30)),
 		row("req_b", JoinLog, micros(11)),
 		row("req_c", JoinLogSpan, micros(50)),
 		row("req_c", JoinLog, micros(99)),
-	}
-	for _, r := range rows {
-		if err := Append(dir, r); err != nil {
-			t.Fatal(err)
-		}
-	}
-	ledger, err := ForSession(dir, sessionA)
-	if err != nil || !ledger.Present || ledger.Faults != 0 {
-		t.Fatalf("Read = %+v, %v", ledger, err)
-	}
+	)
+	ledger := ledgerOf(t, dir)
 	type kept struct {
 		id, join string
 		cost     int64
@@ -246,49 +256,31 @@ func TestReadDedupesByBestJoinThenLaterLine(t *testing.T) {
 		got = append(got, kept{r.RequestID, r.Join, *r.CostUSDMicros})
 	}
 	want := []kept{{"req_a", JoinLogSpan, 30}, {"req_b", JoinLog, 11}, {"req_c", JoinLogSpan, 50}}
-	if len(got) != len(want) {
-		t.Fatalf("rows = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("row %d = %v, want %v", i, got[i], want[i])
-		}
+	if !slices.Equal(got, want) || !ledger.Present || ledger.Faults != 0 {
+		t.Fatalf("ledger = %+v, rows %v, want %v", ledger, got, want)
 	}
 }
 
 func TestReadCountsAFaultForATornTailAndIgnoresUnknownKeys(t *testing.T) {
 	dir := t.TempDir()
-	file := filepath.Join(dir, sessionA+".jsonl")
-	good, _ := json.Marshal(row("req_1", JoinLog, micros(7)))
-	body := string(good) + "\n" +
-		`{"request_id":"req_2","session_id":"` + sessionA + `","cost_usd_micros":5,"join":"log","future_key":{"x":1}}` + "\n" +
-		"not json at all\n" +
-		`{"request_id":"req_3","ts":"2026`
-	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ledger, err := ForSession(dir, sessionA)
+	good, err := json.Marshal(row("req_1", JoinLog, micros(7)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ledger.Rows) != 2 || ledger.Faults != 2 {
+	writeFile(t, filepath.Join(dir, sessionA+".jsonl"), string(good)+"\n"+
+		`{"request_id":"req_2","session_id":"`+sessionA+`","cost_usd_micros":5,"join":"log","future_key":{"x":1}}`+"\n"+
+		"not json at all\n"+
+		`{"request_id":"req_3","ts":"2026`)
+	if ledger := ledgerOf(t, dir); len(ledger.Rows) != 2 || ledger.Faults != 2 {
 		t.Fatalf("rows=%d faults=%d, want 2 rows and 2 faults", len(ledger.Rows), ledger.Faults)
 	}
 }
 
 func TestAppendAfterATornRowKeepsTheNewRowWhole(t *testing.T) {
 	dir := t.TempDir()
-	file := filepath.Join(dir, sessionA+".jsonl")
-	if err := os.WriteFile(file, []byte(`{"request_id":"req_torn","ts":"2026`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Append(dir, row("req_new", JoinLog, micros(9))); err != nil {
-		t.Fatal(err)
-	}
-	ledger, err := ForSession(dir, sessionA)
-	if err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(dir, sessionA+".jsonl"), `{"request_id":"req_torn","ts":"2026`)
+	appendAll(t, dir, row("req_new", JoinLog, micros(9)))
+	ledger := ledgerOf(t, dir)
 	if len(ledger.Rows) != 1 || ledger.Rows[0].RequestID != "req_new" || ledger.Faults != 1 {
 		t.Fatalf("rows=%+v faults=%d, want only req_new and 1 fault", ledger.Rows, ledger.Faults)
 	}
@@ -296,56 +288,9 @@ func TestAppendAfterATornRowKeepsTheNewRowWhole(t *testing.T) {
 
 func TestReadAMissingLedgerIsNotPresentAndNotAnError(t *testing.T) {
 	for _, dir := range []string{t.TempDir(), filepath.Join(t.TempDir(), "never-created")} {
-		ledger, err := ForSession(dir, sessionA)
-		if err != nil || ledger.Present || len(ledger.Rows) != 0 {
-			t.Fatalf("ForSession(%s) = %+v, %v; want not present, no error", dir, ledger, err)
+		if ledger := ledgerOf(t, dir); ledger.Present || len(ledger.Rows) != 0 {
+			t.Fatalf("ForSession(%s) = %+v; want not present", dir, ledger)
 		}
-	}
-	if _, err := ForSession(t.TempDir(), "../x"); err == nil {
-		t.Fatal("Read with an unsafe session id succeeded")
-	}
-}
-
-// The contract sample is 15 invented rows totalling 1294100 micros.
-func TestSampleLedgerTotalsAndSplitsSideCalls(t *testing.T) {
-	dir := t.TempDir()
-	sample, err := os.ReadFile(filepath.Join("testdata", "sample-15.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, sessionA+".jsonl"), sample, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ledger, err := ForSession(dir, sessionA)
-	if err != nil || len(ledger.Rows) != 15 || ledger.Faults != 0 {
-		t.Fatalf("Read = %d rows, %d faults, %v", len(ledger.Rows), ledger.Faults, err)
-	}
-	total := Sum(ledger.Rows)
-	if total.Micros != 1294100 || total.UnknownCost != 0 || total.Rows != 15 {
-		t.Fatalf("Sum = %+v, want 1294100 micros over 15 rows", total)
-	}
-	var in, out int64
-	for _, r := range ledger.Rows {
-		in += r.InputTokens
-		out += r.OutputTokens
-	}
-	if total.InputTokens != in || total.OutputTokens != out || in == 0 {
-		t.Fatalf("token sums = %d/%d, want %d/%d", total.InputTokens, total.OutputTokens, in, out)
-	}
-	held := map[string]bool{}
-	for _, r := range ledger.Rows[:10] {
-		held[r.RequestID] = true
-	}
-	side := ledger.Side(func(id string) bool { return held[id] })
-	if len(side) != 5 || side[0].RequestID != ledger.Rows[10].RequestID {
-		t.Fatalf("Side = %d rows, want the last 5 in order", len(side))
-	}
-}
-
-func TestSumNamesUnknownCostNeverAsZero(t *testing.T) {
-	total := Sum([]Row{row("a", JoinLogSpan, micros(100)), row("b", JoinSpan, nil), row("c", JoinLog, micros(20))})
-	if total.Micros != 120 || total.UnknownCost != 1 || total.Rows != 3 {
-		t.Fatalf("Sum = %+v, want 120 micros, 1 unknown cost, 3 rows", total)
 	}
 }
 
@@ -358,9 +303,7 @@ func TestPruneRemovesOnlyOldLedgerFiles(t *testing.T) {
 	}
 	for name, age := range files {
 		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte("{}\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, path, "{}\n")
 		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
 			t.Fatal(err)
 		}

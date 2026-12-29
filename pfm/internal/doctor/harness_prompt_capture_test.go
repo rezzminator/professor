@@ -77,9 +77,7 @@ func writeFakeHarnessClaude(t *testing.T, child harnessChild) (string, deps.Runn
 func neverRunClaude(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")
-	if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\n"), 0o755))
 	return path
 }
 
@@ -166,13 +164,9 @@ func TestHarnessCaptureRunsTheCLIInAThrowawayConfigDir(t *testing.T) {
 // capture failed with a 401. The fake CLI reports what a real one would load.
 func TestHarnessCaptureNeverLoadsTheCallersProjectSettings(t *testing.T) {
 	caller := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(caller, ".claude"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(caller, ".claude"))
 	settings := `{"env":{"ANTHROPIC_BASE_URL":"http://127.0.0.1:1"}}`
-	if err := os.WriteFile(filepath.Join(caller, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(caller, ".claude", "settings.json"), []byte(settings), 0o600))
 	t.Chdir(caller)
 	record := filepath.Join(t.TempDir(), "project-settings-seen.txt")
 	binary, runner := writeFakeHarnessClaude(t, func(_ []string, opts deps.StartOptions) error {
@@ -231,10 +225,7 @@ func TestHarnessCaptureUsesRegistryProbeEnvironment(t *testing.T) {
 	_, _ = driveHarnessCapture(t,
 		t.Context(), t.TempDir(), machine, "sonnet", "", Dependencies{Runner: runner},
 	)
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := mustValue(os.ReadFile(path))(t)
 	if strings.TrimSpace(string(got)) != "clean" {
 		t.Fatalf("probe environment = %q, want registry hygiene", got)
 	}
@@ -274,7 +265,7 @@ func TestDoctorVerboseKeepsTheHarnessRunOutput(t *testing.T) {
 	if got, want := rooted(
 		got.String(),
 		filepath.Dir(verboseDir),
-	), "no API request reached the capture sink — see {root}/002/harness-prompt-sonnet.stderr (--verbose)\ncc headless run failed: exit status 1; stderr tail \"diagnostic-stderr-line -p --model sonnet x --output-format json --strict-mcp-config --mcp-config {\\\"mcpServers\\\":{}} --max-turns 1 --exclude-dynamic-system-prompt-sections --settings {\\\"cleanupPeriodDays\\\":36500,\\\"env\\\":{\\\"ANTHROPIC_SMALL_FAST_MODEL\\\":\\\"claude-haiku-5-5\\\",\\\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\\\":\\\"100000\\\",\\\"CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF\\\":\\\"1\\\",\\\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\\\":\\\"1\\\",\\\"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS\\\":\\\"1\\\",\\\"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\\\":\\\"0\\\",\\\"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\\\":\\\"60\\\",\\\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\\\":\\\"8\\\",\\\"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION\\\":\\\"9007199254740991\\\",\\\"CLAUDE_CODE_NATIVE_CURSOR\\\":\\\"1\\\",\\\"CLAUDE_CODE_RETRY_WATCHDOG\\\":\\\"1\\\",\\\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\\\":\\\"2\\\",\\\"CLAUDE_CODE_TMUX_TRUECOLOR\\\":\\\"1\\\",\\\"CLAUDE_DISABLE_ADOPT\\\":\\\"1\\\",\\\"ENABLE_TOOL_SEARCH\\\":\\\"true\\\",\\\"GOD_SPEED_COLOR\\\":\\\"claude\\\"},\\\"outputStyle\\\":\\\"default\\\",\\\"showThinkingSummaries\\\":true,\\\"skipAutoPermissionPrompt\\\":true,\\\"skipDangerousModePermissionPrompt\\\":true,\\\"skipWorkflowUsageWarning\\\":true,\\\"tui\\\":\\\"fullscreen\\\"}\"\ndiagnostic-stderr-line -p --model sonnet x --output-format json --strict-mcp-config --mcp-config {\"mcpServers\":{}} --max-turns 1 --exclude-dynamic-system-prompt-sections --settings {\"cleanupPeriodDays\":36500,\"env\":{\"ANTHROPIC_SMALL_FAST_MODEL\":\"claude-haiku-5-5\",\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"100000\",\"CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF\":\"1\",\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\":\"1\",\"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS\":\"1\",\"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\":\"0\",\"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\":\"60\",\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\":\"8\",\"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION\":\"9007199254740991\",\"CLAUDE_CODE_NATIVE_CURSOR\":\"1\",\"CLAUDE_CODE_RETRY_WATCHDOG\":\"1\",\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\":\"2\",\"CLAUDE_CODE_TMUX_TRUECOLOR\":\"1\",\"CLAUDE_DISABLE_ADOPT\":\"1\",\"ENABLE_TOOL_SEARCH\":\"true\",\"GOD_SPEED_COLOR\":\"claude\"},\"outputStyle\":\"default\",\"showThinkingSummaries\":true,\"skipAutoPermissionPrompt\":true,\"skipDangerousModePermissionPrompt\":true,\"skipWorkflowUsageWarning\":true,\"tui\":\"fullscreen\"}\n<nil>\nno API request reached the capture sink — see {root}/002/harness-prompt-opus.stderr (--verbose)\ncc headless run failed: exit status 1; stderr tail \"diagnostic-stderr-line -p --model opus x --output-format json --strict-mcp-config --mcp-config {\\\"mcpServers\\\":{}} --max-turns 1 --exclude-dynamic-system-prompt-sections --settings {\\\"cleanupPeriodDays\\\":36500,\\\"env\\\":{\\\"ANTHROPIC_SMALL_FAST_MODEL\\\":\\\"claude-haiku-5-5\\\",\\\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\\\":\\\"100000\\\",\\\"CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF\\\":\\\"1\\\",\\\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\\\":\\\"1\\\",\\\"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS\\\":\\\"1\\\",\\\"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\\\":\\\"0\\\",\\\"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\\\":\\\"60\\\",\\\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\\\":\\\"8\\\",\\\"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION\\\":\\\"9007199254740991\\\",\\\"CLAUDE_CODE_NATIVE_CURSOR\\\":\\\"1\\\",\\\"CLAUDE_CODE_RETRY_WATCHDOG\\\":\\\"1\\\",\\\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\\\":\\\"2\\\",\\\"CLAUDE_CODE_TMUX_TRUECOLOR\\\":\\\"1\\\",\\\"CLAUDE_DISABLE_ADOPT\\\":\\\"1\\\",\\\"ENABLE_TOOL_SEARCH\\\":\\\"true\\\",\\\"GOD_SPEED_COLOR\\\":\\\"claude\\\"},\\\"outputStyle\\\":\\\"default\\\",\\\"showThinkingSummaries\\\":true,\\\"skipAutoPermissionPrompt\\\":true,\\\"skipDangerousModePermissionPrompt\\\":true,\\\"skipWorkflowUsageWarning\\\":true,\\\"tui\\\":\\\"fullscreen\\\"}\"\ndiagnostic-stderr-line -p --model opus x --output-format json --strict-mcp-config --mcp-config {\"mcpServers\":{}} --max-turns 1 --exclude-dynamic-system-prompt-sections --settings {\"cleanupPeriodDays\":36500,\"env\":{\"ANTHROPIC_SMALL_FAST_MODEL\":\"claude-haiku-5-5\",\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"100000\",\"CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF\":\"1\",\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\":\"1\",\"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS\":\"1\",\"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\":\"0\",\"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\":\"60\",\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\":\"8\",\"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION\":\"9007199254740991\",\"CLAUDE_CODE_NATIVE_CURSOR\":\"1\",\"CLAUDE_CODE_RETRY_WATCHDOG\":\"1\",\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\":\"2\",\"CLAUDE_CODE_TMUX_TRUECOLOR\":\"1\",\"CLAUDE_DISABLE_ADOPT\":\"1\",\"ENABLE_TOOL_SEARCH\":\"true\",\"GOD_SPEED_COLOR\":\"claude\"},\"outputStyle\":\"default\",\"showThinkingSummaries\":true,\"skipAutoPermissionPrompt\":true,\"skipDangerousModePermissionPrompt\":true,\"skipWorkflowUsageWarning\":true,\"tui\":\"fullscreen\"}\n<nil>\n"; got != want {
+	), "no API request reached the capture sink — see {root}/002/harness-prompt-sonnet.stderr (--verbose)\ncc headless run failed: exit status 1; stderr tail \"c-skills:iphone-widget-builder\\\":\\\"name-only\\\",\\\"anthropic-skills:morning\\\":\\\"name-only\\\",\\\"anthropic-skills:pdf\\\":\\\"name-only\\\",\\\"anthropic-skills:pptx\\\":\\\"name-only\\\",\\\"anthropic-skills:skill-creator\\\":\\\"name-only\\\",\\\"anthropic-skills:xlsx\\\":\\\"name-only\\\",\\\"claude-api\\\":\\\"name-only\\\",\\\"claude-approvals\\\":\\\"name-only\\\",\\\"code-review\\\":\\\"name-only\\\",\\\"design:codebase\\\":\\\"name-only\\\",\\\"design:test-suite\\\":\\\"name-only\\\",\\\"design:ui-runbook\\\":\\\"name-only\\\",\\\"eval-builder\\\":\\\"name-only\\\",\\\"fewer-permission-prompts\\\":\\\"name-only\\\",\\\"h:gh\\\":\\\"name-only\\\",\\\"init\\\":\\\"name-only\\\",\\\"interaction-faults\\\":\\\"name-only\\\",\\\"keybindings-help\\\":\\\"name-only\\\",\\\"law:markdown\\\":\\\"name-only\\\",\\\"live-audit\\\":\\\"name-only\\\",\\\"loop\\\":\\\"name-only\\\",\\\"pfm:init\\\":\\\"name-only\\\",\\\"pfm:space\\\":\\\"name-only\\\",\\\"run\\\":\\\"name-only\\\",\\\"schedule\\\":\\\"name-only\\\",\\\"security-review\\\":\\\"name-only\\\",\\\"ship-local\\\":\\\"name-only\\\",\\\"simplify\\\":\\\"name-only\\\",\\\"steward\\\":\\\"name-only\\\",\\\"update-config\\\":\\\"name-only\\\",\\\"workflow-authoring\\\":\\\"name-only\\\"},\\\"skipAutoPermissionPrompt\\\":true,\\\"skipDangerousModePermissionPrompt\\\":true,\\\"skipWorkflowUsageWarning\\\":true,\\\"tui\\\":\\\"fullscreen\\\"}\"\ndiagnostic-stderr-line -p --model sonnet x --output-format json --strict-mcp-config --mcp-config {\"mcpServers\":{}} --max-turns 1 --exclude-dynamic-system-prompt-sections --settings {\"cleanupPeriodDays\":36500,\"env\":{\"ANTHROPIC_SMALL_FAST_MODEL\":\"claude-haiku-5-5\",\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"100000\",\"CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF\":\"1\",\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\":\"1\",\"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS\":\"1\",\"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\":\"0\",\"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\":\"60\",\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\":\"8\",\"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION\":\"9007199254740991\",\"CLAUDE_CODE_NATIVE_CURSOR\":\"1\",\"CLAUDE_CODE_RETRY_WATCHDOG\":\"1\",\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\":\"2\",\"CLAUDE_CODE_TMUX_TRUECOLOR\":\"1\",\"CLAUDE_DISABLE_ADOPT\":\"1\",\"ENABLE_TOOL_SEARCH\":\"true\",\"GOD_SPEED_COLOR\":\"claude\"},\"outputStyle\":\"default\",\"showThinkingSummaries\":true,\"skillOverrides\":{\"anthropic-skills:android-widget-builder\":\"name-only\",\"anthropic-skills:built-in-browser\":\"name-only\",\"anthropic-skills:chrome-browser\":\"name-only\",\"anthropic-skills:computer-use\":\"name-only\",\"anthropic-skills:deep-research\":\"name-only\",\"anthropic-skills:docs\":\"name-only\",\"anthropic-skills:docx\":\"name-only\",\"anthropic-skills:google-workspace\":\"name-only\",\"anthropic-skills:import-memory\":\"name-only\",\"anthropic-skills:iphone-widget-builder\":\"name-only\",\"anthropic-skills:morning\":\"name-only\",\"anthropic-skills:pdf\":\"name-only\",\"anthropic-skills:pptx\":\"name-only\",\"anthropic-skills:skill-creator\":\"name-only\",\"anthropic-skills:xlsx\":\"name-only\",\"claude-api\":\"name-only\",\"claude-approvals\":\"name-only\",\"code-review\":\"name-only\",\"design:codebase\":\"name-only\",\"design:test-suite\":\"name-only\",\"design:ui-runbook\":\"name-only\",\"eval-builder\":\"name-only\",\"fewer-permission-prompts\":\"name-only\",\"h:gh\":\"name-only\",\"init\":\"name-only\",\"interaction-faults\":\"name-only\",\"keybindings-help\":\"name-only\",\"law:markdown\":\"name-only\",\"live-audit\":\"name-only\",\"loop\":\"name-only\",\"pfm:init\":\"name-only\",\"pfm:space\":\"name-only\",\"run\":\"name-only\",\"schedule\":\"name-only\",\"security-review\":\"name-only\",\"ship-local\":\"name-only\",\"simplify\":\"name-only\",\"steward\":\"name-only\",\"update-config\":\"name-only\",\"workflow-authoring\":\"name-only\"},\"skipAutoPermissionPrompt\":true,\"skipDangerousModePermissionPrompt\":true,\"skipWorkflowUsageWarning\":true,\"tui\":\"fullscreen\"}\n<nil>\nno API request reached the capture sink — see {root}/002/harness-prompt-opus.stderr (--verbose)\ncc headless run failed: exit status 1; stderr tail \"c-skills:iphone-widget-builder\\\":\\\"name-only\\\",\\\"anthropic-skills:morning\\\":\\\"name-only\\\",\\\"anthropic-skills:pdf\\\":\\\"name-only\\\",\\\"anthropic-skills:pptx\\\":\\\"name-only\\\",\\\"anthropic-skills:skill-creator\\\":\\\"name-only\\\",\\\"anthropic-skills:xlsx\\\":\\\"name-only\\\",\\\"claude-api\\\":\\\"name-only\\\",\\\"claude-approvals\\\":\\\"name-only\\\",\\\"code-review\\\":\\\"name-only\\\",\\\"design:codebase\\\":\\\"name-only\\\",\\\"design:test-suite\\\":\\\"name-only\\\",\\\"design:ui-runbook\\\":\\\"name-only\\\",\\\"eval-builder\\\":\\\"name-only\\\",\\\"fewer-permission-prompts\\\":\\\"name-only\\\",\\\"h:gh\\\":\\\"name-only\\\",\\\"init\\\":\\\"name-only\\\",\\\"interaction-faults\\\":\\\"name-only\\\",\\\"keybindings-help\\\":\\\"name-only\\\",\\\"law:markdown\\\":\\\"name-only\\\",\\\"live-audit\\\":\\\"name-only\\\",\\\"loop\\\":\\\"name-only\\\",\\\"pfm:init\\\":\\\"name-only\\\",\\\"pfm:space\\\":\\\"name-only\\\",\\\"run\\\":\\\"name-only\\\",\\\"schedule\\\":\\\"name-only\\\",\\\"security-review\\\":\\\"name-only\\\",\\\"ship-local\\\":\\\"name-only\\\",\\\"simplify\\\":\\\"name-only\\\",\\\"steward\\\":\\\"name-only\\\",\\\"update-config\\\":\\\"name-only\\\",\\\"workflow-authoring\\\":\\\"name-only\\\"},\\\"skipAutoPermissionPrompt\\\":true,\\\"skipDangerousModePermissionPrompt\\\":true,\\\"skipWorkflowUsageWarning\\\":true,\\\"tui\\\":\\\"fullscreen\\\"}\"\ndiagnostic-stderr-line -p --model opus x --output-format json --strict-mcp-config --mcp-config {\"mcpServers\":{}} --max-turns 1 --exclude-dynamic-system-prompt-sections --settings {\"cleanupPeriodDays\":36500,\"env\":{\"ANTHROPIC_SMALL_FAST_MODEL\":\"claude-haiku-5-5\",\"CLAUDE_CODE_AUTO_COMPACT_WINDOW\":\"100000\",\"CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF\":\"1\",\"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY\":\"1\",\"CLAUDE_CODE_ENABLE_FUNCTION_HOOKS\":\"1\",\"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS\":\"0\",\"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS\":\"60\",\"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH\":\"8\",\"CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION\":\"9007199254740991\",\"CLAUDE_CODE_NATIVE_CURSOR\":\"1\",\"CLAUDE_CODE_RETRY_WATCHDOG\":\"1\",\"CLAUDE_CODE_STOP_HOOK_BLOCK_CAP\":\"2\",\"CLAUDE_CODE_TMUX_TRUECOLOR\":\"1\",\"CLAUDE_DISABLE_ADOPT\":\"1\",\"ENABLE_TOOL_SEARCH\":\"true\",\"GOD_SPEED_COLOR\":\"claude\"},\"outputStyle\":\"default\",\"showThinkingSummaries\":true,\"skillOverrides\":{\"anthropic-skills:android-widget-builder\":\"name-only\",\"anthropic-skills:built-in-browser\":\"name-only\",\"anthropic-skills:chrome-browser\":\"name-only\",\"anthropic-skills:computer-use\":\"name-only\",\"anthropic-skills:deep-research\":\"name-only\",\"anthropic-skills:docs\":\"name-only\",\"anthropic-skills:docx\":\"name-only\",\"anthropic-skills:google-workspace\":\"name-only\",\"anthropic-skills:import-memory\":\"name-only\",\"anthropic-skills:iphone-widget-builder\":\"name-only\",\"anthropic-skills:morning\":\"name-only\",\"anthropic-skills:pdf\":\"name-only\",\"anthropic-skills:pptx\":\"name-only\",\"anthropic-skills:skill-creator\":\"name-only\",\"anthropic-skills:xlsx\":\"name-only\",\"claude-api\":\"name-only\",\"claude-approvals\":\"name-only\",\"code-review\":\"name-only\",\"design:codebase\":\"name-only\",\"design:test-suite\":\"name-only\",\"design:ui-runbook\":\"name-only\",\"eval-builder\":\"name-only\",\"fewer-permission-prompts\":\"name-only\",\"h:gh\":\"name-only\",\"init\":\"name-only\",\"interaction-faults\":\"name-only\",\"keybindings-help\":\"name-only\",\"law:markdown\":\"name-only\",\"live-audit\":\"name-only\",\"loop\":\"name-only\",\"pfm:init\":\"name-only\",\"pfm:space\":\"name-only\",\"run\":\"name-only\",\"schedule\":\"name-only\",\"security-review\":\"name-only\",\"ship-local\":\"name-only\",\"simplify\":\"name-only\",\"steward\":\"name-only\",\"update-config\":\"name-only\",\"workflow-authoring\":\"name-only\"},\"skipAutoPermissionPrompt\":true,\"skipDangerousModePermissionPrompt\":true,\"skipWorkflowUsageWarning\":true,\"tui\":\"fullscreen\"}\n<nil>\n"; got != want {
 		t.Errorf("capture errors and kept stderr = %q, want %q", got, want)
 	}
 }
@@ -480,9 +471,7 @@ func TestVerboseHarnessCapturePreservesReviewEvidence(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "harness-prompt-sonnet.request.json")
 			if blocked {
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(path, 0o700))
 			}
 			captured, err := driveHarnessCapture(t,
 				t.Context(),
@@ -507,21 +496,12 @@ func TestVerboseHarnessCapturePreservesReviewEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			decoded, err := decodeHarnessCapture(raw)
-			if err != nil {
-				t.Fatal(err)
-			}
+			raw := mustValue(os.ReadFile(path))(t)
+			decoded := mustValue(decodeHarnessCapture(raw))(t)
 			if decoded.Prompt != captured.Prompt || decoded.ResolvedModel != captured.ResolvedModel {
 				t.Fatalf("review evidence differs: %+v vs %+v", decoded, captured)
 			}
-			info, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			info := mustValue(os.Stat(path))(t)
 			if info.Mode().Perm() != 0o600 {
 				t.Fatalf("capture permission=%o", info.Mode().Perm())
 			}

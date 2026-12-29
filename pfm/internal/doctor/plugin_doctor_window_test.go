@@ -49,9 +49,7 @@ func TestPluginCopiedAt(t *testing.T) {
 	manifest := filepath.Join(folder, ".claude-plugin", "plugin.json")
 	writeTestFile(t, manifest, `{"name":"x"}`)
 	stamp := time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(manifest, stamp, stamp); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(manifest, stamp, stamp))
 	if got := pluginCopiedAt(folder); !got.Equal(stamp) {
 		t.Fatalf("manifest %s: copiedAt = %s, want %s", manifest, got, stamp)
 	}

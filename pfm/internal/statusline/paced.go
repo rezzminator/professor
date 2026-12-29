@@ -3,36 +3,23 @@ package statusline
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
-	"github.com/rezzminator/professor/pfm/internal/statusline/source"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
+	"github.com/rezzminator/professor/pfm/internal/filestamp"
 )
 
-// pacedDir is the directory under the cache dir holding each chat's paced
-// render files, suffixed with the uid that owns it; it must be that uid's own
-// real directory (paths.EnsurePrivateDir), else the chat renders inline.
-const pacedDir = "cc-sl-paced"
-
 const (
-	// pacedVersion names the cached line's format; any other reads as no cache.
-	pacedVersion = 1
 	// pacedGap is the wait from one render's end to the next render's start.
 	// Claude Code aborts a render still running when its next tick or input
 	// change comes, so a render it starts itself never lands once it is slow.
@@ -51,12 +38,11 @@ const PacedPending = "pfm statusline: rendering…\n"
 // Paced splits a chat's main statusline into a cheap front, run on every
 // Claude Code tick, and one detached worker per chat that renders at most once
 // per pacedGap after its last render finished. Its files live under
-// {CacheDir}/cc-sl-paced-{uid}, named by Key: {Key}.input (the newest stdin,
-// its mtime the chat's liveness), {Key}.out.json (the cached line) and
-// {Key}.lock (held by the worker for its whole life).
+// {CacheDir} (cachedline.Dir), named by Key (cachedline.Files). A tick that needs
+// no more than the cached line is answered by cachedline's init, before Front.
 type Paced struct {
 	CacheDir string
-	// Key names the chat (PacedKey); empty renders inline and keeps no file.
+	// Key names the chat (cachedline.Key); empty renders inline and keeps no file.
 	Key string
 	// Render is one whole render of a stdin payload.
 	Render func(raw []byte) (string, error)
@@ -73,40 +59,6 @@ type Paced struct {
 	Warn io.Writer
 }
 
-// pacedLine is {Key}.out.json: the last render's output, the moment it
-// finished, and its error, if any — a failed render keeps the previous output.
-type pacedLine struct {
-	V          int    `json:"v"`
-	Output     string `json:"output"`
-	FinishedAt int64  `json:"finished_at"`
-	Error      string `json:"error,omitempty"`
-}
-
-// PacedKey names a chat for Paced: the first 16 bytes of the SHA-256 of its
-// session_id (else its transcript_path), the terminal width, the Claude config
-// directory and the pane the render reads, hex. A payload naming neither, or
-// not JSON, has no key: it renders inline as before the pacer.
-func PacedKey(raw []byte, columns, configDir string, place resolve.WhoamiEnvironment) string {
-	var chat struct {
-		SessionID      string `json:"session_id"`
-		TranscriptPath string `json:"transcript_path"`
-	}
-	if json.Unmarshal(raw, &chat) != nil {
-		return ""
-	}
-	id := cmp.Or(chat.SessionID, chat.TranscriptPath)
-	if id == "" {
-		return ""
-	}
-	// The worker keeps its spawner's environment, so every render input stdin
-	// does not carry is part of the key: COLUMNS (a resized terminal), the config
-	// directory (a chat resumed on another account) and the pane (a chat resumed
-	// in another tmux server or Herdr pane, whose crumb an old worker misfiles).
-	digest := sha256.Sum256([]byte(id + "\x00" + columns + "\x00" + configDir + "\x00" + place.TMUX + "\x00" +
-		place.TMUXPane + "\x00" + place.HerdrSocket + "\x00" + place.HerdrPane))
-	return hex.EncodeToString(digest[:16])
-}
-
 // Front answers one Claude Code tick: it saves raw as the chat's newest input,
 // keeps the chat's worker running and prints its cached line. A chat with no
 // cached line yet prints PacedPending: its worker renders at once, and the
@@ -116,7 +68,7 @@ func PacedKey(raw []byte, columns, configDir string, place resolve.WhoamiEnviron
 // blank because the pacer broke; every failure is told on Warn.
 func (paced Paced) Front(raw []byte, stdout io.Writer) {
 	paced = paced.normalized()
-	var line pacedLine
+	var line cachedline.Line
 	if paced.Key == "" {
 		line = paced.render(raw)
 	} else {
@@ -138,38 +90,34 @@ func (paced Paced) Front(raw []byte, stdout io.Writer) {
 // anything, then answers the cached line, or PacedPending while the chat has
 // none. It never renders: a front Claude Code aborts mid-render would leave no
 // worker and no line. An error means the pacer cannot serve this tick.
-func (paced Paced) serve(raw []byte) (pacedLine, error) {
-	dir, err := paced.dir()
+func (paced Paced) serve(raw []byte) (cachedline.Line, error) {
+	dir, err := cachedline.Dir(paced.CacheDir)
 	if err != nil {
-		return pacedLine{}, err
+		return cachedline.Line{}, err
 	}
 	pruneStaleFiles(dir, paced.Now(), pacedMaxAge, math.MaxInt64, paced.Warn)
-	base := filepath.Join(dir, paced.Key)
-	if err := atomicfile.Write(base+".input", raw, 0o600); err != nil {
-		return pacedLine{}, fmt.Errorf("write paced input %s: %w", base+".input", err)
+	files := cachedline.FilesOf(dir, paced.Key)
+	if err := files.WriteInput(raw); err != nil {
+		return cachedline.Line{}, err
 	}
-	if err := paced.ensureWorker(base + ".lock"); err != nil {
-		return pacedLine{}, err // no worker renders or refreshes the line
+	if err := paced.ensureWorker(files); err != nil {
+		return cachedline.Line{}, err // no worker renders or refreshes the line
 	}
-	line, found, err := readPacedLine(base + ".out.json")
+	line, found, err := files.ReadLine()
 	if err != nil {
 		fmt.Fprintf(paced.Warn, "pfm statusline: paced render (the worker writes the next): %v\n", err)
 	}
 	if !found {
-		return pacedLine{Output: PacedPending}, nil
+		return cachedline.Line{Output: PacedPending}, nil
 	}
 	return line, nil
 }
 
 // ensureWorker spawns the chat's worker unless one holds its lock. Two fronts
 // racing both spawn; the worker that loses the lock exits.
-func (paced Paced) ensureWorker(lockPath string) error {
-	lock, held, err := source.TakeLock("paced lock", lockPath)
-	if err != nil || !held {
+func (paced Paced) ensureWorker(files cachedline.Files) error {
+	if runs, err := files.WorkerRuns(); err != nil || runs {
 		return err
-	}
-	if err := lock.Close(); err != nil {
-		return fmt.Errorf("release paced lock %s: %w", lockPath, err)
 	}
 	if err := paced.Spawn(paced.Key); err != nil {
 		return fmt.Errorf("spawn paced worker %s: %w", paced.Key, err)
@@ -181,25 +129,26 @@ func (paced Paced) ensureWorker(lockPath string) error {
 // each turn, waits until pacedGap after the last render finished, then renders
 // the newest input and caches the line. It returns nil when another worker
 // holds the lock, when the chat's input went quiet for pacedIdle, and when a
-// Watch file changed. A failed render keeps the previous output and records
-// the error, so the front never shows an error as an empty line.
+// Watch file changed. A failed render keeps the previous output, PacedPending
+// where there is none, and records the error, so the front never shows an error
+// as an empty line.
 func (paced Paced) Work() (returnErr error) {
 	paced = paced.normalized()
 	if digest, err := hex.DecodeString(paced.Key); err != nil || len(digest) != 16 {
 		return fmt.Errorf("paced key %q is not 32 hex digits", paced.Key)
 	}
-	dir, err := paced.dir()
+	dir, err := cachedline.Dir(paced.CacheDir)
 	if err != nil {
 		return err
 	}
-	base := filepath.Join(dir, paced.Key)
-	lock, held, err := source.TakeLock("paced lock", base+".lock")
+	files := cachedline.FilesOf(dir, paced.Key)
+	lock, held, err := filelock.Take("paced lock", files.Lock)
 	if err != nil || !held {
 		return err
 	}
 	defer func() {
 		if err := lock.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("release paced lock %s: %w", base+".lock", err))
+			returnErr = errors.Join(returnErr, fmt.Errorf("release paced lock %s: %w", files.Lock, err))
 		}
 	}()
 	watched, err := stampFiles(paced.Watch)
@@ -208,7 +157,7 @@ func (paced Paced) Work() (returnErr error) {
 	}
 	var last time.Time
 	for {
-		previous, _, err := readPacedLine(base + ".out.json")
+		previous, _, err := files.ReadLine()
 		if err != nil {
 			fmt.Fprintf(paced.Warn, "pfm statusline: paced worker: %v\n", err)
 		}
@@ -223,15 +172,15 @@ func (paced Paced) Work() (returnErr error) {
 		}
 		now := paced.Now()
 		// The lock is the one file no front rewrites: keep it fresh for the pruner.
-		if err := os.Chtimes(base+".lock", now, now); err != nil {
-			return fmt.Errorf("stamp paced lock %s: %w", base+".lock", err)
+		if err := os.Chtimes(files.Lock, now, now); err != nil {
+			return fmt.Errorf("stamp paced lock %s: %w", files.Lock, err)
 		}
-		input, err := os.Stat(base + ".input")
+		input, err := os.Stat(files.Input)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("stat paced input %s: %w", base+".input", err)
+			return fmt.Errorf("stat paced input %s: %w", files.Input, err)
 		}
 		if now.Sub(input.ModTime()) > pacedIdle {
 			return nil
@@ -243,16 +192,16 @@ func (paced Paced) Work() (returnErr error) {
 		if !slices.Equal(current, watched) {
 			return nil
 		}
-		raw, err := os.ReadFile(base + ".input")
+		raw, err := os.ReadFile(files.Input)
 		if err != nil {
-			return fmt.Errorf("read paced input %s: %w", base+".input", err)
+			return fmt.Errorf("read paced input %s: %w", files.Input, err)
 		}
 		line := paced.render(raw)
 		last = time.Unix(0, line.FinishedAt)
 		if line.Error != "" {
-			line.Output = previous.Output
+			line.Output = cmp.Or(previous.Output, PacedPending)
 		}
-		if err := writePacedLine(base+".out.json", line); err != nil {
+		if err := files.WriteLine(line); err != nil {
 			return err
 		}
 	}
@@ -269,78 +218,24 @@ func (paced Paced) normalized() Paced {
 	return paced
 }
 
-// dir is the chat files' private directory, made when absent.
-func (paced Paced) dir() (string, error) {
-	dir := filepath.Join(paced.CacheDir, pacedDir+"-"+strconv.Itoa(os.Getuid()))
-	if err := paths.EnsurePrivateDir("paced directory", dir); err != nil {
-		return "", fmt.Errorf("paced directory refused: %w", err)
-	}
-	return dir, nil
-}
-
 // render runs one render, stamped the moment it returned.
-func (paced Paced) render(raw []byte) pacedLine {
+func (paced Paced) render(raw []byte) cachedline.Line {
 	output, err := paced.Render(raw)
-	line := pacedLine{V: pacedVersion, Output: output, FinishedAt: paced.Now().UnixNano()}
+	line := cachedline.Line{V: cachedline.Version, Output: output, FinishedAt: paced.Now().UnixNano()}
 	if err != nil {
 		line.Error = err.Error()
 	}
 	return line
 }
 
-// readPacedLine is the cached line; found=false when there is none of this
-// version. An unreadable or corrupt file is an error and no line.
-func readPacedLine(path string) (pacedLine, bool, error) {
-	body, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return pacedLine{}, false, nil
-	}
-	if err != nil {
-		return pacedLine{}, false, fmt.Errorf("read paced line %s: %w", path, err)
-	}
-	var line pacedLine
-	if err := json.Unmarshal(body, &line); err != nil {
-		return pacedLine{}, false, fmt.Errorf("decode paced line %s: %w", path, err)
-	}
-	if line.V != pacedVersion {
-		return pacedLine{}, false, nil
-	}
-	return line, true, nil
-}
-
-func writePacedLine(path string, line pacedLine) error {
-	body, err := json.Marshal(line)
-	if err != nil {
-		return fmt.Errorf("encode paced line %s: %w", path, err)
-	}
-	if err := atomicfile.Write(path, body, 0o600); err != nil {
-		return fmt.Errorf("write paced line %s: %w", path, err)
-	}
-	return nil
-}
-
-// fileStamp is what tells a file replaced (device, inode) or rewritten in
-// place (size, mtime); an absent file is the zero stamp.
-type fileStamp struct {
-	id          gather.FileID
-	size, mtime int64
-}
-
-func stampFiles(names []string) ([]fileStamp, error) {
-	stamps := make([]fileStamp, len(names))
+func stampFiles(names []string) ([]filestamp.Stamp, error) {
+	stamps := make([]filestamp.Stamp, len(names))
 	for index, name := range names {
-		info, err := os.Stat(name)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+		stamp, err := filestamp.Of(name)
 		if err != nil {
-			return nil, fmt.Errorf("stat watched %s: %w", name, err)
+			return nil, fmt.Errorf("watched file: %w", err)
 		}
-		id, err := gather.FileIDOfInfo(info)
-		if err != nil {
-			return nil, fmt.Errorf("identify watched %s: %w", name, err)
-		}
-		stamps[index] = fileStamp{id: id, size: info.Size(), mtime: info.ModTime().UnixNano()}
+		stamps[index] = stamp
 	}
 	return stamps, nil
 }

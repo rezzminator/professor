@@ -1,0 +1,22 @@
+{
+ "from": "a6083b02 #66",
+ "at": "3e270d33a",
+ "paths": [
+  "pfm/go.mod",
+  "pfm/go.sum",
+  "pfm/internal",
+  "pfm/harness-prompts"
+ ],
+ "made": {
+  "breaks.json": "{\n \"cwd\": \"pfm\",\n \"test\": [\n  \"go\",\n  \"test\",\n  \"-timeout\",\n  \"60s\",\n  \"-run\",\n  \"TestEntries\",\n  \"./internal/filestat\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"wrong entry\",\n   \"file\": \"pfm/internal/filestat/filestat.go\",\n   \"old\": \"entries[index].Info()\",\n   \"new\": \"entries[start].Info()\"\n  }\n ]\n}\n"
+ },
+ "break": [
+  {
+   "hide": "go"
+  }
+ ],
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 3
+}

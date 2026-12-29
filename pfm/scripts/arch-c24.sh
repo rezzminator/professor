@@ -13,8 +13,7 @@
 #   sql   a `database/sql` import outside the db access layers
 #         internal/{sqlitedb,fleetdb,store,index}
 #   proc  an exec.Command/exec.CommandContext/exec.LookPath call outside the
-#         runner (internal/deps/runner.go), the tmux terminal (internal/tmux/)
-#         and spawn's platform scope launchers (service_scope_*.go), plus a
+#         runner (internal/deps/runner.go) and the tmux terminal (internal/tmux/), plus a
 #         tmux.Command( call outside internal/tmux/ — the constructor that
 #         returns a bare *exec.Cmd and cannot see completion; tmux.Exec is
 #         the door.
@@ -72,7 +71,7 @@ grep -vE '^internal/(sqlitedb|fleetdb|store|index)/' "$T/src.list" > "$T/sql.lis
 if g "$T/raw" "$T/sql.list" -n '"database/sql"'; then count_by_file "$T/raw" sql >> "$T/cur"
 else say ERROR "grep could not read sources for the sql family"; exit 2; fi
 # proc
-grep -vE '^internal/deps/runner\.go$|^internal/tmux/|^internal/spawn/service_scope_[a-z]+\.go$' "$T/src.list" > "$T/proc.list"
+grep -vE '^internal/deps/runner\.go$|^internal/tmux/' "$T/src.list" > "$T/proc.list"
 if g "$T/raw" "$T/proc.list" -nE 'exec\.(Command|CommandContext|LookPath)\('; then count_by_file "$T/raw" proc >> "$T/cur"
 else say ERROR "grep could not read sources for the proc family"; exit 2; fi
 grep -v '^internal/tmux/' "$T/src.list" > "$T/tmuxcmd.list"

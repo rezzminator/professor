@@ -72,7 +72,6 @@ func (installer *engine) unwireAgentLauncher() error {
 // pfmLaunchAgentLabels are the launch agents pfm writes on macOS; doctor holds
 // every one that exists to the launcher.
 var pfmLaunchAgentLabels = []string{
-	mcpLaunchdLabel,
 	launchdLabel,
 	scheduleLaunchdLabel,
 	statuslineLaunchdLabel,

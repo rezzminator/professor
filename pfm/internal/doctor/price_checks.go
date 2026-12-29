@@ -44,20 +44,18 @@ func printPrices(stdout io.Writer, runtime config.Runtime, dependencies Dependen
 	warnings := 0
 	warning := func(name string, cause error) {
 		if cause != nil {
-			fmt.Fprintf(stdout, "doctor: prices warning=%s error=%v\n", name, cause)
-			warnings++
+			warnings += printRow(stdout, "doctor: prices warning=%s error=%v\n", name, cause)
 		}
 	}
 	if err != nil {
 		_, embeddedErr := pricing.Embedded()
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"doctor: prices refresh=%s %s error=%v\n",
 			result.Status,
 			priceFailureLabel(embeddedErr),
 			err,
 		)
-		warnings++
 		warning("fetch-failed", result.Err)
 		warning("not-persisted", result.PersistErr)
 		warning("stamp", result.StampErr)

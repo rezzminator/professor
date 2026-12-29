@@ -2,17 +2,14 @@ package gather
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"os"
 	"path/filepath"
 
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 const nativeHerdrBackend = "herdr"
@@ -30,77 +27,8 @@ type HerdrSeat struct {
 	// absent, so a dead seat keeps its resume row. False otherwise.
 	TranscriptUnread bool
 	Err              error
-	snapshot         json.RawMessage
+	snapshot         *herdrListing
 	directories      map[string]string
-}
-
-// ProbeHerdrSeats retains every live durable seat, including unreachable ones.
-// One pane listing per socket serves all its seats for this invocation.
-func probeHerdrSeatRows(ctx context.Context, seats []fleetdb.Seat) []HerdrSeat {
-	type snapshot struct {
-		cwd  map[string]string
-		body json.RawMessage
-		err  error
-	}
-	out := make([]HerdrSeat, 0)
-	sockets := make(map[string]snapshot)
-	for i := range seats {
-		seat := seats[i]
-		if seat.Backend != nativeHerdrBackend || seat.State != "live" {
-			continue
-		}
-		current, found := sockets[seat.HerdrSocket]
-		if !found {
-			current.cwd, current.body, current.err = probeHerdrPanes(ctx, seat.HerdrSocket)
-			if current.err != nil {
-				label := "HERDR ERROR"
-				var transport *net.OpError
-				if errors.As(current.err, &transport) {
-					label = "HERDR UNREACHABLE"
-				}
-				current.err = fmt.Errorf("%s %s: %w", label, seat.HerdrSocket, current.err)
-			}
-			sockets[seat.HerdrSocket] = current
-		}
-		row := HerdrSeat{Seat: seat, Err: current.err, snapshot: current.body, directories: current.cwd}
-		if row.Err == nil {
-			if cwd, present := current.cwd[seat.HerdrPane]; present {
-				row.CWD = cwd
-			} else {
-				row.Err = fmt.Errorf(
-					"HERDR ERROR %s: pane_not_found: pane %q not present in pane.list",
-					seat.HerdrSocket,
-					seat.HerdrPane,
-				)
-			}
-		}
-		out = append(out, row)
-	}
-	return out
-}
-
-// probeHerdrPanes consumes canonical pane identities and their optional CWDs
-// from the same producer snapshot; it never adds per-seat round trips.
-func probeHerdrPanes(ctx context.Context, socket string) (map[string]string, json.RawMessage, error) {
-	body, err := herdr.SeatRequest(ctx, socket, "pane.list", struct{}{})
-	if err != nil {
-		return nil, nil, err
-	}
-	panes, err := herdr.ParsePanes(body)
-	if err != nil {
-		return nil, nil, err
-	}
-	cwd := make(map[string]string, len(panes))
-	for i, pane := range panes {
-		if pane.PaneID == "" {
-			return nil, nil, fmt.Errorf("pane.list: entry %d is missing pane_id", i)
-		}
-		if _, duplicate := cwd[pane.PaneID]; duplicate {
-			return nil, nil, fmt.Errorf("pane.list: duplicate pane_id %q", pane.PaneID)
-		}
-		cwd[pane.PaneID] = pane.Directory()
-	}
-	return cwd, body, nil
 }
 
 // ErrHerdrProofPersistence marks proved metadata that could not be persisted.
@@ -124,7 +52,7 @@ func proveHerdrSeatSnapshot(
 	db *fleetdb.Store,
 	proc ProcFS,
 	seat fleetdb.Seat,
-	snapshot json.RawMessage,
+	snapshot *herdrListing,
 	observe bool,
 ) (fleetdb.Seat, bool, error) {
 	current, readErr := currentHerdrSeat(ctx, db, seat)
@@ -147,18 +75,20 @@ func proveHerdrSeatSnapshot(
 			return seat, false, nil
 		}
 	}
-	body := snapshot
-	if body == nil {
-		var err error
-		body, err = herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.list", struct{}{})
-		if err != nil {
-			if err = unlistedHerdrSeat(ctx, proc, seat, err); err == nil {
+	var panes []herdr.Pane
+	var err error
+	if snapshot != nil {
+		panes, err = snapshot.panes, snapshot.unproven
+	} else {
+		body, listErr := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.list", struct{}{})
+		if listErr != nil {
+			if err = unlistedHerdrSeat(ctx, proc, seat, listErr); err == nil {
 				return seat, false, nil
 			}
 			return seat, false, fmt.Errorf("prove seat %s pane.list: %w", seat.SeatID, err)
 		}
+		panes, err = decodeHerdrPanes(body)
 	}
-	panes, err := decodeHerdrPanes(body)
 	if err != nil {
 		return seat, false, fmt.Errorf("prove seat %s ownership: %w", seat.SeatID, err)
 	}
@@ -171,7 +101,13 @@ func proveHerdrSeatSnapshot(
 			if err := herdrReservationErr(seat); err != nil {
 				return seat, false, err
 			}
-			retired, err := HerdrSeatRetired(ctx, proc, seat)
+			// A shared snapshot may predate the pane: only the proof's own listing is judged as is.
+			var retired bool
+			if snapshot != nil {
+				retired, err = HerdrSeatRetired(ctx, proc, seat)
+			} else {
+				retired, err = herdrPaneRetired(ctx, proc, seat, panes)
+			}
 			if err != nil {
 				return seat, false, err
 			}
@@ -181,7 +117,7 @@ func proveHerdrSeatSnapshot(
 		}
 		return seat, false, fmt.Errorf("seat %s ownership unproved: %w", seat.SeatID, ErrHerdrPaneAbsent)
 	}
-	body, err = herdr.SeatRequest(
+	body, err := herdr.SeatRequest(
 		ctx,
 		seat.HerdrSocket,
 		"pane.process_info",
@@ -267,6 +203,11 @@ func proveHerdrSeatSnapshot(
 	argv, err := proc.Cmdline(pid)
 	if err != nil {
 		return seat, false, fmt.Errorf("read seat host %d argv: %w", pid, err)
+	}
+	// An exiting process loses its argv before it is reaped, its birth still
+	// readable: the saved supervisor is gone, never a different program.
+	if len(argv) == 0 && seat.SeatHostStart > 0 && pid == seat.SeatHostPID {
+		return seat, false, nil
 	}
 	if !HerdrSupervisorArgv(argv, seat.SeatID) {
 		return seat, false, fmt.Errorf("seat %s supervisor argv mismatch", seat.SeatID)
@@ -366,146 +307,38 @@ func HerdrHostDead(proc ProcFS, seat fleetdb.Seat) (bool, error) {
 	return false, nil
 }
 
-// StampHerdrHost records the kernel birth of a supervisor at its trusted bind.
-// It does not itself authorize a pane mutation.
-func StampHerdrHost(proc ProcFS, seat *fleetdb.Seat, pid int) error {
-	stat, err := proc.Stat(pid)
-	if err != nil {
-		return fmt.Errorf("stamp seat host %d: %w", pid, err)
-	}
-	if stat.StartTime == 0 {
-		return fmt.Errorf("stamp seat host %d: missing kernel birth", pid)
-	}
-	seat.SeatHostPID = pid
-	seat.SeatHostStart = stat.StartTime
-	seat.SeatHostBirth = 0
-	if birther, ok := proc.(ProcBirth); ok {
-		birth, err := birther.Birth(pid)
-		if err != nil {
-			return fmt.Errorf("stamp seat host wall birth: %w", err)
-		}
-		seat.SeatHostBirth = birth
-	}
-	return nil
+// Older native launches supervised in-process; their generated seat id is not argv.
+func exactSeatHost(argv []string, id string) bool {
+	seat, found := SeatHostID(argv)
+	return found && seat == id
 }
 
-func exactSeatHost(argv []string, id string) bool {
-	if len(argv) < 4 {
-		return false
-	}
-	name := filepath.Base(argv[0])
-	if name != "pfm" && name != "pfm.dev" {
-		return false
+// SeatHostID is the Herdr seat a seat-host's command line hosts, found false for any other program's.
+func SeatHostID(argv []string) (id string, found bool) {
+	if len(argv) < 4 || filepath.Base(argv[0]) != "pfm" && filepath.Base(argv[0]) != "pfm.dev" {
+		return "", false
 	}
 	args := argv[1:]
 	if len(args) >= 2 && args[0] == "--config" {
 		args = args[2:]
 	}
-	return len(args) == 3 && args[0] == "internal" && args[1] == "seat-host" && args[2] == id
+	if len(args) != 3 || args[0] != "internal" || args[1] != "seat-host" {
+		return "", false
+	}
+	return args[2], true
 }
 
-func belowHerdrShell(proc ProcFS, pid, shell int) (bool, error) {
-	seen := map[int]bool{}
-	for pid > 0 && !seen[pid] {
-		if pid == shell {
-			return true, nil
-		}
-		seen[pid] = true
-		stat, err := proc.Stat(pid)
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("read supervisor ancestry %d: %w", pid, err)
-		}
-		pid = stat.ParentPID
+func belowHerdrShell(proc ProcFS, pid, shell int) (member bool, _ error) {
+	failed, err := walkLineage(proc, pid, func(_, at int) bool {
+		member = at == shell
+		return member
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("read supervisor ancestry %d: %w", failed, err)
 	}
-	return false, nil
+	return member, nil
 }
 
-// ProbeHerdrSeats returns only proved pane data; unknown and dead seats remain
-// visible diagnostics, never recycled occupant metadata. One listing per socket.
-// A positively dead seat reads as lost (non-live), and a writable listing
-// retires it durably; unknown evidence stays live with its error, so callers
-// count it as a failure.
-func ProbeHerdrSeats(ctx context.Context, values paths.Values, seats []fleetdb.Seat, readOnly bool) []HerdrSeat {
-	open := fleetdb.OpenSharedState
-	if readOnly {
-		open = fleetdb.OpenSharedStateReadOnly
-	}
-	db := open(ctx, values)
-	proc := NewProcFS(values.ProcRoot)
-	rows := proveHerdrSeats(ctx, db, proc, probeHerdrSeatRows(ctx, seats), readOnly)
-	if err := db.Close(); err != nil {
-		for i := range rows {
-			rows[i].Err = errors.Join(rows[i].Err, fmt.Errorf("close seat listing state: %w", err))
-		}
-	}
-	return rows
-}
-
-func proveHerdrSeats(
-	ctx context.Context,
-	db *fleetdb.Store,
-	proc ProcFS,
-	rows []HerdrSeat,
-	readOnly bool,
-) []HerdrSeat {
-	kept := rows[:0]
-	for i := range rows {
-		row := rows[i]
-		if row.snapshot == nil {
-			// The socket did not answer (row.Err says how): the row stays that
-			// failure unless the seat is gone or its supervisor positively dead.
-			canonical, gone, reason, err := unansweredHerdrSeat(ctx, db, proc, row.Seat, herdr.SocketFileGone(row.Err))
-			switch {
-			case errors.Is(err, ErrHerdrSeatGone):
-				continue
-			case err != nil:
-				row.Err = errors.Join(row.Err, err)
-			case gone && canonical.HerdrPane == "":
-				if row.Err = retireFailedHerdrBirth(ctx, db, canonical, readOnly); row.Err == nil {
-					continue // a reservation that never named a pane: a failed birth, never a chat
-				}
-			case gone:
-				listDeadHerdrSeat(ctx, db, &row, canonical, readOnly, reason)
-			}
-			kept = append(kept, row)
-			continue
-		}
-		prove := func(seat fleetdb.Seat) (fleetdb.Seat, bool, error) {
-			return proveHerdrSeatSnapshot(ctx, db, proc, seat, row.snapshot, readOnly)
-		}
-		canonical, owned, err := settleHerdrRow(ctx, db, &row, prove)
-		row.CWD = ""
-		switch {
-		case errors.Is(err, ErrHerdrSeatGone):
-			continue // ended or replaced while this listing read it: not listed
-		case errors.Is(err, errHerdrBirthFailed):
-			if row.Err = retireFailedHerdrBirth(ctx, db, canonical, readOnly); row.Err == nil {
-				continue // a reservation that never named a pane: a failed birth, never a chat
-			}
-		case errors.Is(err, herdr.ErrSeatUnbound):
-			continue // a reservation with no pane or no supervisor yet: not a chat yet
-		case err != nil && canonical.EndPending && (herdr.PaneGone(err) || errors.Is(err, ErrHerdrPaneAbsent)):
-			continue // its end worker closed the pane during this listing: the end is landing
-		case errors.Is(err, ErrHerdrPaneAbsent) && canonical.SeatHostPID > 0:
-			listClosedHerdrSeat(&row, canonical)
-		case err != nil:
-			row.Err = fmt.Errorf("HERDR ERROR %s: %w", row.Seat.HerdrSocket, err)
-		case !owned:
-			listDeadHerdrSeat(ctx, db, &row, canonical, readOnly, herdrHostExited)
-		default:
-			row.Seat = canonical
-			row.CWD = row.directories[canonical.HerdrPane]
-			row.Err = nil
-		}
-		kept = append(kept, row)
-	}
-	return kept
-}
-
-// Older native launches supervised in-process; their generated seat id is not argv.
 func legacyHerdrLauncher(argv []string) bool {
 	if len(argv) < 3 {
 		return false
@@ -587,7 +420,7 @@ func HerdrChatSeat(
 	socket, envPane string,
 	chain []int,
 ) (fleetdb.Seat, bool, error) {
-	for _, pid := range chain {
+	for _, pid := range ThroughCodexScreen(proc, chain) {
 		for i := range seats {
 			seat := &seats[i]
 			if seat.Backend != nativeHerdrBackend || seat.HerdrSocket != socket {

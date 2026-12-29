@@ -25,63 +25,57 @@ import (
 // healing DELETES projection rows, and a fixture that could reach the live
 // store is a fixture that can lose a chat.
 type codexJail struct {
+	t       *testing.T
 	root    string
 	stores  Stores
 	history *sql.DB
 }
 
+const (
+	healthyID      = "22222222-2222-4222-8222-222222222222"
+	wedgedID       = "33333333-3333-4333-8333-333333333333"
+	noncanonicalID = "66666666-6666-4666-8666-666666666666"
+)
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	must(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
 func newCodexJail(t *testing.T) *codexJail {
 	t.Helper()
 	root := t.TempDir()
-	// Two generations on purpose: the newest is the live one, and picking the
-	// wrong one heals a store Codex no longer reads.
-	for _, name := range []string{
-		"state_1.sqlite",
-		"thread_history_1.sqlite",
-	} {
-		if err := os.WriteFile(filepath.Join(root, name), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	statePath := filepath.Join(root, "state_2.sqlite")
-	historyPath := filepath.Join(root, "thread_history_2.sqlite")
-
-	state := openJailDB(t, statePath)
-	execJail(t, state, `CREATE TABLE threads (
-		id TEXT PRIMARY KEY,
-		rollout_path TEXT
-	)`)
-	if err := state.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	history := openJailDB(t, historyPath)
-	execJail(t, history, `CREATE TABLE thread_history_projection_state (
-		thread_id TEXT PRIMARY KEY,
-		next_rollout_byte_offset INTEGER,
-		next_rollout_ordinal INTEGER
-	)`)
-	execJail(t, history, `CREATE TABLE thread_items (
-		thread_id TEXT, ordinal INTEGER
-	)`)
-	execJail(t, history, `CREATE TABLE thread_turns (
-		thread_id TEXT, ordinal INTEGER
-	)`)
-	t.Cleanup(func() { _ = history.Close() })
-
-	return &codexJail{
-		root:    root,
-		stores:  Stores{State: statePath, History: historyPath, Root: root},
-		history: history,
-	}
+	// Two generations: the newest is the live one, and healing the wrong one
+	// heals a store Codex no longer reads.
+	writeFile(t, filepath.Join(root, "state_1.sqlite"), "")
+	writeFile(t, filepath.Join(root, "thread_history_1.sqlite"), "")
+	jail := &codexJail{t: t, root: root, stores: Stores{
+		State:   filepath.Join(root, "state_2.sqlite"),
+		History: filepath.Join(root, "thread_history_2.sqlite"),
+		Root:    root,
+	}}
+	jail.state("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT)")
+	jail.history = openJailDB(t, jail.stores.History)
+	t.Cleanup(func() { _ = jail.history.Close() })
+	execJail(t, jail.history, `CREATE TABLE thread_history_projection_state (
+		thread_id TEXT PRIMARY KEY, next_rollout_byte_offset INTEGER, next_rollout_ordinal INTEGER)`)
+	execJail(t, jail.history, "CREATE TABLE thread_items (thread_id TEXT, ordinal INTEGER)")
+	execJail(t, jail.history, "CREATE TABLE thread_turns (thread_id TEXT, ordinal INTEGER)")
+	return jail
 }
 
 func openJailDB(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	database, err := sqlitedb.OpenReadWrite(path, 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	database.SetMaxOpenConns(1)
 	return database
 }
@@ -93,811 +87,351 @@ func execJail(t *testing.T, database *sql.DB, statement string, args ...any) {
 	}
 }
 
-// addThread writes a rollout of `records` JSONL lines and registers the
-// thread, returning the byte offset of each record.
-func (jail *codexJail) addThread(t *testing.T, id string, records int) []int64 {
-	t.Helper()
-	path := filepath.Join(jail.root, "sessions", "rollout-"+id+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var content strings.Builder
-	offsets := make([]int64, 0, records)
-	for index := 0; index < records; index++ {
-		offsets = append(offsets, int64(content.Len()))
-		fmt.Fprintf(&content,
-			`{"ordinal":%d,"type":"event_msg","payload":{"n":%d}}`+"\n",
-			index,
-			index,
-		)
-	}
-	if err := os.WriteFile(path, []byte(content.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	state := openJailDB(t, jail.stores.State)
-	defer func() {
-		if err := state.Close(); err != nil {
-			t.Errorf("close state: %v", err)
-		}
-	}()
-	execJail(
-		t,
-		state,
-		"INSERT INTO threads(id, rollout_path) VALUES(?, ?)",
-		id,
-		path,
-	)
-	return append(offsets, int64(content.Len()))
+func (jail *codexJail) state(statement string, args ...any) {
+	jail.t.Helper()
+	database := openJailDB(jail.t, jail.stores.State)
+	execJail(jail.t, database, statement, args...)
+	must(jail.t, database.Close())
 }
 
-// jailRecord is one JSONL line for addThreadWithRecords: a canonical record
-// sets only Ordinal (nil means "carries no ordinal"), and an anomaly record
-// layers on the record/payload type the Detail message must surface.
-type jailRecord struct {
-	Ordinal     *int64
-	Type        string
-	PayloadType string
+func (jail *codexJail) rollout(id string) string {
+	return filepath.Join(jail.root, "sessions", "rollout-"+id+".jsonl")
 }
 
-func int64p(value int64) *int64 { return &value }
-
-// addThreadWithRecords writes a rollout built from explicit records — rather
-// than addThread's canonical 0,1,2,… convenience — so a test can shape a
-// duplicate, skipped, or missing ordinal exactly where it needs one, and
-// registers the thread. It returns the byte offset of each record plus the
-// file's final length, matching addThread's offsets contract.
-func (jail *codexJail) addThreadWithRecords(t *testing.T, id string, records []jailRecord) []int64 {
-	t.Helper()
-	path := filepath.Join(jail.root, "sessions", "rollout-"+id+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var content strings.Builder
-	offsets := make([]int64, 0, len(records))
-	for _, record := range records {
-		offsets = append(offsets, int64(content.Len()))
-		recordType := record.Type
-		if recordType == "" {
-			recordType = "event_msg"
-		}
-		payloadType := record.PayloadType
-		if payloadType == "" {
-			payloadType = "message"
-		}
-		ordinalField := "null"
-		if record.Ordinal != nil {
-			ordinalField = strconv.FormatInt(*record.Ordinal, 10)
-		}
-		fmt.Fprintf(&content,
-			`{"ordinal":%s,"type":%q,"payload":{"type":%q}}`+"\n",
-			ordinalField,
-			recordType,
-			payloadType,
-		)
-	}
-	if err := os.WriteFile(path, []byte(content.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	state := openJailDB(t, jail.stores.State)
-	defer func() {
-		if err := state.Close(); err != nil {
-			t.Errorf("close state: %v", err)
-		}
-	}()
-	execJail(
-		t,
-		state,
-		"INSERT INTO threads(id, rollout_path) VALUES(?, ?)",
-		id,
-		path,
-	)
-	return append(offsets, int64(content.Len()))
+// rec is one rollout line; ordinal "null" is a record carrying none.
+func rec(ordinal, payload string) string {
+	return `{"ordinal":` + ordinal + `,"type":"event_msg","payload":{"type":"` + payload + `"}}`
 }
 
-// addThreadWithLines writes a rollout from raw physical lines — no JSON
-// encoding applied — so a test can plant a line that will not parse at all,
-// which addThreadWithRecords can never produce. It registers the thread and
-// returns offsets matching addThread's / addThreadWithRecords' contract.
-func (jail *codexJail) addThreadWithLines(t *testing.T, id string, lines []string) []int64 {
-	t.Helper()
-	path := filepath.Join(jail.root, "sessions", "rollout-"+id+".jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
+// records is one "message" line per ordinal, 62 bytes each with its newline.
+func records(ordinals ...int) []string {
+	lines := make([]string, 0, len(ordinals))
+	for _, ordinal := range ordinals {
+		lines = append(lines, rec(strconv.Itoa(ordinal), "message"))
 	}
-	var content strings.Builder
-	offsets := make([]int64, 0, len(lines))
-	for _, line := range lines {
-		offsets = append(offsets, int64(content.Len()))
-		content.WriteString(line)
-		content.WriteString("\n")
-	}
-	if err := os.WriteFile(path, []byte(content.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	state := openJailDB(t, jail.stores.State)
-	defer func() {
-		if err := state.Close(); err != nil {
-			t.Errorf("close state: %v", err)
-		}
-	}()
-	execJail(
-		t,
-		state,
-		"INSERT INTO threads(id, rollout_path) VALUES(?, ?)",
-		id,
-		path,
-	)
-	return append(offsets, int64(content.Len()))
+	return lines
 }
 
-func (jail *codexJail) setCursor(t *testing.T, id string, offset, ordinal int64) {
-	t.Helper()
-	execJail(
-		t,
-		jail.history,
-		"INSERT INTO thread_history_projection_state("+
-			"thread_id, next_rollout_byte_offset, next_rollout_ordinal) VALUES(?,?,?)",
-		id,
-		offset,
-		ordinal,
-	)
-	execJail(
-		t,
-		jail.history,
-		"INSERT INTO thread_items(thread_id, ordinal) VALUES(?,?)",
-		id,
-		ordinal,
-	)
-	execJail(
-		t,
-		jail.history,
-		"INSERT INTO thread_turns(thread_id, ordinal) VALUES(?,?)",
-		id,
-		ordinal,
-	)
+// duplicate is openai/codex#38792: a resumed writer reused ordinal 2.
+func duplicate() []string {
+	lines := records(0, 1, 2, 2, 3, 4)
+	lines[2], lines[3] = rec("2", "token_count"), rec("2", "thread_settings_applied")
+	return lines
 }
 
-func (jail *codexJail) projectionRows(t *testing.T, id string) int {
-	t.Helper()
+// thread registers id over a rollout of lines and sets its projection cursor
+// past bytes into line at (len(lines) is the end of the file).
+func (jail *codexJail) thread(id string, lines []string, at, past int, ordinal int64) {
+	jail.t.Helper()
+	offset := past
+	for _, line := range lines[:at] {
+		offset += len(line) + 1
+	}
+	writeFile(jail.t, jail.rollout(id), strings.Join(lines, "\n")+"\n")
+	jail.state("INSERT INTO threads(id, rollout_path) VALUES(?, ?)", id, jail.rollout(id))
+	jail.cursor(id, offset, ordinal)
+}
+
+func (jail *codexJail) cursor(id string, offset int, ordinal int64) {
+	jail.t.Helper()
+	execJail(jail.t, jail.history, "INSERT INTO thread_history_projection_state("+
+		"thread_id, next_rollout_byte_offset, next_rollout_ordinal) VALUES(?,?,?)", id, offset, ordinal)
+	execJail(jail.t, jail.history, "INSERT INTO thread_items(thread_id, ordinal) VALUES(?,?)", id, ordinal)
+	execJail(jail.t, jail.history, "INSERT INTO thread_turns(thread_id, ordinal) VALUES(?,?)", id, ordinal)
+}
+
+// wedge is the 0.146.1 shape: the offset advanced, the ordinal did not.
+func (jail *codexJail) wedge(id string) {
+	jail.t.Helper()
+	jail.thread(id, records(0, 1, 2), 2, 0, 1)
+}
+
+func (jail *codexJail) projectionRows(id string) int {
+	jail.t.Helper()
 	total := 0
-	for _, table := range []string{
-		"thread_history_projection_state",
-		"thread_items",
-		"thread_turns",
-	} {
+	for _, table := range []string{"thread_history_projection_state", "thread_items", "thread_turns"} {
 		var count int
-		if err := jail.history.QueryRow(
-			"SELECT count(*) FROM "+table+" WHERE thread_id = ?",
-			id,
-		).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
+		must(jail.t, jail.history.QueryRow("SELECT count(*) FROM "+table+" WHERE thread_id = ?", id).Scan(&count))
 		total += count
 	}
 	return total
 }
 
-// FindStores must land on the NEWEST generation of each store: Codex leaves
-// the old ones behind, and healing one it no longer reads changes nothing
-// while reporting success.
+func (jail *codexJail) runner(now func() time.Time) *Runner {
+	jail.t.Helper()
+	runner, err := New(jail.root, now)
+	must(jail.t, err)
+	return runner
+}
+
+func (jail *codexJail) run(runner *Runner, options Options) Report {
+	jail.t.Helper()
+	report, err := runner.Run(context.Background(), options)
+	must(jail.t, err)
+	return report
+}
+
+func stamped() time.Time { return time.Unix(1800000000, 0) }
+
+// FindStores takes the newest generation of each store.
 func TestFindStoresTakesTheNewestGeneration(t *testing.T) {
 	jail := newCodexJail(t)
 	stores, err := FindStores(jail.root)
-	if err != nil {
-		t.Fatalf("FindStores() error = %v", err)
-	}
-	if filepath.Base(stores.State) != "state_2.sqlite" {
-		t.Fatalf("state store = %s, want state_2.sqlite", stores.State)
-	}
-	if filepath.Base(stores.History) != "thread_history_2.sqlite" {
-		t.Fatalf("history store = %s, want thread_history_2.sqlite", stores.History)
+	if err != nil || stores != jail.stores {
+		t.Fatalf("FindStores() = %+v, %v, want %+v", stores, err, jail.stores)
 	}
 	if _, err := FindStores(filepath.Join(jail.root, "nowhere")); err == nil {
 		t.Fatal("FindStores() accepted a Codex home that is not there")
 	}
 }
 
-// The verdicts are the whole diagnosis, and each one has a distinct cause.
-func TestSweepJudgesEveryCursorShape(t *testing.T) {
-	jail := newCodexJail(t)
+// The verdicts are the whole diagnosis: each cursor shape has its own cause,
+// a sweep changes nothing, and only a broken verdict is ever deleted. A
+// noncanonical rollout would fail a rebuild from zero on the same record; an
+// unscanned one "we failed to look", not "nothing there".
+func TestEveryCursorShape(t *testing.T) {
+	const noncanonicalNote = " — projection left alone; Codex >= 0.154.0 projects past it at this resume, " +
+		"older Codex shows the chat short"
+	healed := func(verdict string) string {
+		return "pfm: " + wedgedID + " projection was " + verdict + " — rebuilding its full history from the rollout"
+	}
+	refused := func(clause string) string {
+		return "pfm: " + wedgedID + " has a noncanonical rollout (" + clause + ")" + noncanonicalNote
+	}
+	stale := func(expects, has int, unprojected string) string {
+		return fmt.Sprintf("expects ordinal %d, the file has %d; %s MB unprojected; ", expects, has, unprojected)
+	}
+	noOrdinal := records(0, 1, 0, 2, 3)
+	noOrdinal[2] = rec("null", "token_count")
+	unparseable := records(0, 1, 0, 2, 3)
+	unparseable[2] = `{"ordinal":2,"type":"event_msg"`
 	const (
-		caughtUp   = "11111111-1111-4111-8111-111111111111"
-		consistent = "22222222-2222-4222-8222-222222222222"
-		wedged     = "33333333-3333-4333-8333-333333333333"
-		midline    = "44444444-4444-4444-8444-444444444444"
-		noRollout  = "55555555-5555-4555-8555-555555555555"
+		repeat     = "line 4 repeats ordinal 2 at offset 190 (event_msg/thread_settings_applied)"
+		skip       = "line 3 skips to ordinal 3 at offset 124 (event_msg/message)"
+		missing    = "line 3 carries no ordinal at offset 124 (event_msg/token_count)"
+		garbled    = "line 3 is unparseable at offset 124"
+		unreadable = "the rollout could not be scanned: "
 	)
-	caughtUpOffsets := jail.addThread(t, caughtUp, 3)
-	consistentOffsets := jail.addThread(t, consistent, 3)
-	wedgedOffsets := jail.addThread(t, wedged, 3)
-	midlineOffsets := jail.addThread(t, midline, 3)
+	for _, tt := range []struct {
+		name    string
+		lines   []string
+		at      int
+		past    int
+		ordinal int64
+		scanErr error // the scan's reader fails with this
+		verdict Verdict
+		detail  string // "{path}" is the rollout
+		message string // what Thread says before a resume
+	}{
+		{
+			name: "caught up", lines: records(0, 1, 2), at: 3, ordinal: 3,
+			verdict: VerdictCaughtUp, detail: "186/186",
+		},
+		{
+			name: "consistent", lines: records(0, 1, 2), at: 1, ordinal: 1,
+			verdict: VerdictConsistent, detail: "62/186 ordinal 1",
+		},
+		{
+			name: "stale cursor", lines: records(0, 1, 2), at: 2, ordinal: 1,
+			verdict: VerdictWedged, detail: "expects ordinal 1, the file has 2; 0.0 MB unprojected",
+			message: healed("WEDGED"),
+		},
+		{
+			name: "cursor inside a record", lines: records(0, 1, 2), at: 1, past: 5, ordinal: 1,
+			verdict: VerdictMidline, detail: "offset 67 sits inside a record of 186 bytes",
+			message: healed("MIDLINE"),
+		},
+		{
+			name: "duplicate ordinal", lines: duplicate(), at: 3, ordinal: 3,
+			verdict: VerdictNoncanonical, detail: stale(3, 2, "0.0") + repeat, message: refused(repeat),
+		},
+		{
+			name: "skipped ordinal", lines: records(0, 1, 3, 4), at: 3, ordinal: 3,
+			verdict: VerdictNoncanonical, detail: stale(3, 4, "0.0") + skip, message: refused(skip),
+		},
+		{
+			name: "record without an ordinal", lines: noOrdinal, at: 4, ordinal: 99,
+			verdict: VerdictNoncanonical, detail: stale(99, 3, "0.0") + missing, message: refused(missing),
+		},
+		{
+			name: "unparseable record", lines: unparseable, at: 4, ordinal: 99,
+			verdict: VerdictNoncanonical, detail: stale(99, 3, "0.0") + garbled, message: refused(garbled),
+		},
+		{
+			name: "unreadable rollout", lines: records(0, 1, 2), at: 2, ordinal: 1,
+			scanErr: errors.New("disk fell off"), verdict: VerdictUnscanned,
+			detail: "expects ordinal 1, the file has 2; 0.0 MB unprojected; " + unreadable +
+				`scan "{path}" at byte 0: disk fell off`,
+			message: "pfm: " + wedgedID + ` projection is wedged but its rollout could not be scanned (scan "{path}"` +
+				" at byte 0: disk fell off) — left alone",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.scanErr != nil {
+				original := openRollout
+				t.Cleanup(func() { openRollout = original })
+				openRollout = func(string) (io.ReadCloser, error) {
+					return io.NopCloser(iotest.ErrReader(tt.scanErr)), nil
+				}
+			}
+			build := func() (*codexJail, *strings.Replacer) {
+				jail := newCodexJail(t)
+				jail.thread(wedgedID, tt.lines, tt.at, tt.past, tt.ordinal)
+				return jail, strings.NewReplacer("{path}", jail.rollout(wedgedID))
+			}
+			jail, expand := build()
+			report, err := Sweep(context.Background(), jail.stores, "")
+			must(t, err)
+			if len(report.Threads) != 1 || report.Threads[0].Verdict != tt.verdict ||
+				report.Threads[0].Detail != expand.Replace(tt.detail) || report.Totals[tt.verdict] != 1 {
+				t.Fatalf(
+					"Sweep() = %+v totals %v, want one %s %q",
+					report.Threads,
+					report.Totals,
+					tt.verdict,
+					tt.detail,
+				)
+			}
+			if rows := jail.projectionRows(wedgedID); rows != 3 {
+				t.Fatalf("a report deleted projection rows: %d remain, want 3", rows)
+			}
 
-	jail.setCursor(t, caughtUp, caughtUpOffsets[3], 3)
-	jail.setCursor(t, consistent, consistentOffsets[1], 1)
-	// The 0.146.1 shape: the offset advanced, the ordinal did not.
-	jail.setCursor(t, wedged, wedgedOffsets[2], 1)
-	jail.setCursor(t, midline, midlineOffsets[1]+5, 1)
-	jail.setCursor(t, noRollout, 0, 0)
-	state := openJailDB(t, jail.stores.State)
-	execJail(
-		t,
-		state,
-		"INSERT INTO threads(id, rollout_path) VALUES(?, ?)",
-		noRollout,
-		filepath.Join(jail.root, "sessions", "gone.jsonl"),
-	)
-	if err := state.Close(); err != nil {
-		t.Fatal(err)
-	}
+			applied := jail.run(jail.runner(stamped), Options{Apply: true})
+			broken := tt.verdict == VerdictWedged || tt.verdict == VerdictMidline
+			wantRows, wantHealed, wantLeft := 3, "[]", "[]"
+			if broken {
+				wantRows, wantHealed = 0, "["+wedgedID+"]"
+			}
+			if tt.verdict == VerdictNoncanonical || tt.verdict == VerdictUnscanned {
+				wantLeft = "[" + wedgedID + "]"
+			}
+			got := fmt.Sprintf("rows=%d healed=%v left=%v backup=%t", jail.projectionRows(wedgedID),
+				applied.Healed, applied.LeftAlone, applied.BackupDir != "")
+			if want := fmt.Sprintf(
+				"rows=%d healed=%s left=%s backup=%t",
+				wantRows,
+				wantHealed,
+				wantLeft,
+				broken,
+			); got != want {
+				t.Fatalf("apply: %s, want %s", got, want)
+			}
 
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	want := map[string]Verdict{
-		caughtUp:   VerdictCaughtUp,
-		consistent: VerdictConsistent,
-		wedged:     VerdictWedged,
-		midline:    VerdictMidline,
-		noRollout:  VerdictNoRollout,
-	}
-	if len(report.Threads) != len(want) {
-		t.Fatalf("Sweep() returned %d threads, want %d", len(report.Threads), len(want))
-	}
-	for _, thread := range report.Threads {
-		if thread.Verdict != want[thread.ID] {
-			t.Fatalf(
-				"%s = %s (%s), want %s",
-				thread.ID,
-				thread.Verdict,
-				thread.Detail,
-				want[thread.ID],
-			)
-		}
-	}
-	if report.Totals[VerdictWedged] != 1 || report.Totals[VerdictMidline] != 1 {
-		t.Fatalf("totals = %v", report.Totals)
+			jail, expand = build()
+			message := Thread(context.Background(), jail.root, wedgedID)
+			if want := expand.Replace(tt.message); message != want {
+				t.Fatalf("Thread() = %q, want %q", message, want)
+			}
+			if rows := jail.projectionRows(wedgedID); rows != wantRows {
+				t.Fatalf("Thread() left %d rows, want %d", rows, wantRows)
+			}
+		})
 	}
 }
 
-// A sweep is read-only: reporting must never change a projection.
-func TestSweepChangesNothing(t *testing.T) {
+// A rollout the state store does not name, or names and is gone, is nothing
+// to repair.
+func TestSweepWithoutARollout(t *testing.T) {
 	jail := newCodexJail(t)
-	const wedged = "33333333-3333-4333-8333-333333333333"
-	offsets := jail.addThread(t, wedged, 3)
-	jail.setCursor(t, wedged, offsets[2], 1)
-	if _, err := Sweep(context.Background(), jail.stores, ""); err != nil {
-		t.Fatal(err)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 3 {
-		t.Fatalf("a report deleted projection rows: %d remain, want 3", rows)
+	gone := filepath.Join(jail.root, "sessions", "gone.jsonl")
+	jail.state("INSERT INTO threads(id, rollout_path) VALUES(?, ?)", wedgedID, gone)
+	jail.cursor(wedgedID, 0, 0)
+	report, err := Sweep(context.Background(), jail.stores, "")
+	must(t, err)
+	if len(report.Threads) != 1 || report.Threads[0].Verdict != VerdictNoRollout || report.Threads[0].Detail != gone {
+		t.Fatalf("Sweep() = %+v, want NO_ROLLOUT %s", report.Threads, gone)
 	}
 }
 
-// --apply heals exactly the broken threads, backs up first, and leaves every
-// healthy projection alone.
+// --apply heals exactly the broken threads, backs up first, and a second run
+// finds nothing to do.
 func TestApplyHealsOnlyBrokenThreads(t *testing.T) {
 	jail := newCodexJail(t)
-	const (
-		healthy = "22222222-2222-4222-8222-222222222222"
-		wedged  = "33333333-3333-4333-8333-333333333333"
-	)
-	healthyOffsets := jail.addThread(t, healthy, 3)
-	wedgedOffsets := jail.addThread(t, wedged, 3)
-	jail.setCursor(t, healthy, healthyOffsets[1], 1)
-	jail.setCursor(t, wedged, wedgedOffsets[2], 1)
+	jail.thread(healthyID, records(0, 1, 2), 1, 0, 1)
+	jail.wedge(wedgedID)
+	jail.thread(noncanonicalID, duplicate(), 3, 0, 3)
 
-	runner, err := New(jail.root, func() time.Time {
-		return time.Unix(1800000000, 0)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	report, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatalf("Run(--apply) error = %v", err)
-	}
-	if len(report.Healed) != 1 || report.Healed[0] != wedged {
-		t.Fatalf("healed = %v, want [%s]", report.Healed, wedged)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 0 {
-		t.Fatalf("the wedged projection still holds %d rows", rows)
-	}
-	if rows := jail.projectionRows(t, healthy); rows != 3 {
-		t.Fatalf("a healthy projection lost rows: %d remain, want 3", rows)
+	runner := jail.runner(stamped)
+	report := jail.run(runner, Options{Apply: true})
+	got := fmt.Sprintf("healed=%v left=%v rows=%d,%d,%d", report.Healed, report.LeftAlone,
+		jail.projectionRows(healthyID), jail.projectionRows(wedgedID), jail.projectionRows(noncanonicalID))
+	if want := "healed=[" + wedgedID + "] left=[" + noncanonicalID + "] rows=3,0,3"; got != want {
+		t.Fatalf("Run(--apply): %s, want %s", got, want)
 	}
 	if report.BackupDir == "" {
 		t.Fatal("a heal ran with no backup")
 	}
-	if _, err := os.Stat(filepath.Join(
-		report.BackupDir,
-		filepath.Base(jail.stores.History),
-	)); err != nil {
+	if _, err := os.Stat(filepath.Join(report.BackupDir, filepath.Base(jail.stores.History))); err != nil {
 		t.Fatalf("the history store was not backed up: %v", err)
 	}
-
-	// Idempotent: the healed thread has no cursor left, so a second run finds
-	// nothing to do and writes nothing.
-	second, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(second.Healed) != 0 {
-		t.Fatalf("a second run healed %v", second.Healed)
-	}
-	if second.BackupDir != "" {
-		t.Fatal("a second run took a backup with nothing to heal")
+	second := jail.run(runner, Options{Apply: true})
+	if len(second.Healed) != 0 || second.BackupDir != "" {
+		t.Fatalf("a second run healed %v, backup %q", second.Healed, second.BackupDir)
 	}
 }
 
-// A thread another seat is holding is never healed: Codex carries that
-// cursor in memory and would write it back over the repair.
+// A thread another seat holds is never healed: Codex carries that cursor in
+// memory and would write it back over the repair.
 func TestLiveThreadsAreSkipped(t *testing.T) {
 	jail := newCodexJail(t)
-	const wedged = "33333333-3333-4333-8333-333333333333"
-	offsets := jail.addThread(t, wedged, 3)
-	jail.setCursor(t, wedged, offsets[2], 1)
-
-	locks := filepath.Join(jail.root, "thread-writer-locks")
-	if err := os.MkdirAll(locks, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	lockPath := filepath.Join(locks, wedged+".lock")
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := lock.Close(); err != nil {
-			t.Errorf("close lock: %v", err)
-		}
-	}()
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		t.Fatalf("hold the writer lock: %v", err)
-	}
-	if live, err := Live(jail.root, wedged); err != nil || !live {
-		t.Fatal("a held writer lock did not read as live")
+	jail.wedge(wedgedID)
+	lockPath := filepath.Join(jail.root, "thread-writer-locks", wedgedID+".lock")
+	writeFile(t, lockPath, "")
+	lock := openLock(t, lockPath)
+	must(t, unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB))
+	if live, err := Live(jail.root, wedgedID); err != nil || !live {
+		t.Fatalf("a held writer lock read as live=%t err=%v", live, err)
 	}
 
-	runner, err := New(jail.root, nil)
-	if err != nil {
-		t.Fatal(err)
+	runner := jail.runner(nil)
+	report := jail.run(runner, Options{Apply: true})
+	if len(report.Healed) != 0 || fmt.Sprint(report.SkippedLive) != "["+wedgedID+"]" ||
+		jail.projectionRows(wedgedID) != 3 {
+		t.Fatalf("live thread: healed %v, skipped-live %v", report.Healed, report.SkippedLive)
 	}
-	report, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Healed) != 0 {
-		t.Fatalf("a live thread was healed: %v", report.Healed)
-	}
-	if len(report.SkippedLive) != 1 || report.SkippedLive[0] != wedged {
-		t.Fatalf("skipped-live = %v, want [%s]", report.SkippedLive, wedged)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 3 {
-		t.Fatalf("a live thread's projection was deleted anyway (%d rows left)", rows)
+	message := Thread(context.Background(), jail.root, wedgedID)
+	want := "pfm: " + wedgedID + " has a broken projection but another seat holds it — close that seat and resume again"
+	if message != want {
+		t.Fatalf("Thread() = %q, want %q", message, want)
 	}
 
-	// Released, the same thread heals.
-	if err := unix.Flock(int(lock.Fd()), unix.LOCK_UN); err != nil {
-		t.Fatal(err)
+	must(t, unix.Flock(int(lock.Fd()), unix.LOCK_UN))
+	if live, err := Live(jail.root, wedgedID); err != nil || live {
+		t.Fatalf("a released lock read as live=%t err=%v", live, err)
 	}
-	if live, err := Live(jail.root, wedged); err != nil || live {
-		t.Fatal("a released lock still reads as live")
-	}
-	report, err = runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Healed) != 1 {
+	if report = jail.run(runner, Options{Apply: true}); len(report.Healed) != 1 {
 		t.Fatalf("healed = %v after the lock was released", report.Healed)
 	}
 }
 
-// Thread is the pre-resume shape: it repairs a broken thread and says so in one
-// line; a healthy thread, an empty id and a home with no store are silent
-// (failed checks: TestThreadWarnsOnRepairFailureWithoutBlockingResume).
+func openLock(t *testing.T, path string) *os.File {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	must(t, err)
+	t.Cleanup(func() {
+		if err := file.Close(); err != nil {
+			t.Errorf("close %s: %v", path, err)
+		}
+	})
+	return file
+}
+
+// A healthy thread, an empty id and a home with no store are silent (the
+// repairs: TestEveryCursorShape).
 func TestThreadIsSilentUnlessItRepairs(t *testing.T) {
 	jail := newCodexJail(t)
-	const (
-		healthy = "22222222-2222-4222-8222-222222222222"
-		wedged  = "33333333-3333-4333-8333-333333333333"
-	)
-	healthyOffsets := jail.addThread(t, healthy, 3)
-	wedgedOffsets := jail.addThread(t, wedged, 3)
-	jail.setCursor(t, healthy, healthyOffsets[1], 1)
-	jail.setCursor(t, wedged, wedgedOffsets[2], 1)
-
-	ctx := context.Background()
-	if message := Thread(ctx, jail.root, healthy); message != "" {
-		t.Fatalf("a healthy thread reported %q", message)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 3 {
-		t.Fatalf("healing one thread touched another")
-	}
-	message := Thread(ctx, jail.root, wedged)
-	if !strings.Contains(message, wedged) ||
-		!strings.Contains(message, string(VerdictWedged)) {
-		t.Fatalf("Thread() = %q, want a line naming the thread and its verdict", message)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 0 {
-		t.Fatalf("Thread() reported a heal but left %d rows", rows)
-	}
-	if message := Thread(ctx, jail.root, ""); message != "" {
-		t.Fatalf("an empty thread id reported %q", message)
-	}
-	// A Codex build that keeps no thread store leaves nothing to heal, so every resume stays quiet.
-	if message := Thread(ctx, t.TempDir(), wedged); message != "" {
-		t.Fatalf("a Codex home with no thread store warned on resume: %q", message)
-	}
-}
-
-// A duplicate resume-boundary rollout (openai/codex#38792) must never read
-// as the 0.146.1 stale-cursor shape: WEDGED there means "a rebuild from zero
-// is safe", and on this shape a rebuild from zero fails on the same record
-// again on Codex < 0.154.0.
-func TestDuplicateOrdinalIsNoncanonicalNotWedged(t *testing.T) {
-	jail := newCodexJail(t)
-	const id = "66666666-6666-4666-8666-666666666666"
-	offsets := jail.addThreadWithRecords(t, id, []jailRecord{
-		{Ordinal: int64p(0)},
-		{Ordinal: int64p(1)},
-		{Ordinal: int64p(2), PayloadType: "token_count"},
-		{Ordinal: int64p(2), PayloadType: "thread_settings_applied"},
-		{Ordinal: int64p(3)},
-		{Ordinal: int64p(4)},
-	})
-	// The cursor sits at the SECOND ordinal-2 record expecting the next
-	// ordinal, 3 — the resumed writer reused the ordinal instead of
-	// desyncing offset from ordinal.
-	jail.setCursor(t, id, offsets[3], 3)
-
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	if len(report.Threads) != 1 {
-		t.Fatalf("Sweep() returned %d threads, want 1", len(report.Threads))
-	}
-	thread := report.Threads[0]
-	if thread.Verdict != VerdictNoncanonical {
-		t.Fatalf("verdict = %s (%s), want NONCANONICAL", thread.Verdict, thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "repeats ordinal 2") {
-		t.Fatalf("Detail = %q, want it to name the repeated ordinal", thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "event_msg/thread_settings_applied") {
-		t.Fatalf("Detail = %q, want the anomalous record's type", thread.Detail)
-	}
-}
-
-// A NONCANONICAL projection is never touched by --apply, and a sweep of
-// nothing but a noncanonical thread must not even take a backup: there is
-// nothing broken to protect a copy of.
-func TestApplyNeverDeletesANoncanonicalProjection(t *testing.T) {
-	duplicateRecords := func() []jailRecord {
-		return []jailRecord{
-			{Ordinal: int64p(0)},
-			{Ordinal: int64p(1)},
-			{Ordinal: int64p(2), PayloadType: "token_count"},
-			{Ordinal: int64p(2), PayloadType: "thread_settings_applied"},
-			{Ordinal: int64p(3)},
-			{Ordinal: int64p(4)},
+	jail.thread(healthyID, records(0, 1, 2), 1, 0, 1)
+	jail.wedge(wedgedID)
+	for _, tt := range []struct{ name, home, id string }{
+		{"healthy thread", jail.root, healthyID},
+		{"empty id", jail.root, ""},
+		{"home with no thread store", t.TempDir(), wedgedID},
+	} {
+		if message := Thread(context.Background(), tt.home, tt.id); message != "" {
+			t.Fatalf("%s reported %q", tt.name, message)
 		}
 	}
-
-	t.Run("mixed with a canonical wedge", func(t *testing.T) {
-		jail := newCodexJail(t)
-		const (
-			canonical    = "22222222-2222-4222-8222-222222222222"
-			noncanonical = "66666666-6666-4666-8666-666666666666"
-		)
-		canonicalOffsets := jail.addThread(t, canonical, 3)
-		jail.setCursor(t, canonical, canonicalOffsets[2], 1)
-		noncanonicalOffsets := jail.addThreadWithRecords(t, noncanonical, duplicateRecords())
-		jail.setCursor(t, noncanonical, noncanonicalOffsets[3], 3)
-
-		runner, err := New(jail.root, func() time.Time { return time.Unix(1800000000, 0) })
-		if err != nil {
-			t.Fatal(err)
-		}
-		report, err := runner.Run(context.Background(), Options{Apply: true})
-		if err != nil {
-			t.Fatalf("Run(--apply) error = %v", err)
-		}
-		if len(report.Healed) != 1 || report.Healed[0] != canonical {
-			t.Fatalf("healed = %v, want [%s]", report.Healed, canonical)
-		}
-		if rows := jail.projectionRows(t, noncanonical); rows != 3 {
-			t.Fatalf("a noncanonical projection lost rows: %d remain, want 3", rows)
-		}
-		if len(report.LeftAlone) != 1 || report.LeftAlone[0] != noncanonical {
-			t.Fatalf("LeftAlone = %v, want [%s]", report.LeftAlone, noncanonical)
-		}
-	})
-
-	t.Run("alone takes no backup", func(t *testing.T) {
-		jail := newCodexJail(t)
-		const noncanonical = "66666666-6666-4666-8666-666666666666"
-		offsets := jail.addThreadWithRecords(t, noncanonical, duplicateRecords())
-		jail.setCursor(t, noncanonical, offsets[3], 3)
-
-		runner, err := New(jail.root, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		report, err := runner.Run(context.Background(), Options{Apply: true})
-		if err != nil {
-			t.Fatalf("Run(--apply) error = %v", err)
-		}
-		if report.BackupDir != "" {
-			t.Fatalf("a run with only a noncanonical thread took a backup: %s", report.BackupDir)
-		}
-		if rows := jail.projectionRows(t, noncanonical); rows != 3 {
-			t.Fatalf("a noncanonical projection lost rows: %d remain, want 3", rows)
-		}
-	})
-}
-
-// A skipped ordinal is the same NONCANONICAL refusal as a duplicate: Codex
-// < 0.154.0 does not distinguish a repeat, a regression, and a gap — it
-// refuses the projection forever at the first non-canonical record either
-// way, so a rebuild from zero fails there too.
-func TestGapIsNoncanonical(t *testing.T) {
-	jail := newCodexJail(t)
-	const id = "77777777-7777-4777-8777-777777777777"
-	offsets := jail.addThreadWithRecords(t, id, []jailRecord{
-		{Ordinal: int64p(0)},
-		{Ordinal: int64p(1)},
-		{Ordinal: int64p(3)},
-		{Ordinal: int64p(4)},
-	})
-	// The 0.146.1 stale-cursor shape: the cursor claims ordinal 3 lives at
-	// the last record's offset, but the file there carries 4. Only a full
-	// scan reveals the gap at ordinal 2 that makes a rebuild from zero fail
-	// on the same record again.
-	jail.setCursor(t, id, offsets[3], 3)
-
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	if len(report.Threads) != 1 {
-		t.Fatalf("Sweep() returned %d threads, want 1", len(report.Threads))
-	}
-	thread := report.Threads[0]
-	if thread.Verdict != VerdictNoncanonical {
-		t.Fatalf("verdict = %s (%s), want NONCANONICAL", thread.Verdict, thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "skips to ordinal 3") {
-		t.Fatalf("Detail = %q, want it to name the skip", thread.Detail)
-	}
-}
-
-// The 0.146.1 shape — a canonical ordinal sequence, just a stale cursor —
-// must still report WEDGED and still heal under --apply: NONCANONICAL must
-// not swallow the case this package was built for (guards against
-// over-refusal).
-func TestCanonicalWedgeStillHeals(t *testing.T) {
-	jail := newCodexJail(t)
-	const wedged = "33333333-3333-4333-8333-333333333333"
-	offsets := jail.addThread(t, wedged, 3)
-	jail.setCursor(t, wedged, offsets[2], 1)
-
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	if len(report.Threads) != 1 || report.Threads[0].Verdict != VerdictWedged {
-		t.Fatalf("Sweep() = %v, want a single WEDGED thread", report.Threads)
-	}
-
-	runner, err := New(jail.root, func() time.Time { return time.Unix(1800000000, 0) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	applied, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatalf("Run(--apply) error = %v", err)
-	}
-	if len(applied.Healed) != 1 || applied.Healed[0] != wedged {
-		t.Fatalf("healed = %v, want [%s]", applied.Healed, wedged)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 0 {
-		t.Fatalf("a canonical wedged projection was left alone: %d rows remain", rows)
-	}
-}
-
-// Thread() on a noncanonical rollout must say so and leave the projection
-// exactly as it found it — the opposite of Thread()'s WEDGED behavior, which
-// deletes and rebuilds.
-func TestThreadReportsALeftAloneRollout(t *testing.T) {
-	jail := newCodexJail(t)
-	const id = "66666666-6666-4666-8666-666666666666"
-	offsets := jail.addThreadWithRecords(t, id, []jailRecord{
-		{Ordinal: int64p(0)},
-		{Ordinal: int64p(1)},
-		{Ordinal: int64p(2), PayloadType: "token_count"},
-		{Ordinal: int64p(2), PayloadType: "thread_settings_applied"},
-		{Ordinal: int64p(3)},
-		{Ordinal: int64p(4)},
-	})
-	jail.setCursor(t, id, offsets[3], 3)
-
-	message := Thread(context.Background(), jail.root, id)
-	if !strings.Contains(message, id) ||
-		!strings.Contains(message, "noncanonical") ||
-		!strings.Contains(message, CodexProjectsPastAnomalies) {
-		t.Fatalf(
-			"Thread() = %q, want the id, \"noncanonical\", and %s",
-			message,
-			CodexProjectsPastAnomalies,
-		)
-	}
-	if rows := jail.projectionRows(t, id); rows != 3 {
-		t.Fatalf("Thread() touched a noncanonical projection: %d rows remain, want 3", rows)
-	}
-}
-
-// TestUnreadableRolloutIsUnscanned pins UNSCANNED: a WEDGED/MIDLINE cursor
-// whose rollout cannot be read end to end must be left alone, the same as
-// NONCANONICAL, because "we failed to look" is not "nothing there".
-//
-// Injection seam: scanOrdinals reads through a package-level var
-// `openRollout func(path string) (io.ReadCloser, error)` that classify calls
-// instead of os.Open directly. The test swaps it for a reader that fails
-// mid-stream, without touching the filesystem — a permission bit is not
-// portable across CI, and a directory masquerading as a rollout never
-// reaches the scan (os.Stat routes it to NO_ROLLOUT upstream of classify's
-// WEDGED branch, before scanOrdinals is ever called).
-func TestUnreadableRolloutIsUnscanned(t *testing.T) {
-	jail := newCodexJail(t)
-	const wedged = "33333333-3333-4333-8333-333333333333"
-	offsets := jail.addThread(t, wedged, 3)
-	jail.setCursor(t, wedged, offsets[2], 1)
-
-	original := openRollout
-	t.Cleanup(func() { openRollout = original })
-	openRollout = func(_ string) (io.ReadCloser, error) {
-		return io.NopCloser(iotest.ErrReader(errors.New("disk fell off"))), nil
-	}
-
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	if len(report.Threads) != 1 {
-		t.Fatalf("Sweep() returned %d threads, want 1", len(report.Threads))
-	}
-	thread := report.Threads[0]
-	if thread.Verdict != VerdictUnscanned {
-		t.Fatalf("verdict = %s (%s), want UNSCANNED", thread.Verdict, thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "disk fell off") {
-		t.Fatalf("Detail = %q, want the read error", thread.Detail)
-	}
-
-	runner, err := New(jail.root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	applied, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatalf("Run(--apply) error = %v", err)
-	}
-	if len(applied.Healed) != 0 {
-		t.Fatalf("an UNSCANNED thread was healed: %v", applied.Healed)
-	}
-	if rows := jail.projectionRows(t, wedged); rows != 3 {
-		t.Fatalf("an UNSCANNED projection lost rows: %d remain, want 3", rows)
-	}
-}
-
-// A record with no "ordinal" key at all is the same NONCANONICAL refusal as
-// a duplicate or a gap: scanOrdinals' "carries no ordinal" Kind, reached
-// through a stale (WEDGED) cursor, and --apply must leave the projection
-// untouched, taking no backup.
-func TestRecordWithoutOrdinalIsNoncanonical(t *testing.T) {
-	jail := newCodexJail(t)
-	const id = "88888888-8888-4888-8888-888888888888"
-	offsets := jail.addThreadWithRecords(t, id, []jailRecord{
-		{Ordinal: int64p(0)},
-		{Ordinal: int64p(1)},
-		{Ordinal: nil, Type: "event_msg", PayloadType: "token_count"},
-		{Ordinal: int64p(2)},
-		{Ordinal: int64p(3)},
-	})
-	// A stale cursor: it claims an ordinal the file does not carry at that
-	// offset, so classify reports WEDGED and the full-file scan runs.
-	jail.setCursor(t, id, offsets[4], 99)
-
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	if len(report.Threads) != 1 {
-		t.Fatalf("Sweep() returned %d threads, want 1", len(report.Threads))
-	}
-	thread := report.Threads[0]
-	if thread.Verdict != VerdictNoncanonical {
-		t.Fatalf("verdict = %s (%s), want NONCANONICAL", thread.Verdict, thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "line 3 carries no ordinal") {
-		t.Fatalf("Detail = %q, want it to name the missing-ordinal line", thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "event_msg/token_count") {
-		t.Fatalf("Detail = %q, want the anomalous record's type", thread.Detail)
-	}
-
-	runner, err := New(jail.root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	applied, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatalf("Run(--apply) error = %v", err)
-	}
-	if len(applied.Healed) != 0 {
-		t.Fatalf("a NONCANONICAL thread was healed: %v", applied.Healed)
-	}
-	if rows := jail.projectionRows(t, id); rows != 3 {
-		t.Fatalf("a NONCANONICAL projection lost rows: %d remain, want 3", rows)
-	}
-	if applied.BackupDir != "" {
-		t.Fatalf("a run with only a NONCANONICAL thread took a backup: %s", applied.BackupDir)
-	}
-}
-
-// A physical line that will not parse as JSON at all is the same
-// NONCANONICAL refusal as any other anomaly — scanOrdinals' "is unparseable"
-// Kind. An unparseable record carries no type to report, so the Detail's
-// trailing "(%s)" clause must not render as the empty, meaningless "()".
-func TestUnparseableRecordIsNoncanonical(t *testing.T) {
-	jail := newCodexJail(t)
-	const id = "99999999-9999-4999-8999-999999999999"
-	offsets := jail.addThreadWithLines(t, id, []string{
-		`{"ordinal":0,"type":"event_msg","payload":{"type":"message"}}`,
-		`{"ordinal":1,"type":"event_msg","payload":{"type":"message"}}`,
-		`{"ordinal":2,"type":"event_msg"`, // truncated: not valid JSON
-		`{"ordinal":2,"type":"event_msg","payload":{"type":"message"}}`,
-		`{"ordinal":3,"type":"event_msg","payload":{"type":"message"}}`,
-	})
-	// A stale cursor: it claims an ordinal the file does not carry at that
-	// offset, so classify reports WEDGED and the full-file scan runs.
-	jail.setCursor(t, id, offsets[4], 99)
-
-	report, err := Sweep(context.Background(), jail.stores, "")
-	if err != nil {
-		t.Fatalf("Sweep() error = %v", err)
-	}
-	if len(report.Threads) != 1 {
-		t.Fatalf("Sweep() returned %d threads, want 1", len(report.Threads))
-	}
-	thread := report.Threads[0]
-	if thread.Verdict != VerdictNoncanonical {
-		t.Fatalf("verdict = %s (%s), want NONCANONICAL", thread.Verdict, thread.Detail)
-	}
-	if !strings.Contains(thread.Detail, "line 3 is unparseable") {
-		t.Fatalf("Detail = %q, want it to name the unparseable line", thread.Detail)
-	}
-	if strings.Contains(thread.Detail, "()") {
-		t.Fatalf("Detail = %q, an unparseable record has no type to print in parens", thread.Detail)
-	}
-
-	runner, err := New(jail.root, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	applied, err := runner.Run(context.Background(), Options{Apply: true})
-	if err != nil {
-		t.Fatalf("Run(--apply) error = %v", err)
-	}
-	if len(applied.Healed) != 0 {
-		t.Fatalf("a NONCANONICAL thread was healed: %v", applied.Healed)
-	}
-	if rows := jail.projectionRows(t, id); rows != 3 {
-		t.Fatalf("a NONCANONICAL projection lost rows: %d remain, want 3", rows)
-	}
-	if applied.BackupDir != "" {
-		t.Fatalf("a run with only a NONCANONICAL thread took a backup: %s", applied.BackupDir)
+	if rows := jail.projectionRows(wedgedID); rows != 3 {
+		t.Fatal("healing one thread touched another")
 	}
 }

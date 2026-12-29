@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // handoffCompactionStateDir is where the handoff-compaction plugin keeps every
@@ -15,7 +16,7 @@ const handoffCompactionStateDir = ".local/state/handoff-compaction"
 
 // handoffCompactionUnsafe is what the plugin's `segment` rewrites: a run of
 // characters outside [A-Za-z0-9._-] becomes one `-`.
-var handoffCompactionUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+var handoffCompactionUnsafe = lazyregexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // handoffCompactionSegment is the plugin's `segment`: a name safe as one path
 // segment, leading dots dropped, "unknown" when nothing is left.

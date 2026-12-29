@@ -39,10 +39,7 @@ func (chat *chatDuringChange) Write(line []byte) (int, error) {
 	return chat.out.Write(line)
 }
 
-// TestEnsureClaudeEnv: claude.env lands in the primary seat's settings.json
-// env through its link, pfm's keys alone recorded in the ownership ledger; a
-// key claude.env drops is removed unless it was changed by hand since pfm set
-// it; every key pfm never set keeps its value.
+// pfm owns only the claude.env keys it recorded; a hand edit or a foreign key stays.
 func TestEnsureClaudeEnv(t *testing.T) {
 	type state struct {
 		store     string // ~/.claude/settings.json; "" = absent
@@ -264,19 +261,13 @@ func TestEnsureClaudeEnv(t *testing.T) {
 			first := filepath.Join(home, ".cc", "1")
 			seat := filepath.Join(first, "settings.json")
 			other := filepath.Join(home, ".cc", "9", "settings.json")
-			if err := os.MkdirAll(first, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, first)
 			if test.given.store != "" {
 				writeFixture(t, store, test.given.store)
-				if err := os.Chmod(store, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chmod(store, 0o644))
 			}
 			if test.given.linked {
-				if err := os.Symlink(store, seat); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(store, seat))
 			}
 			if test.given.other != "" {
 				writeFixture(t, other, test.given.other)
@@ -302,11 +293,7 @@ func TestEnsureClaudeEnv(t *testing.T) {
 			case test.given.ledger != "":
 				writeFixture(t, ledgerPath, test.given.ledger)
 			case test.given.ledgerFor != nil:
-				raw, err := json.Marshal(claudeEnvOwnership{Version: 1, Files: expandOwned(test.given.ledgerFor)})
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFixture(t, ledgerPath, string(raw))
+				writeJSONFile(t, ledgerPath, claudeEnvOwnership{Version: 1, Files: expandOwned(test.given.ledgerFor)})
 			}
 			before := map[string]string{}
 			for _, path := range []string{store, other, ledgerPath} {
@@ -336,22 +323,14 @@ func TestEnsureClaudeEnv(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), expand(test.wantErr)) {
 					t.Fatalf("err = %v, want %q\n%s", err, expand(test.wantErr), out.String())
 				}
-				if !strings.Contains(out.String(), "  FAIL    ") {
-					t.Fatalf("no FAIL line:\n%s", out.String())
-				}
+				wantIn(t, out.String(), "  FAIL    ")
 			} else if err != nil {
 				t.Fatalf("ensureClaudeEnv: %v\n%s", err, out.String())
 			}
 			for _, line := range test.lines {
-				if !strings.Contains(out.String(), expand(line)+"\n") {
-					t.Fatalf("missing %q:\n%s", expand(line), out.String())
-				}
+				wantIn(t, out.String(), expand(line)+"\n")
 			}
-			for _, text := range test.absent {
-				if strings.Contains(out.String(), text) {
-					t.Fatalf("output holds %q:\n%s", text, out.String())
-				}
-			}
+			wantNotIn(t, out.String(), test.absent...)
 			assertEnv := func(path, want string) {
 				t.Helper()
 				raw, err := os.ReadFile(path)
@@ -361,9 +340,7 @@ func TestEnsureClaudeEnv(t *testing.T) {
 					}
 					return
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				var document map[string]any
 				if err := json.Unmarshal(raw, &document); err != nil {
 					t.Fatalf("%s: %v", path, err)
@@ -376,9 +353,7 @@ func TestEnsureClaudeEnv(t *testing.T) {
 					return
 				}
 				var wantEnv map[string]any
-				if err := json.Unmarshal([]byte(want), &wantEnv); err != nil {
-					t.Fatal(err)
-				}
+				must(t, json.Unmarshal([]byte(want), &wantEnv))
 				if !reflect.DeepEqual(env, wantEnv) {
 					t.Fatalf("%s env = %v, want %v", path, env, wantEnv)
 				}
@@ -421,9 +396,7 @@ func TestEnsureClaudeEnv(t *testing.T) {
 				if err != nil {
 					t.Fatalf("target ledger absent: %v", err)
 				}
-				if err := json.Unmarshal(raw, &got); err != nil {
-					t.Fatal(err)
-				}
+				must(t, json.Unmarshal(raw, &got))
 				if got.Target != physicalSettingsPath(seat) || len(got.Files) != 0 {
 					t.Fatalf("target-only ledger: %+v", got)
 				}
@@ -453,10 +426,7 @@ func TestEnsureClaudeEnv(t *testing.T) {
 	}
 }
 
-// TestClaudeEnvEditKeepsAWriteMadeAfterItsRead: a chat may write the
-// settings.json claude.env edits between pfm's read and its rename, creating
-// it too; the edit plans again on what it finds, so the chat's write stays, a
-// key the chat changed by hand is left to it, and the plan is the one written.
+// A chat may write (or create) settings.json between pfm's read and rename.
 func TestClaudeEnvEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 	for _, test := range []struct {
 		name        string
@@ -508,22 +478,14 @@ func TestClaudeEnvEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 			}
 			// The chat's write, or its removal of the file, lands after pfm's read.
 			if test.chat == "" {
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
 			} else {
 				writeFixture(t, path, test.chat)
 			}
-			if err := edit(); err != nil {
-				t.Fatalf("edit: %v", err)
-			}
+			must(t, edit())
 			var got, want any
-			if err := json.Unmarshal([]byte(readFixture(t, path)), &got); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(test.wantDoc), &want); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(readFixture(t, path)), &got))
+			must(t, json.Unmarshal([]byte(test.wantDoc), &want))
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("settings %v, want %v", got, want)
 			}
@@ -534,9 +496,7 @@ func TestClaudeEnvEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 	}
 }
 
-// TestClaudeEnvEditFailsOnAnEnvTheChatBroke: when the file a chat wrote after
-// pfm's read holds an env that is not an object, the edit cannot be re-applied:
-// it fails naming the file and leaves the chat's write in place.
+// An env that is no longer an object cannot be re-applied: fail, keep the chat's write.
 func TestClaudeEnvEditFailsOnAnEnvTheChatBroke(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeFixture(t, path, `{"env":{"OTHER":"x"}}`)
@@ -548,9 +508,7 @@ func TestClaudeEnvEditFailsOnAnEnvTheChatBroke(t *testing.T) {
 	if err := edit(); err == nil || err.Error() != path+": env is not an object" {
 		t.Fatalf("edit err = %v, want %q", err, path+": env is not an object")
 	}
-	if got := readFixture(t, path); got != `{"env":"broken"}` {
-		t.Fatalf("settings %q, want the chat's write untouched", got)
-	}
+	wantContent(t, path, `{"env":"broken"}`)
 }
 
 func TestClaudeEnvTransactionRejectsConcurrentInstaller(t *testing.T) {
@@ -562,17 +520,13 @@ func TestClaudeEnvTransactionRejectsConcurrentInstaller(t *testing.T) {
 			writeFixture(t, path, `{"env":{"OTHER":"keep"}}`)
 			writeFixture(t, claudeEnvOwnershipPath(managed), fmt.Sprintf(`{"version":1,"target":%q,"files":{}}`, path))
 			lock, err := os.Open(filepath.Dir(managed))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			defer func() {
 				if err := lock.Close(); err != nil {
 					t.Error(err)
 				}
 			}()
-			if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-				t.Fatal(err)
-			}
+			must(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
 			inst := &engine{
 				options: Options{
 					Home:      home,
@@ -587,15 +541,9 @@ func TestClaudeEnvTransactionRejectsConcurrentInstaller(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "another installer") {
 				t.Fatalf("concurrent env transaction was not rejected: %v", err)
 			}
-			if got := readFixture(t, path); got != `{"env":{"OTHER":"keep"}}` {
-				t.Fatalf("busy transaction changed settings: %s", got)
-			}
-			if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
-				t.Fatal(err)
-			}
-			if err := inst.ensureClaudeEnv(uninstall); err != nil {
-				t.Fatalf("released transaction: %v", err)
-			}
+			wantContent(t, path, `{"env":{"OTHER":"keep"}}`)
+			must(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_UN))
+			must(t, inst.ensureClaudeEnv(uninstall))
 			if !uninstall {
 				ledger, err := readClaudeEnvOwnership(managed)
 				if err != nil || ledger.Files[path][envKey] != "1" {
@@ -629,17 +577,13 @@ func TestClaudeEnvRecordsExplicitInstallTarget(t *testing.T) {
 		managedRoot: managedRootForHome(home),
 		apply:       true,
 	}
-	if err := inst.ensureClaudeEnv(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, inst.ensureClaudeEnv(false))
 	raw, err := os.ReadFile(claudeEnvOwnershipPath(inst.managedRoot))
 	var ledger map[string]any
 	if err != nil {
 		t.Fatalf("install target not recorded: %v", err)
 	}
-	if err := json.Unmarshal(raw, &ledger); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(raw, &ledger))
 	if ledger["target"] != custom {
 		t.Fatalf("install target missing: %s", raw)
 	}

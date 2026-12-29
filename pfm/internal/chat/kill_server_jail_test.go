@@ -9,15 +9,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-// TestEndNowEndsATmuxChatAndConfirmsItsSocketGone: pfm restart's worker ends a
-// tmux chat in-process, and the call returns nil only once the socket no
-// longer answers.
-func TestEndNowEndsATmuxChatAndConfirmsItsSocketGone(t *testing.T) {
+// TestKillServerEndsATmuxChatAndConfirmsItsSocketGone: KillServer ends a
+// tmux chat, and returns nil only once the socket no longer answers.
+func TestKillServerEndsATmuxChatAndConfirmsItsSocketGone(t *testing.T) {
 	testjail.TmuxServer(t)
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Fatalf("tmux is required in the fence: %v", err)
@@ -40,11 +38,10 @@ func TestEndNowEndsATmuxChatAndConfirmsItsSocketGone(t *testing.T) {
 		t.Fatalf("start probe server: %v: %s", err, output)
 	}
 	t.Cleanup(func() { _ = exec.Command("tmux", "-S", socketPath, "kill-server").Run() })
-	chat := headless.Chat{ID: "sid-endnow", Socket: socket, Pane: "%0"}
-	if err := EndNow(context.Background(), chat, values); err != nil {
-		t.Fatalf("EndNow: %v", err)
+	if err := KillServer(context.Background(), values, socket, "%0"); err != nil {
+		t.Fatalf("KillServer: %v", err)
 	}
 	if exec.Command("tmux", "-S", socketPath, "list-panes", "-a").Run() == nil {
-		t.Fatal("the tmux server still answers after EndNow returned nil")
+		t.Fatal("the tmux server still answers after KillServer returned nil")
 	}
 }

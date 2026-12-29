@@ -30,30 +30,29 @@ func TestVerifyFleetUnitsActiveNamesUnreadableState(t *testing.T) {
 	err := verifyFleetUnitsActive(
 		context.Background(),
 		stateRunner{err: errors.New("unreadable state")},
-		[]string{mcpUnitName},
+		[]string{statuslineUnitName},
 	)
-	want := "fleet unit pfm-mcp.service state unreadable after start:" +
-		" systemctl --user show --property=ActiveState --value pfm-mcp.service: unreadable state"
+	want := "fleet unit pfm-statusline.service state unreadable after start:" +
+		" systemctl --user show --property=ActiveState --value pfm-statusline.service: unreadable state"
 	if err == nil || err.Error() != want {
 		t.Fatalf("verify error = %v, want %q", err, want)
 	}
 }
 
-func TestInstallReportsMCPRestartThatDoesNotComeBack(t *testing.T) {
+func TestInstallReportsAServiceRestartThatDoesNotComeBack(t *testing.T) {
 	t.Parallel()
-	want := "fleet unit pfm-mcp.service is failed 3s after start — journalctl --user -u pfm-mcp.service -n 20"
+	want := "fleet unit pfm-statusline.service is failed 3s after start — journalctl --user -u pfm-statusline.service -n 20"
 	for _, laterFails := range []bool{false, true} {
 		t.Run(fmt.Sprintf("later step fails=%v", laterFails), func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			runner := &fakeRunner{manager: true, mcpState: "failed"}
+			runner := &fakeRunner{manager: true, statuslineState: "active", restartedState: "failed"}
 			var output bytes.Buffer
 			settled := time.Duration(0)
 			_, err := Run(context.Background(), Options{
-				scheduler:     schedulerFor(servicemanager.KindSystemd),
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeApply, Home: home, Runner: runner, Stdout: &output,
-				MCPEnabled: map[string]bool{"chat": true},
+				scheduler:  schedulerFor(servicemanager.KindSystemd),
+				ConfigPath: testConfigPath(t),
+				Mode:       ModeApply, Home: home, Runner: runner, Stdout: &output,
 				Sleep: func(d time.Duration) {
 					settled += d
 					if laterFails {

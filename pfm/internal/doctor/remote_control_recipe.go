@@ -10,7 +10,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/reload"
+	"github.com/rezzminator/professor/pfm/internal/seatrecipe"
 )
 
 // Stored native recipes can outlive their account roster. Report these separately:
@@ -26,8 +26,7 @@ func printRemoteControlRecipeDoctor(
 	db := fleetdb.OpenSharedStateReadOnly(ctx, values)
 	defer func() {
 		if err := db.Close(); err != nil {
-			tally.fail()
-			fmt.Fprintf(out, "doctor: remote_control recipes FAIL close read-only state: %v\n", err)
+			tally.failures += printRow(out, "doctor: remote_control recipes FAIL close read-only state: %v\n", err)
 		}
 	}()
 	if err := db.Degraded(); err != nil {
@@ -44,15 +43,13 @@ func printRemoteControlRecipeDoctor(
 				err,
 			)
 		default:
-			tally.fail()
-			fmt.Fprintf(out, "doctor: remote_control recipes FAIL enumerate stored seats: %v\n", err)
+			tally.failures += printRow(out, "doctor: remote_control recipes FAIL enumerate stored seats: %v\n", err)
 		}
 		return
 	}
 	seats, err := db.Seats(ctx)
 	if err != nil {
-		tally.fail()
-		fmt.Fprintf(out, "doctor: remote_control recipes FAIL enumerate stored seats: %v\n", err)
+		tally.failures += printRow(out, "doctor: remote_control recipes FAIL enumerate stored seats: %v\n", err)
 		return
 	}
 	checked := 0
@@ -66,8 +63,7 @@ func printRemoteControlRecipeDoctor(
 		if err != nil {
 			// Decode errors can echo private recipe values. Report the operation
 			// and immutable seat identity, never the recipe, env or raw JSON error.
-			tally.fail()
-			fmt.Fprintf(out,
+			tally.failures += printRow(out,
 				"doctor: remote_control recipe[%s] FAIL stored recipe unreadable or malformed; chat=%q\n",
 				seat.SeatID, seat.Name)
 			continue
@@ -75,9 +71,8 @@ func printRemoteControlRecipeDoctor(
 		if len(machine.Accounts) == 0 {
 			continue // Rosterless launchers intentionally use machine preferences.
 		}
-		if _, found := reload.RecipeAccount(machine, engine.Claude, run.Env); !found {
-			tally.warn()
-			fmt.Fprintf(
+		if _, found := seatrecipe.RecipeAccount(machine, engine.Claude, run.Env); !found {
+			tally.warnings += printRow(
 				out,
 				"doctor: remote_control recipe[%s] BLOCKED: account missing, ambiguous, or no longer configured; chat=%q; Remote Control not requested\n",
 				seat.SeatID,

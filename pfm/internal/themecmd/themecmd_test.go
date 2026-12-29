@@ -21,14 +21,11 @@ type call struct {
 }
 
 type fakeThemesync struct {
-	on      bool
-	report  themesync.Report
-	err     error
-	job     string
-	calls   []call
-	logged  []string
-	seen    map[string]bool
-	logFail error
+	on     bool
+	report themesync.Report
+	err    error
+	job    string
+	calls  []call
 	// list and use are what the list and use verbs get back from themesync.
 	list    themesync.ThemeList
 	listErr error
@@ -64,15 +61,6 @@ func (fake *fakeThemesync) deps(color bool) Deps {
 			UseSession: func(_ context.Context, _ themesync.Env, name, session string) (themesync.UseResult, themesync.Report, error) {
 				fake.calls = append(fake.calls, call{verb: "use-session", name: name, session: session})
 				return fake.use, fake.report, fake.useErr
-			},
-			LogOnce: func(_ themesync.Env, line string) (bool, error) {
-				fake.logged = append(fake.logged, line)
-				if fake.seen == nil {
-					fake.seen = map[string]bool{}
-				}
-				fresh := !fake.seen[line]
-				fake.seen = map[string]bool{line: true}
-				return fresh, fake.logFail
 			},
 		},
 	}
@@ -466,10 +454,7 @@ func TestSurfaceEnvCarriesTheLaunchdJob(t *testing.T) {
 			if tc.job != "" {
 				env.Values["XPC_SERVICE_NAME"] = tc.job
 			}
-			got, err := surfaceEnv(values, env)
-			if err != nil {
-				t.Fatal(err)
-			}
+			got := try(surfaceEnv(values, env))(t)
 			if got.LaunchdJob != tc.job {
 				t.Errorf("LaunchdJob = %q, want %q", got.LaunchdJob, tc.job)
 			}

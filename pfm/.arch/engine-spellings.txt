@@ -1,4 +1,3 @@
-cmd/pfm/statusline_command.go 2
 internal/hookentry/herdr_watch_jail_linux_test.go 1
 internal/stats/limits.go 1
 internal/stats/limits_test.go 3

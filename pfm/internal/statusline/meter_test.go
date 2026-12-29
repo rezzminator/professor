@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
-	"github.com/rezzminator/professor/pfm/internal/statusline/source"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -31,12 +32,7 @@ func meterSeat(t *testing.T, settings string) (string, string) {
 
 func writeMeterFile(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, body)
 }
 
 const (
@@ -60,8 +56,11 @@ func newMeterRig(t *testing.T, cacheDir, configDir, script string) *meterRig {
 	rig.meter = MeterFor(Runtime{Engine: pfmengine.Claude, ConfigDir: configDir, Warn: &rig.warn}, rig.runner)
 	rig.paced = Paced{
 		CacheDir: cacheDir,
-		Key:      PacedKey([]byte(meterReading), "", configDir, resolve.WhoamiEnvironment{}),
-		Render:   func([]byte) (string, error) { return "line\n", nil },
+		Key: cachedline.Key(
+			[]byte(meterReading),
+			&paths.MapEnv{Values: map[string]string{"CLAUDE_CONFIG_DIR": configDir}},
+		),
+		Render: func([]byte) (string, error) { return "line\n", nil },
 	}.Metered(rig.meter)
 	return rig
 }
@@ -137,9 +136,7 @@ func TestMeterForwardsOnlyChangedReadings(t *testing.T) {
 // the worker's own directory least of all.
 func TestMeterOfAPluginNeverInstalledIsSilent(t *testing.T) {
 	configDir, _ := meterSeat(t, meterOn)
-	if err := os.Remove(filepath.Join(configDir, "plugins", "installed_plugins.json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(filepath.Join(configDir, "plugins", "installed_plugins.json")))
 	rig := newMeterRig(t, t.TempDir(), configDir, filepath.Join("libexec", "callmeter"))
 	rig.render(t, meterReading)
 	if len(rig.forwarded()) != 0 || rig.warn.String() != "" {
@@ -220,7 +217,7 @@ func TestPacedWorkerMetersItsChatAndWaitsForTheRun(t *testing.T) {
 	runner.Handle([]string{script, "meter"}, func(context.Context, deps.RunCall) (deps.RunResult, error) {
 		// The run outlasts the worker's last render: it ends once Work gave its lock up.
 		err := testwait.UntilErr("the worker gives its lock up", func() (bool, string) {
-			lock, held, err := source.TakeLock("paced lock", rig.base()+".lock")
+			lock, held, err := filelock.Take("paced lock", rig.base()+".lock")
 			if err != nil || !held {
 				return false, fmt.Sprintf("held %t, %v", held, err)
 			}
@@ -230,9 +227,7 @@ func TestPacedWorkerMetersItsChatAndWaitsForTheRun(t *testing.T) {
 		return deps.RunResult{}, err
 	})
 	meter := MeterFor(Runtime{Engine: pfmengine.Claude, ConfigDir: configDir, Warn: &rig.warn}, runner)
-	if err := rig.paced.WorkMetered(meter, filepath.Join(configDir, "pfm.config.json")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, rig.paced.WorkMetered(meter, filepath.Join(configDir, "pfm.config.json")))
 	if !finished.Load() {
 		t.Fatalf("the worker ended with its meter run in flight")
 	}

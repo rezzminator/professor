@@ -87,13 +87,9 @@ func TestPrintPluginDoctors(t *testing.T) {
 	copied := filepath.Join(dev, "plugins", "healthy", ".claude-plugin", "plugin.json")
 	writeTestFile(t, copied, `{"name":"healthy"}`)
 	copiedAt := time.Date(2026, 12, 1, 6, 0, 0, 500_000_000, time.UTC)
-	if err := os.Chtimes(copied, copiedAt, copiedAt); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(copied, copiedAt, copiedAt))
 	writeTestFile(t, filepath.Join(account, "settings.json"), `{"enabledPlugins":{`+strings.Join(keys, ",")+`}}`)
-	if err := os.Symlink(filepath.Join(store, "plugins"), filepath.Join(account, "plugins")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(filepath.Join(store, "plugins"), filepath.Join(account, "plugins")))
 	for _, name := range []string{
 		"healthy", "warn", "failing", "broke", "exit1", "grammar", "silent", "hung", "plain", "off", "signal", "long", "badstamp",
 		"blank",
@@ -103,12 +99,8 @@ func TestPrintPluginDoctors(t *testing.T) {
 			mode = 0o644
 		}
 		doctor := filepath.Join(root(name), "libexec", "doctor")
-		if err := os.MkdirAll(filepath.Dir(doctor), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := testjail.WriteExecutableNeverRun(doctor, []byte("#!/bin/sh\n"), mode); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, filepath.Dir(doctor))
+		must(t, testjail.WriteExecutableNeverRun(doctor, []byte("#!/bin/sh\n"), mode))
 	}
 	runner := &deps.FakeRunner{}
 	answer := func(name, stdout, stderr string, exit int) {
@@ -139,6 +131,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 		home: home, runner: runner, clock: fake,
 		env: &paths.MapEnv{Values: map[string]string{
 			"PATH": "/fake/bin", "PLUGIN_LOG_DIR": "/inherited", "TERM": "x", "TMPDIR": "/pfm/tmp",
+			"CROSSCHAT_HOME": "/moved/crosschat",
 		}},
 	}
 	var stdout bytes.Buffer
@@ -208,6 +201,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 			Env: []string{
 				"HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root("healthy"), "CLAUDE_CONFIG_DIR=" + store,
 				"PLUGIN_LOG_DIR=" + logs, "TMPDIR=/settings/tmp", "TOOL_BIN=/opt/tool", "PATH=/fake/bin",
+				"CROSSCHAT_HOME=/moved/crosschat",
 			},
 			Dir: root("healthy"), ProcessGroup: true, WaitDelay: pluginDoctorWaitDelay,
 			OutputLimit: pluginDoctorOutputLimit,
@@ -244,10 +238,5 @@ func TestPrintPluginDoctorsUnreadableSettings(t *testing.T) {
 
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, content)
 }

@@ -9,15 +9,7 @@ import (
 	"testing"
 )
 
-// TestVSCodeExtensionIsRegisteredInEachProductsIndexNotOnlyLinked pins issue
-// #24 9a: a symlink under extensions/ is never loaded on its own — modern VS
-// Code reads its user extension list from extensions.json, and a product
-// whose index predated the link never scans the directory it names. Two
-// product roots cover both starting shapes: one with an existing
-// extensions.json (an empty array, so no other entry survives to check), one
-// with none at all; a THIRD root's index also carries a foreign
-// pre-installed extension that must survive byte-for-byte in meaning after
-// the JSON re-encode.
+// TestVSCodeExtensionIsRegisteredInEachProductsIndexNotOnlyLinked pins issue #24 9a.
 func TestVSCodeExtensionIsRegisteredInEachProductsIndexNotOnlyLinked(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
@@ -25,38 +17,26 @@ func TestVSCodeExtensionIsRegisteredInEachProductsIndexNotOnlyLinked(t *testing.
 	rootNoIndex := filepath.Join(home, "product-no-index")
 	rootForeign := filepath.Join(home, "product-foreign")
 	for _, root := range []string{rootEmptyArray, rootNoIndex, rootForeign} {
-		if err := os.MkdirAll(filepath.Join(root, "extensions"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(filepath.Join(root, "extensions"), 0o755))
 	}
-	if err := os.WriteFile(
+	must(t, os.WriteFile(
 		filepath.Join(rootEmptyArray, "extensions", "extensions.json"),
 		[]byte("[]"),
 		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	foreignEntry := `[{"identifier":{"id":"foo.bar"},"version":"1.2.3","relativeLocation":"foo.bar-1.2.3","location":{"$mid":1,"path":"/opt/foo/extensions/foo.bar-1.2.3","scheme":"file"}}]`
 	foreignIndexPath := filepath.Join(rootForeign, "extensions", "extensions.json")
-	if err := os.WriteFile(foreignIndexPath, []byte(foreignEntry), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(foreignIndexPath, []byte(foreignEntry), 0o644))
 
 	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var manifest struct {
 		Version string `json:"version"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(raw, &manifest))
 
 	installer := newVSCodeExtensionEngine(t, home, []string{rootEmptyArray, rootNoIndex, rootForeign}, true)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 
 	for _, root := range []string{rootEmptyArray, rootNoIndex} {
 		indexPath := filepath.Join(root, "extensions", "extensions.json")
@@ -84,13 +64,9 @@ func TestVSCodeExtensionIsRegisteredInEachProductsIndexNotOnlyLinked(t *testing.
 	}
 
 	foreignRaw, err := os.ReadFile(foreignIndexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var foreignEntries []map[string]any
-	if err := json.Unmarshal(foreignRaw, &foreignEntries); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(foreignRaw, &foreignEntries))
 	if len(foreignEntries) != 2 {
 		t.Fatalf("%s entries = %v, want the foreign entry plus professor.professor", foreignIndexPath, foreignEntries)
 	}
@@ -118,38 +94,27 @@ func TestVSCodeExtensionIsRegisteredInEachProductsIndexNotOnlyLinked(t *testing.
 	}
 }
 
-// TestVSCodeExtensionIndexUnreadableIsSkippedVisiblyAndTheLinkStillMade pins
-// the "an unreadable index is a visible skip, never absent" rule: a
-// malformed extensions.json is never rewritten (pfm cannot know what it
-// would be destroying), the skip line names the index, and the symlink
-// itself — which does not require parsing anything — is still made.
+// TestVSCodeExtensionIndexUnreadableIsSkippedVisiblyAndTheLinkStillMade pins the "an unreadable index is a visible
+// skip, never absent" rule.
 func TestVSCodeExtensionIndexUnreadableIsSkippedVisiblyAndTheLinkStillMade(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(filepath.Join(root, "extensions"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(root, "extensions"), 0o755))
 	indexPath := filepath.Join(root, "extensions", "extensions.json")
 	malformed := "{not json"
-	if err := os.WriteFile(indexPath, []byte(malformed), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(indexPath, []byte(malformed), 0o644))
 
 	var output bytes.Buffer
 	installer := newVSCodeExtensionEngine(t, home, []string{root}, true)
 	installer.options.Stdout = &output
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 
 	if !strings.Contains(output.String(), "VS Code extension index "+indexPath+" unreadable") {
 		t.Fatalf("did not name the unreadable index:\n%s", output.String())
 	}
 	got, err := os.ReadFile(indexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(got) != malformed {
 		t.Fatalf("unreadable index was rewritten: %s", got)
 	}
@@ -161,32 +126,21 @@ func TestVSCodeExtensionIndexUnreadableIsSkippedVisiblyAndTheLinkStillMade(t *te
 	}
 }
 
-// TestVSCodeExtensionUninstallRemovesOnlyItsOwnIndexEntry pins the removal
-// predicate in unregisterVSCodeExtension: relativeLocation=="professor" is
-// what "ours" means (the fixed folder name pfm links), so a foreign entry
-// sharing nothing but the same index file is never touched.
+// TestVSCodeExtensionUninstallRemovesOnlyItsOwnIndexEntry pins the removal predicate in unregisterVSCodeExtension.
 func TestVSCodeExtensionUninstallRemovesOnlyItsOwnIndexEntry(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(root, 0o755))
 	roots := []string{root}
 
 	installer := newVSCodeExtensionEngine(t, home, roots, true)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 	indexPath := filepath.Join(root, "extensions", "extensions.json")
 	raw, err := os.ReadFile(indexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var entries []map[string]any
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(raw, &entries))
 	entries = append(entries, map[string]any{
 		"identifier":       map[string]any{"id": "foo.bar"},
 		"version":          "1.2.3",
@@ -198,27 +152,17 @@ func TestVSCodeExtensionUninstallRemovesOnlyItsOwnIndexEntry(t *testing.T) {
 		},
 	})
 	encoded, err := json.Marshal(entries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(indexPath, encoded, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.WriteFile(indexPath, encoded, 0o644))
 
 	uninstaller := newVSCodeExtensionEngine(t, home, roots, false)
 	uninstaller.options.Mode = ModeUninstall
-	if err := uninstaller.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, uninstaller.wireVSCode())
 
 	got, err := os.ReadFile(indexPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var after []map[string]any
-	if err := json.Unmarshal(got, &after); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(got, &after))
 	if len(after) != 1 {
 		t.Fatalf("index entries after uninstall = %v, want only the foreign entry", after)
 	}
@@ -228,13 +172,7 @@ func TestVSCodeExtensionUninstallRemovesOnlyItsOwnIndexEntry(t *testing.T) {
 	}
 }
 
-// TestInspectVSCodeSurvivesOneUnreadableSettingsFileAndReportsEveryOtherRow
-// is a REGRESSION test for issue #24 F6: InspectVSCode used to abort with a
-// bare error the instant ONE owned settings file returned a non-ENOENT read
-// error, discarding every already-classified product and settings row —
-// a BROKEN link on another product would go unreported behind it. Unfixed,
-// this returns (VSCodeReport{}, non-nil error) instead of a report carrying
-// both rows.
+// TestInspectVSCodeSurvivesOneUnreadableSettingsFileAndReportsEveryOtherRow is a REGRESSION test for issue #24 F6.
 func TestInspectVSCodeSurvivesOneUnreadableSettingsFileAndReportsEveryOtherRow(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores file permissions")
@@ -245,22 +183,15 @@ func TestInspectVSCodeSurvivesOneUnreadableSettingsFileAndReportsEveryOtherRow(t
 	readablePath := filepath.Join(home, "readable-product", "settings.json")
 	unreadablePath := filepath.Join(home, "unreadable-product", "settings.json")
 	for _, path := range []string{readablePath, unreadablePath} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		// Each file carries the owned profile: the readable row must classify
-		// as "owned", so the assertion tests survival, not a missing profile.
-		if err := os.WriteFile(
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		// Each file carries the owned profile.
+		must(t, os.WriteFile(
 			path,
 			[]byte(`{"terminal.integrated.profiles.linux":{"PFM":{"path":"/bin/zsh"}}}`),
 			0o644,
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 	}
-	if err := os.Chmod(unreadablePath, 0o000); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(unreadablePath, 0o000))
 	t.Cleanup(func() {
 		if err := os.Chmod(unreadablePath, 0o644); err != nil {
 			t.Errorf("restore unreadable settings permissions: %v", err)
@@ -273,9 +204,7 @@ func TestInspectVSCodeSurvivesOneUnreadableSettingsFileAndReportsEveryOtherRow(t
 		unreadablePath: {Path: unreadablePath, Platform: "linux", ProfileOwned: true},
 	}
 	ownershipPath := filepath.Join(installer.managedRoot, vscodeOwnershipName)
-	if err := installer.writeVSCodeOwnership(ownershipPath, nil, ownership, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.writeVSCodeOwnership(ownershipPath, nil, ownership, nil, nil))
 
 	report, err := InspectVSCode(home)
 	if err != nil {

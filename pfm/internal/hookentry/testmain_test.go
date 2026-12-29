@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
 	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
@@ -20,6 +21,8 @@ func TestMain(m *testing.M) {
 	index.RegisterSource(pfmengine.Claude, claudeengine.Source{})
 	index.RegisterSource(pfmengine.Codex, codexengine.Source{})
 	index.RegisterSource(pfmengine.OpenCode, opencodeengine.Source{})
+	action.RegisterPlanner(pfmengine.Claude, claudeengine.HeadlessPlanner{}) // a chat pfm plans itself
+	action.RegisterPlanner(pfmengine.Codex, codexengine.HeadlessPlanner{})
 	os.Exit(testjail.RunInJail(m))
 }
 

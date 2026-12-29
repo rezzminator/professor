@@ -90,12 +90,7 @@ func UsageOfflineIn(env Env) bool {
 	return env.Get(EnvUsageOffline) == "1"
 }
 
-// InstallPingOffline reports EnvInstallPingOffline=1: no install ping is sent.
-func InstallPingOffline() bool {
-	return InstallPingOfflineIn(OSEnv{})
-}
-
-// InstallPingOfflineIn is InstallPingOffline read from env, the environment a caller was handed.
+// InstallPingOfflineIn reports EnvInstallPingOffline=1 in env: no install ping is sent.
 func InstallPingOfflineIn(env Env) bool {
 	return env.Get(EnvInstallPingOffline) == "1"
 }

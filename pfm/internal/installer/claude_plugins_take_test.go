@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// TestClaudeRecordEditTake: a take deletes and names, sorted, only the keys
-// its edit owns, from its member or the document itself; an emptied member
-// goes only when the edit says so, and a record holding none is left as it is.
+// A take removes only the keys its edit owns.
 func TestClaudeRecordEditTake(t *testing.T) {
 	ours := func(key string) bool { return strings.HasSuffix(key, "@professor") }
 	for _, tc := range []struct {
@@ -54,12 +52,8 @@ func TestClaudeRecordEditTake(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var document, want map[string]any
-			if err := json.Unmarshal([]byte(tc.document), &document); err != nil {
-				t.Fatal(err)
-			}
-			if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(tc.document), &document))
+			must(t, json.Unmarshal([]byte(tc.want), &want))
 			taken := tc.edit.take(document)
 			if !reflect.DeepEqual(taken, tc.taken) || !reflect.DeepEqual(document, want) {
 				t.Fatalf("take(%s) = %q, leaving %v\nwant %q, leaving %v", tc.document, taken, document, tc.taken, want)

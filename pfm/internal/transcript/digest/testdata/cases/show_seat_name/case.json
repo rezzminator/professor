@@ -3,5 +3,7 @@
   "show",
   "seat.2-a"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

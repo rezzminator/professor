@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -21,6 +22,7 @@ type fakeCommands struct {
 	queries     []string
 	resumes     []string
 	views       []string
+	attaches    []string
 	resumeErr   error
 	queryErr    error
 	entered     chan struct{}
@@ -65,6 +67,13 @@ func (c *fakeCommands) View(_ context.Context, config, cwd string) error {
 	return nil
 }
 
+func (c *fakeCommands) Attach(_ context.Context, config, short string) error {
+	c.mu.Lock()
+	c.attaches = append(c.attaches, config+"|"+short)
+	c.mu.Unlock()
+	return nil
+}
+
 type fakeProcesses struct {
 	mu   sync.Mutex
 	rows []Process
@@ -97,9 +106,12 @@ func (p *fakeProcesses) Alive(pid int) bool {
 
 func (p *fakeProcesses) ParentComm(int) string { return p.parent }
 
-type fakeTmux struct{ socket string }
+type fakeTmux struct {
+	socket string
+	err    error // the servers cannot be read
+}
 
-func (t fakeTmux) SocketForPID(context.Context, int) (string, error) { return t.socket, nil }
+func (t fakeTmux) SocketForPID(context.Context, int) (string, error) { return t.socket, t.err }
 func (t fakeTmux) Attach(context.Context, string) error              { return nil }
 
 func newTestOpener(t *testing.T, commands Commands, processes Processes, tmux Tmux) *Opener {
@@ -130,110 +142,155 @@ func TestNewDoesNotInventAnAccountRoster(t *testing.T) {
 	}
 }
 
-// A stale idle row is taken over by a fresh resume under the current primary,
-// and the take-over stops nothing: the row's pid read dead, so a process
-// holding that number later is a stranger (Processes has no way to signal),
-// and the take-over never probes it again.
-func TestOpenStaleIdleRegistryRowResumesCurrentPrimary(t *testing.T) {
-	id := "11111111-1111-4111-8111-111111111111"
+func registry(session, name, pid, status string) string {
+	return `[{"sessionId":"` + session + `","name":"` + name + `","pid":` + pid + `,"status":"` + status + `"}]`
+}
+
+func claudeOn(pid int, flag, session string) []Process {
+	return []Process{{PID: pid, Argv: []string{"claude", flag, session}}}
+}
+
+func TestOpenDecidesBetweenResumeViewAttachAndRefusal(t *testing.T) {
+	const (
+		id        = "11111111-1111-4111-8111-111111111111"
+		launch    = "11111111-2222-4333-8444-555555555555"
+		continued = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+	)
+	unreadable := `[{"sessionId":"other","name":"other","pid":9,"status":"idle"},` +
+		`{"sessionId":"` + id + `","name":"worker","pid":"nine","status":"idle"}]`
 	for _, test := range []struct {
 		name      string
+		registry  string
+		queryErr  error
 		processes *fakeProcesses
+		socket    string
+		tmuxErr   error
+		continued bool // Claude Code continued the launch chat in a new session
+		id        string
+		account   int
+		wantErr   string
+		resumed   bool // one resume, on account 2
+		views     []string
+		attaches  []string
+		probes    int  // times the registry row's pid 42 is probed
+		quiet     bool // nothing but the returned line reaches the operator
 	}{
-		{name: "the row's pid is dead", processes: &fakeProcesses{dead: map[int]bool{42: true}}},
-		{name: "the row's pid is reused after the probe", processes: &fakeProcesses{reborn: map[int]bool{42: true}}},
+		{
+			name: "the row's pid is dead", registry: registry(id, "worker", "42", "idle"), id: id, account: 2,
+			processes: &fakeProcesses{rows: claudeOn(42, "--resume", id), dead: map[int]bool{42: true}},
+			resumed:   true, probes: 1,
+		},
+		{
+			// the take-over must not act on the pid a second time
+			name: "the row's pid is reused after the probe", registry: registry(id, "worker", "42", "idle"),
+			processes: &fakeProcesses{rows: claudeOn(42, "--resume", id), reborn: map[int]bool{42: true}},
+			id:        id, account: 2, resumed: true, probes: 1,
+		},
+		{
+			name: "a stale busy row opens the agent view", registry: registry(id, "busy", "43", "busy"), id: id,
+			processes: &fakeProcesses{rows: claudeOn(43, "--resume", id), dead: map[int]bool{43: true}},
+			views:     []string{"|/jail/project"},
+		},
+		{
+			name: "a tmux resident agent attaches", registry: registry(id, "resident", "45", "idle"), id: id,
+			processes: &fakeProcesses{rows: claudeOn(45, "--resume", id)}, socket: "cc-probe-1",
+		},
+		{
+			name: "a live agent outside pfm gets one actionable line", registry: registry(id, "rough-seas", "46", "busy"),
+			processes: &fakeProcesses{rows: claudeOn(46, "--resume", id), parent: "codex-app-server"}, id: id,
+			wantErr: "⚙ rough-seas: running outside pfm (pid 46, parent codex-app-server) — " +
+				"no pane to attach; kill 46 and open the row to resume it in a pane",
+			quiet: true,
+		},
+		{
+			name: "a live background agent is attached, however it stands", id: id, account: 2,
+			registry: `[{"sessionId":"` + id + `","id":"11111111","kind":"background","name":"worker","pid":49,` +
+				`"status":"idle","state":"done"}]`,
+			processes: &fakeProcesses{parent: "claude bg-pty-host"}, attaches: []string{"|11111111"},
+		},
+		{
+			name: "a live background agent is attached where no tmux server can be read", id: id, account: 2,
+			registry:  `[{"sessionId":"` + id + `","id":"11111111","kind":"background","name":"worker","pid":49}]`,
+			processes: &fakeProcesses{}, tmuxErr: errors.New("no tmux directory"), attaches: []string{"|11111111"},
+		},
+		{
+			name: "a finished background agent whose process is gone resumes", id: id, account: 2,
+			registry:  `[{"sessionId":"` + id + `","id":"11111111","kind":"background","name":"worker","state":"done"}]`,
+			processes: &fakeProcesses{}, resumed: true,
+		},
+		{
+			name: "an unreadable pid with no live holder is taken over", registry: unreadable, id: id, account: 2,
+			processes: &fakeProcesses{}, resumed: true,
+		},
+		{
+			name: "an unreadable pid with a live holder is refused", registry: unreadable, id: id, account: 2,
+			processes: &fakeProcesses{rows: claudeOn(51, "--resume", id)},
+			wantErr: "registry row for " + id +
+				` has an unreadable pid "nine", and a live claude holds it — refusing the double-resume`,
+		},
+		{
+			name: "every registry query failing is not absence", queryErr: errors.New("registry unavailable"),
+			processes: &fakeProcesses{}, id: id, account: 1,
+			wantErr: "no agent registry answered completely for " + id + " — refusing to treat an error as absence",
+		},
+		{
+			name: "a holder on the launch id refuses the double resume", continued: true, id: continued, account: 1,
+			processes: &fakeProcesses{rows: claudeOn(47, "--session-id", launch)},
+			wantErr: "no registry row for " + continued +
+				", but a live claude holds it — refusing the double-resume",
+		},
+		{
+			name: "a registry row on the launch id attaches to its pane", registry: registry(launch, "moved", "48", "idle"),
+			processes: &fakeProcesses{rows: claudeOn(48, "--session-id", launch)}, socket: "cc-probe-2",
+			continued: true, id: continued, account: 1,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			commands := &fakeCommands{
-				rows: map[string][]byte{
-					"": []byte(`[{"sessionId":"` + id + `","name":"worker","pid":42,"status":"idle"}]`),
-				},
+			commands := &fakeCommands{queryErr: test.queryErr}
+			if test.registry != "" {
+				commands.rows = map[string][]byte{"": []byte(test.registry)}
 			}
-			processes := test.processes
-			processes.rows = []Process{{PID: 42, Argv: []string{"claude", "--resume", id}}}
-			opener := newTestOpener(t, commands, processes, fakeTmux{})
-			if err := opener.Open(
-				context.Background(),
-				Request{ID: id, CWD: "/jail/project", PrimaryAccount: 2},
-			); err != nil {
-				t.Fatal(err)
+			opener := newTestOpener(t, commands, test.processes, fakeTmux{socket: test.socket, err: test.tmuxErr})
+			var stderr bytes.Buffer
+			opener.stderr = &stderr
+			if test.continued {
+				opener.continuationTail = func(_ context.Context, session string) (string, error) {
+					if session == launch {
+						return continued, nil
+					}
+					return session, nil
+				}
 			}
-			want := filepath.Join(opener.home, ".cc", "2") + "|/jail/project|" + id
-			if got := commands.resumes; len(got) != 1 || got[0] != want {
-				t.Fatalf("resumes=%q, want [%q]", got, want)
+			request := Request{ID: test.id, CWD: "/jail/project", PrimaryAccount: test.account}
+			var got string
+			if err := opener.Open(context.Background(), request); err != nil {
+				got = err.Error()
 			}
-			if probes := processes.probes[42]; probes != 1 {
-				t.Fatalf("pid 42 probed %d times, want 1: the take-over must not act on it again", probes)
+			var resumes []string
+			if test.resumed {
+				resumes = []string{filepath.Join(opener.home, ".cc", "2") + "|/jail/project|" + test.id}
+			}
+			if got != test.wantErr || !slices.Equal(commands.resumes, resumes) ||
+				!slices.Equal(commands.views, test.views) || !slices.Equal(commands.attaches, test.attaches) {
+				t.Fatalf(
+					"Open() error=%q resumes=%q views=%q attaches=%q, want error %q resumes %q views %q attaches %q",
+					got,
+					commands.resumes,
+					commands.views,
+					commands.attaches,
+					test.wantErr,
+					resumes,
+					test.views,
+					test.attaches,
+				)
+			}
+			if probes := test.processes.probes[42]; probes != test.probes {
+				t.Fatalf("pid 42 probed %d times, want %d", probes, test.probes)
+			}
+			if test.quiet && stderr.Len() != 0 {
+				t.Fatalf("the path emitted extra lines: %q", stderr.String())
 			}
 		})
-	}
-}
-
-func TestOpenStaleBusyRegistryRowOpensAgentViewWithoutResume(t *testing.T) {
-	id := "22222222-2222-4222-8222-222222222222"
-	commands := &fakeCommands{
-		rows: map[string][]byte{"": []byte(`[{"sessionId":"` + id + `","name":"busy","pid":43,"status":"busy"}]`)},
-	}
-	processes := &fakeProcesses{
-		rows: []Process{{PID: 43, Argv: []string{"claude", "--resume", id}}},
-		dead: map[int]bool{43: true},
-	}
-	tmux := fakeTmux{}
-	opener := newTestOpener(t, commands, processes, tmux)
-	if err := opener.Open(context.Background(), Request{ID: id, CWD: "/jail"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(commands.views) != 1 || commands.views[0] != "|/jail" || len(commands.resumes) != 0 {
-		t.Fatalf("commands resume=%v view=%v", commands.resumes, commands.views)
-	}
-}
-
-func TestOpenTmuxResidentAgentAttaches(t *testing.T) {
-	id := "44444444-4444-4444-8444-444444444444"
-	commands := &fakeCommands{
-		rows: map[string][]byte{"": []byte(`[{"sessionId":"` + id + `","name":"resident","pid":45,"status":"idle"}]`)},
-	}
-	processes := &fakeProcesses{
-		rows: []Process{{PID: 45, Argv: []string{"claude", "--resume", id}}},
-		dead: map[int]bool{},
-	}
-	opener := newTestOpener(t, commands, processes, fakeTmux{socket: "cc-probe-1"})
-	if err := opener.Open(context.Background(), Request{ID: id, CWD: "/jail"}); err != nil {
-		t.Fatal(err)
-	}
-	if len(commands.resumes) != 0 || len(commands.views) != 0 {
-		t.Fatalf("commands resume=%v view=%v", commands.resumes, commands.views)
-	}
-}
-
-func TestOpenLiveAgentOutsidePFMReturnsOneActionableLine(t *testing.T) {
-	id := "66666666-6666-4666-8666-666666666666"
-	commands := &fakeCommands{
-		rows: map[string][]byte{
-			"": []byte(`[{"sessionId":"` + id + `","name":"rough-seas","pid":46,"status":"busy"}]`),
-		},
-	}
-	processes := &fakeProcesses{
-		rows: []Process{{PID: 46, Argv: []string{"claude", "--resume", id}}},
-		dead: map[int]bool{}, parent: "codex-app-server",
-	}
-	var stderr bytes.Buffer
-	home := t.TempDir()
-	opener := New(Dependencies{
-		SIDDir: filepath.Join(home, "sid"), Home: home,
-		Accounts: []Account{{ID: 1}},
-		Commands: commands, Processes: processes, Tmux: fakeTmux{}, Stderr: &stderr,
-	})
-	err := opener.Open(context.Background(), Request{ID: id, CWD: "/jail"})
-	want := "⚙ rough-seas: running outside pfm (pid 46, parent codex-app-server) — no pane to attach; kill 46 and open the row to resume it in a pane"
-	if err == nil || err.Error() != want {
-		t.Fatalf("Open() error=%q, want %q", err, want)
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("outside-pfm path emitted extra lines: %q", stderr.String())
-	}
-	if len(commands.views) != 0 || len(commands.resumes) != 0 {
-		t.Fatalf("outside-pfm path opened the agent: views=%v resumes=%v", commands.views, commands.resumes)
 	}
 }
 
@@ -301,128 +358,4 @@ func TestOpenPerUUIDMutexHasOneWinner(t *testing.T) {
 	if !busy || other {
 		t.Fatalf("mutex results busy=%v other=%v", busy, other)
 	}
-}
-
-func TestParseAgentsRejectsMalformedRegistry(t *testing.T) {
-	if _, err := ParseAgents([]byte("not-json")); err == nil {
-		t.Fatal("malformed registry parsed successfully")
-	}
-}
-
-// One registry row whose pid is not an integer keeps its row and every other row;
-// its pid is unknown, so the take-over resumes only after the process table proves
-// no live claude holds the session, and refuses the double-resume otherwise.
-func TestOpenARowWithAnUnreadablePidIsProvenBeforeTakeOver(t *testing.T) {
-	id := "77777777-7777-4777-8777-777777777777"
-	registry := `[{"sessionId":"other","name":"other","pid":9,"status":"idle"},` +
-		`{"sessionId":"` + id + `","name":"worker","pid":"nine","status":"idle"}]`
-	agents, err := ParseAgents([]byte(registry))
-	if err != nil || len(agents) != 2 || agents[1].PID != 0 || agents[1].PIDText != "nine" || agents[0].PID != 9 {
-		t.Fatalf("ParseAgents = %+v, %v; want both rows, the odd pid unknown as text nine", agents, err)
-	}
-	for _, test := range []struct {
-		name    string
-		holders []Process
-		want    string
-	}{
-		{name: "no live claude holds it"},
-		{
-			name:    "a live claude holds it",
-			holders: []Process{{PID: 51, Argv: []string{"claude", "--resume", id}}},
-			want: "registry row for " + id +
-				` has an unreadable pid "nine", and a live claude holds it — refusing the double-resume`,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			commands := &fakeCommands{rows: map[string][]byte{"": []byte(registry)}}
-			opener := newTestOpener(t, commands, &fakeProcesses{rows: test.holders}, fakeTmux{})
-			err := opener.Open(context.Background(), Request{ID: id, CWD: "/jail/project", PrimaryAccount: 2})
-			if test.want != "" {
-				if err == nil || err.Error() != test.want || len(commands.resumes) != 0 {
-					t.Fatalf("Open = %v, resumes %q; want refusal %q", err, commands.resumes, test.want)
-				}
-				return
-			}
-			want := filepath.Join(opener.home, ".cc", "2") + "|/jail/project|" + id
-			if err != nil || len(commands.resumes) != 1 || commands.resumes[0] != want {
-				t.Fatalf("Open = %v, resumes %q; want one resume %q", err, commands.resumes, want)
-			}
-		})
-	}
-}
-
-func TestOpenRefusesFreshResumeWhenEveryRegistryQueryFails(t *testing.T) {
-	id := "55555555-5555-4555-8555-555555555555"
-	commands := &fakeCommands{
-		rows:     map[string][]byte{},
-		queryErr: errors.New("registry unavailable"),
-	}
-	processes := &fakeProcesses{dead: map[int]bool{}}
-	opener := newTestOpener(t, commands, processes, fakeTmux{})
-	err := opener.Open(context.Background(), Request{
-		ID:             id,
-		CWD:            "/jail/project",
-		PrimaryAccount: 1,
-	})
-	if err == nil ||
-		err.Error() != "no agent registry answered completely for 55555555-5555-4555-8555-555555555555 — refusing to treat an error as absence" {
-		t.Fatalf("registry failure error = %v", err)
-	}
-	if len(commands.resumes) != 0 {
-		t.Fatalf("registry failure was treated as absence; resumes=%v", commands.resumes)
-	}
-}
-
-// TestOpenFollowsAChatClaudeCodeContinuedInANewSession pins the second
-// process a continued chat got: Claude Code moved the chat to a new session
-// while its process, registry row and argv kept the launch id, so opening the
-// new id found no holder and resumed it fresh beside the running one.
-func TestOpenFollowsAChatClaudeCodeContinuedInANewSession(t *testing.T) {
-	const (
-		launch    = "11111111-2222-4333-8444-555555555555"
-		continued = "66666666-7777-4888-8999-aaaaaaaaaaaa"
-	)
-	tail := func(_ context.Context, session string) (string, error) {
-		if session == launch {
-			return continued, nil
-		}
-		return session, nil
-	}
-	t.Run("a holder on the launch id refuses the double resume", func(t *testing.T) {
-		commands := &fakeCommands{rows: map[string][]byte{}}
-		processes := &fakeProcesses{
-			rows: []Process{{PID: 47, Argv: []string{"claude", "--session-id", launch}}},
-			dead: map[int]bool{},
-		}
-		opener := newTestOpener(t, commands, processes, fakeTmux{})
-		opener.continuationTail = tail
-		err := opener.Open(context.Background(), Request{ID: continued, CWD: "/jail", PrimaryAccount: 1})
-		if err == nil ||
-			err.Error() != "no registry row for 66666666-7777-4888-8999-aaaaaaaaaaaa, but a live claude holds it — refusing the double-resume" ||
-			len(commands.resumes) != 0 {
-			t.Fatalf("Open() error=%v resumes=%v, want the double resume refused", err, commands.resumes)
-		}
-	})
-	t.Run("a registry row on the launch id attaches to its pane", func(t *testing.T) {
-		commands := &fakeCommands{
-			rows: map[string][]byte{
-				"": []byte(`[{"sessionId":"` + launch + `","name":"moved","pid":48,"status":"idle"}]`),
-			},
-		}
-		processes := &fakeProcesses{
-			rows: []Process{{PID: 48, Argv: []string{"claude", "--session-id", launch}}},
-			dead: map[int]bool{},
-		}
-		opener := newTestOpener(t, commands, processes, fakeTmux{socket: "cc-probe-2"})
-		opener.continuationTail = tail
-		if err := opener.Open(
-			context.Background(),
-			Request{ID: continued, CWD: "/jail", PrimaryAccount: 1},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if len(commands.resumes) != 0 || len(commands.views) != 0 {
-			t.Fatalf("commands resume=%v view=%v, want an attach to the running chat", commands.resumes, commands.views)
-		}
-	})
 }

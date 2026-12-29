@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,192 +26,53 @@ import (
 )
 
 func TestRenderGoldens(t *testing.T) {
-	// Render in a FIXED zone so these files pin the code and not the machine
-	// that generated them. Two separate zone dependencies feed a frame: the
-	// cosmos fixture's absolute clock (pinned to UTC in cosmosGoldenSnapshot,
-	// which the sky widget consumes via sky.Frame's TimeNS) and the ledger
-	// footer, which renders each edge as time.Unix(0, LastNS).Format(...) —
-	// and time.Unix returns a LOCAL time. That second one is correct
-	// production behaviour: an operator should read their own clock, not
-	// UTC. It is only the golden that must not vary, so the zone is pinned
-	// here, for this process, and never in the code under test.
-	//
-	// Without this, these goldens pass on the machine that wrote them and
-	// fail everywhere else — which is exactly how the sky-enabled golden
-	// passed on the host and failed in the dev container.
+	// A fixed zone: the ledger footer formats time.Unix, which is local time (right in
+	// production), so without this the goldens pass only on the machine that wrote them.
 	utcClock(t)
-	tests := []struct {
-		name string
-		path string
-		got  func() string
+	// Models are built inside each subtest: NewModel sets package styles and account medals.
+	at := func(build func(int) Model, width int) func() Model { return func() Model { return build(width) } }
+	screens := []struct {
+		file  string
+		model func() Model
 	}{
-		{
-			name: "workbench ansi 80 columns",
-			path: "ui_workbench_80.ansi",
-			got: func() string {
-				return quoteANSI(workbenchGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "ansi 80 columns",
-			path: "ui_80.ansi",
-			got: func() string {
-				return quoteANSI(NewModel(fixtureSnapshot(80)).View().Content)
-			},
-		},
-		{
-			name: "ansi 120 columns",
-			path: "ui_120.ansi",
-			got: func() string {
-				return quoteANSI(NewModel(fixtureSnapshot(120)).View().Content)
-			},
-		},
-		{
-			name: "Codex-only ansi 80 columns",
-			path: "ui_codex_only_80.ansi",
-			got: func() string {
-				return quoteANSI(engineOnlyGoldenSnapshot("cx", 80).View().Content)
-			},
-		},
-		{
-			name: "Claude-only ansi 80 columns",
-			path: "ui_claude_only_80.ansi",
-			got: func() string {
-				return quoteANSI(engineOnlyGoldenSnapshot("cc", 80).View().Content)
-			},
-		},
-		{
-			name: "OpenCode row ansi 80 columns",
-			path: "ui_opencode_80.ansi",
-			got: func() string {
-				return quoteANSI(openCodeGoldenSnapshot(80).View().Content)
-			},
-		},
-		{
-			name: "Stats Chats ansi 80 columns",
-			path: "stats_chats_80.ansi",
-			got: func() string {
-				return quoteANSI(statsGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Stats Chats ansi 120 columns",
-			path: "stats_chats_120.ansi",
-			got: func() string {
-				return quoteANSI(statsGoldenModel(120).View().Content)
-			},
-		},
-		{
-			name: "Stats Limits ansi 80 columns",
-			path: "ui_limits_80.ansi",
-			got: func() string {
-				return quoteANSI(limitsGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Stats Limits ansi 120 columns",
-			path: "ui_limits_120.ansi",
-			got: func() string {
-				return quoteANSI(limitsGoldenModel(120).View().Content)
-			},
-		},
-		{
-			name: "Cosmos ansi 80 columns",
-			path: "ui_cosmos_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Cosmos ansi 120 columns",
-			path: "ui_cosmos_120.ansi",
-			got: func() string {
-				return quoteANSI(cosmosGoldenModel(120).View().Content)
-			},
-		},
-		{
-			name: "Cosmos sky-enabled ansi 80 columns",
-			path: "ui_cosmos_sky_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosSkyGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Cosmos classic sky ansi 80 columns",
-			path: "ui_cosmos_classic_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosClassicGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Cosmos chronoscope replay ansi 80 columns",
-			path: "ui_cosmos_replay_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosReplayGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Cosmos system focus ansi 80 columns",
-			path: "ui_cosmos_focus_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosFocusGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Cosmos reticle ansi 80 columns",
-			path: "ui_cosmos_select_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosSelectGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "Cosmos seeded live node ansi 80 columns",
-			path: "ui_cosmos_seeded_80.ansi",
-			got: func() string {
-				return quoteANSI(cosmosSeededGoldenModel(80).View().Content)
-			},
-		},
-		{
-			name: "fired row ansi 80 columns",
-			path: "ui_schedule_fired_80.ansi",
-			got: func() string {
-				return quoteANSI(NewModel(scheduleFiredGoldenSnapshot(80, true)).View().Content)
-			},
-		},
-		{
-			name: "schedule cleared by refresh ansi 80 columns",
-			path: "ui_schedule_cleared_80.ansi",
-			got: func() string {
-				return quoteANSI(scheduleFiredClearedModel(80).View().Content)
-			},
-		},
-		{
-			name: "schedule read error ansi 80 columns",
-			path: "ui_schedule_error_80.ansi",
-			got: func() string {
-				snapshot := fixtureSnapshot(80)
-				snapshot.ScheduleError = "list unseen schedule chats: database is locked"
-				return quoteANSI(NewModel(snapshot).View().Content)
-			},
-		},
-		{
-			name: "plain",
-			path: "ui_plain.txt",
-			got: func() string {
-				return RenderPlain(fixtureSnapshot(120))
-			},
-		},
-		{
-			name: "tsv",
-			path: "ui.tsv",
-			got: func() string {
-				return RenderTSV(fixtureSnapshot(120))
-			},
-		},
+		{"ui_workbench_80.ansi", at(workbenchGoldenModel, 80)},
+		{"ui_80.ansi", at(fixtureModel, 80)},
+		{"ui_120.ansi", at(fixtureModel, 120)},
+		{"ui_codex_only_80.ansi", func() Model { return engineOnlyGoldenModel(pfmengine.Codex, 80) }},
+		{"ui_claude_only_80.ansi", func() Model { return engineOnlyGoldenModel(pfmengine.Claude, 80) }},
+		{"ui_opencode_80.ansi", at(openCodeGoldenModel, 80)},
+		{"stats_chats_80.ansi", at(statsGoldenModel, 80)},
+		{"stats_chats_120.ansi", at(statsGoldenModel, 120)},
+		{"ui_limits_80.ansi", at(limitsGoldenModel, 80)},
+		{"ui_limits_120.ansi", at(limitsGoldenModel, 120)},
+		{"ui_cosmos_80.ansi", at(cosmosGoldenModel, 80)},
+		{"ui_cosmos_120.ansi", at(cosmosGoldenModel, 120)},
+		{"ui_cosmos_sky_80.ansi", at(cosmosSkyGoldenModel, 80)},
+		{"ui_cosmos_classic_80.ansi", at(cosmosClassicGoldenModel, 80)},
+		// `[` puts the playhead five minutes back: after the spawn, before the inject.
+		{"ui_cosmos_replay_80.ansi", at(cosmosReplayGoldenModel, 80)},
+		// `s`: the first star takes the canvas, its spawn edge leaving the frame.
+		{"ui_cosmos_focus_80.ansi", func() Model { return send(cosmosGoldenModel(80), printableKey('s')) }},
+		// Down selects the first node: the reticle, and its card on the query row.
+		{"ui_cosmos_select_80.ansi", func() Model { return send(cosmosGoldenModel(80), specialKey(tea.KeyDown)) }},
+		{"ui_cosmos_seeded_80.ansi", at(cosmosSeededGoldenModel, 80)},
+		{"ui_schedule_fired_80.ansi", func() Model { return NewModel(scheduleFiredGoldenSnapshot(80, true)) }},
+		// A refresh no longer carrying the flag clears it.
+		{"ui_schedule_cleared_80.ansi", func() Model {
+			model := NewModel(scheduleFiredGoldenSnapshot(80, true))
+			return send(model, RefreshMsg{Snapshot: scheduleFiredGoldenSnapshot(80, false)})
+		}},
+		{"ui_schedule_error_80.ansi", func() Model {
+			snapshot := fixtureSnapshot(80)
+			snapshot.ScheduleError = "list unseen schedule chats: database is locked"
+			return NewModel(snapshot)
+		}},
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) { golden(t, test.path, test.got()) })
+	for _, screen := range screens {
+		t.Run(screen.file, func(t *testing.T) { golden(t, screen.file, quoteANSI(screen.model().View().Content)) })
 	}
+	t.Run("ui_plain.txt", func(t *testing.T) { golden(t, "ui_plain.txt", RenderPlain(fixtureSnapshot(120))) })
+	t.Run("ui.tsv", func(t *testing.T) { golden(t, "ui.tsv", RenderTSV(fixtureSnapshot(120))) })
 }
 
 // golden compares got with testdata/golden/{file}; PFM_UPDATE_GOLDENS=1 rewrites the file.
@@ -250,15 +112,11 @@ func scheduleFiredGoldenSnapshot(width int, fired bool) Snapshot {
 	return snapshot
 }
 
-// scheduleFiredClearedModel opens on the fired snapshot and then takes a
-// refresh that no longer carries the flag.
-func scheduleFiredClearedModel(width int) Model {
-	model := NewModel(scheduleFiredGoldenSnapshot(width, true))
-	updated, _ := model.Update(RefreshMsg{Snapshot: scheduleFiredGoldenSnapshot(width, false)})
-	return updated.(Model)
+func fixtureModel(width int) Model {
+	return NewModel(fixtureSnapshot(width))
 }
 
-func openCodeGoldenSnapshot(width int) Model {
+func openCodeGoldenModel(width int) Model {
 	snapshot := fixtureSnapshot(width)
 	snapshot.Rows = []compose.Row{{
 		Kind: compose.ResumeOpenCode, ID: "oc-golden", Name: "OpenCode session",
@@ -269,25 +127,16 @@ func openCodeGoldenSnapshot(width int) Model {
 	return NewModel(snapshot)
 }
 
-func engineOnlyGoldenSnapshot(engine pfmengine.ID, width int) Model {
+func engineOnlyGoldenModel(engine pfmengine.ID, width int) Model {
 	snapshot := fixtureSnapshot(width)
-	rows := make([]compose.Row, 0, len(snapshot.Rows))
-	for index := range snapshot.Rows {
-		row := &snapshot.Rows[index]
-		if compose.EngineForKind(row.Kind) == engine {
-			rows = append(rows, *row)
-		}
-	}
-	snapshot.Rows = rows
+	snapshot.Rows = slices.DeleteFunc(snapshot.Rows, func(row compose.Row) bool {
+		return compose.EngineForKind(row.Kind) != engine
+	})
 	snapshot.MergeNewChat = false
 	if engine == pfmengine.Codex {
-		snapshot.PrimaryAccount = 0
-		snapshot.AccountIDs = nil
-		snapshot.AccountEmojis = nil
+		snapshot.PrimaryAccount, snapshot.AccountIDs, snapshot.AccountEmojis = 0, nil, nil
 	} else {
-		snapshot.CodexPrimaryAccount = 0
-		snapshot.CodexAccountIDs = nil
-		snapshot.CodexAccountEmojis = nil
+		snapshot.CodexPrimaryAccount, snapshot.CodexAccountIDs, snapshot.CodexAccountEmojis = 0, nil, nil
 	}
 	return NewModel(snapshot)
 }
@@ -377,71 +226,29 @@ func limitsGoldenModel(width int) Model {
 	return model
 }
 
-// cosmosGoldenSnapshot builds the fixed-clock cosmos snapshot both the
-// no-sky and the sky-enabled goldens render. The inject event is pinned
-// 300ms before "now" on purpose: with cosmosCometDuration(fleetdb.KindCall)
-// at 1500ms, that lands the comet genuinely mid-flight for any caller that
-// renders with the sky on, rather than pinning a frame the gate could pass
-// whether the glow code ran or was never wired.
+// cosmosGoldenSnapshot is the fixture on a fixed UTC clock, replay shape (live=false). The sky
+// widget gets this absolute time, so a local zone would draw another starfield per machine.
 func cosmosGoldenSnapshot(width int, noSky bool) Snapshot {
+	return cosmosSnapshot(width, noSky, false)
+}
+
+func cosmosSnapshot(width int, noSky, live bool) Snapshot {
 	snapshot := fixtureSnapshot(width)
 	snapshot.NoSky = noSky
-	// UTC, deliberately, not time.Local. Everything INSIDE the cosmos box is
-	// computed as a difference (now - LastNS) and survives a shifted clock,
-	// but the sky widget in the header margin is handed this ABSOLUTE value
-	// (render.go passes TimeNS: model.nowNS straight into sky.Frame), so a
-	// local-zone fixture renders a different starfield on every machine in a
-	// different timezone. That made the sky-enabled golden pass on the host
-	// and fail in the dev container. A golden that depends on where it runs
-	// pins the machine, not the code.
-	cosmosNowNS := time.Date(2027, time.January, 15, 8, 0, 0, 0, time.UTC).UnixNano()
-	clockShift := cosmosNowNS - snapshot.NowNS
-	snapshot.NowNS = cosmosNowNS
+	nowNS := time.Date(2027, time.January, 15, 8, 0, 0, 0, time.UTC).UnixNano()
+	shift := nowNS - snapshot.NowNS
+	snapshot.NowNS = nowNS
 	for index := range snapshot.Rows {
 		if snapshot.Rows[index].ActivityNS != 0 {
-			snapshot.Rows[index].ActivityNS += clockShift
+			snapshot.Rows[index].ActivityNS += shift
 		}
 	}
-	snapshot.Cosmos = compose.BuildCosmos(
-		snapshot.Rows,
-		cosmosGoldenEvents(cosmosNowNS, snapshot.Rows),
-		snapshot.NowNS,
-		false,
-	)
+	snapshot.Cosmos = compose.BuildCosmos(snapshot.Rows, cosmosGoldenEvents(nowNS, snapshot.Rows), nowNS, live)
 	return snapshot
 }
 
-// cosmosGoldenSnapshotSeeded is cosmosGoldenSnapshot's live=true sibling —
-// the live-build shape (ui/model.go's own BuildCosmos call), not the replay
-// shape every other cosmos golden above pins. It renders through the SAME
-// fixture rows and the SAME cosmosGoldenEvents ledger, so the only
-// difference from ui_cosmos_80.ansi is the seeded node: fixtureSnapshot's
-// row[2] (LiveSplit, "🚀🧭🛠️📦🧪✨ fleet") is never a sender or receiver in
-// cosmosGoldenEvents, so under live=false it renders as no node at all —
-// exactly the traffic-free-live-row-is-absent law this change replaced. With
-// live=true it must appear on its home ring with zero edges.
-func cosmosGoldenSnapshotSeeded(width int) Snapshot {
-	snapshot := fixtureSnapshot(width)
-	snapshot.NoSky = true
-	cosmosNowNS := time.Date(2027, time.January, 15, 8, 0, 0, 0, time.UTC).UnixNano()
-	clockShift := cosmosNowNS - snapshot.NowNS
-	snapshot.NowNS = cosmosNowNS
-	for index := range snapshot.Rows {
-		if snapshot.Rows[index].ActivityNS != 0 {
-			snapshot.Rows[index].ActivityNS += clockShift
-		}
-	}
-	snapshot.Cosmos = compose.BuildCosmos(
-		snapshot.Rows,
-		cosmosGoldenEvents(cosmosNowNS, snapshot.Rows),
-		snapshot.NowNS,
-		true,
-	)
-	return snapshot
-}
-
-// cosmosGoldenEvents is the fixed ledger every cosmos golden is cut from: one
-// inject 300ms old (mid-comet) and one spawn ten minutes old.
+// cosmosGoldenEvents is the ledger every cosmos golden is cut from: one inject 300ms old, so
+// its 1500ms comet is mid-flight with the sky on, and one spawn ten minutes old.
 func cosmosGoldenEvents(nowNS int64, rows []compose.Row) []fleetdb.CommsEvent {
 	return []fleetdb.CommsEvent{
 		{
@@ -459,34 +266,12 @@ func cosmosGoldenEvents(nowNS int64, rows []compose.Row) []fleetdb.CommsEvent {
 	}
 }
 
-// cosmosReplayGoldenModel pins the chronoscope: `[` puts the playhead five
-// minutes back, where the spawn (ten minutes old) has happened and the
-// inject (300ms old) has not — a different sky from the live one, cut by
-// the same BuildCosmos from the same events, with the ⏪ chip naming the
-// moment. The timeline is seeded the way a sample seeds it, because the
-// scrub keys refuse by name until the ledger has been sampled once.
+// cosmosReplayGoldenModel seeds the timeline as a sample does: the scrub keys refuse before one.
 func cosmosReplayGoldenModel(width int) Model {
 	model := cosmosGoldenModel(width)
 	model.cosmosEvents = cosmosGoldenEvents(model.cosmosNowNS, model.rows)
 	model.rebuildCosmosTimeline()
-	updated, _ := model.Update(printableKey('['))
-	return updated.(Model)
-}
-
-// cosmosFocusGoldenModel pins `s`: the first star (alpha) takes the whole
-// canvas and the spawn edge into beta is drawn leaving the frame.
-func cosmosFocusGoldenModel(width int) Model {
-	model := cosmosGoldenModel(width)
-	updated, _ := model.Update(printableKey('s'))
-	return updated.(Model)
-}
-
-// cosmosSelectGoldenModel pins the reticle: ↓ selects the first node, the
-// halo rings it, and the query row carries its card.
-func cosmosSelectGoldenModel(width int) Model {
-	model := cosmosGoldenModel(width)
-	updated, _ := model.Update(specialKey(tea.KeyDown))
-	return updated.(Model)
+	return send(model, printableKey('['))
 }
 
 func cosmosGoldenModel(width int) Model {
@@ -495,99 +280,63 @@ func cosmosGoldenModel(width int) Model {
 	return model
 }
 
-// cosmosSeededGoldenModel renders cosmosGoldenSnapshotSeeded: the same
-// no-sky cosmos as cosmosGoldenModel, but built with live=true, so the
-// quiet LiveSplit row (fixtureSnapshot's row[2], never named by
-// cosmosGoldenEvents) now draws as a zero-edge node on its own ring instead
-// of being absent.
+// cosmosSeededGoldenModel is the live build shape: the quiet LiveSplit row (row[2], in no
+// event) draws as a zero-edge node on its own ring instead of being absent.
 func cosmosSeededGoldenModel(width int) Model {
-	model := NewModel(cosmosGoldenSnapshotSeeded(width))
+	model := NewModel(cosmosSnapshot(width, true, true))
 	model.tab = TabCosmos
 	return model
 }
 
-// cosmosSkyGoldenModel is cosmosGoldenModel with the sky ON — the only
-// golden that actually exercises model.skyEnabled's comet, head burst,
-// shockwave rings, and in-flight rail lighting. Without it those code paths
-// are pinned by nothing: golden_test.go's NoSky-only cosmos goldens pass
-// identically whether the glow renders or was never wired at all.
+// cosmosSkyGoldenModel has the sky on: the only golden pinning comet, burst, shockwave and rail light.
 func cosmosSkyGoldenModel(width int) Model {
 	model := NewModel(cosmosGoldenSnapshot(width, false))
 	model.tab = TabCosmos
 	return model
 }
 
-// cosmosClassicGoldenModel is cosmosGoldenModel after the "o" toggle: the
-// one golden that pins the classic sky — the first cosmos, one shared ring
-// with no stars — so the collapsed branch is exercised rather than trusted.
+// cosmosClassicGoldenModel is the sky after "o": one shared ring, no stars.
 func cosmosClassicGoldenModel(width int) Model {
 	model := cosmosGoldenModel(width)
 	model.toggleClassicSky()
 	return model
 }
 
-// TestCosmosClassicSkyToggle pins the "o" key contract on the cosmos tab:
-// one press collapses the orbital sky into the first cosmos — no ✹ suns,
-// every chat on the shared ring — and a second press restores the systems.
+// "o" collapses the orbital sky into the first cosmos (no suns); a second press restores it.
 func TestCosmosClassicSkyToggle(t *testing.T) {
-	model := cosmosGoldenModel(80)
-	pressed, _ := applyKey(t, model, printableKey('o'))
-	if !pressed.classicSky {
-		t.Fatalf("o on the cosmos tab did not switch to the classic sky")
-	}
-	restored, _ := applyKey(t, pressed, printableKey('o'))
-	if restored.classicSky {
-		t.Fatalf("second o did not restore the orbital sky")
-	}
+	pressed := press(t, cosmosGoldenModel(80), printableKey('o'))
+	check(t, pressed.classicSky, "o on the cosmos tab did not switch to the classic sky")
+	check(t, !press(t, pressed, printableKey('o')).classicSky, "second o did not restore the orbital sky")
 	orbital := cosmosGoldenModel(80).View().Content
 	classic := cosmosClassicGoldenModel(80).View().Content
-	if !strings.ContainsRune(orbital, '✹') {
-		t.Fatalf("orbital sky renders no ✹ sun — the fixture lost its stars")
-	}
-	if strings.ContainsRune(classic, '✹') {
-		t.Fatalf("classic sky still renders a ✹ sun")
-	}
-	if orbital == classic {
-		t.Fatalf("switching to the classic sky changed nothing in the frame")
-	}
+	check(t, strings.ContainsRune(orbital, '✹'), "orbital sky renders no ✹ sun — the fixture lost its stars")
+	check(t, !strings.ContainsRune(classic, '✹'), "classic sky still renders a ✹ sun")
+	check(t, orbital != classic, "switching to the classic sky changed nothing in the frame")
 }
 
 func TestAgentPaletteIsOrangeAndDistinctFromCodex(t *testing.T) {
 	agent := fmt.Sprint(agentStyle.GetForeground())
-	codex := fmt.Sprint(codexStyle.GetForeground())
-	if agent != "{251 146 60 255}" {
-		t.Fatalf("agent foreground = %q, want vivid orange", agent)
-	}
-	if agent == codex {
-		t.Fatalf("agent and Codex foregrounds are both %q", agent)
-	}
+	same(t, "agent foreground (vivid orange)", agent, "{251 146 60 255}")
+	check(t, agent != fmt.Sprint(codexStyle.GetForeground()), "agent and Codex foregrounds are both %q", agent)
 }
 
 func TestTokyoNightOwnsTheHeaderBackground(t *testing.T) {
 	configureStyles(theme.Load("tokyo-night"))
 	t.Cleanup(func() { configureStyles(theme.Load("default")) })
-	if got, want := fmt.Sprint(headerStyle.GetBackground()), "{65 72 104 255}"; got != want {
-		t.Fatalf("Tokyo Night header background=%s, want %s", got, want)
-	}
+	same(t, "Tokyo Night header background", fmt.Sprint(headerStyle.GetBackground()), "{65 72 104 255}")
 }
 
 func TestAccountMedalUsesConfigOwnedDefaultsAndFailsClosedOnMissingRosterEntry(t *testing.T) {
 	configuredAccountEmojis = nil
-	if got := accountMedal(4); got != "🍀" {
-		t.Fatalf("default account 4 medal=%q, want config default", got)
-	}
+	same(t, "default account 4 medal", accountMedal(4), "🍀")
 	configuredAccountEmojis = map[int]string{1: "🥇"}
 	t.Cleanup(func() { configuredAccountEmojis = nil })
-	if got := accountMedal(2); got != "·" {
-		t.Fatalf("missing configured account medal=%q, want honest unknown marker", got)
-	}
+	same(t, "medal of an account missing from the roster", accountMedal(2), "·")
 }
 
 func TestLaunchUnreadMedalRendersWarning(t *testing.T) {
 	badges := (Model{}).rowBadges(compose.Row{Kind: compose.ResumeClaude, Account: 3, C1H: true, LaunchUnread: true})
-	if want := "\x1b[38;2;253;224;71m⚠\x1b[m"; badges != want {
-		t.Fatalf("unread launch badges = %q, want %q", badges, want)
-	}
+	same(t, "unread launch badges", badges, "\x1b[38;2;253;224;71m⚠\x1b[m")
 }
 
 func TestFancyRenderNeverWrapsAtFixedWidths(t *testing.T) {
@@ -595,13 +344,17 @@ func TestFancyRenderNeverWrapsAtFixedWidths(t *testing.T) {
 		snapshot := fixtureSnapshot(width)
 		content := NewModel(snapshot).View().Content
 		lines := strings.Split(content, "\n")
-		if len(lines) != snapshot.Height {
-			t.Fatalf("width %d rendered %d lines, want %d", width, len(lines), snapshot.Height)
-		}
+		check(
+			t,
+			len(lines) == snapshot.Height,
+			"width %d rendered %d lines, want %d",
+			width,
+			len(lines),
+			snapshot.Height,
+		)
 		for index, line := range lines {
-			if got := lipgloss.Width(line); got != width {
-				t.Fatalf("width %d line %d has %d cells", width, index, got)
-			}
+			got := lipgloss.Width(line)
+			check(t, got == width, "width %d line %d has %d cells", width, index, got)
 		}
 	}
 }
@@ -611,11 +364,8 @@ func TestHeaderSeparatesKilledEmptyAndRefreshStatus(t *testing.T) {
 	snapshot.KilledCount = 12
 	snapshot.SuppressedCount = 153
 	snapshot.Refreshing = true
-	if header, want := ansi.Strip(
-		NewModel(snapshot).renderHeader(120),
-	), " ◆ pfm   ● 4 Claude   ● 1 Codex   ↻ 2 resumable   ⚙ 1 agents                                             ·           ·  \n tabs   Chats   Stats   Limits   cosmos    tab/shift+tab                                                ·      ·✦·      \n Chats · 🥈 account 2 · ⚡ 1h · 8 rows · 12 hidden · 153 empty · ⟳ refreshing                                    ·      "; header != want {
-		t.Fatalf("header = %q, want %q", header, want)
-	}
+	const want = " ◆ pfm   ● 4 Claude   ● 1 Codex   ↻ 2 resumable   ⚙ 1 agents                                             ·           ·  \n tabs   Chats   Stats   Limits   cosmos    tab/shift+tab                                                ·      ·✦·      \n Chats · 🥈 account 2 · ⚡ 1h · 8 rows · 12 hidden · 153 empty · ⟳ refreshing                                    ·      "
+	same(t, "header", ansi.Strip(NewModel(snapshot).renderHeader(120)), want)
 }
 
 func TestRowColumnsHaveIdenticalDisplayPositions(t *testing.T) {
@@ -633,30 +383,13 @@ func TestRowColumnsHaveIdenticalDisplayPositions(t *testing.T) {
 		row.Name = name
 		row.PromptCount = 37
 		row.Size = 1536
-		line := ansi.Strip(NewModel(fixtureSnapshot(120)).renderGroupedRow(
-			row,
-			false,
-			78,
-			false,
-		))
-		got := []int{
-			displayIndex(line, "⬢"),
-			displayIndex(line, "37p"),
-			displayIndex(line, "1.5K"),
-		}
+		line := ansi.Strip(NewModel(fixtureSnapshot(120)).renderGroupedRow(row, false, 78, false))
+		got := []int{displayIndex(line, "⬢"), displayIndex(line, "37p"), displayIndex(line, "1.5K")}
 		if positions == nil {
 			positions = got
 			continue
 		}
-		if !slices.Equal(got, positions) {
-			t.Fatalf(
-				"name %q columns=%v, want %v in %q",
-				name,
-				got,
-				positions,
-				line,
-			)
-		}
+		check(t, slices.Equal(got, positions), "name %q columns=%v, want %v in %q", name, got, positions, line)
 	}
 }
 
@@ -664,23 +397,18 @@ func TestRowColumnsHaveIdenticalDisplayPositions(t *testing.T) {
 // their pickers print, and the menu answers the TSV's rows in its order.
 func TestPlainTSVAndMenuRenderersShareRows(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	var plain bytes.Buffer
-	outcome, err := (PlainPicker{Writer: &plain}).Pick(
-		context.Background(),
-		snapshot,
-	)
-	if err != nil || plain.String() != RenderPlain(snapshot) ||
-		outcome.Kind != OutcomeNone {
-		t.Fatalf("plain outcome=%#v err=%v", outcome, err)
-	}
-	var tsv bytes.Buffer
-	outcome, err = (TSVPicker{Writer: &tsv}).Pick(
-		context.Background(),
-		snapshot,
-	)
-	if err != nil || tsv.String() != RenderTSV(snapshot) ||
-		outcome.Kind != OutcomeNone {
-		t.Fatalf("TSV outcome=%#v err=%v", outcome, err)
+	for _, scripted := range []struct {
+		name   string
+		picker func(io.Writer) Picker
+		want   string
+	}{
+		{"plain", func(w io.Writer) Picker { return PlainPicker{Writer: w} }, RenderPlain(snapshot)},
+		{"TSV", func(w io.Writer) Picker { return TSVPicker{Writer: w} }, RenderTSV(snapshot)},
+	} {
+		var printed bytes.Buffer
+		outcome, err := scripted.picker(&printed).Pick(context.Background(), snapshot)
+		check(t, err == nil && outcome.Kind == OutcomeNone, "%s outcome=%#v err=%v", scripted.name, outcome, err)
+		same(t, scripted.name+" print", printed.String(), scripted.want)
 	}
 	// The menu answers the TSV's rows in the TSV's order, then each hidden
 	// chat the listing does not already hold.
@@ -763,17 +491,10 @@ func displayIndex(value, marker string) int {
 }
 
 func firstDifference(want, got []byte) string {
-	limit := min(len(want), len(got))
-	for index := 0; index < limit; index++ {
+	for index := range min(len(want), len(got)) {
 		if want[index] != got[index] {
-			return fmt.Sprintf(
-				"byte %d: want %#x got %#x (lengths %d/%d)",
-				index,
-				want[index],
-				got[index],
-				len(want),
-				len(got),
-			)
+			return fmt.Sprintf("byte %d: want %#x got %#x (lengths %d/%d)",
+				index, want[index], got[index], len(want), len(got))
 		}
 	}
 	return fmt.Sprintf("lengths %d/%d", len(want), len(got))

@@ -29,11 +29,10 @@ func printClaudeStatusLineDoctor(stdout io.Writer, runtime config.Runtime, runne
 		if where == "" {
 			where = "the machine config"
 		}
-		fmt.Fprintf(stdout,
+		return printRow(stdout,
 			"doctor: config %s=%s (%s) UNRESOLVED: %s is not an executable (%v) — fix: point %s in %s at an "+
 				"executable command, or remove it to run %s\n",
 			config.KeyClaudeStatusLine, command, source, program, err, config.KeyClaudeStatusLine, where, own)
-		return 1
 	}
 	fmt.Fprintf(stdout, "doctor: config %s=%s (%s) ok — the Claude status line runs this command (%s), not %s\n",
 		config.KeyClaudeStatusLine, command, source, resolved, own)

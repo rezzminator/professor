@@ -3,7 +3,6 @@ package installer
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -18,15 +17,15 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-func TestInstallYieldsProfessorFenceToManualCodexTable(t *testing.T) {
+func TestInstallYieldsItsFenceToAManualCrosschatTable(t *testing.T) {
 	repo := t.TempDir()
 	writeFixture(t, engineSyncPolicySource(repo), engineSyncTemplate)
 	home := t.TempDir()
 	path := filepath.Join(home, ".codex", "config.toml")
-	manual := "[mcp_servers.chat-professor]\nurl = \"http://127.0.0.1:1/lane-m-foreign\"\n"
-	writeFixture(t, path, codexChatFence(home)+manual)
+	manual := "[mcp_servers.crosschat]\nurl = \"http://127.0.0.1:1/lane-m-foreign\"\n"
+	writeFixture(t, path, codexCrosschatFence(home)+manual)
 	options := Options{
-		MCPConfigPath: testConfigPath(t), MCPEnabled: map[string]bool{chatName: true},
+		ConfigPath: testConfigPath(t),
 		SourceRepo: repo, Mode: ModeDryRun, Home: home, Runner: &fakeRunner{nameSyncIdle: true},
 	}
 	var output bytes.Buffer
@@ -34,7 +33,7 @@ func TestInstallYieldsProfessorFenceToManualCodexTable(t *testing.T) {
 	if _, err := Run(context.Background(), options); err != nil {
 		t.Fatalf("dry run: %v\n%s", err, output.String())
 	}
-	if got := readFixture(t, path); got != codexChatFence(home)+manual {
+	if got := readFixture(t, path); got != codexCrosschatFence(home)+manual {
 		t.Fatalf("dry run changed config: %q", got)
 	}
 	options.Mode = ModeApply
@@ -42,12 +41,12 @@ func TestInstallYieldsProfessorFenceToManualCodexTable(t *testing.T) {
 	if _, err := Run(context.Background(), options); err != nil {
 		t.Fatalf("apply: %v\n%s", err, output.String())
 	}
-	if !strings.Contains(output.String(), "preserve conflicting manual MCP client chat-professor in "+path) {
+	if !strings.Contains(output.String(), "preserve conflicting manual MCP client crosschat in "+path) {
 		t.Fatalf("missing preserve report:\n%s", output.String())
 	}
 	got := readFixture(t, path)
-	if !strings.Contains(got, manual) || strings.Contains(got, mcpFenceBegin) || strings.Contains(got, mcpFenceEnd) {
-		t.Fatalf("manual professor table was not kept without pfm's fence:\n%s", got)
+	if !strings.Contains(got, manual) || strings.Contains(got, codexCrosschatTable(home)) {
+		t.Fatalf("manual crosschat table was not kept without pfm's own beside it:\n%s", got)
 	}
 	var document map[string]any
 	if _, err := toml.Decode(got, &document); err != nil {
@@ -67,11 +66,11 @@ func TestInstallYieldsProfessorFenceToManualCodexTable(t *testing.T) {
 func TestInstallRejectsUnrelatedCodexTOMLDuplicate(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".codex", "config.toml")
-	broken := "model = 'first'\nmodel = 'second'\n" + codexChatFence(home)
+	broken := "model = 'first'\nmodel = 'second'\n" + codexCrosschatFence(home)
 	writeFixture(t, path, broken)
 	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), MCPEnabled: map[string]bool{chatName: true},
-		Mode: ModeDryRun, Home: home, Runner: &fakeRunner{nameSyncIdle: true},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeDryRun, Home: home, Runner: &fakeRunner{nameSyncIdle: true},
 	})
 	if err == nil || !strings.Contains(err.Error(), "toml:") || !strings.Contains(err.Error(), "model") {
 		t.Fatalf("error=%v, want unrelated TOML parse refusal", err)
@@ -89,15 +88,14 @@ func TestMCPPreservesManualSecondaryCodexClient(t *testing.T) {
 	original := "model = \"personal\"\n[mcp_servers.chat]\ncommand = \"manual-chat\"\n"
 	writeFixture(t, path, original)
 	e := engine{
-		options: Options{Home: home, CodexHomes: []string{account}, MCPPort: 8377, Stdout: io.Discard},
+		options: Options{Home: home, CodexHomes: []string{account}, Stdout: io.Discard},
 		apply:   true,
 		stamp:   "fixture",
 	}
-	if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
+	if err := e.writeMCPCodeConfig(harvesterServer{}); err != nil {
 		t.Fatal(err)
 	}
-	want := original + mcpFenceBegin + "\n[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
-		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n" + mcpFenceEnd + "\n"
+	want := original + codexCrosschatFence(home)
 	if got := readFixture(t, path); got != want {
 		t.Fatalf("%s =\n%s\nwant the manual chat table kept byte-identical\n%s", path, got, want)
 	}
@@ -134,20 +132,36 @@ default_exec_yield_time_ms = 3600000
 
 func codexMCPEngine(home, account string) engine {
 	return engine{
-		options: Options{Home: home, CodexHomes: []string{account}, MCPPort: 18377, Stdout: io.Discard},
+		options: Options{Home: home, CodexHomes: []string{account}, Stdout: io.Discard},
 		apply:   true,
 		stamp:   "fixture",
 	}
 }
 
-func codexChatFence(home string) string {
-	return mcpFenceBegin + "\n[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
-		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n" + mcpFenceEnd + "\n"
+// codexOldFence is the fence of a pfm that still served chat tools itself.
+func codexOldFence(home string) string {
+	return mcpFenceBegin + "\n" + codexChatTable(home) + codexCrosschatTable(home) + mcpFenceEnd + "\n"
+}
+
+func codexChatTable(home string) string {
+	return "[mcp_servers.chat-professor]\ncommand = \"" + home + "/.local/bin/pfm\"\n" +
+		"args = [\"mcp\", \"serve\", \"--stdio\", \"--family\", \"chat\"]\n"
+}
+
+func codexCrosschatTable(home string) string {
+	return "[mcp_servers.crosschat]\ncommand = \"" + home + "/.local/share/crosschat/bin/crosschat\"\n" +
+		"args = [\"mcp\", \"--engine\", \"codex\"]\n" +
+		"env_vars = [\"CROSSCHAT_STATE\", \"CROSSCHAT_HOME\", \"XDG_STATE_HOME\", \"XDG_CONFIG_HOME\", \"PLUGIN_LOG_DIR\", \"CODEX_HOME\"]\n"
+}
+
+// codexCrosschatFence is what install writes at the end of a Codex home's config.
+func codexCrosschatFence(home string) string {
+	return mcpFenceBegin + "\n" + codexCrosschatTable(home) + mcpFenceEnd + "\n"
 }
 
 // TestMCPRepairsABrokenCodexFence pins the host repair: the orphan END and
 // the empty fence go, every other line stays
-// byte-identical, and one professor fence lands at the end. A second pass
+// byte-identical, and one crosschat fence lands at the end. A second pass
 // changes nothing and reports the wiring ok.
 func TestMCPRepairsABrokenCodexFence(t *testing.T) {
 	t.Parallel()
@@ -156,16 +170,16 @@ func TestMCPRepairsABrokenCodexFence(t *testing.T) {
 	path := filepath.Join(account, "config.toml")
 	writeFixture(t, path, codexHostShape)
 	e := codexMCPEngine(home, account)
-	if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
+	if err := e.writeMCPCodeConfig(harvesterServer{}); err != nil {
 		t.Fatal(err)
 	}
-	want := codexHostShapeKept + codexChatFence(home)
+	want := codexHostShapeKept + codexCrosschatFence(home)
 	if got := readFixture(t, path); got != want {
 		t.Fatalf("repaired Codex config:\n%s\nwant:\n%s", got, want)
 	}
 	var second strings.Builder
 	e.options.Stdout = &second
-	if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
+	if err := e.writeMCPCodeConfig(harvesterServer{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFixture(t, path); got != want {
@@ -176,10 +190,10 @@ func TestMCPRepairsABrokenCodexFence(t *testing.T) {
 	}
 }
 
-// TestMCPReclaimsAnOrphanedCodexProfessorBody pins the fence whose END line
-// was deleted by hand: the professor body pfm wrote is still byte-exact pfm
-// shape, so install removes it and writes one fenced table (no manual-conflict
-// skip), and uninstall over the same orphan leaves no professor table.
+// TestMCPReclaimsAnOrphanedCodexFence pins the fence whose END line
+// was deleted by hand: the bodies pfm wrote are still byte-exact pfm shape, so
+// install removes them and writes one fenced crosschat table (no manual-conflict
+// skip), and uninstall over the same orphan leaves none.
 func TestMCPReclaimsAnOrphanedCodexProfessorBody(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -187,19 +201,19 @@ func TestMCPReclaimsAnOrphanedCodexProfessorBody(t *testing.T) {
 	path := filepath.Join(account, "config.toml")
 	head := "model = \"personal\"\n"
 	tail := "[desktop]\ndock-icon-preference = \"app-default\"\n"
-	orphan := head + strings.TrimSuffix(codexChatFence(home), mcpFenceEnd+"\n") + "\n" + tail
+	orphan := head + strings.TrimSuffix(codexOldFence(home), mcpFenceEnd+"\n") + "\n" + tail
 	writeFixture(t, path, orphan)
 	var out strings.Builder
 	e := codexMCPEngine(home, account)
 	e.options.Stdout = &out
-	if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
+	if err := e.writeMCPCodeConfig(harvesterServer{}); err != nil {
 		t.Fatal(err)
 	}
-	if want := head + tail + codexChatFence(home); readFixture(t, path) != want {
+	if want := head + tail + codexCrosschatFence(home); readFixture(t, path) != want {
 		t.Fatalf("installed Codex config:\n%s\nwant:\n%s", readFixture(t, path), want)
 	}
 	if strings.Contains(out.String(), "preserve conflicting manual MCP client") {
-		t.Fatalf("install called pfm's orphaned professor body a manual conflict:\n%s", out.String())
+		t.Fatalf("install called pfm's orphaned body a manual conflict:\n%s", out.String())
 	}
 	writeFixture(t, path, orphan)
 	if err := e.removeMCPCodeConfig(); err != nil {
@@ -210,109 +224,49 @@ func TestMCPReclaimsAnOrphanedCodexProfessorBody(t *testing.T) {
 	}
 }
 
-// TestMCPKeepsANearCodexFamilyTable pins that a chat-professor table outside
-// a fence that differs from the body install writes (an extra key, or its own
-// [mcp_servers.chat-professor.*] sub-table) is not pfm's: install keeps it
-// byte-identical and yields to it, and doctor classifies it foreign.
-func TestMCPKeepsANearCodexFamilyTable(t *testing.T) {
+// TestMCPKeepsANearCodexTable pins that a table outside a fence that differs
+// from the body install writes (an extra key, or a sub-table of its own) is not
+// pfm's: install keeps it byte-identical, and yields its own crosschat table to
+// a user's crosschat one alone.
+func TestMCPKeepsANearCodexTable(t *testing.T) {
 	t.Parallel()
-	for name, extra := range map[string]string{
-		"extra key": "startup_timeout_sec = 30\n",
-		"sub-table": "\n[mcp_servers.chat-professor.http_headers]\nX-Team = \"research\"\n",
+	extraKey := "startup_timeout_sec = 30\n"
+	subTable := func(name string) string {
+		return "\n[mcp_servers." + name + ".http_headers]\nX-Team = \"research\"\n"
+	}
+	for _, row := range []struct {
+		name   string
+		table  func(home string) string
+		yields bool
+	}{
+		{"crosschat with an extra key", func(home string) string { return codexCrosschatTable(home) + extraKey }, true},
+		{"crosschat with a sub-table", func(home string) string { return codexCrosschatTable(home) + subTable("crosschat") }, true},
+		{"chat-professor with an extra key", func(home string) string { return codexChatTable(home) + extraKey }, false},
+		{"chat-professor with a sub-table", func(home string) string { return codexChatTable(home) + subTable("chat-professor") }, false},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
 			account := filepath.Join(home, ".codex")
 			path := filepath.Join(account, "config.toml")
-			body := strings.TrimSuffix(strings.TrimPrefix(codexChatFence(home), mcpFenceBegin+"\n"), mcpFenceEnd+"\n")
-			original := body + extra
+			original := row.table(home)
 			writeFixture(t, path, original)
 			var out strings.Builder
 			e := codexMCPEngine(home, account)
 			e.options.Stdout = &out
-			if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
+			if err := e.writeMCPCodeConfig(harvesterServer{}); err != nil {
 				t.Fatal(err)
 			}
-			if got := readFixture(t, path); got != original {
-				t.Fatalf("Codex config %s:\n%s\nwant the near table kept byte-identical:\n%s", path, got, original)
+			want := original
+			if !row.yields {
+				want += codexCrosschatFence(home)
 			}
-			if !strings.Contains(out.String(), "preserve conflicting manual MCP client chat-professor in "+path) {
-				t.Fatalf("install did not yield to the near table:\n%s", out.String())
+			if got := readFixture(t, path); got != want {
+				t.Fatalf("Codex config %s:\n%s\nwant the near table kept byte-identical:\n%s", path, got, want)
 			}
-			if report := InspectCodexServers(path, home, chatRegistrationName)[0]; report.State != MCPClientForeignRegistration {
-				t.Fatalf("doctor classifies the near table in %s as %s, want %s: install keeps it",
-					path, report.State, MCPClientForeignRegistration)
-			}
-		})
-	}
-}
-
-// TestMCPRemovalClearsFamilyEntriesEverywhere pins both ways pfm takes its
-// registrations back — every family disabled, and uninstall: the owned family
-// entry leaves Codex and OpenCode, the fence and orphan markers included, and
-// nothing else moves. Claude has no
-// install-time registration to take back (docs/design/engines/claude-config-dir.md § MCP servers).
-func TestMCPRemovalClearsFamilyEntriesEverywhere(t *testing.T) {
-	for name, mode := range map[string]Mode{"both disabled": ModeApply, "uninstall": ModeUninstall} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv("CLAUDE_CONFIG_DIR", "")
-			repo := t.TempDir()
-			writeFixture(t, engineSyncPolicySource(repo), engineSyncTemplate)
-			home := t.TempDir()
-			canonical := filepath.Join(home, ".claude")
-			writeFixture(t, filepath.Join(canonical, "settings.json"), `{}`)
-			openCodePath := OpenCodeConfigPath(home)
-			options := Options{
-				Mode:               ModeApply,
-				SourceRepo:         repo,
-				Home:               home,
-				ConfigDir:          canonical,
-				OpenCodeConfigPath: openCodePath,
-				MCPEnabled:         map[string]bool{"chat": true},
-				MCPPort:            18377,
-				Runner:             &fakeRunner{},
-				Stdout:             io.Discard,
-				MCPConfigPath:      testConfigPath(t),
-			}
-			if _, err := Run(context.Background(), options); err != nil {
-				t.Fatal(err)
-			}
-			codexPath := filepath.Join(home, ".codex", "config.toml")
-			remote := "[mcp_servers.external-remote]\nurl = \"https://gateway.example.invalid/mcp\"\n"
-			writeFixture(t, codexPath, readFixture(t, codexPath)+"\n"+remote+mcpFenceEnd+"\n")
-			installed, err := decodeJSONCObject([]byte(readFixture(t, openCodePath)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			servers, _ := installed["mcp"].(map[string]any)
-			if _, present := servers[chatRegistrationName]; !present {
-				t.Fatalf("OpenCode servers in %s = %#v, want install's %s", openCodePath, servers, chatRegistrationName)
-			}
-			other := map[string]any{"type": "remote", "url": "https://operator.invalid"}
-			servers["other"] = other
-			encoded, err := json.Marshal(installed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, openCodePath, string(encoded))
-
-			options.Mode = mode
-			options.MCPEnabled = map[string]bool{"chat": false}
-			if _, err := Run(context.Background(), options); err != nil {
-				t.Fatal(err)
-			}
-			codex := readFixture(t, codexPath)
-			if !strings.Contains(codex, remote) || strings.Contains(codex, "pfm mcp_servers") ||
-				strings.Contains(codex, "mcp_servers."+chatRegistrationName) {
-				t.Fatalf("Codex config %s kept pfm lines or lost the remote table:\n%s", codexPath, codex)
-			}
-			document, err := decodeJSONCObject([]byte(readFixture(t, openCodePath)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got, _ := document["mcp"].(map[string]any); !sameJSONValue(got, map[string]any{"other": other}) {
-				t.Fatalf("OpenCode servers in %s = %#v, want only the foreign other entry", openCodePath, got)
+			yielded := strings.Contains(out.String(), "preserve conflicting manual MCP client crosschat in "+path)
+			if yielded != row.yields {
+				t.Fatalf("install yielded = %t, want %t:\n%s", yielded, row.yields, out.String())
 			}
 		})
 	}
@@ -356,14 +310,14 @@ func TestMCPConfigSymlinkSurvivesInstallAndRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := engine{
-		options: Options{Home: home, CodexHomes: []string{filepath.Dir(config)}, MCPPort: 8377, Stdout: io.Discard},
+		options: Options{Home: home, CodexHomes: []string{filepath.Dir(config)}, Stdout: io.Discard},
 		apply:   true,
 		stamp:   "fixture",
 	}
-	if err := e.writeMCPCodeConfig([]string{chatRegistrationName}); err != nil {
+	if err := e.writeMCPCodeConfig(harvesterServer{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(readFixture(t, target), "mcp_servers.chat-professor") {
+	if !strings.Contains(readFixture(t, target), "mcp_servers.crosschat") {
 		t.Fatal("physical target was not wired")
 	}
 	if err := e.removeMCPCodeConfig(); err != nil {
@@ -372,7 +326,7 @@ func TestMCPConfigSymlinkSurvivesInstallAndRemoval(t *testing.T) {
 	if got, err := os.Readlink(config); err != nil || got != target {
 		t.Fatalf("link=%q err=%v", got, err)
 	}
-	if strings.Contains(readFixture(t, target), "mcp_servers.chat-professor") {
+	if strings.Contains(readFixture(t, target), "mcp_servers.crosschat") {
 		t.Fatal("owned registration survived removal")
 	}
 }

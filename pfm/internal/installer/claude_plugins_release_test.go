@@ -13,9 +13,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
-// writeReleaseMarketplace records the professor marketplace of configDir at
-// the folder simulateClaudeUpdate copies from, holding each name at version;
-// listed is each entry's source, a path one readable on disk.
+// writeReleaseMarketplace records the professor marketplace at the folder simulateClaudeUpdate copies.
 func writeReleaseMarketplace(t *testing.T, home, configDir, version string, listed map[string]string) {
 	t.Helper()
 	root := filepath.Join(home, ".local", "share", "professor-dev")
@@ -139,11 +137,7 @@ func TestEnsureClaudePluginsUpdatesReleasedPlugins(t *testing.T) {
 			if got := cacheRecordVersions(t, first, id); !slices.Equal(got, test.wantVersions) {
 				t.Fatalf("versions %q, want %q\n%s", got, test.wantVersions, out.String())
 			}
-			for _, line := range test.wantLines {
-				if !strings.Contains(out.String(), line) {
-					t.Fatalf("no %q in\n%s", line, out.String())
-				}
-			}
+			wantIn(t, out.String(), test.wantLines...)
 			if inst.report.Changed != test.wantChanged {
 				t.Fatalf("changed = %d, want %d\n%s", inst.report.Changed, test.wantChanged, out.String())
 			}
@@ -178,9 +172,7 @@ func TestEnsureClaudePluginsUpdateFailureLeavesTheRestRunning(t *testing.T) {
 	}
 }
 
-// TestEnsureClaudePluginsAcceptsNoChangedCommandForAThirdParty: only a plugin
-// of ours is updated with -y; a third party's refused update is a row naming the
-// command a person runs to review it, and the next plugin is still updated.
+// Only our own plugin is updated with -y; a third party's changed command needs a person.
 func TestEnsureClaudePluginsAcceptsNoChangedCommandForAThirdParty(t *testing.T) {
 	const (
 		third = "plugin update tool@elsewhere --scope user"
@@ -302,9 +294,7 @@ func TestEnsureClaudePluginsThirdPartyOnEveryInstall(t *testing.T) {
 					writeInstalledPlugins(t, first, id)
 				}
 				if test.record == "gone" {
-					if err := os.RemoveAll(filepath.Join(first, "plugins", "cache", id)); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.RemoveAll(filepath.Join(first, "plugins", "cache", id)))
 				}
 				market := filepath.Join(home, ".local", "share", "elsewhere-dev")
 				writeFixture(t, filepath.Join(market, "plugins", "tool", ".claude-plugin", "plugin.json"),

@@ -25,10 +25,11 @@ RUN if [ -n "$PFM_APT_MIRROR" ]; then \
 # cgo): CGO_ENABLED stays 0 below, so every build stays static, and the gate's
 # race step (infra/fence/checks.sh checks_pfm_race) turns cgo on for itself.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git jq make zsh tmux python3 python3-yaml xz-utils rsync sqlite3 tcpdump iproute2 strace \
+    ca-certificates curl git jq make zsh tmux python3 python3-yaml xz-utils rsync sqlite3 tcpdump iproute2 \
     libgl1 libglib2.0-0 libxcb1 \
-    gcc libc6-dev \
- && rm -rf /var/lib/apt/lists/*
+    gcc libc6-dev strace ripgrep lsof \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -sfn /usr/share/zoneinfo/Etc/UTC /etc/localtime
 # A network whose TLS interception proxy re-signs HTTPS with a private root CA
 # hands its CA certificates in PFM_EXTRA_CA_PEM_B64 (one line of base64 PEM,
 # infra/fence/local-env.sh from PFM_EXTRA_CA_CERTS); each certificate joins the
@@ -58,6 +59,10 @@ RUN bash /opt/pfm-tools/go-runtime-patch.sh /usr/local/go
 # (infra/fence/pinned-tools.sh holds every version and digest).
 COPY pinned-tools.sh /opt/pfm-tools/
 RUN bash /opt/pfm-tools/pinned-tools.sh /usr/local shellcheck rumdl node
+# Plugin checks (scripts/check/plugin.sh) run as this ordinary user, with a newer Node and the claude CLI in
+# /opt/plugin-tools, first on their PATH alone; every other fence run is root on the Node above.
+RUN useradd --create-home --uid 1500 --shell /bin/bash plugin \
+ && bash /opt/pfm-tools/pinned-tools.sh /opt/plugin-tools node-plugins
 ENV HOME=/root \
     LANG=C.UTF-8 \
     PATH=/usr/local/go/bin:/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
@@ -71,6 +76,11 @@ COPY jscpd/ /opt/pfm-tools/jscpd/
 ARG PFM_NPM_REGISTRY=
 RUN if [ -n "$PFM_NPM_REGISTRY" ]; then export NPM_CONFIG_REGISTRY="$PFM_NPM_REGISTRY"; fi \
  && TOOLS_BIN=/usr/local/bin bash /opt/pfm-tools/tools.sh
+# The claude CLI the plugins' checks validate with, at the version their ci.yml pins.
+ARG CLAUDE_CODE_VERSION=2.1.355
+RUN if [ -n "$PFM_NPM_REGISTRY" ]; then export NPM_CONFIG_REGISTRY="$PFM_NPM_REGISTRY"; fi \
+ && PATH="/opt/plugin-tools/bin:$PATH" npm install -g --prefix /opt/plugin-tools "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+ && PATH="/opt/plugin-tools/bin:$PATH" claude --version
 WORKDIR /worktree
 # Every image built from this file, by any builder (compose, a plain
 # `docker build`), carries

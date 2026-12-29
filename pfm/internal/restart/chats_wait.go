@@ -8,6 +8,7 @@ import (
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/headless"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
 // chatWait is the one deadline every brought-back chat shares, and how the
@@ -59,6 +60,45 @@ func (wait *chatWait) back(ctx context.Context, chat headless.Chat, socket strin
 	}
 	return "live again: " + seen, nil
 }
+
+// reload restarts chat in its pane through crosschat, which answers before the
+// pane's new process runs: a tmux pane is polled for it, a Herdr pane's is not
+// read and is reported as scheduled.
+func (wait *chatWait) reload(ctx context.Context, chat headless.Chat) (string, error) {
+	if chat.Backend == spawn.BackendHerdr {
+		if err := wait.fleet.Reload(ctx, chat); err != nil {
+			return "", err
+		}
+		return "reload scheduled (not verified: a Herdr pane's process is not read)", nil
+	}
+	before, err := wait.fleet.PanePID(ctx, chat)
+	if err != nil {
+		return "", fmt.Errorf("read its pane's process before the reload: %w", err)
+	}
+	if err := wait.fleet.Reload(ctx, chat); err != nil {
+		return "", err
+	}
+	after, seen := before, error(nil)
+	done, err := wait.tools.waitFor(ctx, reloadWithin, func() (bool, error) {
+		after, seen = wait.fleet.PanePID(ctx, chat)
+		return seen == nil && after != 0 && after != before, nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if !done {
+		last := fmt.Sprintf("its pane still runs pid %d", before)
+		if seen != nil {
+			last = "its pane could not be read (" + stepLine(seen.Error()) + ")"
+		}
+		return "", fmt.Errorf("reload scheduled, but %s after %s; reopen it by hand: pfm chat open %s",
+			last, reloadWithin, chat.ID)
+	}
+	return fmt.Sprintf("reloaded: the pane runs pid %d, not %d", after, before), nil
+}
+
+// reloadWithin bounds the wait for a reloaded pane's new process.
+const reloadWithin = 90 * time.Second
 
 // herdrStarted is how the restart's Herdr server start went: its error once it failed.
 type herdrStarted struct {

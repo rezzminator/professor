@@ -5,8 +5,9 @@
 #   bash scripts/fresh-install-test.sh
 #
 # 1. Snapshots the working tree (tracked and untracked files, no submodule
-#    checkouts, as a plain clone has none) into a scratch repository, its
-#    VERSION set to the release this tree becomes and tagged v{X.Y.Z}.
+#    checkouts, as a plain clone has none) into a scratch repository with the
+#    submodules' pinned commits, its VERSION set to the release this tree
+#    becomes and tagged v{X.Y.Z}.
 # 2. Runs every INSTALL.md block marked `<!-- fresh-install` as written, in a
 #    fresh HOME, swapping only https://github.com/${REPO}.git for that scratch
 #    repository. The engine-sync binary INSTALL.md has a Claude session produce
@@ -19,8 +20,10 @@
 #    against the real repository's tags, which need a full clone.
 #
 # Bash 3.2-safe: macOS runs it with the system bash. Runs on a CI runner
-# (.github/workflows/ci.yml) and in the fence:
-#   .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'
+# (.github/workflows/ci.yml) and in the fence, which needs the network there:
+# the marked blocks check the submodules out from GitHub and pfm's install
+# downloads crosschat's published binary.
+#   PFM_FENCE_NET=shared .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'
 #
 # BROKEN STATE: each failure ends with `fresh-install: FAIL {step}: {cause}`
 # and exit 1; success ends with `fresh-install: PASS`.
@@ -68,7 +71,7 @@ tag="v$release"
 # 1. The tree under test as the repository INSTALL.md clones.
 # shellcheck source=scripts/install-snapshot.sh
 . "$root/scripts/install-snapshot.sh"
-install_snapshot_mirror "$root" "$scratch/mirror" "$release" || fail "$install_snapshot_why"
+install_snapshot_mirror "$root" "$scratch/mirror" "$release" gitlinks || fail "$install_snapshot_why"
 
 # 2. INSTALL.md's own commands, marked blocks only.
 install_snapshot_script "$root/INSTALL.md" "$scratch/mirror" "$scratch" || fail "$install_snapshot_why"
@@ -136,7 +139,7 @@ PFM_DEV_FENCE=1 \
   PFM_DEV_REPO_WORK_TREE="${PFM_DEV_REPO_WORK_TREE:-$work_tree}" \
   PFM_DEV_REPO_GIT_DIR="${PFM_DEV_REPO_GIT_DIR:-$git_dir}" \
   go -C "$root/pfm" test -count=1 -tags e2e -p 1 -timeout 30m \
-  -run '^(TestUpdateFromReleasesE2E|TestUpdateRollbackRestoresTheHostE2E|TestUpdateRollbackFromPreviousReleaseE2E|TestUpdateOnALivedInHostE2E)$' \
+  -run '^(TestUpdateFromReleasesE2E|TestUpdateRollbackRestoresTheHostE2E|TestUpdateRollbackFromPreviousReleaseE2E|TestUpdateOnALivedInHostE2E|TestUpdateOnAHostWithoutCrosschatE2E)$' \
   ./e2e/ || fail "e2e: the release-upgrade tests failed (above)"
 
 rm -rf "$scratch"

@@ -41,7 +41,7 @@ func unansweredHerdrSeat(
 		reason = herdrSocketGone(current.HerdrSocket)
 	}
 	if current.SeatHostPID <= 0 || current.SeatHostStart == 0 {
-		if reason == herdrHostExited || herdrBirthPending(current) {
+		if reason == herdrHostExited {
 			return current, false, "", nil
 		}
 		dead, err = HerdrSupervisorAbsent(proc, current)
@@ -76,10 +76,11 @@ func listDeadHerdrSeat(
 // unlistedHerdrSeat judges a proof whose pane.list failed with err: nil when the seat, never stamped,
 // is dead because its socket file is gone and no supervisor of it runs (HerdrSeatRetired), else err.
 func unlistedHerdrSeat(ctx context.Context, proc ProcFS, seat fleetdb.Seat, err error) error {
-	if !herdr.SocketFileGone(err) || seat.SeatHostPID != 0 || herdrBirthPending(seat) {
+	if !herdr.SocketFileGone(err) || seat.SeatHostPID != 0 {
 		return err
 	}
-	retired, retireErr := HerdrSeatRetired(ctx, proc, seat)
+	// No socket file is no Herdr server, so no pane: absence is the process table's alone.
+	retired, retireErr := HerdrSupervisorAbsent(proc, seat)
 	if retireErr == nil && retired {
 		return nil
 	}
@@ -94,30 +95,39 @@ func HerdrSeatRetired(ctx context.Context, proc ProcFS, seat fleetdb.Seat) (bool
 	if seat.SeatHostPID > 0 {
 		return HerdrHostDead(proc, seat)
 	}
-	fail := func(err error) (bool, error) {
-		return false, fmt.Errorf("seat %s has no saved supervisor birth; absence unproved: %w", seat.SeatID, err)
-	}
 	body, err := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.list", struct{}{})
-	if herdr.SocketFileGone(err) && !herdrBirthPending(seat) {
+	if herdr.SocketFileGone(err) {
 		// No socket file is no Herdr server, so no pane: absence is the process table's alone.
 		return HerdrSupervisorAbsent(proc, seat)
 	}
 	if err != nil {
-		return fail(err)
+		return false, herdrAbsenceUnproved(seat, err)
 	}
 	panes, err := decodeHerdrPanes(body)
 	if err != nil {
-		return fail(err)
+		return false, herdrAbsenceUnproved(seat, err)
 	}
+	return herdrPaneRetired(ctx, proc, seat, panes)
+}
+
+func herdrAbsenceUnproved(seat fleetdb.Seat, err error) error {
+	return fmt.Errorf("seat %s has no saved supervisor birth; absence unproved: %w", seat.SeatID, err)
+}
+
+// herdrPaneRetired judges a never-stamped seat against its server's listed panes.
+func herdrPaneRetired(ctx context.Context, proc ProcFS, seat fleetdb.Seat, panes []herdr.Pane) (bool, error) {
 	for index := range panes {
 		pane := &panes[index]
 		if pane.PaneID == seat.HerdrPane || (seat.HerdrTerminalID != "" && pane.TerminalID == seat.HerdrTerminalID) {
 			return false, nil
 		}
 	}
-	_, err = herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.get", map[string]string{"pane_id": seat.HerdrPane})
+	_, err := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.get", map[string]string{"pane_id": seat.HerdrPane})
 	if !herdr.PaneGone(err) {
-		return fail(errors.Join(err, errors.New("old pane absence not explicitly acknowledged")))
+		return false, herdrAbsenceUnproved(
+			seat,
+			errors.Join(err, errors.New("old pane absence not explicitly acknowledged")),
+		)
 	}
 	return HerdrSupervisorAbsent(proc, seat)
 }

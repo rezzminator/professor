@@ -17,6 +17,8 @@ var errNoHerdrOwner = errors.New("no durable owner")
 
 // ProveHerdrTarget resolves the durable supervisor before a pane-addressed
 // operation, returning its current address rather than trusting a stale target.
+// An OpenCode window pfm did not start has no supervisor: its own pane is
+// proved by the OpenCode running there, its chat by proveOpenCodeSession.
 func ProveHerdrTarget(ctx context.Context, target Target) (Target, error) {
 	values, err := paths.Resolve()
 	if err != nil {
@@ -26,13 +28,33 @@ func ProveHerdrTarget(ctx context.Context, target Target) (Target, error) {
 	if err != nil {
 		return target, fmt.Errorf("herdr ownership unproved: read durable owners: %w", err)
 	}
-	return proveHerdrOwner(values, seats, target, func(seat fleetdb.Seat) (fleetdb.Seat, bool, error) {
+	return proveHerdrTargetAmong(ctx, values, seats, target, func(seat fleetdb.Seat) (fleetdb.Seat, bool, error) {
 		return gather.ResolveHerdrSeat(ctx, values, seat)
 	})
 }
 
-// proveHerdrTargetIn is ProveHerdrTarget over a shared state store its caller
-// holds open: the durable owners and the seat proof read state.
+// proveHerdrTargetAmong is proveHerdrOwner with ProveHerdrTarget's window
+// fallback.
+func proveHerdrTargetAmong(
+	ctx context.Context,
+	values paths.Values,
+	seats []fleetdb.Seat,
+	target Target,
+	prove func(fleetdb.Seat) (fleetdb.Seat, bool, error),
+) (Target, error) {
+	proved, err := proveHerdrOwner(values, seats, target, prove)
+	if errors.Is(err, errNoHerdrOwner) && openCodeWindowTarget(target) {
+		if windowErr := proveOpenCodeWindow(ctx, target); windowErr != nil {
+			return target, errors.Join(err, windowErr)
+		}
+		return target, nil
+	}
+	return proved, err
+}
+
+// proveHerdrTargetIn is ProveHerdrTarget's durable-owner proof over a shared
+// state store its caller holds open: the durable owners and the seat proof read
+// state. It has no window fallback: a pane address names no chat.
 func proveHerdrTargetIn(ctx context.Context, state *fleetdb.Store, target Target) (Target, error) {
 	values, err := paths.Resolve()
 	if err != nil {
@@ -110,6 +132,11 @@ func proveHerdrOwner(
 			owner.SeatID,
 			errNoHerdrOwner,
 		)
+	}
+	if target.ID != "" && proved.SessionID != "" && target.ID != proved.SessionID &&
+		proved.Engine == string(pfmengine.OpenCode) {
+		return target, fmt.Errorf("herdr seat %s holds OpenCode chat %s now, not %s",
+			owner.SeatID, proved.SessionID, target.ID)
 	}
 	target.ID = proved.SessionID
 	target.SeatID = proved.SeatID

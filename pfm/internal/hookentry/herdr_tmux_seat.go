@@ -8,7 +8,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 // tmuxSeatLifecycle updates only this launcher's durable row; it does not
@@ -33,17 +32,7 @@ func (reporter *herdrReporter) tmuxSeatLifecycle(ctx context.Context, payload he
 		return nil
 	}
 	if reporter.options.event == herdr.EventEnd {
-		if payload.Reason == herdrReasonClear || payload.Reason == herdrReasonResume || seat.ReloadPending {
-			return nil
-		}
-		// A reload's own /exit ends the engine it respawns on this seat: from that /exit to the respawn
-		// the seat stays, else the reloaded chat runs with no seat. The owner's /exit while the reload
-		// still waits ends the chat, and its seat goes.
-		inFlight, err := reload.ExitTyped(reporter.deps.sidDir, filepath.Base(socket), reporter.tmuxPane)
-		if err != nil {
-			return fmt.Errorf("keep tmux seat %s through a reload: %w", seat.SeatID, err)
-		}
-		if inFlight {
+		if payload.Reason == herdrReasonClear || payload.Reason == herdrReasonResume {
 			return nil
 		}
 		return db.DeleteSeat(ctx, seat.SeatID)

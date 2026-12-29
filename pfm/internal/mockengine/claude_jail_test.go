@@ -18,7 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
+func TestClaudeMCPStepCallsTheChatServer(t *testing.T) {
 	for _, fileConfig := range []bool{false, true} {
 		t.Run(fmt.Sprint(fileConfig), func(t *testing.T) {
 			fix := newFixture(t)
@@ -29,7 +29,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 				t.Fatal(err)
 			}
 			identityFile := filepath.Join(fix.recordDir, "mcp-identity")
-			config := string(mustJSON(t, map[string]any{"mcpServers": map[string]any{"chat-professor": map[string]any{
+			config := string(mustJSON(t, map[string]any{"mcpServers": map[string]any{"crosschat": map[string]any{
 				"type": "stdio", "command": "sh", "args": []string{
 					"-c",
 					fmt.Sprintf(
@@ -38,7 +38,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 					),
 					"fixture",
 					executable,
-					verbsStdioProfessorArg,
+					stdioChatServerArg,
 				},
 			}}}))
 			if fileConfig {
@@ -48,15 +48,14 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 				}
 				config = path
 			}
-			fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
+			fix.write(Scenario{SessionID: fixtureSession})
 			session := fix.startTUI(
 				"claude",
 				claudeArgs("--mcp-config", config),
 				map[string]string{"TMUX": "/fixture/cc-fixture,42,0", "TMUX_PANE": "%7"},
 			)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-			session.typeLine("violet archive fixture")
-			session.waitFrame("the seed reply", func(frame string) bool { return strings.Contains(frame, "⏺ ok") })
+			session.see("❯")
+			session.ask("violet archive fixture", "⏺ ok")
 			fix.indexedTranscripts()
 			session.typeLine(
 				fmt.Sprintf(
@@ -64,16 +63,13 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 					fixtureSession,
 				),
 			)
-			session.waitFrame(
-				"the MCP reply",
-				func(frame string) bool { return strings.Contains(frame, "⏺ MCP finished") },
-			)
+			session.see("⏺ MCP finished")
 			result := readFile(t, filepath.Join(fix.recordDir, "mcp-call-last.json"))
-			if !strings.Contains(result, fixtureSession) || !strings.Contains(result, `"text":"ok"`) {
+			if !strings.Contains(result, `"text":"last {\"target\":\"`+fixtureSession+`\"} ok"`) {
 				t.Fatalf("pfm's tools/call answer=%s", result)
 			}
 			var uses, results int
-			for _, line := range strings.Split(strings.TrimSpace(readFile(t, fix.claudeTranscript(fixtureSession))), "\n") {
+			for _, line := range lines(readFile(t, fix.claudeTranscript(fixtureSession))) {
 				var record struct {
 					Message struct{ Content json.RawMessage }
 				}
@@ -111,7 +107,7 @@ func TestClaudeMCPStepCallsPfmsOwnServer(t *testing.T) {
 
 func TestClaudeHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 	fix := newFixture(t)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepTurn, Reply: "forty-two", Tokens: &Tokens{Input: 11, Output: 4, CacheRead: 100, CacheCreation: 9}},
 		{Type: StepTurn, Structured: json.RawMessage(`{"ok":true}`)},
 	}})
@@ -157,7 +153,7 @@ func TestClaudeHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 
 func TestClaudeHeadlessNoSessionPersistenceWritesNoTranscript(t *testing.T) {
 	fix := newFixture(t)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
+	fix.write(Scenario{SessionID: fixtureSession})
 	machine := pfmconfig.Config{
 		Claude:   pfmconfig.ClaudePrefs{Binary: "claude"},
 		Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: fix.configDir}},
@@ -169,9 +165,7 @@ func TestClaudeHeadlessNoSessionPersistenceWritesNoTranscript(t *testing.T) {
 	if err != nil || result.Answer != DefaultReply {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	if _, err := os.Stat(fix.claudeTranscript(fixtureSession)); !os.IsNotExist(err) {
-		t.Fatalf("a --no-session-persistence run wrote a transcript (stat err=%v)", err)
-	}
+	wantAbsent(t, "a --no-session-persistence run wrote a transcript", fix.claudeTranscript(fixtureSession))
 }
 
 func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
@@ -181,7 +175,6 @@ func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 			fix.write(
 				Scenario{
 					SessionID: fixtureSession,
-					BusyMS:    intPtr(0),
 					Steps:     []Step{{Type: StepTurn, Reply: "positional"}},
 				},
 			)
@@ -208,9 +201,7 @@ func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 			} else if !strings.HasPrefix(result.Answer, "mock-engine: inline steps refused — ") {
 				t.Fatalf("refusal=%q", result.Answer)
 			}
-			if _, err := os.Stat(fix.scenario + cursorSuffix); !os.IsNotExist(err) {
-				t.Fatalf("headless inline consumed the positional cursor: %v", err)
-			}
+			wantAbsent(t, "headless inline consumed the positional cursor", fix.scenario+cursorSuffix)
 			entries := parsedEntries(t, fix.claudeTranscript(fixtureSession))
 			if len(entries) != 2 || entries[0].Text != prompt {
 				t.Fatalf("headless records=%+v", entries)
@@ -221,10 +212,10 @@ func TestClaudeInlineHeadlessEnvelopeIsReadByPfmsOwnRunner(t *testing.T) {
 
 func TestClaudeMCPFailuresAreToolResultsAndKeepThePaneLive(t *testing.T) {
 	for _, row := range []struct{ name, config, tool, want string }{
-		{"missing server", `{"mcpServers":{}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"--mcp-config \\\\\\\"{\\\\\\\\\\\\\\\"mcpServers\\\\\\\\\\\\\\\":{}}\\\\\\\" has no stdio mcpServers.chat-professor command\\\"}],\\\"isError\\\":true}\""},
+		{"missing server", `{"mcpServers":{}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"neither --mcp-config \\\\\\\"{\\\\\\\\\\\\\\\"mcpServers\\\\\\\\\\\\\\\":{}}\\\\\\\" nor a plugin has a stdio mcpServers.crosschat command\\\"}],\\\"isError\\\":true}\""},
 		{"broken config", `{`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"decode --mcp-config \\\\\\\"{\\\\\\\": unexpected end of JSON input\\\"}],\\\"isError\\\":true}\""},
-		{"spawn", `{"mcpServers":{"chat-professor":{"command":"/tmp/mockengine-command-absent"}}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"initialize MCP chat-professor with /tmp/mockengine-command-absent: fork/exec /tmp/mockengine-command-absent: no such file or directory\\\"}],\\\"isError\\\":true}\""},
-		{"call", "", "unknown_fixture_tool", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tools/call unknown_fixture_tool on MCP chat-professor: calling \\\\\\\"tools/call\\\\\\\": unknown tool \\\\\\\"unknown_fixture_tool\\\\\\\"\\\"}],\\\"isError\\\":true}\""},
+		{"spawn", `{"mcpServers":{"crosschat":{"command":"/tmp/mockengine-command-absent"}}}`, "last", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"initialize MCP crosschat with /tmp/mockengine-command-absent: fork/exec /tmp/mockengine-command-absent: no such file or directory\\\"}],\\\"isError\\\":true}\""},
+		{"call", "", "unknown_fixture_tool", "\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"tools/call unknown_fixture_tool on MCP crosschat: calling \\\\\\\"tools/call\\\\\\\": unknown tool \\\\\\\"unknown_fixture_tool\\\\\\\"\\\"}],\\\"isError\\\":true}\""},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fix := newFixture(t)
@@ -240,9 +231,9 @@ func TestClaudeMCPFailuresAreToolResultsAndKeepThePaneLive(t *testing.T) {
 						t,
 						map[string]any{
 							"mcpServers": map[string]any{
-								"chat-professor": map[string]any{
+								"crosschat": map[string]any{
 									"command": executable,
-									"args":    []string{verbsStdioProfessorArg},
+									"args":    []string{stdioChatServerArg},
 								},
 							},
 						},
@@ -250,15 +241,10 @@ func TestClaudeMCPFailuresAreToolResultsAndKeepThePaneLive(t *testing.T) {
 				)
 			}
 			fix.write(
-				Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{{Type: StepMCP, Tool: row.tool}}},
+				Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepMCP, Tool: row.tool}}},
 			)
-			session := fix.startTUI("claude", claudeArgs("--mcp-config", config), nil)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-			session.typeLine("call the tool")
-			session.waitFrame(
-				"the turn after the failed tool",
-				func(frame string) bool { return strings.Contains(frame, "⏺ ok") },
-			)
+			session := fix.claude("--mcp-config", config)
+			session.ask("call the tool", "⏺ ok")
 			content := readFile(t, fix.claudeTranscript(fixtureSession))
 			got := strings.ReplaceAll(jsonRecords(t, content, "is_error", true, "content"), fix.root, "{root}")
 			if got != row.want {

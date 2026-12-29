@@ -4,8 +4,10 @@
   Fetch the status-line sources once for every chat (pfm internal
   statusline-source).
 
-  ProgramArguments[0] is the stable launcher script (agentlauncher), never pfm
-  itself, as in com.professor.pfm.mcp.plist. PATH is the one service search path
+  ProgramArguments[0] is the one stable launcher script (agentlauncher), never
+  pfm itself: macOS Background Task Management treats a rebuilt, ad-hoc-signed
+  pfm as a new item and posts an advisory per build; the launcher execs pfm and
+  never changes. PATH is the one service search path
   every pfm unit shares (paths.ServicePath). KeepAlive restarts the daemon on
   any exit. The installer creates ~/Library/Logs/pfm before loading this agent.
 -->

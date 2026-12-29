@@ -2,9 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -24,109 +21,81 @@ func TestDoctorAgentToolsLoadsValidatesAndRoundTrips(t *testing.T) {
 		source     Source
 		err        string
 	}{
-		{name: "absent", body: "", want: DefaultAgentTools(), source: SourceDefault},
-		{name: "null", body: `,"doctor":{"agentTools":null}`, want: DefaultAgentTools(), source: SourceDefault},
-		{name: "empty list checks none", body: `,"doctor":{"agentTools":[]}`, want: []AgentTool{}, source: SourceFile},
+		{"absent", "", DefaultAgentTools(), SourceDefault, ""},
+		{"null", `null`, DefaultAgentTools(), SourceDefault, ""},
+		{"empty list checks none", `[]`, []AgentTool{}, SourceFile, ""},
 		{
-			name:   "a file list replaces the default",
-			body:   `,"doctor":{"agentTools":[{"command":"gh","breaks":"agents' GitHub reads","install":{"darwin":"brew install gh"}}]}`,
-			want:   []AgentTool{gh},
-			source: SourceFile,
+			"a file list replaces the default",
+			`[{"command":"gh","breaks":"agents' GitHub reads","install":{"darwin":"brew install gh"}}]`,
+			[]AgentTool{gh},
+			SourceFile, "",
 		},
 		{
-			name: "every field",
-			body: `,"doctor":{"agentTools":[{"command":"python3","breaks":"b","minVersion":"3.10",` +
-				`"versionArgs":["-V"],"probe":["-I","-c","import yaml"]}]}`,
-			want: []AgentTool{{
+			"every field",
+			`[{"command":"python3","breaks":"b","minVersion":"3.10","versionArgs":["-V"],"probe":["-I","-c","import yaml"]}]`,
+			[]AgentTool{{
 				Command: "python3", Breaks: "b", MinVersion: "3.10",
 				VersionArgs: []string{"-V"}, Probe: []string{"-I", "-c", "import yaml"},
 			}},
-			source: SourceFile,
+			SourceFile, "",
 		},
 		{
-			name: "empty command", body: `,"doctor":{"agentTools":[{"command":"","breaks":"b"}]}`,
-			err: "doctor.agentTools[0] command must be a bare, unpadded command name",
+			"empty command", `[{"command":"","breaks":"b"}]`, nil, "",
+			"doctor.agentTools[0] command must be a bare, unpadded command name",
 		},
 		{
-			name: "padded command", body: `,"doctor":{"agentTools":[{"command":" rg","breaks":"b"}]}`,
-			err: "doctor.agentTools[0] command must be a bare, unpadded command name",
+			"padded command", `[{"command":" rg","breaks":"b"}]`, nil, "",
+			"doctor.agentTools[0] command must be a bare, unpadded command name",
 		},
 		{
-			name: "path command", body: `,"doctor":{"agentTools":[{"command":"/usr/bin/rg","breaks":"b"}]}`,
-			err: "doctor.agentTools[0] command must be a bare, unpadded command name",
+			"path command", `[{"command":"/usr/bin/rg","breaks":"b"}]`, nil, "",
+			"doctor.agentTools[0] command must be a bare, unpadded command name",
 		},
 		{
-			name: "duplicate", body: `,"doctor":{"agentTools":[{"command":"rg","breaks":"b"},{"command":"rg","breaks":"c"}]}`,
-			err: "doctor.agentTools[1] duplicate command",
+			"duplicate", `[{"command":"rg","breaks":"b"},{"command":"rg","breaks":"c"}]`, nil, "",
+			"doctor.agentTools[1] duplicate command",
 		},
 		{
-			name: "no breaks", body: `,"doctor":{"agentTools":[{"command":"rg","breaks":" "}]}`,
-			err: "doctor.agentTools[0] breaks must say what agents lose without it",
+			"no breaks", `[{"command":"rg","breaks":" "}]`, nil, "",
+			"doctor.agentTools[0] breaks must say what agents lose without it",
 		},
 		{
-			name: "minVersion not numeric", body: `,"doctor":{"agentTools":[{"command":"rg","breaks":"b","minVersion":"v14"}]}`,
-			err: "doctor.agentTools[0] minVersion must be dotted numbers",
+			"minVersion not numeric", `[{"command":"rg","breaks":"b","minVersion":"v14"}]`, nil, "",
+			"doctor.agentTools[0] minVersion must be dotted numbers",
 		},
 		{
-			name: "empty probe argument", body: `,"doctor":{"agentTools":[{"command":"rg","breaks":"b","probe":[""]}]}`,
-			err: "doctor.agentTools[0] versionArgs and probe must hold no empty argument",
+			"empty probe argument", `[{"command":"rg","breaks":"b","probe":[""]}]`, nil, "",
+			"doctor.agentTools[0] versionArgs and probe must hold no empty argument",
 		},
-		{
-			name: "unknown field", body: `,"doctor":{"agentTools":[{"command":"rg","breaks":"b","min":"1"}]}`,
-			err: "min",
-		},
+		{"unknown field", `[{"command":"rg","breaks":"b","min":"1"}]`, nil, "", "min"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			machine, err := loadTmuxConfig(t, test.body)
+			body := ""
+			if test.body != "" {
+				body = `,"doctor":{"agentTools":` + test.body + `}`
+			}
+			machine, err := loadTmuxConfig(t, body)
 			if test.err != "" {
 				if err == nil || !strings.Contains(err.Error(), test.err) {
 					t.Fatalf("Load error = %v, want one containing %q", err, test.err)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := machine.Doctor.EffectiveAgentTools(); !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("EffectiveAgentTools = %#v, want %#v", got, test.want)
-			}
-			if source := machine.Source(keyDoctorAgentTools); source != test.source {
-				t.Fatalf("doctor.agentTools source = %q, want %q", source, test.source)
-			}
+			must(t, err)
+			wantEqual(t, "EffectiveAgentTools", machine.Doctor.EffectiveAgentTools(), test.want)
+			wantEqual(t, "source", machine.Source(keyDoctorAgentTools), test.source)
 			content, err := Marshal(machine, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var document struct {
 				Doctor struct {
 					AgentTools *[]AgentTool `json:"agentTools"`
 				} `json:"doctor"`
 			}
-			if err := json.Unmarshal(content, &document); err != nil {
-				t.Fatal(err)
-			}
-			if written := document.Doctor.AgentTools != nil; written != (test.source == SourceFile) {
-				t.Fatalf(
-					"agentTools written = %t, want %t for source %s:\n%s",
-					written,
-					test.source == SourceFile,
-					test.source,
-					content,
-				)
-			}
-			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, content, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			reloaded, err := Load(path, t.TempDir(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			reloadedTools := reloaded.Doctor.EffectiveAgentTools()
-			if !reflect.DeepEqual(reloadedTools, test.want) || reloaded.Source(keyDoctorAgentTools) != test.source {
-				t.Fatalf("reloaded agentTools = %#v (%s), want %#v (%s)",
-					reloadedTools, reloaded.Source(keyDoctorAgentTools), test.want, test.source)
-			}
+			must(t, json.Unmarshal(content, &document))
+			wantEqual(t, "agentTools written", document.Doctor.AgentTools != nil, test.source == SourceFile)
+			reloaded := loadBody(t, t.TempDir(), string(content))
+			wantEqual(t, "reloaded agentTools", reloaded.Doctor.EffectiveAgentTools(), test.want)
+			wantEqual(t, "reloaded source", reloaded.Source(keyDoctorAgentTools), test.source)
 		})
 	}
 }
@@ -139,8 +108,6 @@ func TestAgentToolVersionArgumentsDefaultsToVersionFlag(t *testing.T) {
 		{AgentTool{Command: "rg"}, []string{"--version"}},
 		{AgentTool{Command: "python3", VersionArgs: []string{"-V"}}, []string{"-V"}},
 	} {
-		if got := test.tool.VersionArguments(); !reflect.DeepEqual(got, test.want) {
-			t.Errorf("%s VersionArguments = %q, want %q", test.tool.Command, got, test.want)
-		}
+		wantEqual(t, test.tool.Command+" VersionArguments", test.tool.VersionArguments(), test.want)
 	}
 }

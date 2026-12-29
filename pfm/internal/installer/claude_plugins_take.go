@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -161,7 +160,7 @@ func (installer *engine) removeClaudeCopy(plugins string, within []string, path 
 // {plugins}/data/{name}-{marketplace} (retiredPluginDataName), unless an id
 // dir's install record keeps has that data dir's name too.
 func retiredPluginCopies(dir string, ids []string) ([]string, error) {
-	installs, err := claudeplugin.ReadInstalls(dir)
+	installs, err := readClaudeInstalls(dir)
 	if err != nil {
 		return nil, err
 	}

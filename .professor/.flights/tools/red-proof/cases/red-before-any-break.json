@@ -1,0 +1,15 @@
+{
+ "from": "made here, a test red as it stands",
+ "made": {
+  "sum.mjs": "export const add = (a, b) => a * b;\nexport const spare = 1;\n",
+  "sum.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert\";\nimport { add } from \"./sum.mjs\";\ntest(\"adds two\", () => assert.equal(add(1, 1), 2));\n",
+  "breaks.json": "{\n \"cwd\": \".\",\n \"test\": [\n  \"node\",\n  \"--test\",\n  \"sum.test.mjs\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"minus\",\n   \"file\": \"sum.mjs\",\n   \"old\": \"a + b\",\n   \"new\": \"a - b\"\n  }\n ]\n}"
+ },
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 3,
+ "never": [
+  "KILLED minus by"
+ ]
+}

@@ -26,12 +26,8 @@ func TestFullscreenClearHonorsEveryMCPAlias(t *testing.T) {
 				installer.options.ConfigDir = aliasDir
 			}
 			alias := filepath.Join(aliasDir, ".claude.json")
-			if err := os.Symlink(filepath.Join(account.ConfigDir, ".claude.json"), alias); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(alias+".lock", 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(filepath.Join(account.ConfigDir, ".claude.json"), alias))
+			must(t, os.Mkdir(alias+".lock", 0o700))
 			if err := installer.clearFullscreenAutoDisable(); err == nil {
 				t.Fatal("fullscreen clear ignored native alias lock")
 			}

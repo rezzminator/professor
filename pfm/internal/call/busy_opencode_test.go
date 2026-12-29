@@ -31,17 +31,23 @@ func TestIsBusyForOpenCodeReadsItsOwnFooter(t *testing.T) {
 	if !IsBusyFor(pfmengine.OpenCode, openCodeBusyCapture) {
 		t.Fatalf("busy OpenCode pane read as idle:\n%s", openCodeBusyCapture)
 	}
+	// One Escape only arms the interrupt: the turn runs until a second.
+	if armed, _ := openCodeScreen(t, "interrupt_armed"); !IsBusyFor(pfmengine.OpenCode, armed) {
+		t.Fatalf("OpenCode pane one Escape into an interrupt read as idle:\n%s", armed)
+	}
 }
 
 // The footer is a LIVE property of the bottom of the pane. An "esc interrupt"
 // retained in scrollback from a turn that ended long ago must not read as busy
 // forever — the same scope rule paneBusyTailLines states for the other two.
 func TestIsBusyForOpenCodeIgnoresScrollback(t *testing.T) {
-	stale := "   ⬝■■■■■■⬝  esc interrupt   \n" +
-		strings.Repeat("some transcript line\n", 10) +
-		openCodeIdleCapture
-	if IsBusyFor(pfmengine.OpenCode, stale) {
-		t.Fatal("a stale esc-interrupt line in scrollback read as busy")
+	for _, footer := range []string{openCodeBusyHint, openCodeInterruptArmed} {
+		stale := "   ⬝■■■■■■⬝  " + footer + "   \n" +
+			strings.Repeat("some transcript line\n", 10) +
+			openCodeIdleCapture
+		if IsBusyFor(pfmengine.OpenCode, stale) {
+			t.Fatalf("a stale %q line in scrollback read as busy", footer)
+		}
 	}
 }
 

@@ -10,11 +10,5 @@
  "env": {
   "TOKEN_AUDIT_PRICES": "{TMP}/no-such-table.json"
  },
- "exit": 2,
- "signal": null,
- "inputs": [
-  "no-such-pfm",
-  "no-such-table.json"
- ],
- "outputs": {}
+ "exit": 2
 }

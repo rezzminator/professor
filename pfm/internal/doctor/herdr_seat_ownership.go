@@ -14,8 +14,7 @@ import (
 func printHerdrSeatOwnership(ctx context.Context, out io.Writer, values paths.Values) int {
 	seats, err := fleetdb.ReadSeats(ctx, values)
 	if err != nil {
-		fmt.Fprintf(out, "doctor: native ownership unreadable: %v\n", err)
-		return 1
+		return printRow(out, "doctor: native ownership unreadable: %v\n", err)
 	}
 	var native []fleetdb.Seat
 	for index := range seats {
@@ -43,8 +42,7 @@ func printHerdrSeatOwnership(ctx context.Context, out io.Writer, values paths.Va
 	for index := range rows {
 		row := &rows[index]
 		if row.Err != nil {
-			warnings++
-			fmt.Fprintf(
+			warnings += printRow(
 				out,
 				"doctor: native ownership unproved seat=%s: %v; repair: restore the intended pane with pfm chat open --restored %s; do not retry stale pane actions\n",
 				row.Seat.SeatID,

@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// TestStoredDecodesTheStateALiveChatServerHolds pins the JSON keys of the
-// @pfm_herdr option: a chat server started by an older pfm keeps this exact
-// shape, and pfm chat ls reads it beside the reporter.
+// Pins the JSON keys a chat server of an older pfm holds in @pfm_herdr, which pfm chat ls reads.
 func TestStoredDecodesTheStateALiveChatServerHolds(t *testing.T) {
 	raw := `{"engine":"claude","session_id":"s-1","state":"working","message":"","seq":7,"name":"ok-reply",` +
 		`"clients":{"86015":{"pane":"wD:p1","terminal":"term_65deadb27f72b27","socket":"/h.sock"}}}`
@@ -23,7 +21,5 @@ func TestStoredDecodesTheStateALiveChatServerHolds(t *testing.T) {
 	if !reflect.DeepEqual(stored, want) {
 		t.Fatalf("Stored = %+v, want %+v", stored, want)
 	}
-	if StoredOption != "@pfm_herdr" {
-		t.Fatalf("StoredOption = %q, want @pfm_herdr (the option live chat servers hold)", StoredOption)
-	}
+	eq(t, StoredOption, "@pfm_herdr", "StoredOption, want @pfm_herdr (the option live chat servers hold")
 }

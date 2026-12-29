@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/gather"
@@ -22,20 +23,11 @@ func (current *composer) openCodeSessionRow(session store.OpenCodeSession) Row {
 		Name:           name,
 		UserNameKnown:  true, // read from OpenCode's store; its title is OpenCode's own, never a user's
 		Project:        current.projects.of(session.ProjectDir),
-		CWD:            firstNonEmpty(session.Directory, session.ProjectDir),
+		CWD:            cmp.Or(session.Directory, session.ProjectDir),
 		PromptCount:    session.PromptCount,
 		AssistantCount: session.AssistantCount,
 		ActivityNS:     session.TimeUpdatedMS * int64(time.Millisecond),
 	}
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 // liveOpenCodeRows builds one row per OpenCode pane gather found running an
@@ -92,7 +84,7 @@ func (current *composer) liveOpenCodeRow(
 	row.Attached = pane.Attached
 	row.Here = seat.Socket == current.input.Options.CurrentSocket
 	if row.CWD == "" {
-		row.CWD = firstNonEmpty(seat.CWD, pane.CurrentPath)
+		row.CWD = cmp.Or(seat.CWD, pane.CurrentPath)
 		row.Project = current.projects.of(row.CWD)
 	}
 	if row.Name == "" {
@@ -100,7 +92,7 @@ func (current *composer) liveOpenCodeRow(
 		// prefix (gather.OpenCodePaneName); otherwise the row wears its socket
 		// name — the one handle this seat provably answers to, and its ID.
 		// Anything else shows the operator a name that resolves to nothing.
-		row.Name = firstNonEmpty(gather.OpenCodePaneName(seat.PaneTitle), seat.Socket)
+		row.Name = cmp.Or(gather.OpenCodePaneName(seat.PaneTitle), seat.Socket)
 	}
 	if row.ActivityNS == 0 {
 		row.ActivityNS = socketEpochNS(seat.Socket)

@@ -20,7 +20,7 @@
 
 pfm has 98.5K source lines and 101.4K test lines across 64 packages. The package boundaries under `internal/` are mostly sound; three structural defects make maintenance expensive:
 
-1. **`cmd/pfm` is where the logic lives.** It is 18,203 lines of `package main` in 58 files and imports 47 of the 63 internal packages. It is touched by **67% of all pfm commits** (146 of 219 non-release commits since 2026-06-01), and only 19 of those commits touched it alone. The MCP server reaches every stateful chat verb by building an argv slice, calling `runChatWithRuntime` in `package main`, and parsing the printed stdout (`internal/mcpserv/actions.go:32,84,295`; `cmd/pfm/mcp_shared.go:29`). The chat family's behavior is therefore unreachable except through a CLI string.
+1. **`cmd/pfm` is where the logic lives.** It is 18,203 lines of `package main` in 58 files and imports 47 of the 63 internal packages. It is touched by **67% of all pfm commits** (146 of 219 non-release commits since 2026-06-01), and only 19 of those commits touched it alone.
 2. **Mechanisms are re-implemented per package.** There are 9 concrete tmux runners (`CommandTmux` in 7 packages, plus `agentopen.RealTmux` and `cmd/pfm/reload_command.go:30`), about 2,100 lines of which roughly 1,500 are the same socket-scoped `command()` shape. There are also 6 named atomic-write helpers plus about 25 inline temp-and-rename sites, 7 `sql.Open` call sites with two near-identical pragma sets, 4 JSONL line-reading idioms with 3 different line caps, and a second procfs reader in `resolve` forced by an import cycle (`gather` imports `resolve`).
 3. **The reader's first hop gives wrong directions, and the lists are hand-kept.** `pfm/CLAUDE.md` cites two deleted packages (`check/`, `legacy/`), two missing docs (`PLAN.md`, `CUTOVER.md`) and an env var nothing reads (`PFM_DB_SCRIPT`). It says "no build tags, no per-OS packages" in § Stack, while 21 `_linux`/`_darwin` files exist and its own § Code Standards mandates them. Its package table covers 22 of 61 internal packages, its "Subcommands today" line misses commands including `config`, `uninstall`, `update`, `init`, `issues` and `codex`, and its Platforms table misses the darwin-required `security` entry (`internal/deps/registry.go:65`). The `pfm internal` usage string names 8 of its 19 dispatched entries, and `docs/dev/pfm-surface.md:44` names 7. The MCP server's routing prose (`internal/mcpserv/server.go:103`) names 6 verbs as excluded, while 8 have no tool (`ask` and `branch` go unnamed). Two different databases are both named `fleet.db`.
 
@@ -33,17 +33,16 @@ Co-change evidence is the number of commits since 2026-06-01, releases excluded,
 | Unit | Concepts it owns | Directory (target) | Co-change evidence |
 | --- | --- | --- | --- |
 | CLI shell | argv → typed request → exit code; global `--config`; usage | `cmd/pfm/` (dispatch only) | touched by 67% of commits today; target ≤ 25% |
-| Chat verbs | the 26 `pfm chat` verbs (new, open, read, last, status, stream, call, goal, ask, watch, capture, keys, recover, name, kill, unkill, end, reload, whoami, find, save, branch, history, ls, modal, resolve), target resolution, caller identity | `internal/chat/` **new** | cmd/pfm+mcpserv 38 · cmd/pfm+call 32 · call+mcpserv 26 |
-| MCP chat family (`chat-professor` server) | tool schemas, caller identity, JSON adaptation over `internal/chat` | `internal/mcpserv/` | the 38 above collapse into chat+mcpserv |
+| Chat verbs | the 26 `pfm chat` verbs (new, open, read, last, status, stream, call, goal, ask, watch, capture, keys, recover, name, kill, unkill, end, reload, whoami, find, save, branch, history, ls, modal, resolve), target resolution, caller identity | `internal/chat/` **new** | cmd/pfm+call 32 |
 | Hooks and internal entries | every `pfm internal <entry>` body, its harness event, and its installer wiring | `internal/hooks/` **new** | cmd/pfm+installer 45 (the top pair) |
 | Doctor | probes and verdict lines | `internal/doctor/` **new** | `cmd/pfm/doctor.go` is the hottest file (35 commits) |
-| Fleet scan | one snapshot of every chat: index → gather → compose, account roots, live enrichment | `internal/fleet/` **new** (from `pipeline.go:227-690,1474-1600`) | three consumers today: the picker, `pfm chat ls`, and MCP `ls` through `mcpSharedOperations` · cmd/pfm+compose 26 · cmd/pfm+gather 20 |
+| Fleet scan | one snapshot of every chat: index → gather → compose, account roots, live enrichment | `internal/fleet/` **new** (from `pipeline.go:227-690,1474-1600`) | two consumers today: the picker, `pfm chat ls` · cmd/pfm+compose 26 · cmd/pfm+gather 20 |
 | Fleet picker | the `pfm ls` TUI loop: refresh cadence, cosmos sampler, key → action; its row actions (open, kill, reboot, deactivate) call `internal/chat` verbs | `internal/picker/` **new** (from `commands.go:30-620`, `pipeline.go:60-190,692-1037`) over `ui/ sky/ theme/` | cmd/pfm+ui 44 · compose+ui 26 |
 | Update and baselines | binary self-update; project template pins | `internal/update/` **new**, `internal/professor/` | `cmd/pfm/update_*.go` + `init_command.go` = 1,896 lines in main |
 | Usage limits | account windows, fetch, TTL, 429 backoff, shared cache | `internal/limits/` **new** (from `stats/limits.go`, `stats/usage_source.go`) | stats+statusline 15 · stats+ui 18; pfmd Phase 2's home |
 | Resource stats | host, process tree, Docker, token counts for the Stats tab | `internal/stats/` | — |
 | Statusline and usage hook | render; the fail-open prompt hook | `internal/statusline/`, `internal/usagehook/` | statusline+ui 15 |
-| Installer | host wiring (links, units, settings, Codex agents, overlays, MCP clients) | `internal/installer/` split by surface | `installer.go` 2,484 lines, 32 commits |
+| Installer | host wiring (links, units, settings, Codex agents, overlays, third-party MCP clients) | `internal/installer/` split by surface | `installer.go` 2,484 lines, 32 commits |
 | Installer migrations | one-time retire/migrate steps with a sunset | `internal/installer/migrations/` **new** | 1,624 lines in 49 retire/migrate/legacy funcs (name heuristic) |
 | Harvester | standalone plugin; `pfm install` builds its checkout binary and swaps its running daemon through the plugin's own commands | `plugins/harvester/` (separate module) | the plugin owns native engine registration, fetch, MCP and conversion packages |
 | Headless | one-shot engine processes; two-way await | `internal/headless/`, `headless/run/`, `ask/` | unchanged |
@@ -69,11 +68,11 @@ pfm/
     main_test.go testmain_test.go   # jailTest fixture; the 31 in-process run() contract tests stay CLI-level
     <command>_*_test.go             # argv / exit-code contracts only; logic tests live with the logic
   internal/
-    chat/                           # NEW. The chat verb layer. CLI, MCP, picker and pfmd all call it.
+    chat/                           # NEW. The chat verb layer. CLI, picker and pfmd all call it.
       README.md                     # ≤ 20 lines: what a verb is, what feeds it, what it feeds
-      verbs.go                      # THE verb table {Name, Summary, MCPTool, ReadOnly}
+      verbs.go                      # THE verb table {Name, Summary, ReadOnly}
       target.go                     # target resolution shared by verbs (from headlessTarget and friends)
-      <verb>.go × 27                # XRequest (json tags = MCP schema) · XResult · X(ctx, rt, req) · CLI flag binding
+      <verb>.go × 27                # XRequest · XResult · X(ctx, rt, req) · CLI flag binding
       <verb>_test.go                # one per verb; jail scenarios named <verb>_<scenario>_jail_test.go
     hooks/                          # NEW. Harness hook bodies with no other domain home.
       README.md
@@ -82,7 +81,7 @@ pfm/
       <entry>_test.go
     doctor/                         # NEW. From cmd/pfm/doctor.go + *_doctor.go.
       README.md doctor.go           # probe runner; three distinct verdicts: healthy / broken / could-not-look
-      deps.go hooks.go harness_prompt.go spawn_audit.go tmux_titles.go prepush.go mcp.go codex_panes.go
+      deps.go hooks.go harness_prompt.go spawn_audit.go tmux_titles.go prepush.go codex_panes.go
       <probe>_test.go
     fleet/                          # NEW. Scan(ctx, db, Request) → Result: index → gather → reconcile → compose (from pipeline.go, codexpanes.go)
     picker/                         # NEW. The ls loop, cadence, cosmos sampler; row actions call chat verbs (from commands.go, pipeline.go)
@@ -103,7 +102,7 @@ pfm/
       migrations/                   # NEW. v<version>_<slug>.go per step + steps.go ordered slice
     unchanged: action agentopen agentrole archive ask codexappendix codexmeta codexprompt compose config deps
                gather headless headless/run heal index call kill
-               mcpserv naming nudge paths recovery reap reload resolve sky spawn stats statusline
+               naming nudge paths recovery reap reload resolve sky spawn stats statusline
                testjail theme transcript ui updatecheck usagehook
 ```
 
@@ -115,14 +114,14 @@ One term per concept, spelled the same in the directory, the identifier, the wir
 | --- | --- | --- | --- | --- |
 | Rebuildable transcript index | index DB | `internal/store` · `paths.Values.IndexDB` | file `~/.local/state/pfm/index.db` · env `PFM_INDEX_DB` | file is `fleet.db`, field `DB`, env `PFM_DB` |
 | Operator decisions (kills, children, comms, branch seats) | fleet DB | `internal/fleetdb` · `paths.Values.FleetDB` | file `~/.cc/fleet.db` · env `PFM_FLEET_DB` | package `shared`, field `SharedDB`, env `PFM_SHARED_DB`; `installer.go:2266` re-spells the path |
-| One operation on one chat | verb | `internal/chat/<verb>.go` · `chat.Verbs` | CLI `pfm chat <verb>` · MCP `chat_<verb>` (`-` → `_`) | verbs live in `cmd/pfm/*_command.go`; dispatch sits in `headless_command.go:85`; `pfm headless <verb>` is a second entry to every verb, with the aliases `run`→`new` and `transcript`→`read` (`headless_command.go:54-61`) |
-| Resolved paths + config for one process | Runtime | `internal/config` · `config.Runtime` (`LoadRuntime`, `RuntimeOrDefault`) | — | `mcpserv.Runtime` (a second shape; `commandRuntime` is now an alias) |
+| One operation on one chat | verb | `internal/chat/<verb>.go` · `chat.Verbs` | CLI `pfm chat <verb>` | verbs live in `cmd/pfm/*_command.go`; dispatch sits in `headless_command.go:85`; `pfm headless <verb>` is a second entry to every verb, with the aliases `run`→`new` and `transcript`→`read` (`headless_command.go:54-61`) |
+| Resolved paths + config for one process | Runtime | `internal/config` · `config.Runtime` (`LoadRuntime`, `RuntimeOrDefault`) | — | `commandRuntime` (an alias) |
 | A `pfm internal` entrypoint (hooks are the subset with a harness event) | entry | `internal/hooks/table.go` · `hooks.Table` | argv `pfm internal <entry>` (unchanged — installed wiring depends on it) | if-chain at `main.go:381`; usage lists 8 of 19 |
 | The one tmux process runner | tmux runner | `internal/tmux` · `tmux.Runner` | — | `CommandTmux` ×7, `RealTmux`, `reloadCommandTmux` |
 | Account usage windows | limits | `internal/limits` · `limits.Sampler` | cache `cc-usage-<uid>/acct-N.json` (unchanged) | lives in `stats` beside resource sampling |
 | A one-time host migration | migration step | `internal/installer/migrations/v<ver>_<slug>.go` · `migrations.Steps` | — | 49 `retire*`/`migrate*`/`*Legacy*` funcs across 12 files |
 | Executable matching per engine | engine match | `engine.MatchCommand` | — | package `engine/matchutil` |
-| Removing a chat from the list (and ending it if live) | **Open ruling 4** | — | CLI `kill`, MCP `kill` and `exit` (the caller itself) | CLI/package say `kill`, the UI and MCP description say `hide`, the SQL table says `hidden` |
+| Removing a chat from the list (and ending it if live) | **Open ruling 4** | — | CLI `kill` | CLI/package say `kill`, the UI says `hide`, the SQL table says `hidden` |
 
 ## 4. Façades
 
@@ -139,7 +138,7 @@ A unit calls the façade and never the primitive. Checks C4–C7 enforce the fir
 | External commands | `internal/deps` (exists) | `exec.LookPath`, platform gates | sound: `deps.Resolve` is the one lookup, `RealRunner.LookPath` calls it, `config.Runtime.DepsOptions` is the one builder of the registry's options, and `deps.Executable` (Resolve, else the bare name) backs only `tmux`'s fallback |
 | Engine names | `internal/engine` (exists) | `"claude"` / `"codex"` literals, socket prefixes | sound (`FromSocket` is the one parser) |
 | Accounts, emoji, theme, posture | `internal/config` (exists) | `.cc/N` literals | sound per `pfm/CLAUDE.md` |
-| Chat operations | `internal/chat` (new) | argv into `package main` | every surface (CLI, MCP, picker actions, pfmd RPC) calls `chat.X(ctx, rt, req)` |
+| Chat operations | `internal/chat` (new) | argv into `package main` | every surface (CLI, picker actions, pfmd RPC) calls `chat.X(ctx, rt, req)` |
 
 Tiny duplicates that die rather than getting a façade: the `min`/`max` shadows of Go builtins (`usagehook/hook.go:788`), `contains` / `rosterContains` in place of `slices.Contains` (`reload/reload.go:482`), and the `firstNonEmpty`/`first` triplet (`compose/compose.go:879`, `index/codex.go:174`, `codexmeta/header.go:108`), which moves into `codexmeta` beside its heaviest user. The rollout locator `archive/archive.go:378` calls `recovery.locate` instead of re-walking `sessions/`.
 
@@ -151,7 +150,6 @@ Each derived artifact names its source and the command that regenerates or verif
 | --- | --- | --- |
 | top-level dispatch, `pfm help`, diagnostic-command set | `cmd/pfm/command_table.go` | structural (one table); `pfm help` renders it |
 | `pfm chat` dispatch, chat usage line | `internal/chat/verbs.go` | structural |
-| MCP bare-verb tool set and the server's routing instructions | `internal/chat/verbs.go` (`MCPTool` column) | `internal/mcpserv/verbs_parity_test.go`: registered tools == table's MCP rows, both directions |
 | `pfm internal` dispatch and usage | `internal/hooks/table.go` | `cmd/pfm/internal_entry_test.go`: every table entry has exactly one binding |
 | Claude `settings.json` + Codex hook wiring | `internal/hooks/table.go` (`Event`, `Matcher`, `Engines`) | `internal/installer/expected_hooks.go` derives from the table; installer tests pin the rendered JSON |
 | package map in `pfm/CLAUDE.md` | `// Package` doc comments on each package's front door | `go list -f '{{.ImportPath}} — {{.Doc}}' ./...`; C31 fails a package whose front door lacks one |
@@ -174,7 +172,6 @@ Each derived artifact names its source and the command that regenerates or verif
 | C6 | no named atomic-write helper, and no inline `os.CreateTemp` + `os.Rename`, outside `internal/atomicfile` | `FAIL new: <file>` |
 | C7 | no `sql.Open` outside `internal/sqlitedb` | `FAIL new: <file>` |
 | C8 | no negation-named directory (`*util*`, `helpers`, `common`, `misc`, `shared`) | `FAIL new: <dir>` |
-| C10 | `internal/mcpserv` never calls `backend.dispatch(` or `cliAction(` (argv into main), counted under `<file>`, nor a `pfmcall` function (`pfmcall.New`, a key check: send and capture go through `internal/chat`), counted under `pfmcall:<file>` | `FAIL <key> (new N)` or `<key> (B->N)` |
 | C11 | `"fleet.db"` is spelled at most once in Go source | `FAIL "fleet.db" spelled N times` |
 | C12 | every package, `*.md` and `PFM_*` name that `pfm/CLAUDE.md` cites exists — a `PFM_*` name only when production code uses it beyond declaring it | `FAIL new: <names>` |
 | C13 | every source file has a same-stem `_test.go`, beyond `.arch/untested-sources.txt` | `FAIL new: <file>` |
@@ -257,9 +254,6 @@ d=$(find internal cmd -type d \( -iname '*util*' -o -name helpers -o -name commo
 : > "$T/c9"; for dir in $(src | xargs -n1 dirname | sort -u); do ls "$dir"/*.go | grep -v _test.go | xargs grep -lq '^// Package ' 2>/dev/null || echo "$dir" >> "$T/c9"; done
 ratchet C9-package-doc no-package-doc "$T/c9"
 
-# C10 MCP reaches chat verbs through typed calls, never argv + stdout parsing
-src | grep '^internal/mcpserv/' | xargs grep -n 'backend\.dispatch(' | cut -d: -f1,2 > "$T/c10"; ratchet C10-mcp-argv mcp-argv-calls "$T/c10"
-
 # C11 one name per database file
 m=$(src | xargs grep -n '"fleet\.db"' | wc -l | tr -d ' ')
 [ "$m" -le 1 ] && say C11-db-names PASS "\"fleet.db\" spelled $m time(s)" || say C11-db-names FAIL "\"fleet.db\" spelled $m times — two databases share one filename"
@@ -306,7 +300,6 @@ Hops are reported as the pair source-only · orientation.
 | zero-result searches per session | 0 | 0 |
 | source files > 800 lines / test files > 1,000 (the ceiling at `ea312fe`) | 24 / 12 | 0 / 0 (ratchet; the source ceiling is 240 lines, 400 for a front door, since 2026-11-07) |
 | concrete tmux runners · atomic-write helpers · `sql.Open` sites | 9 · 6 · 5 files (7 calls) | 1 · 1 · 1 |
-| MCP argv calls into `package main` | 3 call sites carrying every stateful verb | 0 |
 | dangling pointers in `pfm/CLAUDE.md` · incomplete hand lists in it | 5 (`check/ legacy/ PLAN.md CUTOVER.md PFM_DB_SCRIPT`) + 1 self-contradiction · 3 (subcommands −7, packages −39, platforms −1) | 0 · 0 (lists replaced by `go list`, `pfm help`, `deps/registry.go`) |
 | packages without a doc comment | 10 | 0 |
 | `pfm internal` entries missing from usage | 11 of 19 | 0 (structural) |
@@ -322,34 +315,42 @@ Hops are reported as the pair source-only · orientation.
 
 - step 1's ratchet half (`pfm/scripts/arch-check.sh`, the `pfm/.arch/` baselines, `make arch` in `gate`); the `pfm/CLAUDE.md` half waits for `/pfm`;
 - step 6's scan half, as `internal/fleet`. Codex pane reconciliation moved with it, because `fleet.Scan` runs it. `config.Runtime` became the one runtime shape (`commandRuntime` is an alias), and the account projections became `config` methods;
-- step 4(a)'s first verbs: target resolution, `last`, `status` and `read` in `internal/chat`. MCP `last` and `status` call `chat.Verbs` typed (C10 10 → 8).
-- step 4(a)'s rest and 4(d)'s `mcpSharedOperations`: `chat.List`, `chat.Find` and `chat.NameResolver`. MCP `ls`, `find` and `read` call `ChatVerbs`, and call's roster rung is one resolver for the CLI and MCP. `capture`, `whoami` and `resolve` already called `call` and `resolve` through typed adapters, so they needed no move. An index pass refuses an engine with no index source instead of skipping it.
+- step 4(a)'s first verbs: target resolution, `last`, `status` and `read` in `internal/chat`.
+- step 4(a)'s rest: `chat.List`, `chat.Find` and `chat.NameResolver`. Call's roster rung is one resolver. An index pass refuses an engine with no index source instead of skipping it.
 - step 2's `internal/atomicfile`: every hand-rolled byte writer calls `atomicfile.Write`. C6 counts inline `os.CreateTemp` + `os.Rename` too, and its baseline is the 12 files the name grep missed: the streaming writers and the other config/cache writers, which are held out of this wave.
 - step 2's `internal/sqlitedb` and `internal/tmux`: every SQLite open goes through `OpenStore`, `OpenReadOnly` or `OpenReadWrite` (C7 7 → 0), and the tmux builders in kill, call, resolve, reap, spawn, action, agentopen, reload, launch and the chat commands call `tmux.Command`. C5 keeps `gather/tmuxprobe.go` (its own socket addressing). The ratchet runs in the C locale and inside the fence (`dev.sh verify pfm`).
 
 The picker half of `pipeline.go` stays in `cmd/pfm` until step 6's loop half.
 
 1. **Orientation truth and the ratchet.** Through `/pfm`: in `pfm/CLAUDE.md`, delete `check/`, `legacy/`, `PLAN.md` and `CUTOVER.md`; delete the § Stack "no build tags" sentence; replace the package table with the `go list` command and the subcommand list with `pfm help`; fix "13 jail tests". Wire `arch-check.sh` into `.claude/scripts/dev.sh verify pfm` and commit `pfm/.arch/*.txt` from `--measure`. As a code change, add the 10 missing package docs. *Moves:* orientation hops, C9, C12.
-2. **Façades, bottom-up.** Land `internal/tmux` (absorbing `tmuxfmt`), `internal/procfs` (breaking the `gather → resolve` cycle that forced resolve's copy), `internal/sqlitedb`, `internal/atomicfile` and `internal/jsonl`, then move every consumer onto them. Delete the builtin shadows and the helper triplets. *Moves:* C5, C6, C7, and roughly 2K fewer lines.
-3. **Registries.** `cmd/pfm/command_table.go` becomes the one table. It is a new file, because today's `commands.go` holds picker code that leaves in step 6. `internal/hooks/table.go` feeds both `pfm internal` dispatch and `installer/expected_hooks.go`, and the domainless hook bodies move into `internal/hooks/`. *Moves:* C14 and C15 become structural, the cmd/pfm+installer pair shrinks, and three twin lists in `main.go` die.
-4. **Chat verbs, in four batches.** Each verb's logic moves from `cmd/pfm` to `internal/chat/<verb>.go` with typed Request/Result. Its CLI adapter shrinks to parse-and-render, its MCP tool calls the typed function, and its logic tests move with it.
-   - (a) read-only verbs MCP calls today (`last`, `status`, `read`, `find`, `capture`, `whoami`, `resolve`, `ls`)
-   - (b) mutating verbs MCP calls (`new`, `open`, `name`, `kill`, `unkill`, `reload`, `save`, `keys`, `goal`, `call`)
-   - (c) CLI-only verbs (`stream`, `watch`, `modal`, `history`, `recover`, `end`, `branch`, `ask`)
-   - (d) delete `mcpserv.Dispatch`, `cliAction`/`cliTargetAction`, `runChatSatellite` and `mcpSharedOperations`
 
-   *Moves:* C10 to 0 and C3 down by the verbs' lines. The cmd/pfm+mcpserv pair becomes chat+mcpserv. pfmd Phases 3–4 then build on `internal/chat` instead of `package main`.
+2. **Façades, bottom-up.** Land `internal/tmux` (absorbing `tmuxfmt`), `internal/procfs` (breaking the `gather → resolve` cycle that forced resolve's copy), `internal/sqlitedb`, `internal/atomicfile` and `internal/jsonl`, then move every consumer onto them. Delete the builtin shadows and the helper triplets. *Moves:* C5, C6, C7, and roughly 2K fewer lines.
+
+3. **Registries.** `cmd/pfm/command_table.go` becomes the one table. It is a new file, because today's `commands.go` holds picker code that leaves in step 6. `internal/hooks/table.go` feeds both `pfm internal` dispatch and `installer/expected_hooks.go`, and the domainless hook bodies move into `internal/hooks/`. *Moves:* C14 and C15 become structural, the cmd/pfm+installer pair shrinks, and three twin lists in `main.go` die.
+
+4. **Chat verbs, in four batches.** Each verb's logic moves from `cmd/pfm` to `internal/chat/<verb>.go` with typed Request/Result. Its CLI adapter shrinks to parse-and-render, and its logic tests move with it.
+   - (a) read-only verbs (`last`, `status`, `read`, `find`, `capture`, `whoami`, `resolve`, `ls`)
+   - (b) mutating verbs (`new`, `open`, `name`, `kill`, `unkill`, `reload`, `save`, `keys`, `goal`, `call`)
+   - (c) CLI-only verbs (`stream`, `watch`, `modal`, `history`, `recover`, `end`, `branch`, `ask`)
+   - (d) delete `cliAction`/`cliTargetAction` and `runChatSatellite`
+
+   *Moves:* C3 down by the verbs' lines. pfmd Phases 3–4 then build on `internal/chat` instead of `package main`.
+
 5. **Doctor.** `cmd/pfm/doctor.go` and the `*_doctor.go` files become `internal/doctor/`, one file per probe family. pfmd Phase 1's `doctor: daemon` line lands as `internal/doctor/daemon.go`. *Moves:* the hottest file leaves main.
-6. **Fleet scan and picker.** The scan half of `pipeline.go` becomes `internal/fleet` (`fleet.Scan`), and `pfm chat ls`, MCP `ls` and the picker all read it. The loop half, plus `commands.go:30-620`, becomes `internal/picker`, whose row actions call `chat.Open`, `chat.Kill`, `chat.Reload` and `chat.End`. Primary-account I/O (`pipeline.go:1600-1654`) moves to `internal/config`, which owns accounts. Codex pane reconciliation (`pipeline.go:1117-1470`, `codexpanes.go`) stays with the refresh loop in `internal/picker` until name convergence gets its own ruling. *Moves:* the cmd/pfm+ui, cmd/pfm+compose and cmd/pfm+gather pairs, and C3 by about 2,400 lines.
+
+6. **Fleet scan and picker.** The scan half of `pipeline.go` becomes `internal/fleet` (`fleet.Scan`), and `pfm chat ls` and the picker both read it. The loop half, plus `commands.go:30-620`, becomes `internal/picker`, whose row actions call `chat.Open`, `chat.Kill`, `chat.Reload` and `chat.End`. Primary-account I/O (`pipeline.go:1600-1654`) moves to `internal/config`, which owns accounts. Codex pane reconciliation (`pipeline.go:1117-1470`, `codexpanes.go`) stays with the refresh loop in `internal/picker` until name convergence gets its own ruling. *Moves:* the cmd/pfm+ui, cmd/pfm+compose and cmd/pfm+gather pairs, and C3 by about 2,400 lines.
+
 7. **Update and baselines.** `update_command.go` becomes `internal/update/`, and the logic of `update_project.go` and `init_command.go` goes to `internal/professor/`. *Moves:* C3 and C4 (5 exec sites in `update_command.go`).
+
 8. **Renames, one mechanical commit each.** `shared` → `fleetdb` (plus the field and env); the index DB file `fleet.db` → `index.db` (an installer step that moves the file and never deletes it: an older binary still finds its hides in the fleet DB and re-indexes the rest); `matchutil` → `engine.MatchCommand`; `stats/limits.go` + `usage_source.go` → `internal/limits`, which **must land before pfmd Phase 2** so the daemon's poller and its clients import one package; and `store` → `indexdb` if ruled. *Moves:* C8, C11, glossary divergence.
+
 9. **Installer.** Split `installer.go` by surface (Codex agents, global links, units, overlays), and move every `retire*` and `migrate*` step into `internal/installer/migrations/` with a `Since` version and a sunset. *Moves:* C1 (the largest file), plus a standing trim of one-time code.
 
-**What dies:** `mcpserv.Dispatch` and its argv adapters; `runChatSatellite`; the `run()` switch, `printUsage` and `diagnosticCommand` as three hand lists; the `runInternalEntry` if-chain and its usage string; `reloadCommandTmux` and 7 more tmux runners; resolve's procfs; 5 atomic-write helpers; 2 pragma sets; `engine/matchutil`; the package name `shared`; the duplicate `fleet.db`; the package table and subcommand list in `pfm/CLAUDE.md`; and migration steps past their sunset.
+**What dies:** `runChatSatellite`; the `run()` switch, `printUsage` and `diagnosticCommand` as three hand lists; the `runInternalEntry` if-chain and its usage string; `reloadCommandTmux` and 7 more tmux runners; resolve's procfs; 5 atomic-write helpers; 2 pragma sets; `engine/matchutil`; the package name `shared`; the duplicate `fleet.db`; the package table and subcommand list in `pfm/CLAUDE.md`; and migration steps past their sunset.
 
 ## 9. Brief template
 
-Every task on this tree carries the following. A pointer to a ledger or evidence directory in place of a fact is a gap.
+The tasks of this document's migration steps carried the following. A brief for any other build states the outcome and its acceptance, and the builder finds the files itself.
 
 ```
 ## Task <n> — <one-line change>
@@ -370,7 +371,7 @@ Each ruling lists the recommendation first.
 1. **Line ceiling.** Ruled 2026-11-07: 240 source lines, 400 for a package's front door, 1,000 test (C1, C2); `.arch/ceiling-src.txt` was re-seeded once for it.
 2. **`cmd/pfm` end-state budget.** 5,000 lines, lowered wave by wave through C3.
 3. **`store` → `indexdb`.** One mechanical rename that makes both database packages name what they hold. The recommendation is yes, late (step 8).
-4. **kill / hide / hidden.** Pick one term for "remove from the list, end if live". CLI and MCP names are wire keys; a rename needs an alias period.
+4. **kill / hide / hidden.** Pick one term for "remove from the list, end if live". CLI names are wire keys; a rename needs an alias period.
 5. **`docs/dev/pfm-surface.md`.** Keep the hand-written prose and add a parity check that every command, verb and entry it names exists and vice versa (recommended), or generate its name columns from `pfm help --markdown`.
 6. **Installer migration sunset.** How long a retire/migrate step lives. The recommendation is 10 minor versions past its `Since`. This depends on how far behind an adopter may upgrade from.
 7. **JSONL line policy.** Recommended: one uncapped `ReadBytes` iterator (7 of today's 11 sites already work this way), with a partial final line returned as an error, never skipped.

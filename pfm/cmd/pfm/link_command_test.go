@@ -10,11 +10,11 @@ import (
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 )
 
 func TestChatLastAcrossALink(t *testing.T) {
@@ -72,6 +72,7 @@ func TestChatLastAcrossALink(t *testing.T) {
 	for _, row := range rows {
 		jailTest(t)
 		commands := useLinks(t, twoLinks, func(string, string) deps.RunResult { return row.remote })
+		serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer { return noSuchChat })
 		var stdout, stderr bytes.Buffer
 		code := run([]string{"chat", "last", row.target}, &stdout, &stderr)
 		wantCommands := []string{}
@@ -113,6 +114,7 @@ func TestLinkVerbsReachTheMachineConfig(t *testing.T) {
 func TestChatOpenAcrossALinkPrintsTheSSHAttachLine(t *testing.T) {
 	jailTest(t)
 	commands := useLinks(t, twoLinks, func(string, string) deps.RunResult { return deps.RunResult{} })
+	serveCrosschat(t, emptyCrosschat)
 	dir, err := paths.TempDir("link")
 	if err != nil {
 		t.Fatal(err)
@@ -164,21 +166,26 @@ func TestChatCallAcrossALinkNamesThisMachineAsSender(t *testing.T) {
 	prefix := "devbox PATH=\"$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH\" '/opt/pfm/bin/pfm' 'internal' 'link' '--protocol' '1' '--from-machine' 'mac' "
 	rows := []struct {
 		name string
-		ctx  context.Context
+		env  map[string]string
 		want string
 	}{
-		{"a process with no chat identity", context.Background(), prefix + "'chat' 'call' 'builder' 'hi'"},
+		{"a process with no chat identity", nil, prefix + "'chat' 'call' 'builder' 'hi'"},
 		{
-			"an MCP request's caller",
-			pfmchat.PinCaller(context.Background(), resolve.Identity{Session: "cc-a", ID: "019ffd1e"}, " planner "),
+			"a process that states its sender",
+			map[string]string{
+				pfmcall.SenderSessionEnv: "cc-a", pfmcall.SenderLabelEnv: "planner", pfmcall.SenderIDEnv: "019ffd1e",
+			},
 			prefix + "'--from-label' 'planner' '--from-sid' '019ffd1e' 'chat' 'call' 'builder' 'hi'",
 		},
 	}
 	for _, row := range rows {
+		for name, value := range row.env {
+			t.Setenv(name, value)
+		}
 		*commands = (*commands)[:0]
 		var stdout, stderr bytes.Buffer
 		if code, handled, _ := runChatVerbAcrossLink(
-			row.ctx, "call", []string{"devbox:builder", "hi"}, &stdout, &stderr, runtime,
+			context.Background(), "call", []string{"devbox:builder", "hi"}, &stdout, &stderr, runtime,
 		); !handled || code != 0 {
 			t.Fatalf("%s: runChatVerbAcrossLink = %d, %v, stderr %q", row.name, code, handled, stderr.String())
 		}
@@ -195,24 +202,15 @@ func TestReceivedMessageSignsWithThisMachinesLinkName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine, err := pfmchat.NewCallEngine(true, &runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := []struct {
-		machine string
-		want    pfmcall.Sender
-	}{
-		{"devbox", pfmcall.Sender{Label: "builder", UUID: "019ffd1e", Machine: "devbox", Link: "devbox"}},
-		{"laptop", pfmcall.Sender{Label: "builder", UUID: "019ffd1e", Machine: "laptop"}},
-	}
-	for _, row := range rows {
+	for _, machine := range []string{"devbox", "laptop"} {
 		ctx := link.WithOrigin(
 			context.Background(),
-			link.Origin{Machine: row.machine, Label: "builder", ID: "019ffd1e"},
+			link.Origin{Machine: machine, Label: "builder", ID: "019ffd1e"},
 		)
-		if got := engine.OutgoingSender(callContext(ctx, []commandRuntime{runtime})); got != row.want {
-			t.Errorf("sender from %s = %+v, want %+v", row.machine, got, row.want)
+		if got, want := messageSender(ctx, []commandRuntime{runtime}), (pfmchat.CallSender{
+			ReplyVia: machine + ":builder",
+		}); got != want {
+			t.Errorf("message sender from %s = %+v, want %+v", machine, got, want)
 		}
 	}
 }

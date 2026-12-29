@@ -58,7 +58,7 @@ func TestResolveRosterNameLiveCollisionListsOnlyTheLiveSeats(t *testing.T) {
 func TestLadderMissCarriesTheRosterDeadDetail(t *testing.T) {
 	const dead = `"probe" matched no live chat; its newest match is dead: thread id t-2`
 	ladder := Ladder{
-		Roster: RosterFunc(func(context.Context, string, string) (Seat, int, string, error) {
+		Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 			return Seat{}, CodeUnknown, dead, nil
 		}),
 		Raw: &ladderRaw{outcomes: map[Kind]Outcome{

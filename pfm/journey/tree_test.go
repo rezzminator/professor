@@ -9,8 +9,8 @@ import "github.com/rezzminator/professor/pfm/journey/harness"
 // its settling and upstream moves; a Herdr mesh of chats calling each other, across tmux and to an ended
 // and a dead chat; a Herdr Claude chat typed, renamed, reloaded, its pane lost, killed and unkilled; the
 // default Herdr session's Claude chat from the picker through a turn, reloads, a clear, its end and its
-// resume; a question and a sub-agent; Codex and OpenCode chats in Herdr; a Claude and a Codex chat in
-// plain terminals; the guards on a project's Claude chat, then on a Codex chat there. Each branch ends its chats and its Herdr session when
+// resume; a question and a sub-agent; Codex chats from the picker and a typed cx, and an OpenCode chat, in Herdr;
+// a Claude and a Codex chat in plain terminals; the guards on a project's Claude chat, then on a Codex chat there. Each branch ends its chats and its Herdr session when
 // its subtree ends. Then the whole machine judged at the join (fleet); a restart chain on two tabs: tmux
 // stopped, Herdr stopped and back, a call after the restore and pfm restart, and
 // before them a reinstall over a replaced binary; install again, doctor, and
@@ -45,7 +45,9 @@ func tree() harness.Node[State] {
 					harness.Do("child-new", childNew,
 						harness.Do("call", call,
 							harness.Do("call-across", callAcross,
-								harness.Do("call-dead", callDead),
+								harness.Do("call-dead", callDead,
+									harness.Do("script", chatScript),
+								),
 							),
 						),
 					),
@@ -117,10 +119,19 @@ func tree() harness.Node[State] {
 					),
 				),
 			),
+			harness.Do("herdr-codex-typed", herdrSession,
+				harness.Do("codex-typed", codexTyped,
+					harness.Do("turn", turn,
+						harness.Do("codex-reload", codexReload),
+					),
+				),
+			),
 			harness.Do("herdr-opencode", herdrSession,
 				harness.Do("opencode-new", opencodeNew,
 					harness.Do("opencode-rename", opencodeRename,
-						harness.Do("opencode-end", opencodeEnd),
+						harness.Do("opencode-call", opencodeCall,
+							harness.Do("opencode-end", opencodeEnd),
+						),
 					),
 				),
 			),
@@ -128,10 +139,12 @@ func tree() harness.Node[State] {
 				harness.Do("turn", turn,
 					harness.Do("reload-typed", plainReloadTyped,
 						harness.Do("end", plainEnd,
-							harness.Do("resume-from-cli", plainResumeFromCLI,
-								harness.Do("exit-during-reload", plainExitDuringReload,
-									harness.Do("schedule-hidden", scheduleHidden,
-										harness.Do("schedule-dismissed", scheduleDismissed),
+							harness.Do("resume-typed", plainResumeTyped,
+								harness.Do("resume-from-cli", plainResumeFromCLI,
+									harness.Do("exit-during-reload", plainExitDuringReload,
+										harness.Do("schedule-hidden", scheduleHidden,
+											harness.Do("schedule-dismissed", scheduleDismissed),
+										),
 									),
 								),
 							),

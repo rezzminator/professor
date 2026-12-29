@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -135,6 +136,16 @@ type scanRequest struct {
 	// (gather.HerdrBlockedPanes); the parked re-read refreshes a native seat's
 	// blocked mark with it. Nil leaves the mark as composed.
 	HerdrBlocked func(ctx context.Context, socket string) (map[string]bool, error)
+	// Crosschat reads each pass's live states and fired schedules, after bringing its kills into pfm's ledger;
+	// nil — the first frame and every non-interactive caller — asks nothing.
+	Crosschat func(context.Context, *store.Store) (chatrouter.LiveReading, error)
+	// LiveStates reads the live states again for the parked re-read; nil keeps the last pass's.
+	LiveStates func(context.Context) (chatrouter.LiveReading, error)
+	// live is what Crosschat read for this pass, liveError why it could not.
+	live      chatrouter.LiveReading
+	liveError string
+	// indexed is scanResult.Indexed, dropped by the pass that reads it.
+	indexed *fleet.Data
 }
 
 // resolveCosmosSafe decides whether the cosmos tab renders in vscode-safe
@@ -168,6 +179,9 @@ type scanResult struct {
 	Live     gather.Snapshot
 	Counters fleetindex.Counters
 	Paths    paths.Values
+	// Indexed is the first frame's index load, for the first refresh pass to
+	// compose from; nil when the scan handed none back.
+	Indexed *fleet.Data
 }
 
 // fleetRequest is the scan scope inside a picker request; the rest of
@@ -213,7 +227,12 @@ func scanFleetCached(
 	request.Facts = nil
 	snapshot := buildSnapshot(ctx, result.Env, request, result.Output)
 	snapshot.Refreshing = true
-	return scanResult{Errors: result.Errors, Output: result.Output, Snapshot: snapshot, Paths: result.Env.Paths}, nil
+	scan := scanResult{Errors: result.Errors, Output: result.Output, Snapshot: snapshot, Paths: result.Env.Paths}
+	// Every load fills Spaces, so a nil map is a scan that handed no data back.
+	if result.Data.Spaces != nil {
+		scan.Indexed = &result.Data
+	}
+	return scan, nil
 }
 
 type indexRunner interface {
@@ -221,7 +240,7 @@ type indexRunner interface {
 }
 
 type refreshDependencies struct {
-	discover   func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError)
+	discover   func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError, error)
 	newIndexer func(*store.Store) (indexRunner, error)
 	// activity is the picker's presence clock. Nil — every non-interactive
 	// caller and every existing stream test — reads as permanently active and
@@ -336,53 +355,85 @@ func streamFleetRefreshesWith(
 			return fleetindex.NewWithRoots(database, environment.Paths, environment.Paths.Roots)
 		}
 	}
-	// firstPass is the picker's opening look. A failure no longer ends the
-	// stream — it is published as a stale marker and the loop below retries on
-	// its cadence, so a transient first-pass error never leaves a picker that
-	// shows its opening rows forever. It reports false only when the stream
-	// must stop (the picker is going away).
-	firstPass := func() (proceed bool) {
-		stop := func(stage string, err error) bool {
-			pendingRefresh = true
-			return fail(stage, err, lastAttempt)
-		}
+	// parkedRollouts is the FDLinks-observed identity of every live Codex
+	// PID as of the previous parked poll. fleet.ReconcileCodexPanes' observation
+	// step runs a tmux capture-pane over every live Codex pane — the same
+	// exec fleetRefreshParkPollInterval exists to avoid paying on every
+	// fire — so a parked poll whose procfs probe reports the identical set
+	// of rollouts, where every one of them is a shape procfs alone already
+	// resolves (see fleet.CodexRolloutFingerprintsSkippable), skips that call
+	// outright. Only a reconciliation without warnings populates this cache;
+	// a full pass invalidates it so the next idle probe verifies the binding.
+	var parkedRollouts map[int]fleet.CodexRolloutFingerprint
+	// pass is one full refresh, the picker's opening look and every later one.
+	// The opening one publishes before it reconciles the Codex panes
+	// (publishFirst), a later one after. A failure is published as a stale
+	// marker and the loop below retries on its cadence, so a transient
+	// first-pass error never leaves a picker that shows its opening rows
+	// forever. It reports false only when the stream must stop (the picker is
+	// going away).
+	pass := func(at time.Time, publishFirst bool) (proceed bool) {
+		pendingRefresh = true
+		stop := func(stage string, err error) bool { return fail(stage, err, at) }
 		environment, err = fleet.ResolveEnv(request.fleetRequest())
 		if err != nil {
 			return stop("", err)
 		}
-		presence.begin(environment, lastAttempt)
-		if request.View == compose.DefaultView {
+		presence.begin(environment, at)
+		if request.Crosschat != nil {
+			// What it did read stays beside the failure, which the header names.
+			reading, err := request.Crosschat(ctx, database)
+			request.live, request.liveError = reading, ""
+			if err != nil {
+				request.liveError = "crosschat: " + err.Error()
+			}
+		}
+		switch {
+		case request.indexed != nil:
+			// The first frame's load, microseconds old: the indexer's re-read below covers it.
+			data, request.indexed = *request.indexed, nil
+		case request.View == compose.DefaultView:
 			data, err = fleet.LoadDefaultData(ctx, database)
-		} else {
+		default:
 			data, err = fleet.LoadData(ctx, database)
 		}
 		if err != nil {
 			return stop("", err)
 		}
-		live, err = fleet.Gather(ctx, database, environment, data,
-			request.ReadOnly,
-			warn,
-			stderr,
-		)
-		if err != nil {
-			return stop(" gather", err)
+		gatherLive := func() (stage string, _ error) {
+			live, err = fleet.Gather(ctx, database, environment, data, request.ReadOnly, warn, stderr)
+			if err != nil {
+				return " gather", err
+			}
+			data, err = fleet.EnrichLive(ctx, database, data, live)
+			return " live cache", err
 		}
-		data, err = fleet.EnrichLive(ctx, database, data, live)
-		if err != nil {
-			return stop(" live cache", err)
+		if stage, err := gatherLive(); err != nil {
+			return stop(stage, err)
+		}
+		movedBinding := false
+		reconcile := func() {
+			if !request.ReadOnly {
+				movedBinding = fleet.ReconcileCodexPanes(ctx, database, live, environment.Runtime(), warn)
+			}
+		}
+		if !publishFirst {
+			reconcile()
 		}
 		if sent, ok := sendRefresh(ctx, database, environment, request, data, live, true, updates); !ok {
 			return false
 		} else if sent.failed {
-			retryFailedPass(lastAttempt)
+			retryFailedPass(at)
 			return true
 		}
-		movedBinding := false
-		if !request.ReadOnly {
-			movedBinding = fleet.ReconcileCodexPanes(ctx, database, live, environment.Runtime(), warn)
+		if publishFirst {
+			reconcile()
 		}
-		if indexer, err = newIndexer(database); err != nil {
-			return stop(" index", err)
+		if indexer == nil {
+			// The first pass, or one after a pass that failed before building it.
+			if indexer, err = newIndexer(database); err != nil {
+				return stop(" index", err)
+			}
 		}
 		if _, err = indexer.Run(ctx, fleetindex.Options{
 			PriorityCWD:  environment.CurrentDir,
@@ -390,7 +441,12 @@ func streamFleetRefreshesWith(
 		}); err != nil {
 			var partial *fleetindex.PartialError
 			if !errors.As(err, &partial) {
-				return stop(" project index", err)
+				// The opening look names this failure " project index", a later pass " index".
+				stage := " index"
+				if publishFirst {
+					stage = " project index"
+				}
+				return stop(stage, err)
 			}
 			warn(fmt.Sprintf("project index: %v", err))
 		}
@@ -399,24 +455,13 @@ func streamFleetRefreshesWith(
 			return stop("", err)
 		}
 		if movedBinding {
-			// The `live` this pass has been carrying since the gather above was
-			// taken BEFORE fleet.ReconcileCodexPanes moved a binding — its
-			// LiveCodex.RolloutPath still names the thread the pane just left,
-			// so the final snapshot below would show the successor `↻`
-			// (resumable) rather than `●` (live) for this whole pass. Gather and
-			// re-enrich again, the same way the pass started, now that the
-			// reconciled data is what the resolver sees.
-			live, err = fleet.Gather(ctx, database, environment, data,
-				request.ReadOnly,
-				warn,
-				stderr,
-			)
-			if err != nil {
-				return stop(" gather", err)
-			}
-			data, err = fleet.EnrichLive(ctx, database, data, live)
-			if err != nil {
-				return stop(" live cache", err)
+			// `live` was gathered before fleet.ReconcileCodexPanes moved a
+			// binding: its LiveCodex.RolloutPath still names the thread the pane
+			// just left, so the final snapshot would show the successor `↻`
+			// (resumable) rather than `●` (live). Gather and re-enrich against
+			// the reconciled data.
+			if stage, err := gatherLive(); err != nil {
+				return stop(stage, err)
 			}
 		}
 		sent, ok := sendRefresh(ctx, database, environment, request, data, live, false, updates)
@@ -424,18 +469,22 @@ func streamFleetRefreshesWith(
 			return false
 		}
 		if sent.failed {
-			retryFailedPass(lastAttempt)
+			retryFailedPass(at)
 			return true
 		}
 		lastSent = sent
-		if err = presence.record(environment, live); err != nil {
+		pendingRefresh, failStreak = false, 0
+		if err = presence.record(environment, live); err != nil && !fail(" presence", err, at) {
 			// The rows just landed, but the parked poll cannot watch them:
 			// the masthead says so instead of letting them read as watched.
-			return fail(" presence", err, lastAttempt)
+			return false
 		}
+		// A full pass can publish while reconciliation reports a retryable
+		// failure. Let the first parked poll verify the binding before caching.
+		parkedRollouts = nil
 		return true
 	}
-	if !firstPass() {
+	if !pass(lastAttempt, true) {
 		return
 	}
 
@@ -449,16 +498,6 @@ func streamFleetRefreshesWith(
 	// wakes a full pass to publish the new binding and hidden predecessor.
 	parked := false
 	wake := dependencies.activity.Wake()
-	// parkedRollouts is the FDLinks-observed identity of every live Codex
-	// PID as of the previous parked poll. fleet.ReconcileCodexPanes' observation
-	// step runs a tmux capture-pane over every live Codex pane — the same
-	// exec fleetRefreshParkPollInterval exists to avoid paying on every
-	// fire — so a parked poll whose procfs probe reports the identical set
-	// of rollouts, where every one of them is a shape procfs alone already
-	// resolves (see fleet.CodexRolloutFingerprintsSkippable), skips that call
-	// outright. Only a reconciliation without warnings populates this cache;
-	// a full pass invalidates it so the next idle probe verifies the binding.
-	var parkedRollouts map[int]fleet.CodexRolloutFingerprint
 	var nextCodexProbe time.Time
 	// codexProbeNeedsPass is the parked Codex identity check: it reports whether
 	// reconciliation moved a binding and so a full pass must publish it.
@@ -590,126 +629,10 @@ func streamFleetRefreshesWith(
 		} else {
 			timer.Reset(next)
 		}
-		pendingRefresh = true
-		passStart := refreshClock.Now()
-		lastAttempt = passStart
-		environment, err = fleet.ResolveEnv(request.fleetRequest())
-		if err != nil {
-			if !fail("", err, passStart) {
-				return
-			}
-			continue
-		}
-		presence.begin(environment, passStart)
-		if request.View == compose.DefaultView {
-			data, err = fleet.LoadDefaultData(ctx, database)
-		} else {
-			data, err = fleet.LoadData(ctx, database)
-		}
-		if err != nil {
-			if !fail("", err, passStart) {
-				return
-			}
-			continue
-		}
-		live, err = fleet.Gather(ctx, database, environment, data,
-			request.ReadOnly,
-			warn,
-			stderr,
-		)
-		if err != nil {
-			if !fail(" gather", err, passStart) {
-				return
-			}
-			continue
-		}
-		data, err = fleet.EnrichLive(ctx, database, data, live)
-		if err != nil {
-			if !fail(" live cache", err, passStart) {
-				return
-			}
-			continue
-		}
-		movedBinding := false
-		if !request.ReadOnly {
-			movedBinding = fleet.ReconcileCodexPanes(ctx, database, live, environment.Runtime(), warn)
-		}
-		if sent, ok := sendRefresh(ctx, database, environment, request, data, live, true, updates); !ok {
-			return
-		} else if sent.failed {
-			retryFailedPass(passStart)
-			continue
-		}
-		if indexer == nil {
-			// The first pass failed before it could build the indexer.
-			if indexer, err = newIndexer(database); err != nil {
-				if !fail(" index", err, passStart) {
-					return
-				}
-				continue
-			}
-		}
-		if _, err = indexer.Run(ctx, fleetindex.Options{
-			PriorityCWD:  environment.CurrentDir,
-			PriorityOnly: true,
-		}); err != nil {
-			var partial *fleetindex.PartialError
-			if !errors.As(err, &partial) {
-				if !fail(" index", err, passStart) {
-					return
-				}
-				continue
-			}
-			warn(fmt.Sprintf("project index: %v", err))
-		}
-		data, err = fleet.LoadData(ctx, database)
-		if err != nil {
-			if !fail("", err, passStart) {
-				return
-			}
-			continue
-		}
-		if movedBinding {
-			// Same stale-snapshot trap as the first pass above: `live` was
-			// gathered before fleet.ReconcileCodexPanes moved a binding, so the
-			// resolver's answer for that pane's process still names the thread
-			// it just left. Gather and re-enrich before the final snapshot,
-			// or the successor renders `↻` until the next tick.
-			live, err = fleet.Gather(ctx, database, environment, data, request.ReadOnly, warn, stderr)
-			if err != nil {
-				if !fail(" gather", err, passStart) {
-					return
-				}
-				continue
-			}
-			data, err = fleet.EnrichLive(ctx, database, data, live)
-			if err != nil {
-				if !fail(" live cache", err, passStart) {
-					return
-				}
-				continue
-			}
-		}
-		sent, ok := sendRefresh(ctx, database, environment, request, data, live, false, updates)
-		if !ok {
+		lastAttempt = refreshClock.Now()
+		if !pass(lastAttempt, false) {
 			return
 		}
-		if sent.failed {
-			retryFailedPass(passStart)
-			continue
-		}
-		lastSent = sent
-		pendingRefresh, failStreak = false, 0
-		if err = presence.record(environment, live); err != nil {
-			// The rows just landed, but the parked poll cannot watch them:
-			// the masthead says so instead of letting them read as watched.
-			if !fail(" presence", err, passStart) {
-				return
-			}
-		}
-		// A full pass can publish while reconciliation reports a retryable
-		// failure. Let the first parked poll verify the binding before caching.
-		parkedRollouts = nil
 	}
 }
 
@@ -732,7 +655,7 @@ func primaryWriteback(kind ui.OutcomeKind, account, current int) (int, bool) {
 
 func refreshWorkbenches(
 	ctx context.Context, request scanRequest,
-	discover func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError),
+	discover func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError, error),
 ) error {
 	var values paths.Values
 	if request.Runtime != nil {
@@ -772,9 +695,9 @@ func refreshWorkbenches(
 	if discover == nil {
 		discover = workbench.Discover
 	}
-	benches, walkErrors := discover(ctx, roots)
-	if err := ctx.Err(); err != nil {
-		return err // a walk cut short has not seen every bench
+	benches, walkErrors, err := discover(ctx, roots)
+	if err != nil {
+		return err // a walk cut short has not seen every bench; a whole one is saved
 	}
 	return workbench.WriteCache(paths.WorkbenchCache(values), benches, append(faults, walkErrors...))
 }

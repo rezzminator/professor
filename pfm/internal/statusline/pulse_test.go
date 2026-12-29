@@ -5,8 +5,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strconv"
 	"testing"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
+	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 // pulseNow is a render time on the pulse's five-second grid.
@@ -179,9 +186,7 @@ func TestPulseReadingsKeepOneReadingAStepAndOnlyWhatTheStripNeeds(t *testing.T) 
 			t.Fatalf("%s: readings = %v, want %v", step.name, got, step.want)
 		}
 		body, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if string(body) != step.file {
 			t.Fatalf("%s: %s holds %s, want %s", step.name, path, body, step.file)
 		}
@@ -190,15 +195,14 @@ func TestPulseReadingsKeepOneReadingAStepAndOnlyWhatTheStripNeeds(t *testing.T) 
 		t.Fatalf("warned %q, want nothing", warn.String())
 	}
 	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := info.Mode().Perm(); got != 0o600 {
 		t.Fatalf("%s has mode %o, want 600", path, got)
 	}
 }
 
 func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
+	locks := "cc-sl-paced-" + strconv.Itoa(os.Getuid()) // the private directory the session's lock is in
 	for _, tc := range []struct {
 		name    string
 		session string
@@ -213,24 +217,20 @@ func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
 			name: "a file that does not parse starts again", session: "session-1",
 			plant: func(t *testing.T, path string) {
 				t.Helper()
-				if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, "{")
 			},
 			want:    []pulseReading{{At: 1_790_000_000_000, Tokens: 500}},
 			warn:    "statusline: parse pulse readings {path}: unexpected end of JSON input\n",
-			entries: []string{"cc-sl-pulse-session-1"},
+			entries: []string{locks, "cc-sl-pulse-session-1"},
 		},
 		{
 			name: "a path that cannot be read has no trace", session: "session-1",
 			plant: func(t *testing.T, path string) {
 				t.Helper()
-				if err := os.Mkdir(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(path, 0o700))
 			},
 			warn:    "statusline: read pulse readings {path}: read {path}: is a directory\n",
-			entries: []string{"cc-sl-pulse-session-1"},
+			entries: []string{locks, "cc-sl-pulse-session-1"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -250,9 +250,7 @@ func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
 			}
 			var entries []string
 			listed, err := os.ReadDir(runtime.CacheDir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			for _, entry := range listed {
 				entries = append(entries, entry.Name())
 			}
@@ -260,5 +258,90 @@ func TestPulseReadingsNameAFileTheyCannotUse(t *testing.T) {
 				t.Errorf("%s holds %v, want %v", runtime.CacheDir, entries, tc.entries)
 			}
 		})
+	}
+}
+
+// A second render of one session waits for the first's write: neither reading is lost.
+func TestPulseReadingsOfTwoRendersAreBothKept(t *testing.T) {
+	testwait.ExactBounds(t)
+	fake := clock.NewFake(pulseNow)
+	testwait.ProcessClock(t, fake)
+	var warn bytes.Buffer
+	runtime := Runtime{CacheDir: t.TempDir(), Warn: &warn}
+	dir, err := cachedline.Dir(runtime.CacheDir)
+	must(t, err)
+	lock, held, err := filelock.Take("pulse lock", filepath.Join(dir, "pulse-session-1.lock"))
+	if err != nil || !held {
+		t.Fatalf("take lock held=%v err=%v", held, err)
+	}
+	done := make(chan []pulseReading, 1)
+	go func() { done <- pulseReadings(runtime, "session-1", pulseNow.Add(5*time.Second), 1_500, true) }()
+	testwait.Until(t, "the second render to return or wait for the first", func() (bool, string) {
+		if len(done) > 0 {
+			return true, "returned"
+		}
+		return testwait.Blocked("clock.(*Fake).Sleep", "filelock.Wait")
+	})
+	// The first render writes while it holds the session.
+	path := filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1")
+	writeFile(t, path, `[{"at":1790000000000,"tokens":1000}]`)
+	must(t, lock.Close())
+	testwait.Drive(t, "the second render", fake, func() { <-done })
+	body, err := os.ReadFile(path)
+	if want := `[{"at":1790000000000,"tokens":1000},{"at":1790000005000,"tokens":1500}]`; err != nil ||
+		string(body) != want || warn.Len() != 0 {
+		t.Fatalf("%s holds %s (%v, warnings %q), want %s", path, body, err, warn.String(), want)
+	}
+}
+
+// TestPulseReadingsNeverStallAStatusLine: a holder that never lets go costs a
+// render with a new reading pulseLockWait and the reading, and a render with
+// none does not wait at all.
+func TestPulseReadingsNeverStallAStatusLine(t *testing.T) {
+	testwait.ExactBounds(t)
+	fake := clock.NewFake(pulseNow)
+	testwait.ProcessClock(t, fake)
+	var warn bytes.Buffer
+	runtime := Runtime{CacheDir: t.TempDir(), Warn: &warn}
+	dir, err := cachedline.Dir(runtime.CacheDir)
+	must(t, err)
+	path := filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1")
+	const kept = `[{"at":1790000000000,"tokens":1000}]`
+	writeFile(t, path, kept)
+	lockPath := filepath.Join(dir, "pulse-session-1.lock")
+	lock, held, err := filelock.Take("pulse lock", lockPath)
+	if err != nil || !held {
+		t.Fatalf("take lock held=%v err=%v", held, err)
+	}
+	defer func() {
+		if err := lock.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	want := []pulseReading{{At: 1_790_000_000_000, Tokens: 1_000}}
+	for _, row := range []struct {
+		name   string
+		tokens int64
+		waited time.Duration
+		warned string
+	}{
+		{name: "nothing to add", tokens: 1_000},
+		{
+			name: "a new reading", tokens: 1_500, waited: pulseLockWait,
+			warned: "statusline: pulse readings " + path + " (adding none): lock session lock " + lockPath +
+				": still held after 500ms\n",
+		},
+	} {
+		warn.Reset()
+		start := fake.Now()
+		var got []pulseReading
+		testwait.Drive(t, row.name, fake, func() {
+			got = pulseReadings(runtime, "session-1", pulseNow.Add(5*time.Second), row.tokens, true)
+		})
+		body, err := os.ReadFile(path)
+		if waited := fake.Now().Sub(start); err != nil || string(body) != kept || !slices.Equal(got, want) ||
+			waited != row.waited || warn.String() != row.warned {
+			t.Fatalf("%s: got %v in %v, file %s (%v), warnings %q", row.name, got, waited, body, err, warn.String())
+		}
 	}
 }

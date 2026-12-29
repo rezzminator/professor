@@ -1,14 +1,10 @@
 package doctor
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,19 +39,17 @@ func printRemoteControlDoctor(
 	filter warningFilter,
 	tally *doctorTally,
 ) {
-	hygiene := claudelaunch.Hygiene()
 	managed, managedErr := readManagedRemoteControlPolicy(managedDir)
 	for _, account := range machine.Accounts {
+		hygiene := claudelaunch.HygieneFor(machine, account.ID)
 		settingsPath := filepath.Join(account.ConfigDir, "settings.json")
-		settings, err := readRemoteControlSettings(settingsPath)
+		settings, err := readEffectiveRemoteControlSettings(settingsPath, machine.EffectiveClaude(account.ID).Settings)
 		if err != nil {
-			tally.fail()
-			fmt.Fprintf(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, err)
+			tally.failures += printRow(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, err)
 			continue
 		}
 		if managedErr != nil {
-			tally.fail()
-			fmt.Fprintf(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, managedErr)
+			tally.failures += printRow(stdout, "doctor: remote_control claude[%d] FAIL %v\n", account.ID, managedErr)
 			continue
 		}
 		if !machine.EffectiveClaude(account.ID).RemoteControl {
@@ -108,37 +102,6 @@ func printRemoteControlDoctor(
 			account.ID,
 		)
 	}
-}
-
-type remoteControlSettings struct {
-	Env                  map[string]string `json:"env"`
-	DisableRemoteControl *bool             `json:"disableRemoteControl"`
-	APIKeyHelper         *string           `json:"apiKeyHelper"`
-}
-
-func readRemoteControlSettings(path string) (*remoteControlSettings, error) {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		// A dangling shared-store symlink is broken state, not an account
-		// that was never set up. Lstat distinguishes it from an absent file.
-		if _, statErr := os.Lstat(path); errors.Is(statErr, fs.ErrNotExist) {
-			return nil, nil
-		} else if statErr != nil {
-			return nil, fmt.Errorf("inspect settings %s: %w", path, statErr)
-		}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read settings %s: %w", path, err)
-	}
-	var settings *remoteControlSettings
-	if err := json.Unmarshal(raw, &settings); err != nil {
-		// JSON type errors can contain input values; never expose credentials.
-		return nil, fmt.Errorf("parse settings %s: invalid settings object", path)
-	}
-	if settings == nil {
-		return nil, fmt.Errorf("parse settings %s: expected settings object", path)
-	}
-	return settings, nil
 }
 
 var remoteControlEnvNames = []string{

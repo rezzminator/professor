@@ -200,10 +200,10 @@ type resolved struct {
 // builtinVariant derives a built-in theme; an unknown name is dark, Claude's
 // own default branch (D10).
 func builtinVariant(name string) (Variant, Appearance, error) {
-	tokens, ok := builtinThemes[name]
+	tokens, ok := builtinThemes()[name]
 	if !ok {
 		name = builtinDefault
-		tokens = builtinThemes[name]
+		tokens = builtinThemes()[name]
 	}
 	side := Dark
 	if strings.HasPrefix(name, string(Light)) {
@@ -295,10 +295,10 @@ func resolveCustom(value, configDir string) (resolved, error) {
 // token the derivation reads whose colour cannot be parsed is set aside, the
 // base's value kept, and named in notes: one bad spelling never costs the theme.
 func customPalette(base string, overrides map[string]string) (map[string]string, Appearance, []string) {
-	if _, ok := builtinThemes[base]; !ok {
+	if _, ok := builtinThemes()[base]; !ok {
 		base = builtinDefault
 	}
-	tokens := maps.Clone(builtinThemes[base])
+	tokens := maps.Clone(builtinThemes()[base])
 	var notes []string
 	for _, key := range slices.Sorted(maps.Keys(overrides)) {
 		if slices.Contains(deriveTokens, key) {

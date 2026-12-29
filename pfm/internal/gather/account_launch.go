@@ -1,7 +1,6 @@
 package gather
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,11 +8,11 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 const AccountLaunchClaimsName = ".pfm-launches"
@@ -59,11 +58,13 @@ func acquireAccountGuardWithin(dir string, launching bool, grace time.Duration) 
 	if err != nil {
 		return nil, fmt.Errorf("open account ownership %s: %w", dir, err)
 	}
-	lock := syscall.LOCK_EX
-	if !launching {
-		lock |= syscall.LOCK_NB
+	// A launch waits for the holder; install waits out only grace (accountBusyGrace).
+	if launching {
+		err = filelock.Lock(file)
+	} else {
+		err = filelock.LockWithin(clock.Real, file, grace, accountBusyPoll)
 	}
-	if err := flockAccount(file, lock, grace); err != nil {
+	if err != nil {
 		return nil, errors.Join(fmt.Errorf("account ownership %s is busy: %w", dir, err), file.Close())
 	}
 	guard := &AccountGuard{file: file, dir: dir}
@@ -79,26 +80,6 @@ func acquireAccountGuardWithin(dir string, launching bool, grace time.Duration) 
 		return nil, errors.Join(fmt.Errorf("prepare account launch claim %s: %w", guard.claim, err), guard.Close())
 	}
 	return guard, nil
-}
-
-// flockAccount takes the lock, retrying an interrupted call and, for a
-// non-blocking request, a busy lock for up to grace.
-func flockAccount(file *os.File, lock int, grace time.Duration) error {
-	deadline := clock.Real.Now().Add(grace)
-	for {
-		err := syscall.Flock(int(file.Fd()), lock)
-		switch {
-		case err == nil:
-			return nil
-		case errors.Is(err, syscall.EINTR):
-		case lock&syscall.LOCK_NB != 0 && errors.Is(err, syscall.EWOULDBLOCK) && clock.Real.Now().Before(deadline):
-			if sleepErr := clock.Real.Sleep(context.Background(), accountBusyPoll); sleepErr != nil {
-				return fmt.Errorf("wait for busy account lock: %w", sleepErr)
-			}
-		default:
-			return err
-		}
-	}
 }
 
 // Record registers the real child's (or exec's) PID while ownership is held.

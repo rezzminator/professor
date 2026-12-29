@@ -29,17 +29,15 @@ func (err WalkError) Error() string {
 	return fmt.Sprintf("workbench discovery under %s could not read %s: %v", err.Root, err.Path, err.Err)
 }
 
-// Discover walks eligible directories, preserving failures alongside benches;
-// once ctx ends it returns what it had read.
-func Discover(ctx context.Context, roots []string) ([]Bench, []WalkError) {
-	var benches []Bench
-	var walkErrors []WalkError
+// Discover walks eligible directories, preserving failures alongside benches.
+// A walk ctx cut short returns ctx's error and no list: a part is never the whole.
+func Discover(ctx context.Context, roots []string) (benches []Bench, walkErrors []WalkError, cut error) {
 	seen := make(map[string]bool)
 	for _, root := range roots {
 		root = filepath.Clean(root)
 		var walk func(string)
 		walk = func(dir string) {
-			if ctx.Err() != nil {
+			if cut = ctx.Err(); cut != nil {
 				return
 			}
 			entries, err := readDir(dir)
@@ -75,9 +73,12 @@ func Discover(ctx context.Context, roots []string) ([]Bench, []WalkError) {
 		}
 		walk(root)
 	}
+	if cut != nil {
+		return nil, nil, cut
+	}
 	sort.Slice(benches, func(i, j int) bool { return benches[i].Dir < benches[j].Dir })
 	assignKeys(benches)
-	return benches, walkErrors
+	return benches, walkErrors, nil
 }
 
 func eligibleBench(root, dir string) bool {

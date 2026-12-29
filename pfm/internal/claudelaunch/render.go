@@ -2,10 +2,10 @@ package claudelaunch
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -14,7 +14,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/naming"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -33,11 +32,14 @@ type Request struct {
 	Account                              int
 	ConfigDir, Binary, SessionID, Resume string
 	Fork                                 bool
-	Name                                 string
-	RemoteControlName                    string
-	Cache1H                              *bool
-	Model, Effort, PromptFile            string
-	Args                                 []string
+	// Dir is the directory the chat starts in, whose .claude settings files hold the user's own skill
+	// choices; "" reads none.
+	Dir                       string
+	Name                      string
+	RemoteControlName         string
+	Cache1H                   *bool
+	Model, Effort, PromptFile string
+	Args                      []string
 	// Envs are the layered envs, machine then project (workbench.Persona.Envs).
 	Envs     map[string]string
 	Settings map[string]any // the layered claude.settings, machine then project (workbench.Persona.ClaudeSettings)
@@ -51,11 +53,14 @@ type Launch struct {
 	// Wrapper is the argv words that run in front of Binary: the cost launcher that arms the
 	// per-launch cost sink and then execs Binary, keeping the pid. Empty when the launch carries
 	// no cost ledger.
-	Wrapper   []string
-	Binary    string
-	Argv      []string
-	Cache1H   bool
-	SessionID string
+	Wrapper []string
+	Binary  string
+	Argv    []string
+	// Own is Argv less Typed: pfm's words alone, which every later start of the chat takes. Typed is
+	// Request.Args as the launch carries them, a --settings merged into pfm's.
+	Own, Typed []string
+	Cache1H    bool
+	SessionID  string
 	// LoginPATH is the login-shell folders Env's PATH adds to pfm's own PATH (none under a persona
 	// PATH): a pane shell's command adds them to that shell's own PATH (PaneEnv).
 	LoginPATH []string
@@ -105,7 +110,8 @@ func SessionArgs(sessionID, resume string, fork bool) []string {
 
 func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	prefs := machine.EffectiveClaude(request.Account)
-	result := Launch{Unset: Hygiene(), Binary: prefs.Binary, Cache1H: prefs.Cache1H, SessionID: request.SessionID}
+	unset := HygieneFor(machine, launchOwner(request, machine))
+	result := Launch{Unset: unset, Binary: prefs.Binary, Cache1H: prefs.Cache1H, SessionID: request.SessionID}
 	if request.Purpose == PurposeQuery {
 		// A query child is never the chat bound to the parent's Herdr pane.
 		result.Unset = append(result.Unset, herdr.Env()...)
@@ -147,24 +153,27 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	shellEnv, loginPATH := requestShellEnv(request)
 	result.Env, result.LoginPATH = append(result.Env, shellEnv...), loginPATH
 	costLedgerPlan(request, prefs.CostLedger, &result)
-	result.Argv = append(result.Argv, SessionArgs(request.SessionID, request.Resume, request.Fork)...)
+	session := SessionArgs(request.SessionID, request.Resume, request.Fork)
 	if name := naming.LaunchName(request.Name); name != "" && !argsName(request.Args) && !resumesInPlace(request) {
-		result.Argv = append(result.Argv, flagName, name)
+		session = append(session, flagName, name)
 	}
-	// request.Settings is the persona's machine-then-project layer; a launch no persona read carries the
-	// machine file's claude.settings alone.
-	layered := request.Settings
-	if layered == nil {
-		layered = prefs.Settings
+	layered, err := layerLaunchSettings(request, prefs, machine)
+	if err != nil {
+		return Launch{}, err
 	}
 	settings := settingsFor(request, prefs, noFlicker(request, settingsDir, withCallerTUI(request.Args, layered)))
+	configDir := settingsDir
+	if configDir == "" {
+		configDir = ClaudeStore(request.Home)
+	}
+	keepUserSkillChoices(settings, SkillFiles{ConfigDir: configDir, Dir: request.Dir})
 	args, payload, err := settingsArgv(request.Args, layered, settings)
 	if err != nil {
 		return Launch{}, err
 	}
-	result.Argv = append(append(result.Argv, args...), flagSettings, payload)
+	own := []string{flagSettings, payload}
 	if request.Purpose != PurposeQuery {
-		encoded, err := renderMCPPayload(request.Home, machine)
+		encoded, err := renderMCPPayload(machine)
 		if err != nil {
 			return Launch{}, err
 		}
@@ -175,63 +184,62 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 			if err != nil {
 				return Launch{}, fmt.Errorf("render --mcp-config: %w", err)
 			}
-			result.Argv = append(result.Argv, flagMCPConfig, path)
+			own = append(own, flagMCPConfig, path)
 		}
 		if request.Model != "" && !argsPersonaFlag(request.Args, flagModel) {
-			result.Argv = append(result.Argv, flagModel, request.Model)
+			own = append(own, flagModel, request.Model)
 		}
 		if request.Effort != "" && !argsPersonaFlag(request.Args, flagEffort) {
-			result.Argv = append(result.Argv, flagEffort, request.Effort)
+			own = append(own, flagEffort, request.Effort)
 		}
 		// A role seat's file is its constitution whatever the mode; the
 		// composed prompt stands in for it only under professor.
 		// A file it cannot carry omits the flag; PromptWarning says why.
 		if prompt, _ := wantedPromptFile(request, prefs); prompt != "" {
-			result.Argv = append(result.Argv, flagPromptFile, prompt)
+			own = append(own, flagPromptFile, prompt)
 		}
 		if request.Purpose != PurposeLauncher {
 			switch prefs.PermissionMode {
 			case pfmconfig.PermissionBypass:
-				result.Argv = append(result.Argv, flagAllowBypass, flagBypass)
+				own = append(own, flagAllowBypass, flagBypass)
 			case pfmconfig.PermissionAuto:
 				// Auto mode first; the allow flag keeps bypass one shift+tab away.
-				result.Argv = append(result.Argv, flagAllowBypass, flagPermissionMode, permissionModeAuto)
+				own = append(own, flagAllowBypass, flagPermissionMode, permissionModeAuto)
 			}
 		}
 	}
-	result.Argv = RefreshRemoteControl(
-		result.Argv,
-		prefs.RemoteControl && request.Purpose != PurposeQuery,
-		cmp.Or(request.RemoteControlName, request.Name),
+	typed, typedName, _ := stripRemoteControl(args)
+	result.Typed = typed
+	remote, name := prefs.RemoteControl &&
+		request.Purpose != PurposeQuery, cmp.Or(
+		request.RemoteControlName,
+		request.Name,
 	)
+	result.Argv = RefreshRemoteControl(slices.Concat(session, args, own), remote, name)
+	result.Own = RefreshRemoteControl(slices.Concat(session, own), remote, cmp.Or(name, typedName))
 	result.Env = WithEnvs(request.Envs, result.Env)
 	return result, nil
-}
-
-// noFlicker reports whether a seat's launch carries envNoFlicker: an
-// interactive seat that runs fullscreen (WantsFullscreen) under claude, its
-// layered claude.settings. A
-// settings file that cannot be judged never blocks the launch: the failure is
-// logged with its path and the seat launches without the knob.
-func noFlicker(request Request, settingsDir string, claude map[string]any) bool {
-	if request.Purpose == PurposeQuery {
-		return false
-	}
-	wants, err := WantsFullscreen(settingsDir, claude)
-	if err != nil {
-		obs.Logger(context.Background()).Warn(
-			"claudelaunch: fullscreen settings unreadable; launching without "+envNoFlicker,
-			obs.FieldErr, err.Error(),
-		)
-		return false
-	}
-	return wants
 }
 
 const (
 	cacheTTL1H = "1h"
 	cacheTTL5M = "5m"
 )
+
+// PromptCacheEnv is a launch's environment entry for the prompt cache word 1h or 5m (promptCacheTTL).
+func PromptCacheEnv(ttl string) string { return envCacheLiveControlMainTTL + "=" + ttl }
+
+// PromptCacheAsked is the cache mode Claude Code's own variables in given ask for, true for 1h, nil for none.
+func PromptCacheAsked(given func(name string) string) *bool {
+	on := func(name string) bool { return !slices.Contains([]string{"", "0", "false"}, given(name)) }
+	switch {
+	case on(envCache5M):
+		return new(false)
+	case on(envCache1H):
+		return new(true)
+	}
+	return nil
+}
 
 // promptCacheTTL is the main chat's starting prompt-cache TTL word, handed to
 // the cache-live-control plugin as CACHE_LIVE_CONTROL_MAIN_TTL. The plugin sets
@@ -306,27 +314,11 @@ func hookSettings(templates []Hook) map[string]any {
 	return events
 }
 
-// mcpConfig combines third-party entries with the professor registration
-// when the chat family is enabled.
-func mcpConfig(home string, machine pfmconfig.Config) map[string]any {
-	servers := make(map[string]any, len(machine.MCP.ThirdParty)+1)
+// mcpConfig is the machine config's third-party entries, nil with none.
+func mcpConfig(machine pfmconfig.Config) map[string]any {
+	servers := make(map[string]any, len(machine.MCP.ThirdParty))
 	for name, entry := range machine.MCP.ThirdParty {
 		servers[name] = entry
-	}
-	for _, family := range []string{pfmconfig.MCPServerChat} {
-		if !machine.MCPServers[family].Enabled {
-			continue
-		}
-		command := installedPfm(home)
-		args := []string{knobMCP, "serve", "--stdio", "--family", family}
-		servers[pfmconfig.MCPRegistrationName(family)] = map[string]any{
-			typeWord:    "stdio",
-			commandWord: command,
-			"args":      args,
-		}
-	}
-	if len(servers) == 0 {
-		return nil
 	}
 	return servers
 }

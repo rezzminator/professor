@@ -5,32 +5,22 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
-
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/headless"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// An unnamed native Herdr seat finds itself through every self door: the
-// shell's whoami prints a handle status resolves, and the chat MCP's whoami
-// and exit — stamped with the identity the per-chat proxy derives — resolve
-// the caller's own seat instead of refusing it as "matched no live chat".
+// An unnamed native Herdr seat finds itself: whoami prints a handle that
+// status resolves.
 func TestUnnamedHerdrSeatFindsItself(t *testing.T) {
 	jailTest(t)
 	values := jailPaths(t)
@@ -68,6 +58,12 @@ func TestUnnamedHerdrSeatFindsItself(t *testing.T) {
 	t.Setenv("HERDR_SOCKET_PATH", socket)
 	t.Setenv("HERDR_PANE_ID", "w6:p3")
 	handle := resolve.SeatPrefix + seat.SeatID
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{
+			"name": handle, "address": handle, "session_id": seat.SessionID, "engine": "claude", "state": "idle",
+			"terminal": "herdr:" + socket + ":fixture-w6:p3",
+		}}
+	})
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"chat", "whoami"}, &stdout, &stderr); code != 0 ||
@@ -78,78 +74,6 @@ func TestUnnamedHerdrSeatFindsItself(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"chat", "status", handle}, &stdout, &stderr); code != 0 {
 		t.Fatalf("status %s code=%d stdout=%q stderr=%q", handle, code, stdout.String(), stderr.String())
-	}
-
-	runtime, err := pfmconfig.LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(testwait.Context(t))
-	defer cancel()
-	identifier, err := resolve.NewWhoami(resolve.WhoamiDependencies{CodexSeats: pfmchat.CodexSeats(&runtime)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	identity, err := identifier.Identify(ctx)
-	if err != nil {
-		t.Fatalf("proxy caller identity: %v", err)
-	}
-	// The payload the per-chat proxy stamps on every tools/call.
-	wire, err := json.Marshal(mcpserv.ProxyIdentity{
-		Version: mcpserv.ProxyWireVersion, Session: identity.Session, Backend: identity.Backend,
-		SeatID: identity.SeatID, HerdrWorkspace: identity.HerdrWorkspace, SocketPath: identity.SocketPath,
-		SocketName: identity.SocketName, Pane: identity.Pane, Engine: identity.Engine, ID: identity.ID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var proxy map[string]any
-	if err := json.Unmarshal(wire, &proxy); err != nil {
-		t.Fatal(err)
-	}
-
-	bridge := mcpRuntime(runtime, false)
-	exits := make(chan headless.Chat, 1)
-	bridge.Chat = exitRecordingVerbs{ChatVerbs: bridge.Chat, exits: exits}
-	service, err := mcpserv.NewConfigured("test", io.Discard, bridge)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = service.Close() })
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	serverSession, err := service.Server().Connect(ctx, serverTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = serverSession.Close() })
-	client := mcp.NewClient(&mcp.Implementation{Name: "pfm-test", Version: "test"}, nil)
-	clientSession, err := client.Connect(ctx, clientTransport, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = clientSession.Close() })
-	for _, tool := range []string{"whoami", "exit"} {
-		result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
-			Meta: mcp.Meta{"pfmProxy": proxy}, Name: tool, Arguments: map[string]any{},
-		})
-		if err != nil {
-			t.Fatalf("%s: %v", tool, err)
-		}
-		answer, err := json.Marshal(result.StructuredContent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.IsError || !strings.Contains(string(answer), `"status":"ok"`) {
-			t.Fatalf("%s answered %s (content %+v)", tool, answer, result.Content)
-		}
-	}
-	select {
-	case target := <-exits:
-		if target.SeatID != seat.SeatID || target.Backend != "herdr" {
-			t.Fatalf("exit target = %+v, want seat %s", target, seat.SeatID)
-		}
-	default:
-		t.Fatal("exit answered ok without reaching the exit verb")
 	}
 }
 

@@ -167,7 +167,7 @@ func keepPins(pins *SurfacePins) (kept *SurfacePins, dropped []string, err error
 func dropUnknownColours(theme *VSCodeTheme) (kept *VSCodeTheme, dropped []string) {
 	var unknown []string
 	for _, key := range slices.Sorted(maps.Keys(theme.Colors)) {
-		if !vscodeColorIDs[key] {
+		if !vscodeColorIDs()[key] {
 			unknown = append(unknown, key)
 			dropped = append(dropped, unknownColourNote(key))
 		}

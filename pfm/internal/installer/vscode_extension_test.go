@@ -6,20 +6,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"testing"
 )
 
-// newVSCodeExtensionEngine builds the minimal *engine a linkVSCodeExtension /
-// wireVSCode test needs, mirroring the low-level construction
-// TestVSCodeNewPathUsesLivePlatformNotAnOlderRecordsPlatform already uses in
-// vscode_test.go: vscodeSettingsPaths is pinned to an EMPTY (non-nil) slice
-// so the terminal-profile merge never runs, keeping every test here focused
-// on the extension link and its ledger. SourceRepo is a clone holding the law
-// prompt-lint.system.md is built from.
+// newVSCodeExtensionEngine builds the minimal *engine a linkVSCodeExtension / wireVSCode test needs, mirroring the
+// low-level construction TestVSCodeNewPathUsesLivePlatformNotAnOlderRecordsPlatform already uses in vscode_test.go.
 func newVSCodeExtensionEngine(t *testing.T, home string, roots []string, vscodeFlag bool) *engine {
 	clone := filepath.Join(home, "professor-clone")
 	writeVSCodeLawFixture(t, clone)
@@ -39,60 +32,80 @@ func newVSCodeExtensionEngine(t *testing.T, home string, roots []string, vscodeF
 
 func readVSCodeLedgerFixture(t *testing.T, managedRoot string) vscodeOwnershipDocument {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(managedRoot, vscodeOwnershipName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var document vscodeOwnershipDocument
-	if err := json.Unmarshal(raw, &document); err != nil {
-		t.Fatal(err)
-	}
-	return document
+	return readJSONFile[vscodeOwnershipDocument](t, filepath.Join(managedRoot, vscodeOwnershipName))
 }
 
-// TestVSCodeExtensionLinksIntoEveryPresentProductRootNeverAnAbsentOne pins
-// vscodeExtensionLinks' root os.Stat gate: a product root that exists gets
-// linked, a seam entry naming a root nobody installed gets neither a link
-// nor a created directory tree.
+// productRoot is a present VS Code product root under home.
+func productRoot(t *testing.T, home, name string) string {
+	t.Helper()
+	root := filepath.Join(home, name)
+	makeDirs(t, root)
+	return root
+}
+
+func extensionTarget(root string) string {
+	return filepath.Join(root, "extensions", vscodeExtensionLinkName)
+}
+
+func wantExtensionLinks(t *testing.T, managed string, targets ...string) {
+	t.Helper()
+	for _, target := range targets {
+		assertLink(t, target, filepath.Join(managed, filepath.FromSlash(vscodeExtensionSource)))
+	}
+}
+
+func wantExtensionLedger(t *testing.T, managed string, targets ...string) {
+	t.Helper()
+	if got := readVSCodeLedgerFixture(t, managed).Extensions; !slices.Equal(got, targets) {
+		t.Fatalf("ledger extensions = %v, want %v", got, targets)
+	}
+}
+
+func engineOutput(installer *engine) string { return installer.options.Stdout.(*bytes.Buffer).String() }
+
+// vscodeManifest is the embedded extension package.json.
+type vscodeManifest struct {
+	Main             string   `json:"main"`
+	ActivationEvents []string `json:"activationEvents"`
+	Contributes      struct {
+		Terminal struct {
+			Profiles []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			} `json:"profiles"`
+		} `json:"terminal"`
+		Keybindings []struct {
+			Command string `json:"command"`
+			Key     string `json:"key"`
+			Mac     string `json:"mac"`
+			When    string `json:"when"`
+		} `json:"keybindings"`
+	} `json:"contributes"`
+}
+
+func readVSCodeManifest(t *testing.T) vscodeManifest {
+	t.Helper()
+	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
+	must(t, err)
+	var manifest vscodeManifest
+	must(t, json.Unmarshal(raw, &manifest))
+	return manifest
+}
+
+// TestVSCodeExtensionLinksIntoEveryPresentProductRootNeverAnAbsentOne pins vscodeExtensionLinks' root os.Stat gate.
 func TestVSCodeExtensionLinksIntoEveryPresentProductRootNeverAnAbsentOne(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
-	rootA := filepath.Join(home, "product-a")
-	rootB := filepath.Join(home, "product-b")
+	rootA, rootB := productRoot(t, home, "product-a"), productRoot(t, home, "product-b")
 	rootMissing := filepath.Join(home, "product-missing")
-	for _, root := range []string{rootA, rootB} {
-		if err := os.MkdirAll(root, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	installer := newVSCodeExtensionEngine(t, home, []string{rootA, rootB, rootMissing}, true)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 
-	source := filepath.Join(installer.managedRoot, filepath.FromSlash(vscodeExtensionSource))
-	for _, root := range []string{rootA, rootB} {
-		target := filepath.Join(root, "extensions", vscodeExtensionLinkName)
-		resolved, linked := resolvedLink(target)
-		if !linked || resolved != filepath.Clean(source) {
-			t.Fatalf("expected %s linked to %s, got resolved=%q linked=%v", target, source, resolved, linked)
-		}
-	}
-	if _, err := os.Stat(rootMissing); !os.IsNotExist(err) {
-		t.Fatalf("a VS Code product root nobody installed was created: %v", err)
-	}
-
-	ledger := readVSCodeLedgerFixture(t, installer.managedRoot)
-	want := []string{
-		filepath.Join(rootA, "extensions", vscodeExtensionLinkName),
-		filepath.Join(rootB, "extensions", vscodeExtensionLinkName),
-	}
-	sort.Strings(want)
-	if !reflect.DeepEqual(ledger.Extensions, want) {
-		t.Fatalf("ledger extensions = %v, want %v", ledger.Extensions, want)
-	}
-	output := installer.options.Stdout.(*bytes.Buffer).String()
+	wantExtensionLinks(t, installer.managedRoot, extensionTarget(rootA), extensionTarget(rootB))
+	wantGone(t, rootMissing)
+	wantExtensionLedger(t, installer.managedRoot, extensionTarget(rootA), extensionTarget(rootB))
+	output := engineOutput(installer)
 	const reload = "  reload  reload every open VS Code window (Developer: Reload Window): " +
 		"VS Code reads the extension's contributed colour themes only at window start\n"
 	if !strings.HasSuffix(output, reload) {
@@ -100,152 +113,83 @@ func TestVSCodeExtensionLinksIntoEveryPresentProductRootNeverAnAbsentOne(t *test
 	}
 }
 
-// TestVSCodeWithoutTheFlagSaysSo: an install without --vscode on a host whose
-// ledger holds nothing touches no VS Code file and prints the one skip row
-// naming the flag; the reload line is --vscode's alone.
+// TestVSCodeWithoutTheFlagSaysSo.
 func TestVSCodeWithoutTheFlagSaysSo(t *testing.T) {
 	home := t.TempDir()
-	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	root := productRoot(t, home, "product-a")
 	installer := newVSCodeExtensionEngine(t, home, []string{root}, false)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
-	if output := installer.options.Stdout.(*bytes.Buffer).String(); output != "  skip    vscode — pass --vscode\n" {
+	must(t, installer.wireVSCode())
+	if output := engineOutput(installer); output != "  skip    vscode — pass --vscode\n" {
 		t.Fatalf("output = %q, want the one skip row", output)
 	}
-	if _, err := os.Stat(filepath.Join(root, "extensions")); !os.IsNotExist(err) {
-		t.Fatalf("an install without --vscode touched %s: %v", root, err)
-	}
+	wantGone(t, filepath.Join(root, "extensions"))
 }
 
-// TestVSCodeExtensionReinstallIsIdempotent proves a second apply over the
-// same roots changes nothing: no new "change" is reported and the ledger
-// bytes are byte-for-byte the same, the same law ensureLink already gives
-// every other managed link.
-// One product whose extension cannot link fails alone: every other product
-// still links, and the ledger records the links that landed.
+// TestVSCodeExtensionReinstallIsIdempotent proves a second apply over the same roots changes nothing.
 func TestVSCodeExtensionFailingProductCostsOnlyThatProduct(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	rootA := filepath.Join(home, "product-a")
 	rootB := filepath.Join(home, "product-b")
 	writeFixture(t, filepath.Join(rootA, "extensions"), "a file where the extensions directory belongs\n")
-	if err := os.MkdirAll(rootB, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, rootB)
 
 	installer := newVSCodeExtensionEngine(t, home, []string{rootA, rootB}, true)
-	broken := filepath.Join(rootA, "extensions", vscodeExtensionLinkName)
+	broken := extensionTarget(rootA)
 	err := installer.wireVSCode()
 	if err == nil || !strings.Contains(err.Error(), "link VS Code extension "+broken+": ") {
 		t.Fatalf("wireVSCode = %v, want the failure of %s", err, broken)
 	}
-	linked := filepath.Join(rootB, "extensions", vscodeExtensionLinkName)
-	source := filepath.Join(installer.managedRoot, filepath.FromSlash(vscodeExtensionSource))
-	if resolved, ok := resolvedLink(linked); !ok || resolved != filepath.Clean(source) {
-		t.Fatalf("%s -> %q,%v, want the extension source %s", linked, resolved, ok, source)
-	}
-	ledger := readVSCodeLedgerFixture(t, installer.managedRoot)
-	if len(ledger.Extensions) != 1 || ledger.Extensions[0] != linked {
-		t.Fatalf("ledger extensions = %v, want [%s]", ledger.Extensions, linked)
-	}
+	wantExtensionLinks(t, installer.managedRoot, extensionTarget(rootB))
+	wantExtensionLedger(t, installer.managedRoot, extensionTarget(rootB))
 }
 
 func TestVSCodeExtensionReinstallIsIdempotent(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
-	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	root := productRoot(t, home, "product-a")
 	roots := []string{root}
 
 	first := newVSCodeExtensionEngine(t, home, roots, true)
-	if err := first.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, first.wireVSCode())
 	ledgerPath := filepath.Join(first.managedRoot, vscodeOwnershipName)
-	before, err := os.ReadFile(ledgerPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(root, "extensions", vscodeExtensionLinkName)
-	beforeLink, _ := resolvedLink(target)
+	before := readFixture(t, ledgerPath)
+	beforeLink, _ := resolvedLink(extensionTarget(root))
 
 	second := newVSCodeExtensionEngine(t, home, roots, true)
-	if err := second.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, second.wireVSCode())
 	if second.report.Changed != 0 {
-		t.Fatalf(
-			"second apply reported %d changes, want 0:\n%s",
-			second.report.Changed,
-			second.options.Stdout.(*bytes.Buffer).String(),
-		)
+		t.Fatalf("second apply reported %d changes, want 0:\n%s", second.report.Changed, engineOutput(second))
 	}
-	after, err := os.ReadFile(ledgerPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Fatalf("ledger bytes changed on an idempotent reinstall:\nbefore=%s\nafter=%s", before, after)
-	}
-	afterLink, _ := resolvedLink(target)
-	if beforeLink != afterLink {
-		t.Fatalf("link target changed on an idempotent reinstall: %q -> %q", beforeLink, afterLink)
-	}
+	wantContent(t, ledgerPath, before)
+	assertLink(t, extensionTarget(root), beforeLink)
 }
 
-// TestVSCodeExtensionBacksUpAndRestoresARealNonLinkTarget covers the
-// non-symlink branch of ensureLink for an extensions/professor that is
-// already a real directory (an operator-installed extension of the same
-// name, or a leftover from a manual copy): install backs it up and replaces
-// it with the link, uninstall restores the original directory verbatim.
+// TestVSCodeExtensionBacksUpAndRestoresARealNonLinkTarget covers the non-symlink branch of ensureLink for an
+// extensions/professor that is already a real directory (an operator-installed extension of the same name, or a
+// leftover from a manual copy).
 func TestVSCodeExtensionBacksUpAndRestoresARealNonLinkTarget(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	root := filepath.Join(home, "product-a")
-	target := filepath.Join(root, "extensions", vscodeExtensionLinkName)
-	if err := os.MkdirAll(target, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	target := extensionTarget(root)
 	marker := filepath.Join(target, "marker.txt")
-	if err := os.WriteFile(marker, []byte("operator content\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, marker, "operator content\n")
 	roots := []string{root}
 
 	installer := newVSCodeExtensionEngine(t, home, roots, true)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
-	source := filepath.Join(installer.managedRoot, filepath.FromSlash(vscodeExtensionSource))
-	resolved, linked := resolvedLink(target)
-	if !linked || resolved != filepath.Clean(source) {
-		t.Fatalf("real directory was not replaced by the link: resolved=%q linked=%v", resolved, linked)
-	}
+	must(t, installer.wireVSCode())
+	wantExtensionLinks(t, installer.managedRoot, target)
 	backups, err := filepath.Glob(target + ".pre-professor-*")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(backups) != 1 {
 		t.Fatalf("expected exactly one backup of the real directory, got %v", backups)
 	}
-	if got, err := os.ReadFile(
-		filepath.Join(backups[0], "marker.txt"),
-	); err != nil ||
-		string(got) != "operator content\n" {
-		t.Fatalf("backup lost the marker file: err=%v content=%q", err, got)
-	}
+	wantContent(t, filepath.Join(backups[0], "marker.txt"), "operator content\n")
 
 	uninstaller := newVSCodeExtensionEngine(t, home, roots, false)
 	uninstaller.options.Mode = ModeUninstall
-	if err := uninstaller.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, uninstaller.wireVSCode())
 	info, err := os.Lstat(target)
 	if err != nil {
 		t.Fatalf("uninstall removed the restored directory: %v", err)
@@ -253,66 +197,41 @@ func TestVSCodeExtensionBacksUpAndRestoresARealNonLinkTarget(t *testing.T) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		t.Fatal("uninstall left a symlink instead of restoring the real directory")
 	}
-	if got, err := os.ReadFile(marker); err != nil || string(got) != "operator content\n" {
-		t.Fatalf("restored directory lost its marker: err=%v content=%q", err, got)
-	}
+	wantContent(t, marker, "operator content\n")
 }
 
-// TestVSCodeExtensionUninstallSkipsAForeignRelinkedTargetButStillDeletesTheLedger
-// pins the resolvedLink == source guard in unwireVSCode: a target repointed
-// elsewhere after install is not pfm's link anymore, so uninstall must leave
-// it exactly alone and name it in the skip output — but the ledger itself is
-// still cleared, because unwireVSCode always writes back with nil
-// extensions regardless of what it could not restore.
+// TestVSCodeExtensionUninstallSkipsAForeignRelinkedTargetButStillDeletesTheLedger pins the resolvedLink == source
+// guard in unwireVSCode.
 func TestVSCodeExtensionUninstallSkipsAForeignRelinkedTargetButStillDeletesTheLedger(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
-	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	root := productRoot(t, home, "product-a")
 	roots := []string{root}
 
 	installer := newVSCodeExtensionEngine(t, home, roots, true)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(root, "extensions", vscodeExtensionLinkName)
+	must(t, installer.wireVSCode())
+	target := extensionTarget(root)
 
 	foreign := t.TempDir()
-	if err := os.Remove(target); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(foreign, target); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(target))
+	must(t, os.Symlink(foreign, target))
 
 	uninstaller := newVSCodeExtensionEngine(t, home, roots, false)
 	uninstaller.options.Mode = ModeUninstall
 	var output bytes.Buffer
 	uninstaller.options.Stdout = &output
-	if err := uninstaller.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, uninstaller.wireVSCode())
 
-	resolved, linked := resolvedLink(target)
-	if !linked || resolved != filepath.Clean(foreign) {
-		t.Fatalf("uninstall touched the foreign-relinked target: resolved=%q linked=%v", resolved, linked)
-	}
+	assertLink(t, target, filepath.Clean(foreign))
 	if !strings.Contains(output.String(), target) ||
 		!strings.Contains(output.String(), "no longer points at pfm's Professor extension") {
 		t.Fatalf("uninstall did not name the skipped foreign link:\n%s", output.String())
 	}
-	if _, err := os.Stat(filepath.Join(installer.managedRoot, vscodeOwnershipName)); !os.IsNotExist(err) {
-		t.Fatalf("uninstall retained the ledger despite no remaining ownership: %v", err)
-	}
+	wantGone(t, filepath.Join(installer.managedRoot, vscodeOwnershipName))
 }
 
-// TestVSCodeExtensionOrdinaryInstallUpgradesPreExtensionLedgerAndLinksExtension
-// covers the ledger written before the extension shipped: an ordinary
-// install (no --vscode) over a v1 ledger with an owned "PFM" default must
-// link the extension — discovery in linkVSCodeExtension is unconditional on
-// any managed run — and keep the default on the PFM settings profile.
+// TestVSCodeExtensionOrdinaryInstallUpgradesPreExtensionLedgerAndLinksExtension covers the ledger written before the
+// extension shipped.
 func TestVSCodeExtensionOrdinaryInstallUpgradesPreExtensionLedgerAndLinksExtension(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := vscodeLawHome(t)
@@ -327,14 +246,11 @@ func TestVSCodeExtensionOrdinaryInstallUpgradesPreExtensionLedgerAndLinksExtensi
 		Path: settings, Platform: "linux", ProfileOwned: true, DefaultOwned: true,
 	})
 
-	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	root := productRoot(t, home, "product-a")
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 		vscodeExtensionRoots: []string{root},
 	}); err != nil {
@@ -345,24 +261,13 @@ func TestVSCodeExtensionOrdinaryInstallUpgradesPreExtensionLedgerAndLinksExtensi
 	if !strings.Contains(got, `"terminal.integrated.defaultProfile.linux": "PFM"`) {
 		t.Fatalf("ordinary install moved the pre-extension default off the PFM settings profile:\n%s", got)
 	}
-	managed := filepath.Join(home, ".local", "share", "pfm", "install")
-	source := filepath.Join(managed, filepath.FromSlash(vscodeExtensionSource))
-	target := filepath.Join(root, "extensions", vscodeExtensionLinkName)
-	resolved, linked := resolvedLink(target)
-	if !linked || resolved != filepath.Clean(source) {
-		t.Fatalf("ordinary install did not link the Professor extension: resolved=%q linked=%v", resolved, linked)
-	}
-	ledger := readVSCodeLedgerFixture(t, managed)
-	if len(ledger.Extensions) != 1 || ledger.Extensions[0] != target {
-		t.Fatalf("ledger extensions = %v, want [%s]", ledger.Extensions, target)
-	}
+	managed := managedRootForHome(home)
+	wantExtensionLinks(t, managed, extensionTarget(root))
+	wantExtensionLedger(t, managed, extensionTarget(root))
 }
 
-// TestVSCodeExtensionUninstallRestoresPreviousDefaultForBothCurrentAndLegacyValue
-// pins unwireVSCode's restore condition covering BOTH values a pfm-owned
-// default can hold at uninstall time: "PFM" (what an install claims) and
-// "Professor" (the extension's title, which the release that briefly
-// selected it could have left behind).
+// TestVSCodeExtensionUninstallRestoresPreviousDefaultForBothCurrentAndLegacyValue pins unwireVSCode's restore
+// condition covering BOTH values a pfm-owned default can hold at uninstall time.
 func TestVSCodeExtensionUninstallRestoresPreviousDefaultForBothCurrentAndLegacyValue(t *testing.T) {
 	for _, current := range []string{vscodeProfileName, vscodeExtensionProfileTitle} {
 		t.Run(current, func(t *testing.T) {
@@ -371,8 +276,8 @@ func TestVSCodeExtensionUninstallRestoresPreviousDefaultForBothCurrentAndLegacyV
 			settings := filepath.Join(home, "settings.json")
 			writeFixture(t, settings, `{"terminal.integrated.defaultProfile.linux": "bash"}`)
 			options := Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+				ConfigPath: testConfigPath(t),
+				Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 				vscodePlatform: "linux", vscodeSettingsPaths: []string{settings}, VSCode: true,
 			}
 			if _, err := Run(context.Background(), options); err != nil {
@@ -388,12 +293,8 @@ func TestVSCodeExtensionUninstallRestoresPreviousDefaultForBothCurrentAndLegacyV
 				"terminal.integrated.defaultProfile.linux",
 				[]byte(`"`+current+`"`),
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(settings, overridden, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
+			writeFixture(t, settings, string(overridden))
 
 			options.Mode, options.VSCode = ModeUninstall, false
 			if _, err := Run(context.Background(), options); err != nil {
@@ -407,53 +308,33 @@ func TestVSCodeExtensionUninstallRestoresPreviousDefaultForBothCurrentAndLegacyV
 	}
 }
 
-// TestVSCodeExtensionDropsARecordedTargetWhoseProductRootVanished pins the
-// root os.Stat gate in linkVSCodeExtension from the OTHER side of test #1:
-// a target the ledger already recorded, whose product root disappeared
-// since, is dropped from the ledger by name — the root is never recreated —
-// while a second, still-present recorded target survives untouched.
+// TestVSCodeExtensionDropsARecordedTargetWhoseProductRootVanished pins the root os.Stat gate in linkVSCodeExtension
+// from the OTHER side of test #1.
 func TestVSCodeExtensionDropsARecordedTargetWhoseProductRootVanished(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	managed := filepath.Join(home, ".local", "share", "pfm", "install")
 	goneRoot := filepath.Join(home, "gone-product")
-	goneTarget := filepath.Join(goneRoot, "extensions", vscodeExtensionLinkName)
-	stillRoot := filepath.Join(home, "still-product")
-	if err := os.MkdirAll(stillRoot, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	stillTarget := filepath.Join(stillRoot, "extensions", vscodeExtensionLinkName)
+	goneTarget := extensionTarget(goneRoot)
+	stillRoot := productRoot(t, home, "still-product")
+	stillTarget := extensionTarget(stillRoot)
 
-	// A path under a regular file stats as ENOTDIR (even as root), so the
-	// root is unreadable rather than gone: its record must be kept.
+	// A path under a regular file stats as ENOTDIR (even as root), so the root is unreadable rather than gone.
 	blocker := filepath.Join(home, "blocker")
 	writeFixture(t, blocker, "not a directory")
 	blockedRoot := filepath.Join(blocker, "product")
-	blockedTarget := filepath.Join(blockedRoot, "extensions", vscodeExtensionLinkName)
+	blockedTarget := extensionTarget(blockedRoot)
 
-	ledger := vscodeOwnershipDocument{
-		Version:    vscodeOwnershipVersion,
-		Extensions: []string{goneTarget, stillTarget, blockedTarget},
-	}
-	encoded, err := json.Marshal(ledger)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(managed, vscodeOwnershipName), string(encoded))
+	writeJSONFile(t, filepath.Join(managed, vscodeOwnershipName), vscodeOwnershipDocument{
+		Version: vscodeOwnershipVersion, Extensions: []string{goneTarget, stillTarget, blockedTarget},
+	})
 
 	installer := newVSCodeExtensionEngine(t, home, []string{}, false)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireVSCode())
 
-	if _, err := os.Stat(goneRoot); !os.IsNotExist(err) {
-		t.Fatalf("a vanished product root was recreated: %v", err)
-	}
-	result := readVSCodeLedgerFixture(t, managed)
-	if want := []string{blockedTarget, stillTarget}; !slices.Equal(result.Extensions, want) {
-		t.Fatalf("ledger extensions = %v, want %v", result.Extensions, want)
-	}
-	output := installer.options.Stdout.(*bytes.Buffer).String()
+	wantGone(t, goneRoot)
+	wantExtensionLedger(t, managed, blockedTarget, stillTarget)
+	output := engineOutput(installer)
 	wantSkip := "  skip    " + blockedTarget + " VS Code product " + blockedRoot +
 		" could not be checked: stat " + blockedRoot + ": not a directory; extension link record kept\n"
 	if !strings.Contains(output, wantSkip) {
@@ -464,84 +345,38 @@ func TestVSCodeExtensionDropsARecordedTargetWhoseProductRootVanished(t *testing.
 	}
 }
 
-// TestVSCodeExtensionPortableLinksAtPortableRootAndSettingsPathUsesUserData
-// covers VSCODE_PORTABLE end to end: the extension link lands directly at
-// $VSCODE_PORTABLE/extensions/professor (the portable directory IS the
-// product root, unlike the fixed ~/.vscode* family), and
-// vscodeSettingsPaths must offer $VSCODE_PORTABLE/user-data/User/settings.json
-// — not the pre-fix "$VSCODE_PORTABLE/data/user-data/..." join.
+// TestVSCodeExtensionPortableLinksAtPortableRootAndSettingsPathUsesUserData covers VSCODE_PORTABLE end to end.
 func TestVSCodeExtensionPortableLinksAtPortableRootAndSettingsPathUsesUserData(t *testing.T) {
 	home := vscodeLawHome(t)
 	portable := filepath.Join(t.TempDir(), "data")
-	if err := os.MkdirAll(portable, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, portable)
 	t.Setenv("VSCODE_PORTABLE", portable)
 
 	installer := &engine{
 		options: Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+			ConfigPath: testConfigPath(t),
+			Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 			VSCode: true, vscodePlatform: "linux", vscodeSettingsPaths: []string{},
 		},
 		apply: true, managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"), stamp: "fixture",
 	}
 	stageVSCodeExtensionFixture(t, installer.managedRoot)
-	if err := installer.wireVSCode(); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(portable, "extensions", vscodeExtensionLinkName)
-	source := filepath.Join(installer.managedRoot, filepath.FromSlash(vscodeExtensionSource))
-	resolved, linked := resolvedLink(target)
-	if !linked || resolved != filepath.Clean(source) {
-		t.Fatalf("portable install did not link at %s: resolved=%q linked=%v", target, resolved, linked)
-	}
+	must(t, installer.wireVSCode())
+	wantExtensionLinks(t, installer.managedRoot, extensionTarget(portable))
 
-	userDir := filepath.Join(portable, "user-data", "User")
-	if err := os.MkdirAll(userDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settingsPaths := (&engine{options: Options{Home: home, vscodePlatform: "linux"}}).vscodeSettingsPaths()
 	want := filepath.Join(portable, "user-data", "User", "settings.json")
-	found := false
-	for _, path := range settingsPaths {
-		if path == want {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("vscodeSettingsPaths() = %v, want it to include %s", settingsPaths, want)
+	makeDirs(t, filepath.Dir(want))
+	got := (&engine{options: Options{Home: home, vscodePlatform: "linux"}}).vscodeSettingsPaths()
+	if !slices.Contains(got, want) {
+		t.Fatalf("vscodeSettingsPaths() = %v, want it to include %s", got, want)
 	}
 }
 
-// TestVSCodeExtensionPackageJSONContractMatchesTheInstalledConstantsAndStagesBothFiles
-// is the cross-language contract test: it reads the embedded package.json
-// through embeddedAssets — the exact FS assetFiles() walks — never a
-// hardcoded host path, and checks the Go constants and the JS manifest
-// agree on the profile title, the activation event names the same profile
-// id it contributes, main names a file that is itself embedded, and
-// assetFiles() stages both under vscode/professor/.
+// TestVSCodeExtensionPackageJSONContractMatchesTheInstalledConstantsAndStagesBothFiles is the cross-language
+// contract test.
 func TestVSCodeExtensionPackageJSONContractMatchesTheInstalledConstantsAndStagesBothFiles(t *testing.T) {
 	t.Parallel()
-	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest struct {
-		Main             string   `json:"main"`
-		ActivationEvents []string `json:"activationEvents"`
-		Contributes      struct {
-			Terminal struct {
-				Profiles []struct {
-					ID    string `json:"id"`
-					Title string `json:"title"`
-				} `json:"profiles"`
-			} `json:"terminal"`
-		} `json:"contributes"`
-	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	manifest := readVSCodeManifest(t)
 	if len(manifest.Contributes.Terminal.Profiles) == 0 {
 		t.Fatal("package.json contributes no terminal profile")
 	}
@@ -554,19 +389,10 @@ func TestVSCodeExtensionPackageJSONContractMatchesTheInstalledConstantsAndStages
 		)
 	}
 	wantEvent := "onTerminalProfile:" + profile.ID
-	found := false
-	for _, event := range manifest.ActivationEvents {
-		if event == wantEvent {
-			found = true
-		}
-	}
-	if !found {
+	if !slices.Contains(manifest.ActivationEvents, wantEvent) {
 		t.Fatalf("activationEvents %v missing %q", manifest.ActivationEvents, wantEvent)
 	}
-	// The + button's command reaches the extension's handler only once the
-	// extension is active. VS Code's CommandService awaits the onCommand:<id>
-	// activation before it runs a registered command, so activating on that
-	// event routes even a window's first + through the extension.
+	// The + button's command reaches the extension's handler only once the extension is active.
 	wantNewEvent := "onCommand:workbench.action.terminal.new"
 	if !slices.Contains(manifest.ActivationEvents, wantNewEvent) {
 		t.Fatalf("activationEvents %v missing %q", manifest.ActivationEvents, wantNewEvent)
@@ -580,9 +406,7 @@ func TestVSCodeExtensionPackageJSONContractMatchesTheInstalledConstantsAndStages
 	}
 
 	files, err := assetFiles(nativeScheduler())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	staged := map[string]bool{}
 	for _, file := range files {
 		staged[file.path] = true
@@ -594,74 +418,38 @@ func TestVSCodeExtensionPackageJSONContractMatchesTheInstalledConstantsAndStages
 	}
 }
 
-// TestVSCodeExtensionContributesOneKeybindingForTheCommand is the M9
-// regression for issue #24 finding 11b: pfm wires a default keybinding for
-// professor.newChatTerminal so the command is reachable without the palette.
+// TestVSCodeExtensionContributesOneKeybindingForTheCommand is the M9 regression for issue #24 finding 11b.
 func TestVSCodeExtensionContributesOneKeybindingForTheCommand(t *testing.T) {
 	t.Parallel()
-	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest struct {
-		Contributes struct {
-			Keybindings []struct {
-				Command string `json:"command"`
-				Key     string `json:"key"`
-				Mac     string `json:"mac"`
-				When    string `json:"when"`
-			} `json:"keybindings"`
-		} `json:"contributes"`
-	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	manifest := readVSCodeManifest(t)
 	if len(manifest.Contributes.Keybindings) != 1 {
 		t.Fatalf("contributes.keybindings = %v, want exactly one entry", manifest.Contributes.Keybindings)
 	}
 	kb := manifest.Contributes.Keybindings[0]
-	if kb.Command != "professor.newChatTerminal" {
-		t.Fatalf("keybinding command = %q, want professor.newChatTerminal", kb.Command)
-	}
-	if kb.Key != "ctrl+shift+alt+t" {
-		t.Fatalf("keybinding key = %q, want ctrl+shift+alt+t", kb.Key)
-	}
-	if kb.Mac != "cmd+shift+alt+t" {
-		t.Fatalf("keybinding mac = %q, want cmd+shift+alt+t", kb.Mac)
+	got := [3]string{kb.Command, kb.Key, kb.Mac}
+	want := [3]string{"professor.newChatTerminal", "ctrl+shift+alt+t", "cmd+shift+alt+t"}
+	if got != want {
+		t.Fatalf("keybinding command/key/mac = %q, want %q", got, want)
 	}
 }
 
-// TestVSCodeExtensionPreviewCreatesNoLinkAndNoLedger is the dry-run twin of
-// test #1: --vscode without --yes must name the link it WOULD make without
-// touching the filesystem — no symlink, no ownership ledger.
+// TestVSCodeExtensionPreviewCreatesNoLinkAndNoLedger is the dry-run twin of test #1.
 func TestVSCodeExtensionPreviewCreatesNoLinkAndNoLedger(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := vscodeLawHome(t)
-	root := filepath.Join(home, "product-a")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	root := productRoot(t, home, "product-a")
 
 	var preview bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun, Home: home, Runner: &fakeRunner{}, Stdout: &preview, VSCode: true,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeDryRun, Home: home, Runner: &fakeRunner{}, Stdout: &preview, VSCode: true,
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{},
 		vscodeExtensionRoots: []string{root},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(root, "extensions", vscodeExtensionLinkName)
-	if _, err := os.Lstat(target); !os.IsNotExist(err) {
-		t.Fatalf("preview created an extension link: %v", err)
-	}
-	if _, err := os.Stat(
-		filepath.Join(home, ".local", "share", "pfm", "install", vscodeOwnershipName),
-	); !os.IsNotExist(
-		err,
-	) {
-		t.Fatalf("preview wrote the VS Code ownership ledger: %v", err)
-	}
+	wantGone(t, target, filepath.Join(managedRootForHome(home), vscodeOwnershipName))
 	wantOutputLines(t, preview.String(), []string{
 		"  change  link " + target + " -> " + filepath.Join(
 			managedRootForHome(home),
@@ -670,98 +458,40 @@ func TestVSCodeExtensionPreviewCreatesNoLinkAndNoLedger(t *testing.T) {
 	}, "link "+target)
 }
 
-// TestVSCodeSettingsMergeAndRestoreWriteThroughASymlinkedSettingsFile pins the
-// dotfile-manager case: settings.json is a symlink into a repository. Renaming
-// over the link would sever it — VS Code would keep reading a detached copy
-// while the managed file never saw the change — so the install merge and the
-// uninstall restore both write the link's target, and each backup sits beside
-// that target, the way writeMCPFile already treats a linked MCP registry.
+// TestVSCodeSettingsMergeAndRestoreWriteThroughASymlinkedSettingsFile pins the dotfile-manager case.
 func TestVSCodeSettingsMergeAndRestoreWriteThroughASymlinkedSettingsFile(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
 	home := t.TempDir()
 	dotfiles := filepath.Join(home, "dotfiles", "settings.json")
 	link := filepath.Join(home, ".config", "Code", "User", "settings.json")
-	for _, dir := range []string{filepath.Dir(dotfiles), filepath.Dir(link)} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(
-		dotfiles,
-		[]byte("{\n  // kept by the dotfile repo\n  \"editor.tabSize\": 2\n}\n"),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(dotfiles, link); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, dotfiles, "{\n  // kept by the dotfile repo\n  \"editor.tabSize\": 2\n}\n")
+	linkFixture(t, dotfiles, link)
 	run := func(mode Mode) {
 		t.Helper()
 		installer := newVSCodeExtensionEngine(t, home, []string{}, mode == ModeApply)
 		installer.options.Mode = mode
 		installer.options.vscodeSettingsPaths = []string{link}
-		if err := installer.wireVSCode(); err != nil {
-			t.Fatal(err)
-		}
-		if resolved, linked := resolvedLink(link); !linked || resolved != dotfiles {
-			t.Fatalf("mode %d severed the settings link: resolved=%q linked=%v", mode, resolved, linked)
-		}
+		must(t, installer.wireVSCode())
+		assertLink(t, link, dotfiles)
 	}
 
 	run(ModeApply)
-	merged, err := os.ReadFile(dotfiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(merged, []byte(`"terminal.integrated.defaultProfile.linux": "`+vscodeProfileName+`"`)) ||
-		!bytes.Contains(merged, []byte("kept by the dotfile repo")) {
-		t.Fatalf("the link's target did not receive the merge:\n%s", merged)
-	}
+	wantContains(t, readFixture(t, dotfiles),
+		`"terminal.integrated.defaultProfile.linux": "`+vscodeProfileName+`"`, "kept by the dotfile repo")
 	if backups, _ := filepath.Glob(dotfiles + ".pre-professor-*"); len(backups) != 1 {
 		t.Fatalf("install backups beside the target = %v, want exactly one", backups)
 	}
 
 	run(ModeUninstall)
-	restored, err := os.ReadFile(dotfiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if bytes.Contains(restored, []byte("terminal.integrated.defaultProfile")) ||
-		bytes.Contains(restored, []byte("PFM_AUTO_OPEN")) ||
-		!bytes.Contains(restored, []byte("kept by the dotfile repo")) {
-		t.Fatalf("uninstall did not restore through the link:\n%s", restored)
-	}
+	restored := readFixture(t, dotfiles)
+	wantContains(t, restored, "kept by the dotfile repo")
+	wantLacks(t, restored, "terminal.integrated.defaultProfile", "PFM_AUTO_OPEN")
 }
 
-// TestVSCodeDefaultTerminalIsASettingsProfileNeverAnExtensionContributedOne
-// pins the reload regression. VS Code rebuilds every terminal a window reload
-// restores through createTerminal, and getContributedDefaultProfile hands a
-// restored terminal — no executable, no extHostTerminalId — to an
-// EXTENSION-contributed default profile: the extension then makes a brand-new
-// terminal, the live one is never reattached, and the pty host shuts it down
-// once its reconnection grace time expires. Every tab closed on reload. So the
-// default pfm selects is the settings profile pfm itself writes, and an owned
-// default holding the extension's contributed title (written by the release
-// that briefly selected it) moves back on the next ordinary install.
+// TestVSCodeDefaultTerminalIsASettingsProfileNeverAnExtensionContributedOne pins the reload regression.
 func TestVSCodeDefaultTerminalIsASettingsProfileNeverAnExtensionContributedOne(t *testing.T) {
 	t.Setenv("VSCODE_PORTABLE", "")
-	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest struct {
-		Contributes struct {
-			Terminal struct {
-				Profiles []struct {
-					Title string `json:"title"`
-				} `json:"profiles"`
-			} `json:"terminal"`
-		} `json:"contributes"`
-	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	manifest := readVSCodeManifest(t)
 	contributed := map[string]bool{}
 	for _, profile := range manifest.Contributes.Terminal.Profiles {
 		contributed[profile.Title] = true
@@ -776,13 +506,8 @@ func TestVSCodeDefaultTerminalIsASettingsProfileNeverAnExtensionContributedOne(t
 		if vscodeFlag {
 			installer.options.vscodeSettingsPaths = []string{settings}
 		}
-		if err := installer.wireVSCode(); err != nil {
-			t.Fatal(err)
-		}
-		content, err := os.ReadFile(settings)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, installer.wireVSCode())
+		content := []byte(readFixture(t, settings))
 		var document map[string]any
 		if err := json.Unmarshal(content, &document); err != nil {
 			t.Fatalf("settings are not strict JSON: %v\n%s", err, content)
@@ -809,11 +534,8 @@ func TestVSCodeDefaultTerminalIsASettingsProfileNeverAnExtensionContributedOne(t
 
 	// The owned default holding the extension's title moves back.
 	for title := range contributed {
-		content, err := os.ReadFile(settings)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFixture(t, settings, strings.Replace(string(content),
+		content := readFixture(t, settings)
+		writeFixture(t, settings, strings.Replace(content,
 			`"terminal.integrated.defaultProfile.linux": "`+value+`"`,
 			`"terminal.integrated.defaultProfile.linux": "`+title+`"`, 1))
 		value, profiles = run(false)

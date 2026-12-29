@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
@@ -121,12 +123,15 @@ func TestRowsPresenceAddressesEachRowsTmuxServerAndNamesItsFailure(t *testing.T)
 	refusal := errors.New("tmux show-options -qv -t sess-5 @pfm_herdr: exit status 1: " +
 		"error connecting to " + filepath.Join(tmuxDir, "cc-5") + " (Permission denied)")
 	var ran []string
+	var recording sync.Mutex // the rows are read at once
 	var warn strings.Builder
 	probe := herdr.Probe{
 		Getenv:   func(string) string { return "/bin/herdr" },
 		LookPath: func(string) (string, error) { return "", errors.New("unused") },
 		Tmux: func(_ context.Context, socketPath string, args ...string) (string, error) {
+			recording.Lock()
 			ran = append(ran, socketPath+" "+strings.Join(args, " "))
+			recording.Unlock()
 			switch filepath.Base(socketPath) + " " + args[0] {
 			case "cc-1 show-options":
 				return string(stored), nil
@@ -182,6 +187,8 @@ func TestRowsPresenceAddressesEachRowsTmuxServerAndNamesItsFailure(t *testing.T)
 		filepath.Join(tmuxDir, "cc-4") + " show-options -qv -t sess-4 @pfm_herdr",
 		filepath.Join(tmuxDir, "cc-5") + " show-options -qv -t sess-5 @pfm_herdr",
 	}
+	slices.Sort(ran)
+	slices.Sort(wantRan)
 	if strings.Join(ran, "|") != strings.Join(wantRan, "|") {
 		t.Errorf("tmux commands = %q, want %q", ran, wantRan)
 	}

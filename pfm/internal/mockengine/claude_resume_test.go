@@ -67,17 +67,12 @@ func TestClaudeForkSeedRewritesIdentity(t *testing.T) {
 }
 
 func TestClaudeForkOwnsTranscriptAndTitle(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0)})
+	fix := play(t, Scenario{BusyMS: intPtr(0)})
 	parent := fix.startTUI("claude", claudeArgs("--session-id", fixtureSession, "--name", "parent"), nil)
 	parent.waitFrame("composer", func(s string) bool { return strings.Contains(s, "❯") })
 	parent.typeLine("one")
 	parent.waitFrame("reply", func(s string) bool { return strings.Contains(s, DefaultReply) })
-	parent.typeLine("/exit")
-	if code := parent.waitExit(); code != 0 {
-		t.Fatalf("parent exit %d", code)
-	}
+	parent.quit()
 	before, err := os.ReadFile(fix.claudeTranscript(fixtureSession))
 	if err != nil {
 		t.Fatal(err)
@@ -91,10 +86,7 @@ func TestClaudeForkOwnsTranscriptAndTitle(t *testing.T) {
 	}
 	fork.typeLine("two")
 	fork.waitFrame("the fork's reply", func(s string) bool { return strings.Count(s, DefaultReply) == 1 })
-	fork.typeLine("/exit")
-	if code := fork.waitExit(); code != 0 {
-		t.Fatalf("fork exit %d stderr=%s", code, fork.stderr.String())
-	}
+	fork.quit()
 	after, err := os.ReadFile(fix.claudeTranscript(fixtureSession))
 	if err != nil {
 		t.Fatal(err)
@@ -114,27 +106,17 @@ func TestClaudeForkOwnsTranscriptAndTitle(t *testing.T) {
 }
 
 func TestClaudeForkOfAbsentParentStartsEmpty(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0)})
+	fix := play(t, Scenario{BusyMS: intPtr(0)})
 	const forkID = "f3333333-3333-4333-8333-333333333333"
-	s := fix.startTUI("claude", claudeArgs("--resume", fixtureSession, "--fork-session", "--session-id", forkID), nil)
-	s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	if _, err := os.Stat(fix.claudeTranscript(forkID)); !os.IsNotExist(err) {
-		t.Fatalf("a promptless fork of an absent parent has a transcript (stat: %v)", err)
-	}
-	s.typeLine("/exit")
-	if code := s.waitExit(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
+	s := fix.claude("--resume", fixtureSession, "--fork-session", "--session-id", forkID)
+	wantAbsent(t, "a promptless fork of an absent parent has a transcript", fix.claudeTranscript(forkID))
+	s.quit()
 }
 
 // A fixed session id rides a resume only with --fork-session, as Claude Code
 // itself refuses it otherwise; with it the fork owns that id.
 func TestClaudeSessionIDOnAResumeNeedsAFork(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0)})
+	fix := play(t, Scenario{BusyMS: intPtr(0)})
 	const forkID = "f4444444-4444-4444-8444-444444444444"
 	refused := fix.startTUI("claude", claudeArgs("--resume", fixtureSession, "--session-id", forkID), nil)
 	if code := refused.waitExit(); code != 1 || refused.stderr.String() != claudeSessionIDRefusal+"\n" {
@@ -142,18 +124,12 @@ func TestClaudeSessionIDOnAResumeNeedsAFork(t *testing.T) {
 			claudeSessionIDRefusal+"\n")
 	}
 	forkArgs := claudeArgs("--resume", fixtureSession, "--session-id", forkID, "--fork-session")
-	forked := fix.startTUI("claude", forkArgs, nil)
-	forked.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	forked.typeLine("/exit")
-	if code := forked.waitExit(); code != 0 {
-		t.Fatalf("fork with a session id: exit %d stderr %q", code, forked.stderr.String())
-	}
+	forked := fix.open("claude", forkArgs)
+	forked.quit()
 }
 
 func TestClaudeResumeUnreadableTranscriptExitsUsage(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0)})
+	fix := play(t, Scenario{BusyMS: intPtr(0)})
 	path := fix.claudeTranscript(fixtureSession)
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		t.Fatal(err)

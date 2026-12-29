@@ -2,118 +2,70 @@ package gather
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// herdrRefusalSocket answers pane.list with list and pane.get and
-// pane.process_info with get, and counts the pane.get requests it answered.
-func herdrRefusalSocket(t *testing.T, list, get string) (string, *atomic.Int32) {
-	t.Helper()
-	socket := filepath.Join(testjail.ShortRoot(t), "herdr.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gets atomic.Int32
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			func() {
-				defer func() { _ = conn.Close() }()
-				var req struct {
-					ID     string `json:"id"`
-					Method string `json:"method"`
-				}
-				if json.NewDecoder(conn).Decode(&req) != nil {
-					return
-				}
-				reply := `{"error":{"code":"unexpected_method","message":"` + req.Method + `"}}`
-				switch req.Method {
-				case "pane.list":
-					reply = list
-				case "pane.get":
-					gets.Add(1)
-					reply = get
-				case "pane.process_info":
-					reply = get
-				}
-				var body map[string]any
-				_ = json.Unmarshal([]byte(reply), &body)
-				body["id"] = req.ID
-				_ = json.NewEncoder(conn).Encode(body)
-			}()
-		}
-	}()
-	t.Cleanup(func() { _ = listener.Close(); <-done })
-	return socket, &gets
-}
-
 const (
-	retireListing   = `{"result":{"type":"pane_list","panes":[{"pane_id":"w1:p1","workspace_id":"w1","terminal_id":"other"}]}}`
 	retirePaneGone  = `{"error":{"code":"pane_not_found","message":"pane not found"}}`
 	retireLostNote  = "retired by pfm scan: saved supervisor exited; resume recipe retained"
 	retireDeadLabel = "HERDR DEAD"
-	failedBirthNote = "retired by pfm scan: birth failed: no pane within the 2m0s birth window"
+	failedBirthNote = "retired by pfm scan: birth failed: it names no pane"
 )
+
+// retireListing holds one pane that is none of the retiring seats'.
+var retireListing = listAnswer(paneJSON("w1:p1", "other", ""))
+
+// noSupervisor is a process table holding the pane shell alone.
+func noSupervisor() *fakeProcFS { return hostProcs(nil) }
+
+// A seat never stamped with its supervisor, its pane gone from its server, is
+// proved dead from the one listing the proof read.
+func TestProveHerdrSeatListsOnceForAnUnboundSeat(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := closing(t, fleetdb.OpenSharedStateMemory(ctx))
+	server := herdrSplit(t, retireListing, retirePaneGone)
+	seat := chatSeat("old", server.socket, "w1:p9", "", 0)
+	seat.SessionID, seat.Engine = "", ""
+	putSeats(t, db, seat)
+	_, owned, err := ProveHerdrSeat(ctx, db, &fakeProcFS{}, seat)
+	if owned || err != nil {
+		t.Fatalf("ProveHerdrSeat = owned %t, %v; want a dead seat", owned, err)
+	}
+	if lists, gets := server.count("pane.list"), server.count("pane.get"); lists != 1 || gets != 1 {
+		t.Fatalf("pane.list asked %d times and pane.get %d, want 1 and 1", lists, gets)
+	}
+}
 
 // A writable scan that proves a seat dead retires it once; the next scan
 // skips it and sends Herdr no pane.get for it. Both proofs retire: a seat
 // with no saved supervisor (pane absent, refused, no supervisor anywhere) and
 // one whose saved supervisor's pid and kernel birth are gone.
 func TestProvedListingRetiresDeadSeatOnce(t *testing.T) {
-	ctx := context.Background()
-	db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	socket, gets := herdrRefusalSocket(t, retireListing, retirePaneGone)
-	for _, seat := range []fleetdb.Seat{
-		{
-			SeatID: "legacy", SessionID: "legacy", Engine: "cc", Backend: "herdr", State: "live",
-			HerdrSocket: socket, HerdrPane: "w1:p9", HerdrWorkspace: "w1",
-		},
-		{
-			SeatID: "hosted", SessionID: "hosted", Engine: "cc", Backend: "herdr", State: "live",
-			HerdrSocket: socket, HerdrPane: "w1:p8", HerdrWorkspace: "w1", HerdrTerminalID: "gone",
-			SeatHostPID: 30, SeatHostStart: 9,
-		},
-	} {
-		if err := db.PutSeat(ctx, seat); err != nil {
-			t.Fatal(err)
-		}
-	}
-	proc := &fakeProcFS{processes: map[int]fakeProcess{
-		10: {cmdline: []string{"zsh"}, stat: ProcStat{ParentPID: 1, StartTime: 3}},
-	}}
+	t.Parallel()
+	server := herdrSplit(t, retireListing, retirePaneGone)
+	db, _ := openState(t,
+		chatSeat("legacy", server.socket, "w1:p9", "", 0),
+		chatSeat("hosted", server.socket, "w1:p8", "gone", 30),
+	)
 	for scan := 1; scan <= 2; scan++ {
-		seats, err := db.Seats(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rows := proveHerdrSeats(ctx, db, proc, probeHerdrSeatRows(ctx, seats), false)
+		seats, err := db.Seats(context.Background())
+		must(t, err)
+		rows := listSeats(db, noSupervisor(), false, seats...)
 		if scan == 2 {
 			if len(rows) != 0 {
 				t.Fatalf("second scan probed retired seats again: %+v", rows)
@@ -130,13 +82,12 @@ func TestProvedListingRetiresDeadSeatOnce(t *testing.T) {
 			}
 		}
 	}
-	if got := gets.Load(); got != 1 {
+	if got := server.count("pane.get"); got != 1 {
 		t.Fatalf("pane.get sent %d times over two scans, want 1", got)
 	}
 	for _, id := range []string{"legacy", "hosted"} {
-		stored, found, err := db.Seat(ctx, id)
-		if err != nil || !found || stored.State != "lost" || stored.LostNote != retireLostNote {
-			t.Fatalf("seat %s not retired: %+v found=%t err=%v", id, stored, found, err)
+		if stored := storedSeat(t, db, id); stored.State != "lost" || stored.LostNote != retireLostNote {
+			t.Fatalf("seat %s not retired: %+v", id, stored)
 		}
 	}
 }
@@ -150,116 +101,83 @@ func (pidsUnreadableProc) PIDs() ([]int, error) { return nil, fs.ErrPermission }
 // Death not positively proved, or proved for a seat an end or reload owns,
 // never retires the durable row.
 func TestProvedListingNeverRetiresUnprovedDeath(t *testing.T) {
-	absent := &fakeProcFS{processes: map[int]fakeProcess{
-		10: {cmdline: []string{"zsh"}, stat: ProcStat{ParentPID: 1, StartTime: 3}},
-	}}
+	t.Parallel()
+	running := &fakeProcFS{processes: map[int]fakeProcess{50: supervisor("legacy", 1)}}
 	for _, tc := range []struct {
 		name    string
 		get     string
 		proc    ProcFS
-		pending func(*fleetdb.Seat)
+		pending bool
 		dead    bool
 	}{
-		{name: "other-refusal", get: `{"error":{"code":"internal","message":"boom"}}`, proc: absent},
+		{name: "other-refusal", get: `{"error":{"code":"internal","message":"boom"}}`, proc: noSupervisor()},
 		{
-			name: "pane-answers",
-			get:  `{"result":{"type":"pane_info","pane":{"pane_id":"w1:p9","workspace_id":"w1","terminal_id":"t"}}}`,
-			proc: absent,
+			name: "pane-answers", proc: noSupervisor(),
+			get: `{"result":{"type":"pane_info","pane":{"pane_id":"w1:p9","workspace_id":"w1","terminal_id":"t"}}}`,
 		},
-		{name: "supervisor-present", get: retirePaneGone, proc: &fakeProcFS{processes: map[int]fakeProcess{
-			50: {cmdline: []string{"pfm", "internal", "seat-host", "legacy"}, stat: ProcStat{ParentPID: 1, StartTime: 4}},
-		}}},
-		{name: "proc-unreadable", get: retirePaneGone, proc: pidsUnreadableProc{absent}},
-		{name: "end-pending", get: retirePaneGone, proc: absent, dead: true, pending: func(seat *fleetdb.Seat) {
-			seat.EndPending = true
-		}},
-		{name: "reload-pending", get: retirePaneGone, proc: absent, dead: true, pending: func(seat *fleetdb.Seat) {
-			seat.ReloadPending = true
-		}},
+		{name: "supervisor-present", get: retirePaneGone, proc: running},
+		{name: "proc-unreadable", get: retirePaneGone, proc: pidsUnreadableProc{noSupervisor()}},
+		{name: "end-pending", get: retirePaneGone, proc: noSupervisor(), dead: true, pending: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
-			defer func() {
-				if err := db.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			socket, _ := herdrRefusalSocket(t, retireListing, tc.get)
-			seat := fleetdb.Seat{
-				SeatID: "legacy", SessionID: "legacy", Engine: "cc", Backend: "herdr", State: "live",
-				HerdrSocket: socket, HerdrPane: "w1:p9", HerdrWorkspace: "w1",
-			}
-			if tc.pending != nil {
-				tc.pending(&seat)
-			}
-			if err := db.PutSeat(ctx, seat); err != nil {
-				t.Fatal(err)
-			}
-			rows := proveHerdrSeats(
-				ctx,
-				db,
-				tc.proc,
-				probeHerdrSeatRows(ctx, []fleetdb.Seat{seat}),
-				false,
-			)
+			t.Parallel()
+			server := herdrSplit(t, retireListing, tc.get)
+			seat := chatSeat("legacy", server.socket, "w1:p9", "", 0)
+			seat.EndPending, seat.UpdatedAt = tc.pending, time.Now().Unix()
+			db, _ := openState(t, seat)
+			rows := listSeats(db, tc.proc, false, seat)
 			if len(rows) != 1 || rows[0].Err == nil ||
 				strings.Contains(rows[0].Err.Error(), retireDeadLabel) != tc.dead {
 				t.Fatalf("row=%+v (want dead=%t)", rows, tc.dead)
 			}
-			stored, found, err := db.Seat(ctx, seat.SeatID)
-			if err != nil || !found || stored != seat {
-				t.Fatalf("unproved death retired the seat: %+v want %+v found=%t err=%v", stored, seat, found, err)
+			if stored := storedSeat(t, db, seat.SeatID); stored != seat {
+				t.Fatalf("unproved death retired the seat: %+v want %+v", stored, seat)
 			}
 		})
 	}
 }
 
-// An unpublished reservation past its birth window, with no pane and no
-// supervisor, is dead and retires; a row no longer live never does.
-func TestRetireDeadHerdrSeatWindowAndState(t *testing.T) {
-	ctx := context.Background()
+// A dead live row retires, one whose end never finished once that end's grace is over; a row no longer
+// live, or whose end may still finish, never does. No parallel: the grace reads the process clock.
+func TestRetireDeadHerdrSeatState(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	testwait.ProcessClock(t, clock.NewFake(now))
+	const orphanNote = "retired by pfm scan: saved supervisor exited before its end finished; resume recipe retained"
 	for _, tc := range []struct {
 		name    string
 		state   string
-		updated int64
+		pending bool
+		age     time.Duration
+		note    string
 		retired bool
 	}{
-		{
-			name: "stale-reservation", state: "live",
-			updated: time.Now().Add(-herdrBirthGrace - time.Minute).Unix(), retired: true,
-		},
-		{name: "fresh-reservation", state: "live", updated: time.Now().Unix()},
-		{name: "failed-row", state: "failed", updated: time.Now().Add(-time.Hour).Unix()},
+		{name: "live-row", state: "live", note: retireLostNote, retired: true},
+		{name: "failed-row", state: "failed"},
+		{name: "end just recorded", state: "live", pending: true},
+		{name: "end inside its grace", state: "live", pending: true, age: 2*time.Minute - time.Second},
+		{name: "end at its grace", state: "live", pending: true, age: 2 * time.Minute, note: orphanNote, retired: true},
+		{name: "end past its grace", state: "live", pending: true, age: time.Hour, note: orphanNote, retired: true},
+		{name: "end stamped just ahead of a stepped-back clock", state: "live", pending: true, age: -time.Minute},
+		{name: "end stamped a grace ahead", state: "live", pending: true, age: -2 * time.Minute, note: orphanNote, retired: true},
+		{name: "failed row with an old end", state: "failed", pending: true, age: time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
-			defer func() {
-				if err := db.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			seat := fleetdb.Seat{
-				SeatID: "born", SessionID: "born", Engine: "cc", Backend: "herdr", State: tc.state,
-				HerdrSocket: "/tmp/herdr.sock", HerdrWorkspace: "w1", UpdatedAt: tc.updated, LostNote: "kept",
+			seat := chatSeat("born", "/tmp/herdr.sock", "", "", 0)
+			seat.State, seat.HerdrWorkspace, seat.UpdatedAt = tc.state, "w1", now.Add(-tc.age).Unix()
+			seat.EndPending = tc.pending
+			if tc.state != "live" {
+				seat.LostNote = "kept"
 			}
-			if tc.state == "live" {
-				seat.LostNote = ""
+			db, _ := openState(t, seat)
+			got, err := retireDeadHerdrSeat(context.Background(), db, seat, herdrHostExited)
+			must(t, err)
+			stored := storedSeat(t, db, seat.SeatID)
+			want := seat
+			if tc.retired {
+				want.State, want.LostNote, want.EndPending = "lost", tc.note, false
 			}
-			if err := db.PutSeat(ctx, seat); err != nil {
-				t.Fatal(err)
-			}
-			got, err := retireDeadHerdrSeat(ctx, db, seat, herdrHostExited)
-			if err != nil {
-				t.Fatal(err)
-			}
-			stored, found, err := db.Seat(ctx, seat.SeatID)
-			if err != nil || !found {
-				t.Fatalf("seat: found=%t err=%v", found, err)
-			}
-			retired := stored.State == "lost" && stored.LostNote == retireLostNote
-			if retired != tc.retired || got != stored {
-				t.Fatalf("stored %+v returned %+v (want retired=%t)", stored, got, tc.retired)
+			if stored != want || got != stored {
+				t.Fatalf("stored %+v returned %+v, want %+v", stored, got, want)
 			}
 		})
 	}
@@ -282,111 +200,62 @@ func (proc unreadableHostProc) Stat(pid int) (ProcStat, error) {
 func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 	for _, readOnly := range []bool{false, true} {
 		t.Run(fmt.Sprintf("read-only=%t", readOnly), func(t *testing.T) {
+			t.Parallel()
 			ctx, recorder := obs.Test(t)
-			dbPath := filepath.Join(t.TempDir(), "pfm.db")
-			db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: dbPath})
-			defer func() {
-				if err := db.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
 			// The dead seat's old pane id now hosts a recycled occupant.
-			socket, _ := herdrOwnershipSocket(
-				t,
-				`{"result":{"type":"pane_list","panes":[`+
-					`{"pane_id":"w1:p1","workspace_id":"w1","terminal_id":"healthy","cwd":"/jail/healthy"},`+
-					`{"pane_id":"w1:p2","workspace_id":"w1","terminal_id":"recycled","cwd":"/jail/recycled"},`+
-					`{"pane_id":"w1:p3","workspace_id":"w1","terminal_id":"unknown","cwd":"/jail/unknown"}]}}`,
-				"w1:p1",
-			)
-			seat := func(id, pane, terminal string, pid int) fleetdb.Seat {
-				return fleetdb.Seat{
-					SeatID: id, SessionID: id, Engine: "cc", Backend: "herdr", State: "live",
-					HerdrSocket: socket, HerdrPane: pane, HerdrWorkspace: "w1", HerdrTerminalID: terminal,
-					SeatHostPID: pid, SeatHostStart: 9,
-				}
-			}
+			socket := herdrOwner(t, listAnswer(
+				paneJSON("w1:p1", "healthy", "/jail/healthy"),
+				paneJSON("w1:p2", "recycled", "/jail/recycled"),
+				paneJSON("w1:p3", "unknown", "/jail/unknown"),
+			), "w1:p1", 10).socket
 			// Beside them: a seat ended while the listing reads it, and two seats
 			// on a Herdr server that is gone, one whose supervisor died with it.
-			gone := seat("gone", "w1:p4", "gone", 20)
+			gone := chatSeat("gone", socket, "w1:p4", "gone", 20)
 			stopped := filepath.Join(testjail.ShortRoot(t), "stopped.sock")
-			unanswered := func(id, pane string, pid int) fleetdb.Seat {
-				s := seat(id, pane, id, pid)
-				s.HerdrSocket = stopped
-				return s
-			}
-			// And two births that reserved their row before layout.apply named a pane: one inside its
-			// birth window, its seat-host already waiting for the pane; one long past it.
-			reservation := func(id string, updated time.Time) fleetdb.Seat {
-				s := seat(id, "", "", 0)
-				s.SeatHostStart, s.UpdatedAt = 0, updated.Unix()
-				return s
-			}
 			// Each on a server of its own, whose one pane runs shell 10 and no seat-host of the seat.
 			unbound := func(id string, updated time.Time) fleetdb.Seat {
-				own, _ := herdrOwnershipSocket(t, `{"result":{"type":"pane_list","panes":[`+
-					`{"pane_id":"w1:p1","workspace_id":"w1","terminal_id":"`+id+`","cwd":"/jail/`+id+`"}]}}`, "w1:p1")
-				s := seat(id, "w1:p1", id, 0)
-				s.HerdrSocket, s.SeatHostStart, s.UpdatedAt = own, 0, updated.Unix()
+				own := herdrOwner(t, listAnswer(paneJSON("w1:p1", id, "/jail/"+id)), "w1:p1", 10)
+				s := chatSeat(id, own.socket, "w1:p1", id, 0)
+				s.UpdatedAt = updated.Unix()
 				return s
 			}
+			past := time.Now().Add(-herdrStartGrace - time.Minute)
+			own := herdrOwner(t, listAnswer(paneJSON("w1:p1", "exiting", "/jail/exiting")), "w1:p1", 10)
+			exiting := chatSeat("exiting", own.socket, "w1:p1", "exiting", 80)
 			seats := []fleetdb.Seat{
-				seat("healthy", "w1:p1", "healthy", 20),
-				seat("dead", "w1:p2", "dead-terminal", 30),
-				seat("unknown", "w1:p3", "unknown", 40),
-				unanswered("stopped-dead", "w2:p1", 50),
-				unanswered("stopped-alive", "w2:p2", 20),
-				reservation("reserved", time.Now()),
-				reservation("stale-reserved", time.Now().Add(-herdrBirthGrace-time.Minute)),
+				chatSeat("healthy", socket, "w1:p1", "healthy", 20),
+				chatSeat("dead", socket, "w1:p2", "dead-terminal", 30),
+				chatSeat("unknown", socket, "w1:p3", "unknown", 40),
+				chatSeat("stopped-dead", stopped, "w2:p1", "stopped-dead", 50),
+				chatSeat("stopped-alive", stopped, "w2:p2", "stopped-alive", 20),
+				// A birth that reserved its row and never got a pane.
+				chatSeat("stale-reserved", socket, "", "", 0),
 				// Its pane is closed and its supervisor has not exited yet.
-				seat("closed", "w1:p6", "closed", 70),
-				// Two seats whose listed pane runs no seat-host of theirs: one bound inside its birth window, its
+				chatSeat("closed", socket, "w1:p6", "closed", 70),
+				// Its saved supervisor is exiting: the kernel has dropped its argv and not reaped it yet.
+				exiting,
+				// Two seats whose listed pane runs no seat-host of theirs: one bound inside its start window, its
 				// seat-host not started yet; one long past it, its supervisor gone from a pane that still runs.
 				unbound("starting", time.Now()),
-				unbound("orphaned", time.Now().Add(-herdrBirthGrace-time.Minute)),
+				unbound("orphaned", past),
 			}
-			for _, item := range append([]fleetdb.Seat{gone}, seats...) {
-				if err := db.PutSeat(ctx, item); err != nil {
-					t.Fatal(err)
-				}
-			}
+			db, values := openState(t, append([]fleetdb.Seat{gone}, seats...)...)
 			probed := probeHerdrSeatRows(ctx, append([]fleetdb.Seat{gone}, seats...))
-			if err := db.DeleteSeat(ctx, gone.SeatID); err != nil {
-				t.Fatal(err)
-			}
-			proc := unreadableHostProc{pid: 40, ProcFS: &fakeProcFS{
-				processes: map[int]fakeProcess{
-					10: {stat: ProcStat{ParentPID: 1, StartTime: 3}},
-					20: {
-						cmdline: []string{"pfm", "internal", "seat-host", "healthy"},
-						stat:    ProcStat{ParentPID: 10, StartTime: 9},
-					},
-					60: {
-						cmdline: []string{"pfm", "internal", "seat-host", "reserved"},
-						stat:    ProcStat{ParentPID: 1, StartTime: 9},
-					},
-					70: {
-						cmdline: []string{"pfm", "internal", "seat-host", "closed"},
-						stat:    ProcStat{ParentPID: 1, StartTime: 9},
-					},
-				},
-			}}
+			must(t, db.DeleteSeat(ctx, gone.SeatID))
+			processes := hostProcs(map[int]string{20: "healthy"})
+			processes.processes[70] = supervisor("closed", 1)
+			processes.processes[80] = fakeProcess{stat: ProcStat{ParentPID: 10, StartTime: 9}}
 			proofDB := db
 			if readOnly {
-				proofDB = fleetdb.OpenSharedStateReadOnly(ctx, paths.Values{StateDB: dbPath})
-				defer func() {
-					if err := proofDB.Close(); err != nil {
-						t.Error(err)
-					}
-				}()
+				proofDB = readOnlyState(t, values)
 			}
-			rows := proveHerdrSeats(ctx, proofDB, proc, probed, readOnly)
+			rows := proveHerdrSeats(ctx, proofDB, unreadableHostProc{pid: 40, ProcFS: processes}, probed, readOnly)
 			var listed []string
 			for _, row := range rows {
 				listed = append(listed, row.Seat.SeatID)
 			}
-			// A reservation past its birth window that never named a pane is a failed birth: never listed.
-			want := "healthy dead unknown stopped-dead stopped-alive closed orphaned"
+			// A reservation that names no pane is a failed birth: never listed.
+			want := "healthy dead unknown stopped-dead stopped-alive closed exiting orphaned"
 			if strings.Join(listed, " ") != want {
 				t.Fatalf("listed seats %q, want %q", listed, want)
 			}
@@ -394,14 +263,15 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 			if rows[5].Err == nil || rows[5].Err.Error() != want || rows[5].Seat.State != "lost" {
 				t.Fatalf("seat whose pane is closed under a running supervisor = %+v, want lost with %q", rows[5], want)
 			}
+			want = "HERDR DEAD exiting: saved supervisor exited"
+			if rows[6].Err == nil || rows[6].Err.Error() != want {
+				t.Fatalf("seat whose supervisor is exiting = %+v, want %q", rows[6], want)
+			}
 			want = "HERDR ERROR " + seats[len(seats)-1].HerdrSocket + ": seat orphaned supervisor ownership unproved: " +
-				"its pane runs no seat-host past the 2m0s birth window"
-			if rows[6].Err == nil || rows[6].Err.Error() != want || rows[6].Seat.State != "live" {
-				t.Fatalf(
-					"seat whose pane runs no seat-host past its birth window = %+v,\nwant live with %q",
-					rows[6],
-					want,
-				)
+				"its pane runs no seat-host past the 2m0s start window"
+			if rows[7].Err == nil || rows[7].Err.Error() != want || rows[7].Seat.State != "live" {
+				t.Fatalf("seat whose pane runs no seat-host past its start window = %+v,\nwant live with %q",
+					rows[7], want)
 			}
 			// A writable listing retires the failed birth and says so once; a read-only one leaves it be.
 			var warned []string
@@ -411,10 +281,9 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 					warned = append(warned, fmt.Sprintf("%s %v", record.Level, seat))
 				}
 			}
-			if want := map[bool]string{false: "WARN stale-reserved", true: ""}[readOnly]; strings.Join(
-				warned, ",",
-			) != want {
-				t.Fatalf("failed-birth records %q, want %q:\n%s", warned, want, recorder.Raw())
+			wantWarned := map[bool]string{false: "WARN stale-reserved", true: ""}[readOnly]
+			if strings.Join(warned, ",") != wantWarned {
+				t.Fatalf("failed-birth records %q, want %q:\n%s", warned, wantWarned, recorder.Raw())
 			}
 			healthy, dead, unknown := rows[0], rows[1], rows[2]
 			stoppedDead, stoppedAlive := rows[3], rows[4]
@@ -425,10 +294,8 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 			}
 			if stoppedAlive.Err == nil || stoppedAlive.Seat.State != "live" ||
 				!strings.HasPrefix(stoppedAlive.Err.Error(), "HERDR UNREACHABLE "+stopped+": ") {
-				t.Fatalf(
-					"seat on a silent socket with its supervisor alive = %+v, want live and unreachable",
-					stoppedAlive,
-				)
+				t.Fatalf("seat on a silent socket with its supervisor alive = %+v, want live and unreachable",
+					stoppedAlive)
 			}
 			if healthy.Err != nil || healthy.Seat.State != "live" || healthy.CWD != "/jail/healthy" {
 				t.Fatalf("healthy seat lost beside a dead one: %+v", healthy)
@@ -446,23 +313,19 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 				unknown.Seat.State != "live" || unknown.CWD != "" {
 				t.Fatalf("unknown ownership classified as dead or healthy: %+v", unknown)
 			}
-			for _, want := range seats {
-				stored, found, err := db.Seat(ctx, want.SeatID)
+			for _, seat := range seats {
 				state, note := "live", ""
 				switch {
 				case readOnly:
-				case want.SeatID == "dead":
+				case seat.SeatID == "dead", seat.SeatID == "exiting":
 					state, note = "lost", retireLostNote
-				case want.SeatID == "stopped-dead":
+				case seat.SeatID == "stopped-dead":
 					state, note = "lost", "retired by pfm scan: "+goneNote+"; resume recipe retained"
-				case want.SeatID == "stale-reserved":
+				case seat.SeatID == "stale-reserved":
 					state, note = "failed", failedBirthNote
 				}
-				if err != nil || !found || stored.State != state || stored.LostNote != note {
-					t.Fatalf(
-						"listing retire of %s: %+v found=%t err=%v, want state %q note %q",
-						want.SeatID, stored, found, err, state, note,
-					)
+				if stored := storedSeat(t, db, seat.SeatID); stored.State != state || stored.LostNote != note {
+					t.Fatalf("listing retire of %s: %+v, want state %q note %q", seat.SeatID, stored, state, note)
 				}
 			}
 		})
@@ -473,96 +336,63 @@ func TestProvedListingRetiresDeadSeatOnly(t *testing.T) {
 // Herdr again: a pane born in between is one the snapshot never held, a pane closed in between is one
 // Herdr no longer knows.
 func TestProvedListingReadsAgainWhenItsSnapshotIsStale(t *testing.T) {
-	const paneListed = `{"type":"pane_list","panes":[` +
-		`{"pane_id":"w1:p1","workspace_id":"w1","terminal_id":"its-terminal","cwd":"/jail/chat"}]}`
-	const paneNotListed = `{"type":"pane_list","panes":[]}`
+	t.Parallel()
+	listed := paneJSON("w1:p1", "its-terminal", "/jail/chat")
+	const proved = "live <nil> cwd=/jail/chat terminal=its-terminal supervisor=20"
+	// askedAgain serves first once, then pane w1:p1 under shell 10.
+	askedAgain := func(first string) func(*testing.T) *herdrServer {
+		return func(t *testing.T) *herdrServer {
+			asked := 0
+			return fakeHerdr(t, func(method, _ string) string {
+				if method == "pane.list" {
+					return listAnswer(listed)
+				}
+				asked++
+				if asked == 1 {
+					return first
+				}
+				return processInfo("w1:p1", 10)
+			})
+		}
+	}
 	for _, test := range []struct {
 		name     string
 		snapshot string // what the listing read first
-		socket   func(*testing.T) string
+		socket   func(*testing.T) *herdrServer
 		host     int // the seat's saved supervisor
 		want     string
 	}{
 		{
-			name: "a pane born after the snapshot is proved", snapshot: paneNotListed,
-			socket: func(t *testing.T) string {
-				socket, _ := herdrOwnershipSocket(t, `{"result":`+paneListed+`}`, "w1:p1")
-				return socket
-			},
-			want: "live <nil> cwd=/jail/chat terminal=its-terminal supervisor=20",
+			name: "a pane born after the snapshot is proved", snapshot: paneList(), want: proved,
+			socket: func(t *testing.T) *herdrServer { return herdrOwner(t, listAnswer(listed), "w1:p1", 10) },
 		},
 		{
-			name: "a pane closed after the snapshot is lost", snapshot: paneListed, host: 20,
-			socket: func(t *testing.T) string {
-				socket, _ := herdrRefusalSocket(t, `{"result":`+paneNotListed+`}`, retirePaneGone)
-				return socket
-			},
-			want: "lost HERDR DEAD chat: pane closed; saved supervisor 20 has not exited cwd= terminal= supervisor=20",
+			name: "a pane closed after the snapshot is lost", snapshot: paneList(listed), host: 20,
+			socket: func(t *testing.T) *herdrServer { return herdrSplit(t, listAnswer(), retirePaneGone) },
+			want:   "lost HERDR DEAD chat: pane closed; saved supervisor 20 has not exited cwd= terminal= supervisor=20",
 		},
 		{
-			name: "a pane answering with no shell while its supervisor runs is asked again", snapshot: paneListed, host: 20,
-			socket: func(t *testing.T) string {
-				info, asked := map[string]any{"pane_id": "w1:p1", "shell_pid": 0}, 0
-				socket, _ := herdrOwnershipSocketInfo(t, `{"result":`+paneListed+`}`, info, func() {
-					asked++
-					if asked > 1 {
-						info["shell_pid"] = 10
-					}
-				})
-				return socket
-			},
-			want: "live <nil> cwd=/jail/chat terminal=its-terminal supervisor=20",
+			name: "a pane answering with no shell while its supervisor runs is asked again", snapshot: paneList(listed),
+			host: 20, socket: askedAgain(processInfo("w1:p1", 0)), want: proved,
 		},
 		{
-			name: "a pane answering for another pane while its supervisor runs is asked again", snapshot: paneListed, host: 20,
-			socket: func(t *testing.T) string {
-				info, asked := map[string]any{"pane_id": "w2:p1", "shell_pid": 10}, 0
-				socket, _ := herdrOwnershipSocketInfo(t, `{"result":`+paneListed+`}`, info, func() {
-					asked++
-					if asked > 1 {
-						info["pane_id"] = "w1:p1"
-					}
-				})
-				return socket
-			},
-			want: "live <nil> cwd=/jail/chat terminal=its-terminal supervisor=20",
+			name: "a pane answering for another pane while its supervisor runs is asked again", snapshot: paneList(listed),
+			host: 20, socket: askedAgain(processInfo("w2:p1", 10)), want: proved,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			ctx := context.Background()
-			db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
-			defer func() {
-				if err := db.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			seat := fleetdb.Seat{
-				SeatID: "chat", SessionID: "chat", Engine: "cc", Backend: "herdr", State: "live",
-				HerdrSocket: test.socket(t), HerdrPane: "w1:p1", HerdrWorkspace: "w1", SeatHostPID: test.host,
-			}
-			if test.host != 0 {
-				seat.SeatHostStart = 9
-			}
-			if err := db.PutSeat(ctx, seat); err != nil {
-				t.Fatal(err)
-			}
-			proc := &fakeProcFS{processes: map[int]fakeProcess{
-				10: {stat: ProcStat{ParentPID: 1, StartTime: 3}},
-				20: {
-					cmdline: []string{"pfm", "internal", "seat-host", "chat"},
-					stat:    ProcStat{ParentPID: 10, StartTime: 9},
-				},
-			}}
+			seat := chatSeat("chat", test.socket(t).socket, "w1:p1", "", test.host)
+			db, _ := openState(t, seat)
 			probed := probeHerdrSeatRows(ctx, []fleetdb.Seat{seat})
-			probed[0].snapshot = json.RawMessage(test.snapshot)
-			rows := proveHerdrSeats(ctx, db, proc, probed, false)
+			probed[0].snapshot = herdrListingFixture(t, test.snapshot)
+			rows := proveHerdrSeats(ctx, db, hostProcs(map[int]string{20: "chat"}), probed, false)
 			if len(rows) != 1 {
 				t.Fatalf("listed %d rows, want the one seat: %+v", len(rows), rows)
 			}
-			got := fmt.Sprintf(
-				"%s %v cwd=%s terminal=%s supervisor=%d",
-				rows[0].Seat.State, rows[0].Err, rows[0].CWD, rows[0].Seat.HerdrTerminalID, rows[0].Seat.SeatHostPID,
-			)
+			got := fmt.Sprintf("%s %v cwd=%s terminal=%s supervisor=%d", rows[0].Seat.State, rows[0].Err,
+				rows[0].CWD, rows[0].Seat.HerdrTerminalID, rows[0].Seat.SeatHostPID)
 			if got != test.want {
 				t.Fatalf("listed as %q, want %q", got, test.want)
 			}
@@ -570,18 +400,34 @@ func TestProvedListingReadsAgainWhenItsSnapshotIsStale(t *testing.T) {
 	}
 }
 
-func TestSettleHerdrProofJudgesAFailedProofByTheRowAfterIt(t *testing.T) {
+// proofSeat is the seat of the two settling tests.
+func proofSeat() fleetdb.Seat {
+	seat := chatSeat("s", "/jail/herdr.sock", "w1:p1", "t1", 0)
+	seat.Engine = "cx"
+	return seat
+}
+
+// rowChangedDuringProof stores seat, reads it as a listing does, then leaves
+// the row as stored (nil: deleted).
+func rowChangedDuringProof(t *testing.T, db *fleetdb.Store, seat fleetdb.Seat, stored *fleetdb.Seat) fleetdb.Seat {
+	t.Helper()
 	ctx := context.Background()
-	db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	seat := fleetdb.Seat{
-		SeatID: "s", SessionID: "s", Engine: "cx", Backend: "herdr", State: "live",
-		HerdrSocket: "/jail/herdr.sock", HerdrPane: "w1:p1", HerdrWorkspace: "w1", HerdrTerminalID: "t1",
+	must(t, db.DeleteSeat(ctx, seat.SeatID), db.PutSeat(ctx, seat))
+	read := storedSeat(t, db, seat.SeatID)
+	switch {
+	case stored == nil:
+		must(t, db.DeleteSeat(ctx, seat.SeatID))
+	case *stored != seat:
+		putSeats(t, db, *stored)
 	}
+	return read
+}
+
+func TestSettleHerdrProofJudgesAFailedProofByTheRowAfterIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, _ := openState(t)
+	seat := proofSeat()
 	stamped := seat
 	stamped.SeatHostPID, stamped.SeatHostStart = 1460, 9
 	taken := seat
@@ -616,22 +462,7 @@ func TestSettleHerdrProofJudgesAFailedProofByTheRowAfterIt(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// The listing proves the row as it read it; the change lands while the first proof runs.
-			if err := errors.Join(db.DeleteSeat(ctx, seat.SeatID), db.PutSeat(ctx, seat)); err != nil {
-				t.Fatal(err)
-			}
-			read, found, err := db.Seat(ctx, seat.SeatID)
-			if err != nil || !found {
-				t.Fatalf("read back seat %s: found=%t %v", seat.SeatID, found, err)
-			}
-			switch {
-			case test.stored == nil:
-				err = db.DeleteSeat(ctx, seat.SeatID)
-			case *test.stored != seat:
-				err = db.PutSeat(ctx, *test.stored)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			read := rowChangedDuringProof(t, db, seat, test.stored)
 			var proved []string
 			_, owned, err := settleHerdrProof(ctx, db, read, func(on fleetdb.Seat) (fleetdb.Seat, bool, error) {
 				proved = append(proved, fmt.Sprint(on.SeatHostPID))
@@ -642,30 +473,17 @@ func TestSettleHerdrProofJudgesAFailedProofByTheRowAfterIt(t *testing.T) {
 			})
 			got := map[bool]string{true: "owned", false: "unowned"}[owned] + " " + fmt.Sprint(err)
 			if got != test.want || !slices.Equal(proved, test.proved) {
-				t.Fatalf(
-					"settled %q after proofs on supervisors %v, want %q after %v",
-					got,
-					proved,
-					test.want,
-					test.proved,
-				)
+				t.Fatalf("settled %q after proofs on supervisors %v, want %q after %v",
+					got, proved, test.want, test.proved)
 			}
 		})
 	}
 }
 
 func TestHerdrProofWriteRefusedJudgesTheRowAfterTheRefusal(t *testing.T) {
-	ctx := context.Background()
-	db := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "pfm.db")})
-	defer func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	seat := fleetdb.Seat{
-		SeatID: "s", SessionID: "s", Engine: "cx", Backend: "herdr", State: "live",
-		HerdrSocket: "/jail/herdr.sock", HerdrPane: "w1:p1", HerdrWorkspace: "w1", HerdrTerminalID: "t1",
-	}
+	t.Parallel()
+	db, _ := openState(t)
+	seat := proofSeat()
 	ending := seat
 	ending.EndPending = true
 	refused := errors.New(`update seat "s": seat no longer exists or Herdr pane is already owned`)
@@ -686,23 +504,8 @@ func TestHerdrProofWriteRefusedJudgesTheRowAfterTheRefusal(t *testing.T) {
 		{name: "a deleted row is the seat gone", want: "seat s ownership changed or disappeared"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if err := errors.Join(db.DeleteSeat(ctx, seat.SeatID), db.PutSeat(ctx, seat)); err != nil {
-				t.Fatal(err)
-			}
-			read, found, err := db.Seat(ctx, seat.SeatID)
-			if err != nil || !found {
-				t.Fatalf("read back seat %s: found=%t %v", seat.SeatID, found, err)
-			}
-			switch {
-			case test.stored == nil:
-				err = db.DeleteSeat(ctx, seat.SeatID)
-			case *test.stored != seat:
-				err = db.PutSeat(ctx, *test.stored)
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := herdrProofWriteRefused(ctx, db, read, refused)
+			read := rowChangedDuringProof(t, db, seat, test.stored)
+			got := herdrProofWriteRefused(context.Background(), db, read, refused)
 			stale := errors.Is(got, herdr.ErrOwnershipStale)
 			persisted := errors.Is(got, ErrHerdrProofPersistence)
 			if got.Error() != test.want || stale != test.stale || persisted != (test.stored != nil) {

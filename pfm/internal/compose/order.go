@@ -1,7 +1,9 @@
 package compose
 
 import (
-	"sort"
+	"cmp"
+	"maps"
+	"slices"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
@@ -112,17 +114,16 @@ func leadWithCurrentProject(output Output, currentDir string) Output {
 		}
 	}
 
-	rowsByProject := make(map[string][]Row, len(order))
-	for index := range output.Rows {
-		row := output.Rows[index]
-		if IsNewChatKind(row.Kind) {
-			continue
-		}
-		rowsByProject[row.Project] = append(rowsByProject[row.Project], row)
-	}
+	// The rows stand project by project already: the current one's move ahead,
+	// the others keep their order.
 	rows := make([]Row, 0, len(output.Rows))
-	for _, project := range order {
-		rows = append(rows, rowsByProject[project]...)
+	for _, ahead := range []bool{true, false} {
+		for index := range output.Rows {
+			row := &output.Rows[index]
+			if !IsNewChatKind(row.Kind) && (row.Project == current) == ahead {
+				rows = append(rows, *row)
+			}
+		}
 	}
 
 	output.Rows = rows
@@ -157,42 +158,36 @@ func NewKindFor(id pfmengine.ID) (Kind, bool) {
 	}
 }
 
+// sortProjectRows groups rows by project, the project with the newest activity
+// first, each group newest first. It orders pointers and copies each row once:
+// a row is wide, and a listing composes thousands.
 func sortProjectRows(rows []Row) ([]Row, []string) {
-	rowsByProject := make(map[string][]Row)
+	sorted := make([]*Row, len(rows))
+	newestNS := make(map[string]int64)
 	for index := range rows {
-		row := rows[index]
-		rowsByProject[row.Project] = append(rowsByProject[row.Project], row)
-	}
-	type projectBlock struct {
-		name     string
-		newestNS int64
-		rows     []Row
-	}
-	blocks := make([]projectBlock, 0, len(rowsByProject))
-	for project, projectRows := range rowsByProject {
-		sortRowsByActivity(projectRows)
-		newest := int64(0)
-		if len(projectRows) > 0 {
-			newest = projectRows[0].ActivityNS
+		row := &rows[index]
+		sorted[index] = row
+		if newest, found := newestNS[row.Project]; !found || row.ActivityNS > newest {
+			newestNS[row.Project] = row.ActivityNS
 		}
-		blocks = append(blocks, projectBlock{
-			name:     project,
-			newestNS: newest,
-			rows:     projectRows,
-		})
 	}
-	sort.Slice(blocks, func(left, right int) bool {
-		if blocks[left].newestNS != blocks[right].newestNS {
-			return blocks[left].newestNS > blocks[right].newestNS
-		}
-		return blocks[left].name < blocks[right].name
+	slices.SortFunc(sorted, compareByActivity)
+	order := slices.SortedFunc(maps.Keys(newestNS), func(left, right string) int {
+		return cmp.Or(cmp.Compare(newestNS[right], newestNS[left]), cmp.Compare(left, right))
 	})
-
+	rank := make(map[string]int, len(order))
+	for index, project := range order {
+		rank[project] = index
+	}
+	groups := make([][]*Row, len(order))
+	for _, row := range sorted {
+		groups[rank[row.Project]] = append(groups[rank[row.Project]], row)
+	}
 	sortedRows := make([]Row, 0, len(rows))
-	order := make([]string, 0, len(blocks))
-	for _, block := range blocks {
-		order = append(order, block.name)
-		sortedRows = append(sortedRows, block.rows...)
+	for _, group := range groups {
+		for _, row := range group {
+			sortedRows = append(sortedRows, *row)
+		}
 	}
 	return sortedRows, order
 }

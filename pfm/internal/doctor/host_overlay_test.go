@@ -15,17 +15,13 @@ import (
 func stageHostOverlayManagedCopies(t *testing.T, home string) string {
 	t.Helper()
 	managed := filepath.Join(home, ".local", "share", "pfm", "install", "bin")
-	if err := os.MkdirAll(managed, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, managed)
 	for _, name := range []string{"pfm-statusline", "tmux-title-renudge"} {
-		if err := os.WriteFile(
+		must(t, os.WriteFile(
 			filepath.Join(managed, name),
 			[]byte("#!/bin/sh\nexit 0\n"),
 			0o600,
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 	}
 	return managed
 }
@@ -58,22 +54,16 @@ func TestHostOverlayDoctorDisplacedSymlinkIsAFailure(t *testing.T) {
 	home := t.TempDir()
 	managed := stageHostOverlayManagedCopies(t, home)
 	canonical := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(canonical, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
+	mkdir(t, canonical)
+	must(t, os.WriteFile(
 		filepath.Join(canonical, "pfm-statusline"),
 		[]byte("stale copy, never a link\n"),
 		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(
+	))
+	must(t, os.Symlink(
 		filepath.Join(managed, "tmux-title-renudge"),
 		filepath.Join(canonical, "tmux-title-renudge"),
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	var output bytes.Buffer
 	if failures := printHostOverlayDoctor(&output, home); failures != 1 {
 		t.Fatalf("failures=%d, want 1\n%s", failures, output.String())

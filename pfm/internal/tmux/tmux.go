@@ -16,7 +16,6 @@
 //   - accepts.go: Accepts and NothingListens, whether a server answers a connect, with no exec.
 //   - format.go: FormatSplit, a -F format string's fields.
 //   - sequence.go: Sequences, many commands in as few client calls as carry them.
-//   - launch.go: PrepareLaunch, a pane command inline or as a one-shot script.
 package tmux
 
 import (

@@ -76,20 +76,17 @@ func printPrePushDoctorWithRunner(ctx context.Context, stdout io.Writer, runner 
 		if actual == "" {
 			actual = "(unset)"
 		}
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: pre-push gate=UNWIRED expected=%s actual=%s — run git config core.hooksPath %s\n",
 			expectedHooksPath,
 			actual,
 			expectedHooksPath,
 		)
-		return 1
 	case brokenState:
-		fmt.Fprintf(stdout, "doctor: pre-push gate=BROKEN core.hooksPath=%s error=%v\n", gate.Actual, gate.Error)
-		return 1
+		return printRow(stdout, "doctor: pre-push gate=BROKEN core.hooksPath=%s error=%v\n", gate.Actual, gate.Error)
 	default:
-		fmt.Fprintf(stdout, "doctor: pre-push gate=UNREADABLE error=%v\n", gate.Error)
-		return 1
+		return printRow(stdout, "doctor: pre-push gate=UNREADABLE error=%v\n", gate.Error)
 	}
 }
 
@@ -105,16 +102,14 @@ func printPluginPrePushDoctor(
 	}
 	clone, err := paths.GlobalSourceRepo(home)
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: pre-push gate plugins=UNREADABLE error=resolve source clone: %v\n", err)
-		return 1
+		return printRow(stdout, "doctor: pre-push gate plugins=UNREADABLE error=resolve source clone: %v\n", err)
 	}
 	if installer.PluginPrePushFenced(clone) {
 		return 0 // install wires none on a fenced clone, so no row can clear
 	}
 	gates, err := installer.InspectPluginPrePush(ctx, runner, clone)
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: pre-push gate plugins=UNREADABLE error=%v\n", err)
-		return 1
+		return printRow(stdout, "doctor: pre-push gate plugins=UNREADABLE error=%v\n", err)
 	}
 	warnings := 0
 	for _, gate := range gates {
@@ -127,16 +122,19 @@ func printPluginPrePushDoctor(
 		case installer.PluginGateForeign:
 			fmt.Fprintf(stdout, "doctor: pre-push gate=foreign plugin=%s %s — left as it is\n", gate.Name, gate.Detail)
 		case installer.PluginGateUnwired:
-			warnings++
-			fmt.Fprintf(
+			warnings += printRow(
 				stdout,
 				"doctor: pre-push gate=UNWIRED plugin=%s %s — run pfm install --yes\n",
 				gate.Name,
 				gate.Detail,
 			)
 		default:
-			warnings++
-			fmt.Fprintf(stdout, "doctor: pre-push gate=UNREADABLE plugin=%s error=%s\n", gate.Name, gate.Detail)
+			warnings += printRow(
+				stdout,
+				"doctor: pre-push gate=UNREADABLE plugin=%s error=%s\n",
+				gate.Name,
+				gate.Detail,
+			)
 		}
 	}
 	return warnings

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
@@ -25,12 +26,12 @@ var claudeTokenSource string
 
 var (
 	claudeTokenID = lazyregexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*$`)
-	claudeTokens  = parseClaudeTokens(claudeTokenSource)
+	claudeTokens  = sync.OnceValue(func() map[string]bool { return parseClaudeTokens(claudeTokenSource) })
 )
 
 // parseClaudeTokens reads the embedded token ids. The source is data compiled
 // into the binary, so a malformed or repeated line is a build defect and
-// panics at start-up, where profile_test.go catches it.
+// panics at its first use, where profile_test.go catches it.
 func parseClaudeTokens(source string) map[string]bool {
 	ids := map[string]bool{}
 	for _, line := range strings.Split(source, "\n") {
@@ -185,12 +186,12 @@ func decodeProfile(content []byte, authoring bool) (Profile, error) {
 // built-in theme, every override key a Claude token, every value a colour
 // spelling Claude reads. The first failure in key order is the error.
 func validatePalette(profile Profile) error {
-	if _, ok := builtinThemes[profile.Base]; profile.Base != "" && !ok {
+	if _, ok := builtinThemes()[profile.Base]; profile.Base != "" && !ok {
 		return fmt.Errorf("base %q: not a Claude Code built-in theme (%s)", profile.Base,
-			strings.Join(slices.Sorted(maps.Keys(builtinThemes)), ", "))
+			strings.Join(slices.Sorted(maps.Keys(builtinThemes())), ", "))
 	}
 	for _, key := range slices.Sorted(maps.Keys(profile.Overrides)) {
-		if !claudeTokens[key] {
+		if !claudeTokens()[key] {
 			return fmt.Errorf("overrides %q: not a Claude Code theme token (claude_token_ids.txt)", key)
 		}
 		if _, err := parseColor(profile.Overrides[key]); err != nil {
@@ -206,7 +207,7 @@ func validatePalette(profile Profile) error {
 func unknownOverrideNotes(profile Profile) []string {
 	var notes []string
 	for _, key := range slices.Sorted(maps.Keys(profile.Overrides)) {
-		if !claudeTokens[key] {
+		if !claudeTokens()[key] {
 			notes = append(notes, fmt.Sprintf(
 				"overrides %q: not a Claude Code theme token this pfm build knows (kept)", key))
 		}

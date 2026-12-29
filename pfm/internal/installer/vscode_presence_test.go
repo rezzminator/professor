@@ -9,20 +9,14 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestVSCodeProductRootsNamesOnlyExistingDirectories pins what counts as a VS
-// Code install: an existing product directory, never a file of that name, and
-// VSCODE_PORTABLE only when it is an absolute existing directory.
+// TestVSCodeProductRootsNamesOnlyExistingDirectories pins what counts as a VS Code install.
 func TestVSCodeProductRootsNamesOnlyExistingDirectories(t *testing.T) {
 	home := t.TempDir()
 	portable := filepath.Join(t.TempDir(), "portable-data")
 	for _, dir := range []string{filepath.Join(home, ".vscode"), filepath.Join(home, ".vscode-server-insiders"), portable} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(dir, 0o700))
 	}
-	if err := os.WriteFile(filepath.Join(home, ".vscode-server"), []byte("not a dir"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(home, ".vscode-server"), []byte("not a dir"), 0o600))
 	cases := []struct {
 		name     string
 		portable string

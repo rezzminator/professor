@@ -79,11 +79,11 @@ var claudeRecordEdits = []claudeRecordEdit{
 // installLocation of a professor marketplace that is no directory source (a
 // directory is removeDevMarketplace's), then plugins/cache/professor.
 func professorCopies(dir string) ([]string, error) {
-	installs, err := claudeplugin.ReadInstalls(dir)
+	installs, err := readClaudeInstalls(dir)
 	if err != nil {
 		return nil, err
 	}
-	_, known, err := claudeplugin.ReadKnownMarketplaces(dir)
+	_, known, err := recordedMarketplaces(dir)
 	if err != nil {
 		return nil, err
 	}

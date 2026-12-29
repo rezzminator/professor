@@ -19,6 +19,7 @@ import (
 func TestUnknownChatIsRc4WithAMachineShape(t *testing.T) {
 	jail := newRunJail(t)
 	defer jail.killSockets(t)
+	serveCrosschat(t, emptyCrosschat)
 
 	for _, testCase := range []struct {
 		name string
@@ -29,6 +30,9 @@ func TestUnknownChatIsRc4WithAMachineShape(t *testing.T) {
 		{"read", []string{"chat", "read", "ghost"}},
 		{"stream", []string{"chat", "stream", "ghost"}},
 		{"call", []string{"chat", "call", "ghost", "hello"}},
+		{"capture", []string{"chat", "capture", "ghost"}},
+		{"keys", []string{"chat", "keys", "ghost", "Enter"}},
+		{"modal", []string{"chat", "modal", "ghost", "deny", "1"}},
 		{"watch", []string{"chat", "watch", "ghost"}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -63,6 +67,7 @@ func TestUnknownChatIsRc4WithAMachineShape(t *testing.T) {
 func TestScanFailureIsRc2NeverUnknownChat(t *testing.T) {
 	jail := newRunJail(t)
 	defer jail.killSockets(t)
+	serveCrosschat(t, emptyCrosschat)
 	blocker := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
 		t.Fatal(err)

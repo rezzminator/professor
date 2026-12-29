@@ -16,10 +16,11 @@ func ptr(value float64) *float64 { return &value }
 func replayOne(t *testing.T, a *auditor, lines ...string) *run {
 	t.Helper()
 	file := writeTranscript(t, filepath.Join(t.TempDir(), "-w-demo", "s1.jsonl"), lines...)
-	r, err := a.audit(file, nil)
+	c, err := a.collect(file, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	r := a.replay(file, c)
 	if r == nil {
 		t.Fatal("replay returned no run")
 	}

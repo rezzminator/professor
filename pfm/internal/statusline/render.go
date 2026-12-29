@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -259,8 +260,8 @@ func Render(ctx context.Context, raw []byte, runtime Runtime) (string, error) {
 	l1 := identityLine(runtime, identityFacts{
 		alarm: diskAlarm(runtime, data),
 		badge: badge, data: data, effort: sessionThinkingHarder(runtime, data), directory: directoryName,
-		worktree: worktree, git: gitSegment(runtime, directory), agent: data.Agent.Name, vim: data.Vim.Mode,
-		session: data.SessionName, fleet: fleetSegment(runtime),
+		worktree: worktree, git: gitSegment(runtime, directory, data.SessionID), agent: data.Agent.Name,
+		vim: data.Vim.Mode, session: data.SessionName, fleet: fleetSegment(runtime),
 	})
 
 	l3 := ""
@@ -600,7 +601,7 @@ func convergeWindowName(ctx context.Context, runtime Runtime, data input) {
 	}
 	// Written only after the window provably carries the name, so a failed
 	// rename is retried on the next render instead of being cached as done.
-	_ = atomicfile.Write(cachePath, []byte(stamp), 0o600)
+	_ = atomicfile.WriteDisposable(cachePath, []byte(stamp), 0o600)
 }
 
 // identity is the render's own identity snapshot: Claude Code runs the status
@@ -645,9 +646,9 @@ func writeBreadcrumb(runtime Runtime, transcriptPath string) {
 		return
 	}
 	_ = os.Chmod(runtime.SIDDir, 0o700)
-	_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket), []byte(transcriptPath), 0o600)
+	_ = atomicfile.WriteDisposable(filepath.Join(runtime.SIDDir, socket), []byte(transcriptPath), 0o600)
 	if pane := identity.TMUXPane; pane != "" {
-		_ = atomicfile.Write(filepath.Join(runtime.SIDDir, socket+"."+pane), []byte(transcriptPath), 0o600)
+		_ = atomicfile.WriteDisposable(filepath.Join(runtime.SIDDir, socket+"."+pane), []byte(transcriptPath), 0o600)
 	}
 }
 
@@ -711,17 +712,27 @@ func recordRateLimits(
 	body, err := json.Marshal(payload)
 	if err == nil {
 		body = append(body, '\n')
+		// Synced: the reading's ts is history the next run cannot make again.
 		_ = atomicfile.Write(path, body, 0o600)
 	}
-	entries, _ := os.ReadDir(runtime.RateLimitDir)
+	sweepRateLimits(runtime.RateLimitDir, now)
+}
+
+// sweepRateLimits removes, at most once per cachedline.PruneEvery, every seat's
+// snapshot not written for an hour; every reader skips one that old by its ts.
+// A failed sweep is silent: the next due one retries.
+func sweepRateLimits(dir string, now time.Time) {
+	if !claimPrune(dir, now, io.Discard) {
+		return
+	}
+	entries, _ := os.ReadDir(dir)
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), fmt.Sprintf("acct-%d.", account)) ||
-			!strings.HasSuffix(entry.Name(), ".json") {
+		if !strings.HasPrefix(entry.Name(), "acct-") || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
 		info, infoErr := entry.Info()
 		if infoErr == nil && now.Sub(info.ModTime()) > time.Hour {
-			_ = os.Remove(filepath.Join(runtime.RateLimitDir, entry.Name()))
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}
 }

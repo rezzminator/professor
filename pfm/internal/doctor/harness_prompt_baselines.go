@@ -25,23 +25,6 @@ type HarnessPromptModel struct{ Alias, Stem string }
 
 var HarnessPromptModels = []HarnessPromptModel{{"sonnet", "harness-original"}, {"opus", "harness-opus"}}
 
-func printHarnessPromptDoctor(
-	ctx context.Context,
-	stdout io.Writer,
-	home string,
-	machine config.Config,
-	verboseDir string,
-) int {
-	return printHarnessPromptDoctorWithDeps(
-		ctx,
-		stdout,
-		home,
-		machine,
-		verboseDir,
-		normalizeDependencies(Dependencies{}),
-	)
-}
-
 func printHarnessPromptDoctorWithDeps(
 	ctx context.Context,
 	stdout io.Writer,
@@ -57,28 +40,10 @@ func printHarnessPromptDoctorWithDeps(
 	return warnings
 }
 
-// printModelHarnessPromptDoctor re-captures the live Claude CLI's built-in system
-// prompt through a localhost sink — the request dies at the listener, so no
-// tokens are spent and nothing leaves the machine — and compares its sha256
-// to the clone's baseline. Match, instruction drift, unavailable baseline, and
-// failed capture are distinct outcomes. Failed capture is never reported as drift.
-func printModelHarnessPromptDoctor(
-	ctx context.Context,
-	stdout io.Writer,
-	home string,
-	model HarnessPromptModel,
-) int {
-	return printModelHarnessPromptDoctorWithDeps(
-		ctx,
-		stdout,
-		home,
-		config.Config{},
-		model,
-		"",
-		normalizeDependencies(Dependencies{}),
-	)
-}
-
+// printModelHarnessPromptDoctorWithDeps re-captures the live Claude CLI's
+// built-in system prompt through a localhost sink, so no tokens are spent and
+// nothing leaves the machine, and compares its sha256 to the clone's baseline.
+// A failed capture is its own outcome, never reported as drift.
 func printModelHarnessPromptDoctorWithDeps(
 	ctx context.Context,
 	stdout io.Writer,
@@ -92,22 +57,20 @@ func printModelHarnessPromptDoctorWithDeps(
 	dir, dirErr := paths.HarnessBaselineDir(home)
 	if dirErr != nil {
 		if errors.Is(dirErr, paths.ErrNoSourceRepoMarker) {
-			fmt.Fprintf(
+			return printRow(
 				stdout,
 				"doctor: harness-prompt: BASELINE UNAVAILABLE identity=%s model=%q dir=(unresolved) — no source repo recorded, run pfm install from the clone\n",
 				model.Stem,
 				model.Alias,
 			)
-			return 1
 		}
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: harness-prompt: BASELINE UNAVAILABLE identity=%s model=%q dir=(unresolved) error=%v — the recorded clone is unusable: restore it, or run pfm install from a working clone\n",
 			model.Stem,
 			model.Alias,
 			dirErr,
 		)
-		return 1
 	}
 	baselinePath := filepath.Join(dir, model.Stem+".sha256")
 	raw, err := os.ReadFile(baselinePath)
@@ -199,7 +162,7 @@ func printHarnessBaselineUnavailable(
 	dir, path, state string,
 	cause error,
 ) int {
-	fmt.Fprintf(
+	return printRow(
 		stdout,
 		"doctor: harness-prompt: BASELINE UNAVAILABLE identity=%s model=%q dir=%s path=%s error=%v — %s; update or restore the clone at %s\n",
 		model.Stem,
@@ -210,7 +173,6 @@ func printHarnessBaselineUnavailable(
 		state,
 		dir,
 	)
-	return 1
 }
 
 // readHarnessBaselineModel reads the model name pinned beside the baseline,

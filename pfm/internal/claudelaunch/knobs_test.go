@@ -20,7 +20,7 @@ func TestKnobsExampleParity(t *testing.T) {
 	for _, key := range pfmconfig.Keys() {
 		keys[key.Key] = true
 	}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		if knob.Source == SourceConfig || knob.Source == SourceLaunchThenConfig {
 			key := "claude." + knob.Name
 			if !keys[key] {
@@ -62,7 +62,7 @@ func TestKnobsInventory(t *testing.T) {
 		t.Errorf("hygiene=%q, want %q", Hygiene(), wantHygiene)
 	}
 	seen := map[string]bool{}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		if knob.Name == "" || knob.Target == "" || knob.Reason == "" {
 			t.Errorf("incomplete knob: %#v", knob)
 		}
@@ -93,7 +93,7 @@ func TestKnobsInventory(t *testing.T) {
 // TestKnobHooksCountMatchesRegistry pins the hooks knob's "N registrations"
 // default to the registry it describes, so the two cannot drift apart.
 func TestKnobHooksCountMatchesRegistry(t *testing.T) {
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		if knob.Name != knobHooks {
 			continue
 		}
@@ -121,7 +121,7 @@ func TestClaudeEnvRefusesLaunchNames(t *testing.T) {
 		prefixes = append(prefixes, strings.ToUpper(strings.ReplaceAll(plugin.Name(), "-", "_"))+"_")
 	}
 	checked := map[string]bool{}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		if knob.Wire != WireEnv && knob.Wire != WireUnset && knob.Wire != WireWrapperEnv {
 			continue
 		}

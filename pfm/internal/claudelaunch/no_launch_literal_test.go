@@ -31,8 +31,9 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 		"pfm chat branch: no ambient session id; pass --engine and --session-id",
 		"pfm chat branch: --session-id is required and must be one safe line",
 	}},
-	"internal/action/synth.go": {"parses launcher argv and strips OpenCode port", []string{
-		"--session-id", "--session-id=", "--fork-session", "--resume", "CLAUDE_CODE_SSE_PORT",
+	"internal/action/codex_args.go": {"strips the OpenCode port", []string{"CLAUDE_CODE_SSE_PORT"}},
+	"internal/action/synth.go": {"parses launcher argv", []string{
+		"--session-id", "--session-id=", "--fork-session", "--resume",
 	}},
 	"internal/installer/vscode_profile.go": {"pins every terminal-profile env shape pfm wrote", []string{
 		"CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
@@ -70,7 +71,7 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 		"parses OpenCode argv", []string{"--dangerously-skip-permissions"},
 	},
 	"internal/headless/run/run.go": {"documented headless argv owner", []string{
-		"--system-prompt-file", "--settings", "--settings=",
+		"--system-prompt-file",
 	}},
 	"internal/mockengine/claude.go": {
 		"mock argv",
@@ -82,6 +83,9 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 	"internal/mockengine/claude_api.go": {
 		"mock reads the env the real CLI reads",
 		[]string{"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"},
+	},
+	"internal/mockengine/claude_live.go": {
+		"mock sets the env the real CLI sets", []string{"CLAUDE_CODE_MESSAGING_SOCKET"},
 	},
 	"internal/resolve/whoami.go": {"reads caller session identity", []string{"CLAUDE_CODE_SESSION_ID"}},
 	"internal/statusline/render.go": {"reads engine telemetry", []string{

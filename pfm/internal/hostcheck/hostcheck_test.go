@@ -50,14 +50,18 @@ func TestLoadedStoreAccountReachesHostGate(t *testing.T) {
 		t.Fatalf("Load(store account) = %v, want nil", err)
 	}
 	env.Accounts = loaded.Accounts
-	assertRows(t, detect(t, "account-is-store", env), Row{
-		Block,
-		"account-is-store",
-		env.Store,
-		"account 1's config dir resolves to the store " + env.Store,
-		"point accounts[1].configDir in " + env.ConfigPath + " at " + config.DefaultAccountDir(env.Home, 1),
-	})
+	assertRows(t, detect(t, "account-is-store", env), accountStoreRow(env, 1, env.Store,
+		"point accounts[1].configDir in "+env.ConfigPath+" at "+config.DefaultAccountDir(env.Home, 1)))
 }
+
+func warn(check, path, problem, fix string) Row { return Row{Warn, check, path, problem, fix} }
+
+func block(check, path, problem, fix string) Row { return Row{Block, check, path, problem, fix} }
+
+const (
+	unclassifiedProblem = "UNCLASSIFIED — on neither the shared nor the per-account list"
+	unclassifiedFix     = "keep it; pfm doctor names it until a pfm release classifies it"
+)
 
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
@@ -101,19 +105,18 @@ func assertRows(t *testing.T, got []Row, want ...Row) {
 	}
 }
 
+func onlyRow(t *testing.T, rows []Row) Row {
+	t.Helper()
+	if len(rows) != 1 {
+		t.Fatalf("rows=%+v, want exactly one", rows)
+	}
+	return rows[0]
+}
+
 func assertUnreadable(t *testing.T, got []Row, check, path string, cause error) {
 	t.Helper()
-	assertRows(
-		t,
-		got,
-		Row{
-			Block,
-			check,
-			path,
-			fmt.Sprintf("UNREADABLE %s: %v", path, cause),
-			"make " + path + " readable to you, then rerun",
-		},
-	)
+	assertRows(t, got, block(check, path, fmt.Sprintf("UNREADABLE %s: %v", path, cause),
+		"make "+path+" readable to you, then rerun"))
 }
 
 func TestHostcheckAPI(t *testing.T) {
@@ -156,26 +159,11 @@ func TestRunErrorConversion(t *testing.T) {
 		{"absent", func(Env) ([]Row, error) { return nil, fmt.Errorf("absent: %w", fs.ErrNotExist) }},
 		{"later", func(Env) ([]Row, error) { return []Row{{Severity: Warn, Check: "later"}}, nil }},
 	})
-	assertRows(
-		t,
-		rows,
+	assertRows(t, rows,
 		Row{Severity: Warn, Check: "found"},
-		Row{
-			Block,
-			"path",
-			path,
-			"UNREADABLE " + path + ": not a directory",
-			"make " + path + " readable to you, then rerun",
-		},
-		Row{
-			Block,
-			"generic",
-			"generic",
-			"UNREADABLE generic: failed",
-			"make generic readable to you, then rerun",
-		},
-		Row{Severity: Warn, Check: "later"},
-	)
+		block("path", path, "UNREADABLE "+path+": not a directory", "make "+path+" readable to you, then rerun"),
+		block("generic", "generic", "UNREADABLE generic: failed", "make generic readable to you, then rerun"),
+		Row{Severity: Warn, Check: "later"})
 }
 
 func TestEnvFor(t *testing.T) {

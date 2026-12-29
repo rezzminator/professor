@@ -17,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -135,6 +137,9 @@ func TestChatShimWhoamiCompatibilityRoute(t *testing.T) {
 	t.Setenv("TMUX_PANE", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 	t.Setenv("CODEX_THREAD_ID", "")
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{Exit: 2, Text: "crosschat: in no chat", Failed: true}
+	})
 	var stdout, stderr bytes.Buffer
 	runtime, err := pfmconfig.LoadRuntime("")
 	if err != nil {
@@ -207,7 +212,7 @@ func TestChatUnknownVerbIsAUsageError(t *testing.T) {
 	}
 }
 
-func TestKillKilledUnkillCLI(t *testing.T) {
+func TestKillOfTheHooksIsListedAsKilled(t *testing.T) {
 	root := jailTest(t)
 	const id = "99999999-9999-4999-8999-999999999999"
 	transcriptPath := filepath.Join(root, "claude", "project", id+".jsonl")
@@ -239,7 +244,7 @@ func TestKillKilledUnkillCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "kill", id}, &stdout, &stderr); code != 0 {
+	if code := runKill(context.Background(), []string{id}, &stdout, &stderr); code != 0 {
 		t.Fatalf("kill code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	// The kill names its own mechanism (chat.KillOutcome): this fixture has no
@@ -255,14 +260,6 @@ func TestKillKilledUnkillCLI(t *testing.T) {
 	fields := strings.Split(strings.TrimSuffix(stdout.String(), "\n"), "\t")
 	if len(fields) != 3 || fields[0] != id || fields[1] != "cc" {
 		t.Fatalf("killed stdout=%q, want id/engine/killed_at only", stdout.String())
-	}
-	stdout.Reset()
-	stderr.Reset()
-	if code := run([]string{"chat", "unkill", id}, &stdout, &stderr); code != 0 {
-		t.Fatalf("unkill code=%d stderr=%q", code, stderr.String())
-	}
-	if stdout.String() != "unkilled "+id+"\n" {
-		t.Fatalf("unkill stdout=%q", stdout.String())
 	}
 }
 
@@ -608,6 +605,34 @@ func TestCommandsRefuseOnABrokenConfig(t *testing.T) {
 	}
 }
 
+// The line Herdr runs for a pane it restores refuses the chat by name on a
+// broken config, so its seat can say why it did not come back.
+func TestRestoredOpenNamesItsChatOnABrokenConfig(t *testing.T) {
+	path := brokenConfigJail(t)
+	for _, name := range []string{"HERDR_ENV", "HERDR_SOCKET_PATH", "HERDR_PANE_ID", "TMUX"} {
+		t.Setenv(name, "")
+	}
+	const session = "019f0000-0000-7000-8000-000000000003"
+	db := fleetdb.OpenSharedState(context.Background(), jailPaths(t))
+	seat := fleetdb.Seat{SeatID: "desk-seat", SessionID: session, Name: "desk", Backend: "herdr", State: "lost"}
+	if err := errors.Join(db.PutSeat(context.Background(), seat), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"chat", "open", "--restored", session}, &stdout, &stderr)
+	want := `pfm chat open: chat "desk": its launch cannot be rendered from the current config: parse config ` + path +
+		" at byte 1: unexpected EOF\n"
+	if code != 1 || stdout.Len() != 0 || stderr.String() != want {
+		t.Fatalf(
+			"restored open code=%d stdout=%q stderr=%q, want 1 and %q",
+			code,
+			stdout.String(),
+			stderr.String(),
+			want,
+		)
+	}
+}
+
 func TestInstallWithMissingNamedConfig(t *testing.T) {
 	broken := brokenConfigJail(t)
 	if err := os.Remove(broken); err != nil {
@@ -634,7 +659,7 @@ func TestInstallWithMissingNamedConfig(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		args := append([]string{"--config", missing}, scenario.args...)
 		code := run(args, &stdout, &stderr)
-		want := scenario.prefix + "--config " + missing + " does not exist; refusing to converge host wiring on defaults (a missing explicit config would disable every MCP service it names)\n"
+		want := scenario.prefix + "--config " + missing + " does not exist; refusing to converge host wiring on defaults (a missing explicit config would unwire every account it names)\n"
 		output := stderr.String()
 		if scenario.code == 0 {
 			output = strings.SplitAfterN(stdout.String(), "\n", 2)[0]

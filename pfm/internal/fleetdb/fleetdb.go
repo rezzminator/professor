@@ -5,7 +5,6 @@
 // (paths.Values.CacheDB) remains a derived cache that a rescan can rebuild.
 //
 // open.go: OpenSharedState and OpenSharedStateMemory, the shared database opened, created or in memory, and brought to schema; Store.UserVersion, its stamp.
-// immediate.go: withImmediate, the BEGIN IMMEDIATE transaction a write that reads first runs in.
 // seatrun.go: SeatRun and its recipe file beside the shared database.
 // space.go: SetSpace, CarrySpace and Spaces, the space each chat was moved into, keyed by its session id.
 // primary.go: ClaudePrimaryAccount and SetClaudePrimaryAccount, the primary Claude account row and its mirror file.
@@ -21,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 const (
@@ -95,6 +96,9 @@ type Store struct {
 	// commsWrites counts this Store's own committed comms rows: SQLite's
 	// data_version does not move for the asking connection's own commits.
 	commsWrites atomic.Uint64
+	// seatColumnsWhole is set once the seat table was seen to hold every column
+	// this binary reads (seatReadColumns); no pfm drops one, so it stays so.
+	seatColumnsWhole atomic.Bool
 }
 
 // SetBusyTimeout changes how long a statement waits for a concurrent writer
@@ -285,7 +289,7 @@ func (s *Store) UnkillIfPayload(
 }
 
 // KilledRecords returns the complete shared kill state keyed by chat id.
-func (s *Store) KilledRecords(ctx context.Context) (records map[string]KilledRecord, returnErr error) {
+func (s *Store) KilledRecords(ctx context.Context) (map[string]KilledRecord, error) {
 	if errors.Is(s.degraded, ErrAbsent) {
 		// Only a read-only open leaves a file absent: one never written holds no kills.
 		return map[string]KilledRecord{}, nil
@@ -293,7 +297,7 @@ func (s *Store) KilledRecords(ctx context.Context) (records map[string]KilledRec
 	if s.db == nil {
 		return nil, fmt.Errorf("query shared kills: %w", s.degraded)
 	}
-	records = make(map[string]KilledRecord)
+	records := make(map[string]KilledRecord)
 	rows, err := s.query(
 		ctx,
 		"SELECT uuid, hidden_at, at_payload FROM hidden",
@@ -301,12 +305,7 @@ func (s *Store) KilledRecords(ctx context.Context) (records map[string]KilledRec
 	if err != nil {
 		return nil, fmt.Errorf("query shared kills: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close shared kill rows: %w", err))
-		}
-	}()
-	for rows.Next() {
+	err = sqlitedb.Each(rows, "iterate shared kills", "close shared kill rows", func(rows *sql.Rows) error {
 		var id string
 		var killedAt int64
 		var payload sql.NullInt64
@@ -319,7 +318,7 @@ func (s *Store) KilledRecords(ctx context.Context) (records map[string]KilledRec
 			if rows.Scan(&id, &at, &baseline) == nil && id != "" {
 				records[id] = KilledRecord{}
 			}
-			continue
+			return nil
 		}
 		record := KilledRecord{KilledAt: killedAt}
 		if payload.Valid {
@@ -327,9 +326,10 @@ func (s *Store) KilledRecords(ctx context.Context) (records map[string]KilledRec
 			record.AtPayload = &value
 		}
 		records[id] = record
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate shared kills: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return records, nil
 }
@@ -353,10 +353,11 @@ func (s *Store) KilledAt(ctx context.Context) (map[string]int64, error) {
 func (s *Store) Children(
 	ctx context.Context,
 	kind, key string,
-) (values []string, found bool, returnErr error) {
+) ([]string, bool, error) {
 	if s.db == nil {
 		return nil, false, nil
 	}
+	var values []string
 	rows, err := s.query(
 		ctx,
 		"SELECT val FROM children WHERE kind=? AND key=?",
@@ -366,22 +367,18 @@ func (s *Store) Children(
 	if err != nil {
 		return nil, false, fmt.Errorf("query shared children: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close shared child rows: %w", err))
-		}
-	}()
-	for rows.Next() {
+	err = sqlitedb.Each(rows, "iterate shared children", "close shared child rows", func(rows *sql.Rows) error {
 		var value sql.NullString
 		if err := rows.Scan(&value); err != nil {
-			return nil, false, fmt.Errorf("scan shared child: %w", err)
+			return fmt.Errorf("scan shared child: %w", err)
 		}
 		if value.Valid && value.String != "" {
 			values = append(values, value.String)
 		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, false, fmt.Errorf("iterate shared children: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
 	}
 	return values, true, nil
 }
@@ -414,22 +411,6 @@ func (s *Store) ClearChild(ctx context.Context, kind, key, value string) error {
 	}
 	if _, err := s.exec(ctx, "DELETE FROM children WHERE kind=? AND key=? AND val=?", kind, key, value); err != nil {
 		return fmt.Errorf("clear shared %s child %q of %s: %w", kind, value, key, err)
-	}
-	return nil
-}
-
-// ClearChildren removes a chat's teammate rows once every teammate is down.
-func (s *Store) ClearChildren(ctx context.Context, kind, key string) error {
-	if s.db == nil {
-		return nil
-	}
-	if _, err := s.exec(
-		ctx,
-		"DELETE FROM children WHERE kind=? AND key=?",
-		kind,
-		key,
-	); err != nil {
-		return fmt.Errorf("clear shared children: %w", err)
 	}
 	return nil
 }
@@ -475,8 +456,8 @@ ON CONFLICT(key) DO UPDATE SET val=excluded.val, updated_at=excluded.updated_at`
 	return nil
 }
 
-// RecordBranchSeat durably marks a detached fork before it is reported to the
-// operator. That marker is how the reaper distinguishes an untouched fork
+// RecordBranchSeat durably marks a detached fork, from the fork's own terminal once
+// its seat is recorded. That marker is how the reaper distinguishes an untouched fork
 // from an unknown crumbless Claude process.
 func (s *Store) RecordBranchSeat(
 	ctx context.Context,
@@ -493,11 +474,11 @@ func (s *Store) RecordBranchSeat(
 }
 
 // BranchSeats returns every detached-fork marker keyed by immutable socket.
-func (s *Store) BranchSeats(ctx context.Context) (result map[string]BranchSeat, returnErr error) {
+func (s *Store) BranchSeats(ctx context.Context) (map[string]BranchSeat, error) {
 	if s.degraded != nil {
 		return nil, s.degraded
 	}
-	result = make(map[string]BranchSeat)
+	result := make(map[string]BranchSeat)
 	if s.db == nil {
 		return result, nil
 	}
@@ -509,29 +490,30 @@ func (s *Store) BranchSeats(ctx context.Context) (result map[string]BranchSeat, 
 	if err != nil {
 		return nil, fmt.Errorf("read shared branch seats: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close shared branch seat rows: %w", err))
-		}
-	}()
-	for rows.Next() {
-		var key, parent string
-		var createdAt int64
-		if err := rows.Scan(&key, &parent, &createdAt); err != nil {
-			skipRow(ctx, "meta", fmt.Errorf("scan shared branch seat: %w", err))
-			continue
-		}
-		socket := strings.TrimPrefix(key, branchSeatPrefix)
-		if socket == "" {
-			skipRow(ctx, "meta", fmt.Errorf("branch seat key %q names no socket", key))
-			continue
-		}
-		result[socket] = BranchSeat{
-			Socket: socket, Parent: parent, CreatedAt: createdAt,
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate shared branch seats: %w", err)
+	err = sqlitedb.Each(
+		rows,
+		"iterate shared branch seats",
+		"close shared branch seat rows",
+		func(rows *sql.Rows) error {
+			var key, parent string
+			var createdAt int64
+			if err := rows.Scan(&key, &parent, &createdAt); err != nil {
+				skipRow(ctx, "meta", fmt.Errorf("scan shared branch seat: %w", err))
+				return nil
+			}
+			socket := strings.TrimPrefix(key, branchSeatPrefix)
+			if socket == "" {
+				skipRow(ctx, "meta", fmt.Errorf("branch seat key %q names no socket", key))
+				return nil
+			}
+			result[socket] = BranchSeat{
+				Socket: socket, Parent: parent, CreatedAt: createdAt,
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

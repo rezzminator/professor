@@ -18,15 +18,15 @@ func TestProbeServiceManagerSystemdNoSystemctlOnPath(t *testing.T) {
 	fake := &deps.FakeRunner{}
 	fake.ScriptLookPath("systemctl", "", exec.ErrNotFound)
 
-	report := systemdServiceManager.service(context.Background(), fake)
+	report := systemdServiceManager.schedule(context.Background(), fake)
 	if report.Present {
 		t.Fatalf("systemctl absent from PATH must report Present=false, got %+v", report)
 	}
 	if report.Manager != "systemd" {
 		t.Fatalf("manager = %q, want systemd", report.Manager)
 	}
-	if report.Unit.Unit != "pfm-mcp.service" {
-		t.Fatalf("unit = %q, want pfm-mcp.service", report.Unit.Unit)
+	if report.Unit.Unit != "pfm-schedule.timer" {
+		t.Fatalf("unit = %q, want pfm-schedule.timer", report.Unit.Unit)
 	}
 	if calls := fake.Calls(); len(calls) != 0 {
 		t.Fatalf("no systemctl run should have been attempted, got %v", calls)
@@ -34,7 +34,7 @@ func TestProbeServiceManagerSystemdNoSystemctlOnPath(t *testing.T) {
 }
 
 var systemdShowArgv = []string{
-	"systemctl", "--user", "show", "--property=LoadState,UnitFileState,ActiveState", "pfm-mcp.service",
+	"systemctl", "--user", "show", "--property=LoadState,UnitFileState,ActiveState", "pfm-schedule.timer",
 }
 
 // TestProbeServiceManagerSystemdReadsOneShowAnswer drives the one
@@ -96,7 +96,7 @@ func TestProbeServiceManagerSystemdReadsOneShowAnswer(t *testing.T) {
 			fake.ScriptLookPath("systemctl", "/usr/bin/systemctl", nil)
 			fake.Script(systemdShowArgv, testCase.result, testCase.runErr)
 
-			report := systemdServiceManager.service(context.Background(), fake)
+			report := systemdServiceManager.schedule(context.Background(), fake)
 			if !report.Present {
 				t.Fatalf("systemctl resolved on PATH; report.Present must be true, got %+v", report)
 			}
@@ -118,7 +118,7 @@ func TestProbeServiceManagerSystemdReadsOneShowAnswer(t *testing.T) {
 			if got.Err != nil {
 				t.Fatalf("an answer must not carry a probe error, got %v", got.Err)
 			}
-			testCase.want.Unit = "pfm-mcp.service"
+			testCase.want.Unit = "pfm-schedule.timer"
 			if got != testCase.want {
 				t.Fatalf("state = %+v, want %+v", got, testCase.want)
 			}
@@ -134,11 +134,11 @@ func TestProbeServiceManagerSystemdTimeoutCouldNotAsk(t *testing.T) {
 	fake := &deps.FakeRunner{}
 	fake.ScriptLookPath("systemctl", "/usr/bin/systemctl", nil)
 	fake.Script(systemdShowArgv, deps.RunResult{ExitCode: -1}, nil)
-	report := systemdServiceManager.service(testwait.Expired(), fake)
+	report := systemdServiceManager.schedule(testwait.Expired(), fake)
 	if report.Unit.Err == nil {
 		t.Fatalf("an expired probe must be could-not-ask, got %+v", report.Unit)
 	}
-	if report.Unit.Err.Error() != "systemctl --user show --property=LoadState,UnitFileState,ActiveState pfm-mcp.service did not answer within the 5s deadline: context deadline exceeded" {
+	if report.Unit.Err.Error() != "systemctl --user show --property=LoadState,UnitFileState,ActiveState pfm-schedule.timer did not answer within the 5s deadline: context deadline exceeded" {
 		t.Fatalf("error %q does not name the %s deadline", report.Unit.Err, deps.ProbeTimeout)
 	}
 }

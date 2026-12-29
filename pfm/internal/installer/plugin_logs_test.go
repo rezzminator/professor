@@ -34,9 +34,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 				value = logDir
 			}
 			raw, err := json.Marshal(map[string]any{"env": map[string]any{claudelaunch.PluginLogDirEnv: value}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			path := filepath.Join(store, "settings.json")
 			writeFixture(t, path, string(raw))
 			inst := &engine{
@@ -55,24 +53,18 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 				}
 			}
 			if tc.previouslyOwned {
-				if err := writeClaudeEnvOwnership(inst.managedRoot, claudeEnvOwnership{
+				must(t, writeClaudeEnvOwnership(inst.managedRoot, claudeEnvOwnership{
 					Version:      1,
 					PluginLogDir: logDir,
 					Files:        map[string]map[string]string{path: {claudelaunch.PluginLogDirEnv: logDir}},
-				}); err != nil {
-					t.Fatal(err)
-				}
+				}))
 			}
 			for _, phase := range []string{"install", "reinstall", "release", "uninstall"} {
 				if phase == "release" {
 					inst.options.ClaudePluginsFromCheckout = false
 				}
-				if err := inst.ensureClaudeEnv(phase == "uninstall"); err != nil {
-					t.Fatal(err)
-				}
-				if got := readFixture(t, path); got != string(raw) {
-					t.Fatalf("%s overwrote operator PLUGIN_LOG_DIR: %s, want %s", phase, got, raw)
-				}
+				must(t, inst.ensureClaudeEnv(phase == "uninstall"))
+				wantContent(t, path, string(raw))
 				ledger, err := readClaudeEnvOwnership(inst.managedRoot)
 				if err != nil || len(ledger.Files) != 0 {
 					t.Fatalf("%s adopted operator PLUGIN_LOG_DIR: %+v, %v", phase, ledger, err)
@@ -93,12 +85,8 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 		"account-two",
 	)
 	writeFixture(t, filepath.Join(store, "settings.json"), `{"env":{"OTHER":"keep"}}`)
-	if err := os.MkdirAll(first, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(store, "settings.json"), filepath.Join(first, "settings.json")); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, first)
+	must(t, os.Symlink(filepath.Join(store, "settings.json"), filepath.Join(first, "settings.json")))
 	var output bytes.Buffer
 	inst := &engine{
 		options: Options{
@@ -112,9 +100,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 		managedRoot: managedRootForHome(home),
 		apply:       true,
 	}
-	if err := inst.ensureClaudeEnv(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, inst.ensureClaudeEnv(false))
 	var shared string
 	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Err != nil || setting.Absent || !filepath.IsAbs(setting.Value) {
@@ -140,18 +126,14 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 		t.Fatalf("unchanged log env re-applied: %v, %s", err, output.String())
 	}
 	inst.options.ClaudePluginsFromCheckout = false
-	if err := inst.ensureClaudeEnv(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, inst.ensureClaudeEnv(false))
 	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Err != nil || !setting.Absent {
 			t.Fatalf("release kept alpha log key: %+v", setting)
 		}
 	}
 	inst.options.ClaudePluginsFromCheckout = true
-	if err := inst.ensureClaudeEnv(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, inst.ensureClaudeEnv(false))
 	inst.options.ClaudeEnv = map[string]string{claudelaunch.PluginLogDirEnv: filepath.Join(home, "chosen-logs")}
 	if gaps, err := ClaudeEnvGaps(
 		inst.managedRoot,
@@ -167,9 +149,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 			}
 		}
 	}
-	if err := inst.ensureClaudeEnv(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, inst.ensureClaudeEnv(false))
 	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Value != inst.options.ClaudeEnv[claudelaunch.PluginLogDirEnv] {
 			t.Fatalf("explicit log root ignored: %+v", setting)
@@ -193,9 +173,7 @@ func TestCheckoutInstallOwnsSharedPluginLogEnv(t *testing.T) {
 		t.Fatalf("invalid log root blocked the other claude.env keys in %s:\n%s", inst.claudeEnvTarget(), got)
 	}
 	delete(inst.options.ClaudeEnv, envKey)
-	if err := inst.ensureClaudeEnv(true); err != nil {
-		t.Fatal(err)
-	}
+	must(t, inst.ensureClaudeEnv(true))
 	for _, setting := range claudelaunch.ReadPluginLogEnv([]string{store, first, second}) {
 		if setting.Err != nil || !setting.Absent {
 			t.Fatalf("uninstall kept owned log key: %+v", setting)

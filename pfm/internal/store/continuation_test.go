@@ -19,9 +19,7 @@ func TestContinuationTailFollowsOnlyIndexedHandoffs(t *testing.T) {
 		{UUID: "loop-a", Path: "/p/loop-a.jsonl", Size: 1, PromptCount: 1, ContinuedIn: "loop-b"},
 		{UUID: "loop-b", Path: "/p/loop-b.jsonl", Size: 1, PromptCount: 1, ContinuedIn: "loop-a"},
 	} {
-		if err := opened.UpsertTranscript(ctx, transcript); err != nil {
-			t.Fatal(err)
-		}
+		must(t, opened.UpsertTranscript(ctx, transcript))
 	}
 	for start, want := range map[string]string{
 		"first": "third", "second": "third", "third": "third",

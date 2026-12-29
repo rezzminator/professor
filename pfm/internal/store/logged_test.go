@@ -18,9 +18,7 @@ func TestStoreStatementsRecordUnderTheDBComponent(t *testing.T) {
 	ctx, recorder := obs.Test(t)
 	store := openTestStore(t)
 	const planted = "PLANTED-BOUND-VALUE"
-	if err := store.SetMeta(ctx, "lane", planted); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.SetMeta(ctx, "lane", planted))
 	if _, _, err := store.Meta(ctx, "lane"); err != nil {
 		t.Fatal(err)
 	}

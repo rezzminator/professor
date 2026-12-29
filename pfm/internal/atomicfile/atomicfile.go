@@ -31,6 +31,17 @@ func Write(path string, content []byte, mode fs.FileMode) (err error) {
 	})
 }
 
+// WriteDisposable is Write without the sync, for a file the next run makes again
+// (a cached line, a render's crumb): a reader still sees the old content or the
+// new, but a power cut can leave it empty, so its reader treats an empty file as
+// none. A sync costs a disk write, and the status line writes several each second.
+func WriteDisposable(path string, content []byte, mode fs.FileMode) error {
+	return publishIf(path, mode, func(scratch *os.File) error {
+		_, err := scratch.Write(content)
+		return err
+	}, publishing{disposable: true})
+}
+
 // WriteIf is Write with a precondition checked last: unchanged runs once the
 // scratch is synced and closed, just before the rename, and its error leaves
 // path as it was and no scratch behind, returned wrapped so errors.Is matches.
@@ -38,7 +49,7 @@ func WriteIf(path string, content []byte, mode fs.FileMode, unchanged func() err
 	return publishIf(path, mode, func(scratch *os.File) error {
 		_, err := scratch.Write(content)
 		return err
-	}, unchanged, false)
+	}, publishing{unchanged: unchanged})
 }
 
 // Create publishes a complete file only if path is still absent. It never
@@ -80,18 +91,22 @@ func WriteFrom(path string, r io.Reader, mode fs.FileMode, limit int64) (written
 // fill writes the scratch file, which is then synced, closed and renamed over
 // path; any failure removes the scratch and leaves path as it was.
 func publish(path string, mode fs.FileMode, fill func(*os.File) error, exclusive ...bool) error {
-	return publishIf(path, mode, fill, nil, len(exclusive) > 0 && exclusive[0])
+	return publishIf(path, mode, fill, publishing{exclusive: len(exclusive) > 0 && exclusive[0]})
 }
 
-// publishIf is publish with unchanged, when set, run after the scratch is
-// closed and before it is published: its error publishes nothing.
-func publishIf(
-	path string,
-	mode fs.FileMode,
-	fill func(*os.File) error,
-	unchanged func() error,
-	exclusive bool,
-) (err error) {
+// publishing is how publishIf departs from Write.
+type publishing struct {
+	// unchanged, when set, runs after the scratch is closed and before it is
+	// published: its error publishes nothing.
+	unchanged func() error
+	// exclusive publishes only while path is absent.
+	exclusive bool
+	// disposable skips the sync.
+	disposable bool
+}
+
+// publishIf is publish with its departures.
+func publishIf(path string, mode fs.FileMode, fill func(*os.File) error, how publishing) (err error) {
 	directory := filepath.Dir(path)
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("write %s: create directory: %w", path, err)
@@ -118,19 +133,21 @@ func publishIf(
 		_ = scratch.Close()
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := scratch.Sync(); err != nil {
-		_ = scratch.Close()
-		return fmt.Errorf("write %s: sync: %w", path, err)
+	if !how.disposable {
+		if err := scratch.Sync(); err != nil {
+			_ = scratch.Close()
+			return fmt.Errorf("write %s: sync: %w", path, err)
+		}
 	}
 	if err := scratch.Close(); err != nil {
 		return fmt.Errorf("write %s: close scratch: %w", path, err)
 	}
-	if unchanged != nil {
-		if err := unchanged(); err != nil {
+	if how.unchanged != nil {
+		if err := how.unchanged(); err != nil {
 			return fmt.Errorf("write %s: %w", path, err)
 		}
 	}
-	if exclusive {
+	if how.exclusive {
 		if err := os.Link(scratchPath, path); err != nil {
 			return fmt.Errorf("create %s: publish: %w", path, err)
 		}

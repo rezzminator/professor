@@ -10,10 +10,9 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/workbench"
+	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 func TestCodexArgsBuildsTheWordsInOrder(t *testing.T) {
@@ -43,23 +42,15 @@ func TestCodexArgsEmptyInputsGiveNoWordsAndResumeAloneIsLegal(t *testing.T) {
 	}
 }
 
-func TestCodexArgsForkVerbBadVerbAndInstructionsPointer(t *testing.T) {
-	got, err := CodexArgs("", "", "", nil, CodexFork, "thread-1")
-	if err != nil || !reflect.DeepEqual(got, []string{"fork", "thread-1"}) {
-		t.Fatalf("fork = %q, %v", got, err)
-	}
-	for _, verb := range []string{"", "exec", "Resume"} {
+func TestCodexArgsBadVerbAndInstructionsPointer(t *testing.T) {
+	for _, verb := range []string{"", "exec", "fork", "Resume"} {
 		_, err := CodexArgs("", "", "", nil, verb, "thread-1")
-		if err == nil || !strings.Contains(err.Error(), "neither") {
+		if err == nil || !strings.Contains(err.Error(), "is not resume") {
 			t.Fatalf("verb %q err = %v", verb, err)
 		}
 	}
-	_, err = CodexArgs("", "", "", nil, CodexFork, "a\nb")
-	if err == nil || !strings.Contains(err.Error(), "safe session id") {
-		t.Fatalf("unsafe fork id err = %v", err)
-	}
 	empty := ""
-	got, err = CodexArgs("", "", "", &empty, "", "")
+	got, err := CodexArgs("", "", "", &empty, "", "")
 	if err != nil || !reflect.DeepEqual(got, []string{"-c", "developer_instructions=\"\"\"\n\"\"\""}) {
 		t.Fatalf("empty non-nil instructions = %q, %v", got, err)
 	}
@@ -74,54 +65,6 @@ func TestCodexArgsRefusesAnUnsafeResumeID(t *testing.T) {
 		if err == nil || err.Error() != "codex resume requires one safe session id" {
 			t.Fatalf("id %q err = %v", id, err)
 		}
-	}
-}
-
-// The new-Codex and fork-Codex doors pin one persona rule: an applied persona
-// (a prompt file) always emits the developer-instructions override, even over
-// an empty body; a zero persona emits none; the door's own words come last.
-func TestCodexNewAndForkPlansPinThePersonaOverride(t *testing.T) {
-	override := func(body string) []string {
-		return []string{"-c", "developer_instructions=\"\"\"\n" + body + "\"\"\""}
-	}
-	for _, test := range []struct {
-		name    string
-		persona workbench.Persona
-		want    []string
-	}{
-		{"zero persona", workbench.Persona{}, nil},
-		{"applied persona with an empty body", workbench.Persona{Prompt: "p.md"}, override("")},
-		{"applied persona with a body", workbench.Persona{Prompt: "p.md", Body: "be brief"}, override("be brief")},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			home := t.TempDir()
-			machine := testMachineConfig(home)
-			machine.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: home + "/.codex"}}
-			machine.Codex.Yolo = false
-			autonomy := len(codexAutonomyArgs(false))
-			plan, err := Synthesize(Request{
-				Row:  compose.Row{Kind: compose.NewCodex, CWD: "/work/native"},
-				Home: home, PrimaryAccount: 1, Config: machine, Prompt: "go", Persona: test.persona,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantNew := append(append([]string{}, test.want...), "go")
-			if got := plan.SeatRun.Args[autonomy:]; !reflect.DeepEqual(got, wantNew) {
-				t.Fatalf("NewCodex words = %q, want %q", got, wantNew)
-			}
-			fork, err := HeadlessFork(HeadlessForkRequest{
-				Engine: pfmengine.Codex, SessionID: "thread-123", Name: "branch", CWD: "/work",
-				Home: home, PrimaryAccount: 1, Config: machine, Persona: test.persona,
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			wantFork := append(append([]string{}, test.want...), "fork", "thread-123")
-			if got := fork.SeatRun.Args[autonomy:]; !reflect.DeepEqual(got, wantFork) {
-				t.Fatalf("HeadlessFork words = %q, want %q", got, wantFork)
-			}
-		})
 	}
 }
 
@@ -173,40 +116,27 @@ func TestCodexAndOpenCodeLaunchesCarryThePluginLogDir(t *testing.T) {
 				wantShell = append(wantShell, name+"="+cmdparse.Quote(value))
 			}
 			codexHome := "CODEX_HOME=" + home + "/.codex"
-			codex, err := Synthesize(Request{
-				Row:  compose.Row{Kind: compose.NewCodex, CWD: "/work/native"},
-				Home: home, PrimaryAccount: 1, Config: machine,
-			})
+			request := HeadlessRequest{
+				Name:           "worker",
+				CWD:            "/work/native",
+				Home:           home,
+				PrimaryAccount: 1,
+				Config:         machine,
+			}
+			codex, err := PlanCodex(request)
 			if err != nil {
 				t.Fatal(err)
 			}
-			check("NewCodex recipe", codex.SeatRun.Env, codexHome, test.want)
-			resume, err := Synthesize(Request{
-				Row:  compose.Row{Kind: compose.ResumeCodex, CWD: "/work/native", ID: "thread-1"},
-				Home: home, PrimaryAccount: 1, Config: machine, FreshSocket: "/tmp/fresh.sock",
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			check("ResumeCodex recipe", resume.SeatRun.Env, codexHome, test.want)
-			check(
-				"ResumeCodex shell",
-				strings.Fields(resume.Run),
-				"CODEX_HOME="+cmdparse.Quote(home+"/.codex"),
-				wantShell,
-			)
-			opencode, err := Synthesize(Request{
-				Row:  compose.Row{Kind: compose.NewOpenCode, CWD: "/work/native"},
-				Home: home, PrimaryAccount: 1, Config: machine, FreshSocket: "/tmp/fresh.sock",
-				OpenCodeHerdrPlugin: "/plugins/herdr.mjs",
-			})
+			check("PlanCodex recipe", codex.SeatRun.Env, codexHome, test.want)
+			check("PlanCodex shell", strings.Fields(codex.Run), "CODEX_HOME="+cmdparse.Quote(home+"/.codex"), wantShell)
+			opencode, err := PlanOpenCode(request)
 			if err != nil {
 				t.Fatal(err)
 			}
 			check(
-				"NewOpenCode recipe",
+				"PlanOpenCode recipe",
 				opencode.SeatRun.Env,
-				`OPENCODE_CONFIG_CONTENT={"plugin":["file:///plugins/herdr.mjs"]}`,
+				`OPENCODE_CONFIG_CONTENT={"plugin":["file://`+paths.OpenCodeHerdrPlugin(home)+`"]}`,
 				test.want,
 			)
 			if got := LaunchPluginLogEnv(machine, nil); !slices.Equal(got, test.want) {
@@ -220,5 +150,83 @@ func TestCodexAndOpenCodeLaunchesCarryThePluginLogDir(t *testing.T) {
 			)
 			check("adopter envs recipe", adopter.Env, codexHome, []string{"PLUGIN_LOG_DIR=/adopter"})
 		})
+	}
+}
+
+// overlayEnv is a Claude account whose claude.settings overlay sets names.
+func overlayEnv(account pfmconfig.Account, names ...string) pfmconfig.Account {
+	env := map[string]any{}
+	for _, name := range names {
+		env[name] = "theirs"
+	}
+	account.Claude = &pfmconfig.ClaudePrefs{Settings: map[string]any{"env": env}}
+	return account
+}
+
+// TestCodexAndOpenCodeLaunchesDropEveryClaudeOverlayVariable: no Claude account's
+// claude.settings overlay is a Codex or OpenCode chat's own, the first account's
+// included, so every launch door drops them all and nothing else of the user's;
+// an overlay's PLUGIN_LOG_DIR never rides in from the launching chat.
+func TestCodexAndOpenCodeLaunchesDropEveryClaudeOverlayVariable(t *testing.T) {
+	t.Setenv("PFM_T_FIRST", "theirs")
+	t.Setenv("PFM_T_SECOND", "theirs")
+	t.Setenv("PFM_T_OWN", "mine")
+	t.Setenv(claudelaunch.PluginLogDirEnv, "/leaked")
+	home := t.TempDir()
+	machine := testMachineConfig(home)
+	machine.OpenCodeAccounts = []pfmconfig.OpenCodeAccount{{ID: 1, Home: home + "/opencode"}}
+	machine.Accounts[0] = overlayEnv(machine.Accounts[0], "PFM_T_FIRST")
+	machine.Accounts[1] = overlayEnv(machine.Accounts[1], "PFM_T_SECOND", claudelaunch.PluginLogDirEnv)
+
+	doors := map[string][]string{}
+	recipe := func(door string, run *fleetdb.SeatRun) {
+		doors[door+" recipe"] = run.Unset
+		if slices.Contains(run.Env, "PLUGIN_LOG_DIR=/leaked") {
+			t.Errorf("%s recipe carries the overlay's PLUGIN_LOG_DIR: %q", door, run.Env)
+		}
+	}
+	shell := func(door, run string) {
+		words := strings.Fields(run)
+		var unset []string
+		for index, word := range words {
+			if word == "-u" && index+1 < len(words) {
+				unset = append(unset, words[index+1])
+			}
+		}
+		doors[door+" shell"] = unset
+		if slices.Contains(words, "PLUGIN_LOG_DIR="+cmdparse.Quote("/leaked")) {
+			t.Errorf("%s shell carries the overlay's PLUGIN_LOG_DIR: %q", door, run)
+		}
+	}
+	headless := HeadlessRequest{Name: "worker", CWD: home, Home: home, PrimaryAccount: 1, Config: machine}
+	for door, planner := range map[string]func(HeadlessRequest) (HeadlessPlan, error){
+		"PlanCodex": PlanCodex, "PlanOpenCode": PlanOpenCode,
+	} {
+		for _, resume := range []string{"", "44444444-4444-4444-8444-444444444444"} {
+			request := headless
+			request.ResumeSessionID = resume
+			plan, err := planner(request)
+			if err != nil {
+				t.Fatalf("%s resume %q: %v", door, resume, err)
+			}
+			recipe(door+resume, plan.SeatRun)
+			shell(door+resume, plan.Run)
+		}
+	}
+	if len(doors) != 8 {
+		t.Fatalf("checked %d doors, want 8: %v", len(doors), doors)
+	}
+	for door, unset := range doors {
+		if !slices.Contains(unset, "CLAUDECODE") {
+			t.Fatalf("%s drops no CLAUDECODE, so it did not build its strip: %q", door, unset)
+		}
+		for _, name := range []string{"PFM_T_FIRST", "PFM_T_SECOND"} {
+			if !slices.Contains(unset, name) {
+				t.Errorf("%s keeps the overlay variable %s", door, name)
+			}
+		}
+		if slices.Contains(unset, "PFM_T_OWN") {
+			t.Errorf("%s drops the user's own PFM_T_OWN", door)
+		}
 	}
 }

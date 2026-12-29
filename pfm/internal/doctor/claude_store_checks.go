@@ -17,31 +17,26 @@ func printClaudeStoreChecks(stdout io.Writer, runtime config.Runtime) int {
 	for _, entry := range report.Entries {
 		switch entry.State {
 		case missingState:
-			fmt.Fprintf(stdout, "store: %s missing — run pfm install\n", entry.Path)
-			failures++
+			failures += printRow(stdout, "store: %s missing — run pfm install\n", entry.Path)
 		case "broken":
-			fmt.Fprintf(
+			failures += printRow(
 				stdout,
 				"store: %s broken: %v — remove %s, then run pfm install --yes\n",
 				entry.Path,
 				entry.Err,
 				entry.Path,
 			)
-			failures++
 		case unreadableState:
-			fmt.Fprintf(stdout, "store: %s UNREADABLE error=%v\n", entry.Path, entry.Err)
-			failures++
+			failures += printRow(stdout, "store: %s UNREADABLE error=%v\n", entry.Path, entry.Err)
 		}
 	}
 	for _, account := range report.Accounts {
 		switch account.State {
 		case missingState:
-			fmt.Fprintf(stdout, "account: %d %s missing — run pfm install\n", account.ID, account.Dir)
-			failures++
+			failures += printRow(stdout, "account: %d %s missing — run pfm install\n", account.ID, account.Dir)
 			continue
 		case unreadableState:
-			fmt.Fprintf(stdout, "account: %d %s UNREADABLE error=%v\n", account.ID, account.Dir, account.Err)
-			failures++
+			failures += printRow(stdout, "account: %d %s UNREADABLE error=%v\n", account.ID, account.Dir, account.Err)
 			continue
 		case "not-dir":
 			clean = false
@@ -62,8 +57,7 @@ func printClaudeStoreChecks(stdout io.Writer, runtime config.Runtime) int {
 		for _, link := range account.Links {
 			switch link.State {
 			case missingState:
-				fmt.Fprintf(stdout, "account-link: %s missing — run pfm install\n", link.Path)
-				failures++
+				failures += printRow(stdout, "account-link: %s missing — run pfm install\n", link.Path)
 			case "foreign":
 				fmt.Fprintf(
 					stdout,
@@ -73,17 +67,15 @@ func printClaudeStoreChecks(stdout io.Writer, runtime config.Runtime) int {
 				)
 				clean = false
 			case "elsewhere":
-				fmt.Fprintf(
+				failures += printRow(
 					stdout,
 					"account-link: %s points at %s, want %s — run pfm install\n",
 					link.Path,
 					link.Target,
 					filepath.Join(store, link.Entry),
 				)
-				failures++
 			case unreadableState:
-				fmt.Fprintf(stdout, "account-link: %s UNREADABLE error=%v\n", link.Path, link.Err)
-				failures++
+				failures += printRow(stdout, "account-link: %s UNREADABLE error=%v\n", link.Path, link.Err)
 			case "real":
 				clean = false
 			}

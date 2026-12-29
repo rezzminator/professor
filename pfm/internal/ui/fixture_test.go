@@ -2,10 +2,84 @@ package ui
 
 import (
 	"fmt"
+	"reflect"
+	"strings"
+	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 )
+
+// check fails the test with the formatted message unless ok.
+func check(t *testing.T, ok bool, format string, args ...any) {
+	t.Helper()
+	if !ok {
+		t.Fatalf(format, args...)
+	}
+}
+
+func same[T comparable](t *testing.T, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s = %#v, want %#v", what, got, want)
+	}
+}
+
+func deep(t *testing.T, what string, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s = %#v, want %#v", what, got, want)
+	}
+}
+
+func has(t *testing.T, text string, parts ...string) {
+	t.Helper()
+	for _, part := range parts {
+		check(t, strings.Contains(text, part), "missing %q in %q", part, text)
+	}
+}
+
+func applyKey(t *testing.T, model Model, message tea.KeyMsg) (Model, tea.Cmd) {
+	t.Helper()
+	updated, command := model.Update(message)
+	result, ok := updated.(Model)
+	check(t, ok, "Update returned %T", updated)
+	return result, command
+}
+
+// press applies keys in order, dropping their commands.
+func press(t *testing.T, model Model, keys ...tea.KeyPressMsg) Model {
+	t.Helper()
+	for _, key := range keys {
+		model, _ = applyKey(t, model, key)
+	}
+	return model
+}
+
+func typed(t *testing.T, model Model, text string) Model {
+	t.Helper()
+	for _, value := range text {
+		model, _ = applyKey(t, model, printableKey(value))
+	}
+	return model
+}
+
+func send(model Model, message tea.Msg) Model {
+	updated, _ := model.Update(message)
+	return updated.(Model)
+}
+
+func controlKey(runeValue rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg(tea.Key{Code: runeValue, Mod: tea.ModCtrl})
+}
+
+func printableKey(runeValue rune) tea.KeyPressMsg {
+	return tea.KeyPressMsg(tea.Key{Code: runeValue, Text: string(runeValue)})
+}
+
+func specialKey(code rune) tea.KeyPressMsg { return tea.KeyPressMsg(tea.Key{Code: code}) }
 
 const fixtureNowNS = int64(1_800_000_000) * int64(time.Second)
 

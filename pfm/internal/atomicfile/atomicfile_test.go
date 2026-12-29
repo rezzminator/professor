@@ -15,12 +15,21 @@ import (
 // (not the process umask, not the old file's), a missing parent is created, and
 // nothing but the target remains in the directory.
 func TestWriteReplacesWholeWithTheModeAndLeavesNoScratch(t *testing.T) {
+	for name, write := range map[string]func(string, []byte, os.FileMode) error{
+		"Write": Write, "WriteDisposable": WriteDisposable,
+	} {
+		t.Run(name, func(t *testing.T) { replacesWholeWithTheMode(t, write) })
+	}
+}
+
+func replacesWholeWithTheMode(t *testing.T, write func(string, []byte, os.FileMode) error) {
+	t.Helper()
 	directory := filepath.Join(t.TempDir(), "nested")
 	path := filepath.Join(directory, "config.json")
-	if err := Write(path, []byte("first\n"), 0o644); err != nil {
+	if err := write(path, []byte("first\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Write(path, []byte("second\n"), 0o600|os.ModeSetuid); err != nil {
+	if err := write(path, []byte("second\n"), 0o600|os.ModeSetuid); err != nil {
 		t.Fatal(err)
 	}
 	content, err := os.ReadFile(path)

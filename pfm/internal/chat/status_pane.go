@@ -6,17 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
@@ -92,30 +89,6 @@ func awaitsPane(chat headless.Chat, status headless.Status) bool {
 		status.PendingTool != "" && status.QuietSeconds >= blockedQuietSeconds
 }
 
-// paneState is the pane-evidence verdict: a dialog (heldByDialog) holds the
-// seat for its human, otherwise the engine's own running-turn footer, read by
-// that engine's own rule.
-func paneState(engine pfmengine.ID, capture string) string {
-	if heldByDialog(capture) {
-		return headless.StateBlocked
-	}
-	if pfmcall.IsBusyFor(engine, capture) {
-		return headless.StateWorking
-	}
-	return headless.StateIdle
-}
-
-// heldByDialog is the positive evidence a screen waits on its human: an open
-// numbered selector at the active composer row (pfmcall.SelectorLine — a
-// permission dialog, a question, a modal menu) or Claude's folder-trust
-// dialog. The absence of a running-turn footer is NOT that evidence: a
-// request the model server refused retries with no spinner arm IsBusyFor
-// knows, under an empty composer, and read as blocked it sent a seat nobody
-// needed to answer to its human.
-func heldByDialog(screen string) bool {
-	return pfmcall.SelectorLine(screen) != "" || pfmengine.ClaudeTrustDialog(screen)
-}
-
 // readPane captures one live tmux chat's visible screen through the capture
 // seam (nil is the one pane door). A capture that could not RUN comes back as
 // an ERROR and never as a state: "we failed to look" rendered as "the chat is
@@ -127,7 +100,7 @@ func readPane(
 	runtime *pfmconfig.Runtime,
 ) (string, error) {
 	if capture == nil {
-		engine, err := NewCallEngine(false, runtime)
+		engine, err := NewCallEngine(runtime)
 		if err != nil {
 			return "", fmt.Errorf("read %s pane for status: %w", chat.Name, err)
 		}
@@ -166,7 +139,7 @@ func statusFromPane(
 	if err != nil {
 		return status, err
 	}
-	status.State = paneState(chat.Engine, screen)
+	status.State = headless.PaneState(chat.Engine, screen)
 	// Inspect derives IdleSeconds from the transcript, which is the
 	// very evidence this path exists because there is none of.
 	status.IdleSeconds = 0
@@ -174,7 +147,7 @@ func statusFromPane(
 }
 
 // blockedFromPane confirms a silent pending tool call against the screen: a
-// dialog on it (heldByDialog) holds the chat for its human, so it is blocked;
+// dialog on it (headless.HeldByDialog) holds the chat for its human, so it is blocked;
 // any other screen — a tool still running, a request retrying — stays working.
 func blockedFromPane(
 	ctx context.Context,
@@ -187,7 +160,7 @@ func blockedFromPane(
 	if err != nil {
 		return status, err
 	}
-	if !heldByDialog(screen) {
+	if !headless.HeldByDialog(screen) {
 		return status, nil
 	}
 	status.State = headless.StateBlocked
@@ -211,11 +184,6 @@ type nativeStatusObservation struct {
 	} `json:"agent_session"`
 }
 
-// herdrAgentUntracked is the StateSource of a live pane Herdr tracks no agent
-// for while its engine still holds the foreground: the tab painter reads that
-// pane's own screen instead (missingTabAgentState).
-const herdrAgentUntracked = "transcript (Herdr agent untracked)"
-
 // statusFromHerdr reconciles live native activity with transcript turn
 // evidence, proving the seat's pane first.
 func statusFromHerdr(
@@ -224,13 +192,14 @@ func statusFromHerdr(
 	status headless.Status,
 	observations ...*nativeStatusObservation,
 ) (headless.Status, error) {
-	target, err := pfmcall.ProveHerdrTarget(ctx, pfmcall.Target{
+	target, err := pfmcall.ProveHerdrTarget(ctx, windowTarget(chat, pfmcall.Target{
 		Backend:    chat.Backend,
 		SeatID:     chat.SeatID,
 		SocketPath: chat.Socket,
 		Pane:       chat.Pane,
 		Engine:     string(chat.Engine),
-	})
+		Name:       chat.Name,
+	}))
 	if err != nil {
 		return status, fmt.Errorf("read %s Herdr state: %w", chat.Name, err)
 	}
@@ -248,7 +217,7 @@ func statusFromHerdr(
 		case !alive:
 			status = deadStatus(status)
 		default:
-			status.StateSource = herdrAgentUntracked
+			status.StateSource = headless.SourceHerdrUntracked
 		}
 		return status, nil
 	}
@@ -286,72 +255,4 @@ func statusFromHerdr(
 		}
 	}
 	return status, nil
-}
-
-// CheckAwait names the startup dialog that cannot appear in a transcript:
-// Claude has not accepted the workspace, so it has not opened its record yet.
-// This is observation only: trusting the folder always belongs to the user.
-func CheckAwait(ctx context.Context, chat headless.Chat, runtime *pfmconfig.Runtime) error {
-	if !chat.Live || chat.Engine != pfmengine.Claude {
-		return nil
-	}
-	engine, err := NewCallEngine(false, runtime)
-	if err != nil {
-		return fmt.Errorf("check %s before waiting: %w", chat.Name, err)
-	}
-	socket := chat.Socket
-	if chat.Backend != spawn.BackendHerdr {
-		values, err := targetPaths(runtime)
-		if err != nil {
-			return fmt.Errorf("resolve %s wait paths: %w", chat.Name, err)
-		}
-		socket, err = values.SocketUnder(socket)
-		if err != nil {
-			return fmt.Errorf("resolve %s wait socket: %w", chat.Name, err)
-		}
-	}
-	target := pfmcall.Target{
-		Backend: chat.Backend, SeatID: chat.SeatID, SocketPath: socket,
-		Pane: PaneTarget(chat), Engine: string(chat.Engine),
-	}
-	// Recent output can retain a dismissed trust selector while Claude is
-	// already answering: only the visible screen describes a live dialog.
-	screen, err := engine.CaptureScreen(ctx, target)
-	if err != nil {
-		return fmt.Errorf("read %s pane %s before waiting: %w", chat.Name, PaneTarget(chat), err)
-	}
-	// A normal composer below quoted dialog text proves those words are
-	// scrollback, not the active startup dialog. Selected trust rows, numbered
-	// or not, are selectors rather than composers; delivery keeps its own guards.
-	if pfmcall.LastComposerLine(screen) != "" && pfmcall.SelectorLine(screen) == "" {
-		return nil
-	}
-	if pfmengine.ClaudeTrustDialog(screen) {
-		return fmt.Errorf(
-			"%w: %s is alive in pane %s (%s); open the chat with `pfm chat open %s` and answer the dialog yourself (%s is your decision), or start the chat in a trusted directory; pfm pressed nothing",
-			headless.ErrTrustDialog,
-			chat.Name,
-			PaneTarget(chat),
-			socket,
-			cmdparse.Quote(chat.Handle()),
-			pfmengine.ClaudeTrustYesOption,
-		)
-	}
-	return nil
-}
-
-// FollowCheck preserves lookup and pane-read errors instead of converting them
-// into a false liveness bit. The resolved thread, not a shared socket or a
-// mutable display name, identifies every subsequent observation.
-func FollowCheck(ctx context.Context, chat headless.Chat, runtime *pfmconfig.Runtime) func() error {
-	return func() error {
-		current, found, err := Resolve(ctx, chat.Handle(), io.Discard, runtime)
-		if err != nil {
-			return err
-		}
-		if !found || !current.Live {
-			return headless.ErrChatGone
-		}
-		return CheckAwait(ctx, current, runtime)
-	}
 }

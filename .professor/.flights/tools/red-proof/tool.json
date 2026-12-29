@@ -1,0 +1,11 @@
+{
+ "says": "for each break of a list, one replaced text in one file: does the test command go red, stay green, or not build; the checkout is never touched",
+ "use": "red-proof BREAKS.json  {\"cwd\": DIR, \"test\": [ARGV], \"breaks\": [{\"name\", \"file\" from the root, \"old\", \"new\"}]}",
+ "run": ["python3", "-I", "-B", "{tool}/red-proof.py"],
+ "seconds": 600,
+ "needs": ["git", "go", "node"],
+ "depends": ["pfm/go.mod"],
+ "by_hand": "copy the tree, then per break: replace the text, run the test command, read whether it failed on an assertion or on the build, put the text back",
+ "chore": "prove that tests go red when the code they guard is broken",
+ "built": "20261224-1715"
+}

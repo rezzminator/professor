@@ -72,6 +72,14 @@ func TestDriveFamilyWorkingNamesEveryGoroutineThatGoesOnWithoutAnOutsideEvent(t 
 			[]testwait.Goroutine{look, g(1, 0, "GC assist wait")},
 			"goroutine 1 [GC assist wait]",
 		},
+		{"a member blocked on a mutex is idle", []testwait.Goroutine{look, g(1, 0, "sync.Mutex.Lock")}, ""},
+		{
+			// A connection's Close waits here for its evicted reader, which may be
+			// an orphan still closing the descriptor.
+			"a member on a runtime semaphore works beside an orphan in a system call",
+			[]testwait.Goroutine{look, g(1, 0, "semacquire"), g(5, 4, "syscall")},
+			"goroutine 1 [semacquire]",
+		},
 		{"a preempted member works", []testwait.Goroutine{look, g(1, 0, "preempted")}, "goroutine 1 [preempted]"},
 		{
 			"a member's child is a member",

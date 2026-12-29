@@ -1,9 +1,6 @@
 package professor
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,26 +8,17 @@ import (
 func TestLoadRejectsNamedCoverageRule(t *testing.T) {
 	root := t.TempDir()
 	path := BaselinePath(root)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
 	raw := []byte(
 		`{"version":3,"files":{},"retiredAccepted":[{"path":"docs","name":"/old","coverage":true,"reason":"hand edited"}]}`,
 	)
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, string(raw))
 	if _, err := Load(
 		root,
 	); err == nil || !strings.Contains(err.Error(), "BASELINE-MALFORMED") ||
 		!strings.Contains(err.Error(), "coverage") {
 		t.Fatalf("unclosable named coverage rule loaded: %v", err)
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, raw) {
-		t.Fatal("invalid baseline rewritten")
+	if got := readFile(t, path); got != string(raw) {
+		t.Fatalf("invalid baseline rewritten: %q", got)
 	}
 }

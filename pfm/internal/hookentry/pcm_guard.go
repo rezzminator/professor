@@ -2,7 +2,6 @@ package hookentry
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -60,13 +59,12 @@ var (
 	// pcmGuardEditTools carry the path they write in tool_input.
 	pcmGuardEditTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit"}
 	// pcmGuardConfigProtected are the prompt directories of a Claude config dir.
-	pcmGuardConfigProtected = strings.Fields("agents commands rules skills")
+	pcmGuardConfigProtected = strings.Fields("agents commands rules scripts skills")
 	// pcmGuardShells run a heredoc fed to them as code; pcmGuardChdirs move
 	// the directory a later relative word joins.
 	pcmGuardShells = strings.Fields("sh bash zsh dash ksh")
 	pcmGuardChdirs = strings.Fields("cd pushd popd")
-	// pcmGuardMaxDirs bounds the directories one call is judged in; past it
-	// the command counts as unreadable.
+	// pcmGuardMaxDirs bounds the directories one call is judged in; past it, unreadable.
 	pcmGuardMaxDirs = 32
 	// pcmGuardLongCode are the long flags whose value is inline code.
 	pcmGuardLongCode = strings.Fields("--eval --print")
@@ -84,10 +82,9 @@ var (
 	}
 )
 
-// pcmGuardScope is what a path is judged against: home, the Professor clone
-// (physical, "" when unresolved) and the Claude config dirs, as written and
-// physical. engine is the Codex and OpenCode reading (EngineGuard), whose
-// roots (engineGuardRoots) are protected whole, as are the config dirs.
+// pcmGuardScope is what a path is judged against: home, the Professor clone (physical, "" when unresolved) and
+// the Claude config dirs, as written and physical. engine is the Codex and OpenCode reading (EngineGuard),
+// whose roots (engineGuardRoots) are protected whole, as are the config dirs.
 type pcmGuardScope struct {
 	home, clone string
 	configs     []string
@@ -104,18 +101,17 @@ type pcmGuardJudge struct {
 	agent              string
 	pcmOnly, themeOnly []string
 	unreadable         bool
-	blind, read        []string
+	blind              []string
+	texts              map[string]string // each file read from disk, by absolute path (readFile)
 	// heredocs holds, by absolute path, the text a heredoc earlier in the
 	// call left in a file (engineHeredoc); readFile reads it before the disk.
 	heredocs map[string]string
+	budget   pcmGuardBudget
 	// scripts counts the script files the code being judged is read from.
 	scripts int
-	// trusting counts the trusted scripts (engine run) being read; what an
-	// untrusted script run inside one leaves escapes its reset.
-	trusting          int
-	escapedUnreadable bool
-	escapedBlind      []string
-	// trusted memoises trusts' git reads by script path.
+	// inTrusted: the script being read is trusted (run), so its unreadable and blind parts do not count.
+	inTrusted bool
+	// trusted memoises trusts by script path, false for a file the call writes (output).
 	trusted map[string]bool
 	// grants memoises each grant file's directories for agent, by path.
 	grants map[string][]string
@@ -125,7 +121,7 @@ type pcmGuardJudge struct {
 
 // PcmGuard is the PreToolUse hook on the edit tools and Bash that denies a
 // write to a prompt file — any CLAUDE.md, anything under a .claude/ directory
-// (in a Claude config dir only agents/, commands/, rules/ and skills/), the
+// (in a Claude config dir only agents/, commands/, rules/, scripts/ and skills/), the
 // Professor clone's templates/ — to every caller but the pcm agent, and a
 // write under templates/themes/ to every caller but themer. It keeps no
 // state: the payload's exact agent_type is the exemption, and a project's
@@ -134,17 +130,8 @@ type pcmGuardJudge struct {
 // failure and a parser error are fail-open to stderr; a write target or a
 // part it cannot read is denied when the command names a prompt file.
 func PcmGuard(input io.Reader, stdout, stderr io.Writer) int {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal pcm-guard: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook pcmGuardHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal pcm-guard: decode hook payload (fail-open): %v\n", err)
+	hook, _, ok := readHookPayload[pcmGuardHookInput]("pfm internal pcm-guard", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	editing := slices.Contains(pcmGuardEditTools, hook.ToolName)
@@ -175,11 +162,7 @@ func PcmGuard(input io.Reader, stdout, stderr io.Writer) int {
 	if len(judge.pcmOnly) == 0 && len(judge.themeOnly) == 0 && !judge.unreadable {
 		return 0
 	}
-	if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(judge.reason())); err != nil {
-		fmt.Fprintf(stderr, "pfm internal pcm-guard: write deny: %v\n", err)
-		return 1
-	}
-	return 0
+	return writeDeny("pfm internal pcm-guard", stdout, stderr, judge.reason())
 }
 
 // pcmGuardNewScope reads home, the clone the way pfm install finds it
@@ -324,7 +307,7 @@ func (judge *pcmGuardJudge) path(abs string) {
 func (judge *pcmGuardJudge) word(word, dir string) {
 	abs, ok := judge.resolve(word, dir)
 	if !ok {
-		judge.unreadable = true
+		judge.unread()
 		return
 	}
 	if strings.ContainsAny(abs, "*?[") {
@@ -399,16 +382,19 @@ func (judge *pcmGuardJudge) bash(command, cwd string, script cmdparse.Script, de
 	dirs := []string{cwd}
 	for _, part := range parsed["pcm-guard"] {
 		if part.Bounded || part.Status == cmdparse.StatusError {
-			judge.unreadable = true
+			judge.unread()
 			continue
 		}
-		judge.unreadable = judge.unreadable || part.Unread
+		if part.Unread {
+			judge.unread()
+		}
 		base := filepath.Base(part.Program)
 		words := pcmGuardWords(&part, base)
 		_, copying := pcmGuardCopyValued[base]
 		for _, dir := range dirs {
+			judge.charge(pcmGuardPartCost)
 			for _, word := range words {
-				judge.word(word, dir)
+				judge.output(word, dir)
 			}
 			judge.program(&part, base, dir, depth)
 			if judge.scope.engine {
@@ -426,7 +412,7 @@ func (judge *pcmGuardJudge) bash(command, cwd string, script cmdparse.Script, de
 				}
 			}
 			if len(dirs) > pcmGuardMaxDirs {
-				judge.unreadable = true
+				judge.unread()
 				dirs = dirs[:pcmGuardMaxDirs]
 			}
 		}
@@ -533,7 +519,7 @@ func (judge *pcmGuardJudge) copies(base string, args []string, dir string) {
 	}
 	abs, ok := judge.resolve(dest, dir)
 	if !ok {
-		judge.unreadable = true
+		judge.unread()
 		return
 	}
 	if strings.ContainsAny(abs, "*?[") {
@@ -552,11 +538,11 @@ func (judge *pcmGuardJudge) copies(base string, args []string, dir string) {
 		into = strings.HasSuffix(dest, "/") || isDir
 	}
 	if !into {
-		judge.word(dest, dir)
+		judge.output(dest, dir)
 		return
 	}
 	for _, source := range sources {
-		judge.word(filepath.Base(strings.TrimRight(source, "/")), abs)
+		judge.output(filepath.Base(strings.TrimRight(source, "/")), abs)
 	}
 }
 

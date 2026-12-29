@@ -60,3 +60,9 @@ func RunProjectUpdate(
 		return 2
 	}
 }
+
+// updateFailed prints one `pfm update {verb}` failure and returns its exit code.
+func updateFailed(stderr io.Writer, verb, format string, args ...any) int {
+	fmt.Fprintf(stderr, "pfm update "+verb+": "+format+"\n", args...)
+	return 1
+}

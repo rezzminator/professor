@@ -5,12 +5,12 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/config"
-	pfmreload "github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 // The typed commands command-intercept runs instead of the model.
@@ -20,8 +20,6 @@ const (
 )
 
 // ReloadFront is the in-process reload command front injected by runInternal.
-// Its ctx carries the hook's deps.CommitGate, so the reload worker start and
-// its record never split at the deadline.
 type ReloadFront func(ctx context.Context, args []string, stdout, stderr io.Writer, runtime config.Runtime) int
 
 // SpaceFront is the `pfm chat space` door (chat.Space) injected by
@@ -103,11 +101,10 @@ func reloadInterceptBody(
 		return blockTypedCommand(ctx, stdout, trimmed, reloadFailedMessage(trimmed, err.Error()))
 	}
 	// Past the deadline the reload may still have been scheduled, so the
-	// timeout line says so and names where its worker logs.
-	step("schedule reload (it may still be scheduled: its worker logs to reload-*.log in " +
-		runtime.Paths.SIDDir + ")")
+	// timeout line says so.
+	step("schedule reload (it may still be scheduled: check `pfm chat ls` before typing it again)")
 	var captured bytes.Buffer
-	if reload(ctx, words, &captured, &captured, runtime) == 0 {
+	if reload(ctx, append([]string{chatrouter.ReloadTyped}, words...), &captured, &captured, runtime) == 0 {
 		return blockPrompt(stdout, reloadScheduledMessage(words, strings.TrimSpace(captured.String())))
 	}
 	recordTypedCommand("reload.refused", trimmed, strings.TrimSpace(captured.String()))
@@ -128,7 +125,7 @@ func spaceInterceptBody(
 	words, err := commandWords(trimmed, spaceCommand)
 	if err == nil && (len(words) > 1 ||
 		len(words) == 1 && (strings.TrimSpace(words[0]) == "" || strings.HasPrefix(words[0], "-"))) {
-		err = fmt.Errorf("%s", pfmchat.SpaceUsage)
+		err = fmt.Errorf("%s", chatrouter.SpaceUsage)
 	}
 	if err != nil {
 		recordTypedCommand("space.refused", trimmed, err.Error())
@@ -178,7 +175,7 @@ func reloadScheduledMessage(words []string, frontLine string) string {
 // the order the usage line lists them; a word the front accepted but this list
 // does not know is shown as typed rather than dropped.
 func reloadAskedSettings(words []string) []string {
-	parsed, err := pfmreload.ParseWorkerArguments(pfmreload.NormalizeArguments(words))
+	parsed, err := chatrouter.ParseReload(words)
 	if err != nil {
 		return []string{strings.Join(words, " ")}
 	}
@@ -188,7 +185,9 @@ func reloadAskedSettings(words []string) []string {
 			settings = append(settings, label+" "+value)
 		}
 	}
-	add(parsed.Account, "account")
+	if parsed.Account != 0 {
+		add(strconv.Itoa(parsed.Account), "account")
+	}
 	add(parsed.Model, "model")
 	add(parsed.Effort, "effort")
 	add(parsed.Cache, "cache")
@@ -201,8 +200,8 @@ func reloadAskedSettings(words []string) []string {
 	if parsed.Force {
 		settings = append(settings, "running work stopped")
 	}
-	if parsed.Then != "" {
-		settings = append(settings, fmt.Sprintf("then %q", parsed.Then))
+	for _, message := range parsed.Then {
+		settings = append(settings, fmt.Sprintf("then %q", message))
 	}
 	add(parsed.Socket, "chat")
 	add(parsed.Pane, "pane")

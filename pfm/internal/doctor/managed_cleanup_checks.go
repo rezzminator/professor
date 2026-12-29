@@ -33,14 +33,13 @@ func printManagedCleanupChecks(stdout io.Writer, runtime config.Runtime) (warnin
 	case installer.ManagedCleanupRelative:
 		fmt.Fprintf(stdout, "managed-cleanup: managed settings dir %s is not absolute — nothing written\n", dir)
 	case installer.ManagedCleanupMissing:
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"managed-cleanup: %s missing — transcripts older than 30 days are deleted by any Claude launch outside pfm%s; run: %s\n",
 			status.Path,
 			alsoUnset,
 			fix,
 		)
-		warnings++
 	case installer.ManagedCleanupWrong:
 		if status.KeyAbsent {
 			fmt.Fprintf(
@@ -58,20 +57,17 @@ func printManagedCleanupChecks(stdout io.Writer, runtime config.Runtime) (warnin
 				days,
 			)
 		}
-		fmt.Fprintf(stdout, "%s; run: %s\n", alsoUnset, fix)
-		warnings++
+		warnings += printRow(stdout, "%s; run: %s\n", alsoUnset, fix)
 	case installer.ManagedCleanupNoPrepend:
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"managed-cleanup: %s has no prependPlugins — %s; run: %s\n",
 			status.Path,
 			prependConsequence,
 			fix,
 		)
-		warnings++
 	case installer.ManagedCleanupUnreadable:
-		fmt.Fprintf(stdout, "managed-cleanup: %s UNREADABLE error=%v\n", status.Path, status.Err)
-		failures++
+		failures += printRow(stdout, "managed-cleanup: %s UNREADABLE error=%v\n", status.Path, status.Err)
 	case installer.ManagedCleanupOK:
 		fmt.Fprintf(stdout, "managed-cleanup: %s ok\n", status.Path)
 	}
@@ -79,16 +75,19 @@ func printManagedCleanupChecks(stdout io.Writer, runtime config.Runtime) (warnin
 	case installer.PrependOther:
 		fmt.Fprintf(stdout, "managed-cleanup: prependPlugins is set by %s — pfm leaves it\n", status.PrependSource)
 	case installer.PrependInvalid:
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"managed-cleanup: %s prependPlugins is not a list of plugin ids, which Claude Code ignores — %s; set it to [] or a list of plugin ids\n",
 			status.PrependSource,
 			prependConsequence,
 		)
-		warnings++
 	case installer.PrependUnknown:
-		fmt.Fprintf(stdout, "managed-cleanup: %s UNREADABLE error=%v\n", status.PrependSource, status.PrependErr)
-		failures++
+		failures += printRow(
+			stdout,
+			"managed-cleanup: %s UNREADABLE error=%v\n",
+			status.PrependSource,
+			status.PrependErr,
+		)
 	}
 	return warnings, failures
 }

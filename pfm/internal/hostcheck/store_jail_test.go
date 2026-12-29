@@ -23,28 +23,65 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
+// runFix runs a report row's fix as printed.
+func runFix(t *testing.T, fix string) {
+	t.Helper()
+	if output, err := exec.Command("sh", "-c", fix).CombinedOutput(); err != nil {
+		t.Fatalf("fix %q: %v: %s", fix, err, output)
+	}
+}
+
+// onlyFix is the fix of the one row check reports.
+func onlyFix(t *testing.T, check string, env Env) string {
+	t.Helper()
+	return onlyRow(t, detect(t, check, env)).Fix
+}
+
+func wantFile(t *testing.T, path, text string) {
+	t.Helper()
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != text {
+		t.Errorf("%s=%q %v, want %q", path, raw, err, text)
+	}
+}
+
+func wantGone(t *testing.T, paths ...string) {
+	t.Helper()
+	for _, path := range paths {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s still there: %v", path, err)
+		}
+	}
+}
+
+func wantRealDir(t *testing.T, path string) {
+	t.Helper()
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		t.Fatalf("%s is not a real dir: %v %v", path, info, err)
+	}
+}
+
+func wantLink(t *testing.T, path, target string) {
+	t.Helper()
+	if link, err := os.Readlink(path); err != nil || link != target {
+		t.Errorf("%s -> %q %v, want a link to %s", path, link, err, target)
+	}
+}
+
 func TestAccountIsStore(t *testing.T) {
-	for _, symlink := range []bool{false, true} {
-		t.Run(fmt.Sprint(symlink), func(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprint(linked), func(t *testing.T) {
 			env := fixtureEnv(t)
 			makeDir(t, env.Store)
 			path := env.Store
 			fix := "point accounts[1].configDir in " + env.ConfigPath + " at " + config.DefaultAccountDir(env.Home, 1)
-			if symlink {
+			if linked {
 				path = env.Accounts[0].ConfigDir
-				makeDir(t, filepath.Dir(path))
-				if err := os.Symlink(env.Store, path); err != nil {
-					t.Fatal(err)
-				}
+				symlink(t, env.Store, path)
 				fix = "rm " + path + " && mkdir -m 700 " + path
 			}
 			env.Accounts[0].ConfigDir = path
 			writeFile(t, filepath.Join(env.Store, "settings.json"), "{}")
-			assertRows(
-				t,
-				detect(t, "account-is-store", env),
-				Row{Block, "account-is-store", path, "account 1's config dir resolves to the store " + env.Store, fix},
-			)
+			assertRows(t, detect(t, "account-is-store", env), accountStoreRow(env, 1, path, fix))
 			assertRows(t, detect(t, "account-entry-real", env))
 		})
 	}
@@ -57,26 +94,12 @@ func TestAccountIsStore(t *testing.T) {
 		symlink(t, env.Store, parent)
 		fix := "[ ! -L " + parent + " ] || { rm " + parent + " && mkdir -m 700 " + parent + "; } && [ ! -e " + acct +
 			" ] && mv " + resolved + " " + acct
-		assertRows(
-			t,
-			detect(t, "account-is-store", env),
-			Row{Block, "account-is-store", acct, "account 1's config dir resolves to the store " + env.Store, fix},
-		)
-		if output, err := exec.Command("sh", "-c", fix).CombinedOutput(); err != nil {
-			t.Fatalf("fix %q: %v: %s", fix, err, output)
-		}
-		if info, err := os.Lstat(parent); err != nil || !info.IsDir() {
-			t.Fatalf("%s is not a real dir: %v %v", parent, info, err)
-		}
-		if raw, err := os.ReadFile(filepath.Join(acct, ".credentials.json")); err != nil || string(raw) != "token" {
-			t.Fatalf("credentials not in %s: %q %v", acct, raw, err)
-		}
-		if _, err := os.Lstat(resolved); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("%s left in the store: %v", resolved, err)
-		}
-		if _, err := os.Stat(filepath.Join(env.Store, "settings.json")); err != nil {
-			t.Fatalf("store lost its settings: %v", err)
-		}
+		assertRows(t, detect(t, "account-is-store", env), accountStoreRow(env, 1, acct, fix))
+		runFix(t, fix)
+		wantRealDir(t, parent)
+		wantFile(t, filepath.Join(acct, ".credentials.json"), "token")
+		wantFile(t, filepath.Join(env.Store, "settings.json"), "{}")
+		wantGone(t, resolved)
 		assertRows(t, detect(t, "account-is-store", env))
 	})
 	t.Run("default-dir-resolves-to-store", func(t *testing.T) {
@@ -84,18 +107,9 @@ func TestAccountIsStore(t *testing.T) {
 		env.Accounts[0].ConfigDir = env.Store
 		makeDir(t, env.Store)
 		symlink(t, env.Store, filepath.Dir(config.DefaultAccountDir(env.Home, 1)))
-		assertRows(
-			t,
-			detect(t, "account-is-store", env),
-			Row{
-				Block,
-				"account-is-store",
-				env.Store,
-				"account 1's config dir resolves to the store " + env.Store,
-				"point accounts[1].configDir in " + env.ConfigPath + " at a real dir outside the store " + env.Store +
-					"; " + config.DefaultAccountDir(env.Home, 1) + " resolves into it",
-			},
-		)
+		assertRows(t, detect(t, "account-is-store", env), accountStoreRow(env, 1, env.Store,
+			"point accounts[1].configDir in "+env.ConfigPath+" at a real dir outside the store "+env.Store+
+				"; "+config.DefaultAccountDir(env.Home, 1)+" resolves into it"))
 	})
 	t.Run("unreadable-continues", func(t *testing.T) {
 		env := fixtureEnv(t)
@@ -107,17 +121,8 @@ func TestAccountIsStore(t *testing.T) {
 		env.Accounts = append(env.Accounts, config.Account{ID: 2, ConfigDir: env.Store})
 		rows := detect(t, "account-is-store", env)
 		assertUnreadable(t, rows[:1], "account-is-store", path, syscall.ENOTDIR)
-		assertRows(
-			t,
-			rows[1:],
-			Row{
-				Block,
-				"account-is-store",
-				env.Store,
-				"account 2's config dir resolves to the store " + env.Store,
-				"point accounts[2].configDir in " + env.ConfigPath + " at " + config.DefaultAccountDir(env.Home, 2),
-			},
-		)
+		assertRows(t, rows[1:], accountStoreRow(env, 2, env.Store,
+			"point accounts[2].configDir in "+env.ConfigPath+" at "+config.DefaultAccountDir(env.Home, 2)))
 	})
 }
 
@@ -161,16 +166,10 @@ func TestStoreIdentityAccountLinkedToStore(t *testing.T) {
 					t.Fatalf("fix %q: %v: %s", row.Fix, err, output)
 				}
 			}
-			if info, err := os.Lstat(acct); err != nil || !info.IsDir() {
-				t.Fatalf("%s is not a real dir: %v %v", acct, info, err)
-			}
+			wantRealDir(t, acct)
 			for _, entry := range entries {
-				if raw, err := os.ReadFile(filepath.Join(acct, entry)); err != nil || string(raw) != entry {
-					t.Fatalf("%s not in account 1's dir: %q %v", entry, raw, err)
-				}
-				if _, err := os.Lstat(filepath.Join(env.Store, entry)); !errors.Is(err, fs.ErrNotExist) {
-					t.Fatalf("%s left in the store: %v", entry, err)
-				}
+				wantFile(t, filepath.Join(acct, entry), entry)
+				wantGone(t, filepath.Join(env.Store, entry))
 			}
 			assertRows(t, detect(t, "account-is-store", env))
 			assertRows(t, detect(t, "store-identity", env))
@@ -224,25 +223,17 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, row := range rows {
-		if output, err := exec.Command("sh", "-c", row.Fix).CombinedOutput(); err != nil {
-			t.Fatalf("fix %q: %v: %s", row.Fix, err, output)
-		}
+		runFix(t, row.Fix)
 	}
 	assertRows(t, detect(t, "account-entry-real", env))
 	for _, entry := range installer.StoreEntries {
 		path, target := filepath.Join(acct, entry.Name), filepath.Join(env.Store, entry.Name)
 		if entry.Name == "history.jsonl" {
 			// A running chat writes it at once, so the fix leaves the link behind.
-			if link, err := os.Readlink(path); err != nil || link != target {
-				t.Errorf("%s -> %q %v, want a link to %s", path, link, err, target)
-			}
-			for _, aside := range []string{path + ".aside", path + ".link"} {
-				if _, err := os.Lstat(aside); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("%s left in the account: %v", aside, err)
-				}
-			}
-		} else if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("%s left in the account: %v", path, err)
+			wantLink(t, path, target)
+			wantGone(t, path+".aside", path+".link")
+		} else {
+			wantGone(t, path)
 		}
 		want := map[string]string{target: "store\n"}
 		switch {
@@ -269,9 +260,7 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 			want[target] = "store\naccount\n"
 		}
 		for file, text := range want {
-			if raw, err := os.ReadFile(file); err != nil || string(raw) != text {
-				t.Errorf("%s=%q %v, want %q", file, raw, err, text)
-			}
+			wantFile(t, file, text)
 		}
 	}
 	for _, name := range []string{"projects", "settings.json", "tool-visibility-controller.json"} {
@@ -283,18 +272,12 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 			}
 			writeFile(t, path, `{"k":1}`)
 			writeFile(t, target, `{"k":2}`)
-			rows := detect(t, "account-entry-real", env)
-			if len(rows) != 1 {
-				t.Fatalf("rows=%+v", rows)
+			fix := onlyFix(t, "account-entry-real", env)
+			if err := exec.Command("sh", "-c", fix).Run(); err == nil {
+				t.Fatalf("fix %q ran through a difference", fix)
 			}
-			if err := exec.Command("sh", "-c", rows[0].Fix).Run(); err == nil {
-				t.Fatalf("fix %q ran through a difference", rows[0].Fix)
-			}
-			for file, text := range map[string]string{path: `{"k":1}`, target: `{"k":2}`} {
-				if raw, err := os.ReadFile(file); err != nil || string(raw) != text {
-					t.Fatalf("%s=%q %v, want %q", file, raw, err, text)
-				}
-			}
+			wantFile(t, path, `{"k":1}`)
+			wantFile(t, target, `{"k":2}`)
 		})
 	}
 	// The history fix relinks before it merges: a merge that fails leaves the
@@ -306,16 +289,11 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 		aside := path + ".aside"
 		writeFile(t, path, "not json\n")
 		writeFile(t, target, `{"timestamp":2,"display":"store"}`+"\n")
-		rows := detect(t, "account-entry-real", env)
-		if len(rows) != 1 {
-			t.Fatalf("rows=%+v", rows)
+		fix := onlyFix(t, "account-entry-real", env)
+		if err := exec.Command("sh", "-c", fix).Run(); err == nil {
+			t.Fatalf("fix %q merged a line that is not JSON", fix)
 		}
-		if err := exec.Command("sh", "-c", rows[0].Fix).Run(); err == nil {
-			t.Fatalf("fix %q merged a line that is not JSON", rows[0].Fix)
-		}
-		if link, err := os.Readlink(path); err != nil || link != target {
-			t.Fatalf("%s -> %q %v, want a link to %s", path, link, err, target)
-		}
+		wantLink(t, path, target)
 		assertRows(t, detect(t, "account-entry-real", env), Row{
 			Block,
 			"account-entry-real",
@@ -326,15 +304,10 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 				"  # merged in by timestamp, each entry once",
 		})
 		writeFile(t, aside, `{"timestamp":1,"display":"account"}`+"\n")
-		asideFix := detect(t, "account-entry-real", env)[0].Fix
-		if output, err := exec.Command("sh", "-c", asideFix).CombinedOutput(); err != nil {
-			t.Fatalf("aside fix: %v: %s", err, output)
-		}
+		runFix(t, onlyFix(t, "account-entry-real", env))
 		assertRows(t, detect(t, "account-entry-real", env))
-		want := `{"timestamp":1,"display":"account"}` + "\n" + `{"timestamp":2,"display":"store"}` + "\n"
-		if raw, err := os.ReadFile(target); err != nil || string(raw) != want {
-			t.Fatalf("%s=%q %v, want %q", target, raw, err, want)
-		}
+		wantFile(t, target,
+			`{"timestamp":1,"display":"account"}`+"\n"+`{"timestamp":2,"display":"store"}`+"\n")
 	})
 	// A plugin user's rules live in each account dir (CLAUDE_CONFIG_DIR) and the store has no copy yet:
 	// the printed fixes, run in turn, move them into the store whole, so install is unblocked.
@@ -350,9 +323,7 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 			t.Fatalf("rows=%+v", rows)
 		}
 		for _, row := range rows {
-			if output, err := exec.Command("sh", "-c", row.Fix).CombinedOutput(); err != nil {
-				t.Fatalf("fix %q: %v: %s", row.Fix, err, output)
-			}
+			runFix(t, row.Fix)
 		}
 		assertRows(t, detect(t, "account-entry-real", env))
 		raw, err := os.ReadFile(filepath.Join(env.Store, name))
@@ -368,25 +339,11 @@ func TestAccountEntryRealFixesRun(t *testing.T) {
 		outside, store := filepath.Join(env.Home, "dotfiles", "CLAUDE.md"), filepath.Join(env.Store, "CLAUDE.md")
 		writeFile(t, outside, "mine\n")
 		writeFile(t, store, "store\n")
-		makeDir(t, filepath.Dir(path))
-		if err := os.Symlink(outside, path); err != nil {
-			t.Fatal(err)
-		}
-		rows := detect(t, "account-entry-real", env)
-		if len(rows) != 1 {
-			t.Fatalf("rows=%+v", rows)
-		}
-		if output, err := exec.Command("sh", "-c", rows[0].Fix).CombinedOutput(); err != nil {
-			t.Fatalf("fix %q: %v: %s", rows[0].Fix, err, output)
-		}
-		for file, want := range map[string]string{store: "store\nmine\n", outside: "mine\n"} {
-			if got, err := os.ReadFile(file); err != nil || string(got) != want {
-				t.Fatalf("%s=%q error=%v want=%q", file, got, err, want)
-			}
-		}
-		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatalf("account link still exists: %v", err)
-		}
+		symlink(t, outside, path)
+		runFix(t, onlyFix(t, "account-entry-real", env))
+		wantFile(t, store, "store\nmine\n")
+		wantFile(t, outside, "mine\n")
+		wantGone(t, path)
 	})
 }
 
@@ -401,24 +358,11 @@ func TestHomeStateFile(t *testing.T) {
 			env := fixtureEnv(t)
 			path := filepath.Join(env.Home, ".claude.json")
 			writeBorn(t, path, test.text, born)
-			rows := detect(t, "home-state-file", env)
-			assertRows(
-				t,
-				rows,
-				Row{
-					Warn,
-					"home-state-file",
-					path,
-					"a Claude launched without CLAUDE_CONFIG_DIR wrote this state file (" + test.birth + ")",
-					asideFix(env, path),
-				},
-			)
-			if output, err := exec.Command("sh", "-c", rows[0].Fix).CombinedOutput(); err != nil {
-				t.Fatalf("fix %q: %v: %s", rows[0].Fix, err, output)
-			}
-			if raw, err := os.ReadFile(strayAside(env, path)); err != nil || string(raw) != test.text {
-				t.Fatalf("aside copy %q %v", raw, err)
-			}
+			fix := asideFix(env, path)
+			assertRows(t, detect(t, "home-state-file", env), warn("home-state-file", path,
+				"a Claude launched without CLAUDE_CONFIG_DIR wrote this state file ("+test.birth+")", fix))
+			runFix(t, fix)
+			wantFile(t, strayAside(env, path), test.text)
 			assertRows(t, detect(t, "home-state-file", env))
 		})
 	}
@@ -444,22 +388,12 @@ func TestStrayBackupsReportBirthAndMoveAside(t *testing.T) {
 		time.Date(2026, 7, 31, 23, 59, 59, 0, time.UTC),
 	)
 	makeDir(t, filepath.Join(env.Accounts[0].ConfigDir, "backups"))
-	rows := detect(t, "store-identity", env)
-	assertRows(
-		t,
-		rows,
-		Row{
-			Block,
-			"store-identity",
-			backups,
-			"backups" + storeIdentityText + "; a Claude launched without CLAUDE_CONFIG_DIR writes backups here too " +
-				"(newest .claude.json.backup.2: mtime 2026-07-31T23:59:59Z, firstStartTime 2026-07-31T23:59:58.000Z)",
-			asideFix(env, backups),
-		},
-	)
-	if output, err := exec.Command("sh", "-c", rows[0].Fix).CombinedOutput(); err != nil {
-		t.Fatalf("fix %q: %v: %s", rows[0].Fix, err, output)
-	}
+	fix := asideFix(env, backups)
+	assertRows(t, detect(t, "store-identity", env), block("store-identity", backups,
+		"backups"+storeIdentityText+"; a Claude launched without CLAUDE_CONFIG_DIR writes backups here too "+
+			"(newest .claude.json.backup.2: mtime 2026-07-31T23:59:59Z, firstStartTime 2026-07-31T23:59:58.000Z)",
+		fix))
+	runFix(t, fix)
 	for _, name := range []string{".claude.json.backup.1", ".claude.json.backup.2"} {
 		if _, err := os.Stat(filepath.Join(strayAside(env, backups), name)); err != nil {
 			t.Fatalf("%s not moved aside: %v", name, err)
@@ -493,14 +427,10 @@ func TestStoreIdentityFixRunsOnAFirstMigration(t *testing.T) {
 		t.Fatalf("rows=%+v", rows)
 	}
 	for _, row := range rows {
-		if output, err := exec.Command("sh", "-c", row.Fix).CombinedOutput(); err != nil {
-			t.Fatalf("fix %q: %v: %s", row.Fix, err, output)
-		}
+		runFix(t, row.Fix)
 	}
 	for _, entry := range []string{".credentials.json", "state/mcp-discover-verdicts.json"} {
-		if raw, err := os.ReadFile(filepath.Join(acct, entry)); err != nil || string(raw) != entry {
-			t.Fatalf("%s not moved: %q %v", entry, raw, err)
-		}
+		wantFile(t, filepath.Join(acct, entry), entry)
 	}
 	for _, dir := range []string{acct, filepath.Join(acct, "state")} {
 		if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {

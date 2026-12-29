@@ -121,13 +121,7 @@ func TestBaselineMalformedAndUnsupportedAreNamed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			path := filepath.Join(root, ".professor", "baseline.json")
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(test.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, filepath.Join(root, ".professor", "baseline.json"), test.content)
 			_, err := Load(root)
 			if got := strings.ReplaceAll(fmt.Sprint(err), root, "{root}"); got != test.want {
 				t.Fatalf("Load() error = %q, want %q", got, test.want)

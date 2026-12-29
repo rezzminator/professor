@@ -3,10 +3,8 @@ package hookentry
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -45,7 +43,8 @@ func TestLaunchPassThroughPredicate(t *testing.T) {
 		{name: "version long", arguments: []string{"--version"}, want: true},
 		{name: "agents subcommand", arguments: []string{"agents", "--json"}, want: true},
 		{name: "subcommand after flags", arguments: []string{"--verbose", "doctor"}, want: true},
-		{name: "option value is first nonflag", arguments: []string{"--model", "opus", "agents"}},
+		{name: "subcommand after an option's value", arguments: []string{"--model", "opus", "agents"}, want: true},
+		{name: "subcommand's name as an option's value", arguments: []string{"--name", "agents", "hello"}},
 		{name: "ordinary prompt", arguments: []string{"hello"}},
 		{name: "already in claude socket", tmux: "/tmp/tmux-1000/cc-1-2-3,123,0", want: true},
 		{name: "already in codex socket", tmux: "/tmp/tmux-1000/cx-1-2-3,123,0", want: true},
@@ -54,8 +53,9 @@ func TestLaunchPassThroughPredicate(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
+			kind, _ := claudelaunch.KindOf(test.arguments)
 			if got := launchPassThrough(
-				test.arguments,
+				kind,
 				resolve.Identity{Backend: "tmux", SocketPath: pfmtmux.SocketPath(test.tmux)},
 				test.forced,
 			); got != test.want {
@@ -108,9 +108,17 @@ func TestLaunchPassthroughSessionEnvironment(t *testing.T) {
 	previousExec := LaunchExec
 	t.Cleanup(func() { LaunchExec = previousExec })
 	machine := config.Runtime{Config: config.Config{
-		Claude:   config.ClaudePrefs{Settings: settings},
-		Accounts: []config.Account{{ID: 2, ConfigDir: accountDir}},
+		Claude: config.ClaudePrefs{Settings: settings},
+		Accounts: []config.Account{
+			{ID: 2, ConfigDir: accountDir, Claude: &config.ClaudePrefs{
+				Settings: map[string]any{"env": map[string]any{"OWN_OVERLAY": "own"}},
+			}},
+			{ID: 3, ConfigDir: t.TempDir(), Claude: &config.ClaudePrefs{
+				Settings: map[string]any{"env": map[string]any{"OTHER_OVERLAY": "other"}},
+			}},
+		},
 	}}
+	t.Setenv("OTHER_OVERLAY", "inherited")
 	for _, test := range []struct {
 		name, ambient, tmux, forced string
 		args                        []string
@@ -137,9 +145,10 @@ func TestLaunchPassthroughSessionEnvironment(t *testing.T) {
 			}
 			t.Setenv("PFM_LAUNCH_PASSTHROUGH", test.forced)
 			inherited := os.Environ()
-			var got []string
-			LaunchExec = func(_ string, _, environment []string) error {
+			var got, argv []string
+			LaunchExec = func(_ string, arguments, environment []string) error {
 				got = append([]string(nil), environment...)
+				argv = append([]string(nil), arguments...)
 				return nil
 			}
 			var stderr bytes.Buffer
@@ -172,6 +181,14 @@ func TestLaunchPassthroughSessionEnvironment(t *testing.T) {
 					t.Errorf("inherited %q survived %d times in exec env", name, count)
 				}
 			}
+			if count := countEnvironmentEntry(got, "OTHER_OVERLAY=inherited"); count != 0 {
+				t.Errorf("another account's overlay variable survived in exec env: %q", got)
+			}
+			// A forced pass-through already carries pfm's --settings; a dir of no account takes no overlay.
+			wantOverlay := test.forced == "" && test.ambient != ""
+			if carried := strings.Contains(strings.Join(argv, " "), `"OWN_OVERLAY":"own"`); carried != wantOverlay {
+				t.Errorf("argv %q carries the account overlay = %v, want %v", argv, carried, wantOverlay)
+			}
 			if countEnvironmentEntry(got, "PFM_KEEP=kept") != 1 {
 				t.Errorf("unrelated env lost from exec: %q", got)
 			}
@@ -187,35 +204,6 @@ func countEnvironmentEntry(environment []string, want string) int {
 		}
 	}
 	return count
-}
-
-func TestReadLaunchStatusRejectsMissingAndInvalidFiles(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), "status")
-	_, missing := readLaunchStatus(path)
-	if err := os.WriteFile(path, []byte("not-a-status\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, invalid := readLaunchStatus(path)
-	if got, want := strings.ReplaceAll(
-		fmt.Sprint(missing, " | ", invalid),
-		path,
-		"{status}",
-	), "launcher status file missing: open {status}: no such file or directory | launcher status file invalid: parse=strconv.Atoi: parsing \"not-a-status\": invalid syntax value=\"not-a-status\""; got != want {
-		t.Errorf("missing | invalid = %q, want %q", got, want)
-	}
-}
-
-func TestAttachArgumentsBindNestedSeatToItsPane(t *testing.T) {
-	t.Parallel()
-	base := []string{"tmux", "-S", "/s/cc-1", "wait-for", "-S", "start", ";", "attach-session", "-t", "cc-1"}
-	if got := attachArguments("/s/cc-1", "start", "cc-1", false); !reflect.DeepEqual(got, base) {
-		t.Fatalf("plain terminal: attachArguments = %q, want %q", got, base)
-	}
-	nested := append(append([]string{}, base...), ";", "set-option", "-t", "cc-1", "destroy-unattached", "on")
-	if got := attachArguments("/s/cc-1", "start", "cc-1", true); !reflect.DeepEqual(got, nested) {
-		t.Fatalf("nested tmux: attachArguments = %q, want %q", got, nested)
-	}
 }
 
 // TestLauncherSeatAccountIgnoresTheLoginDefault: a bare `claude` from a shell
@@ -272,7 +260,7 @@ func TestLaunchPassthroughWaitsForParentAccountRegistration(t *testing.T) {
 		)
 	}()
 	testwait.Until(t, "Launch to block on the account ownership its parent holds", func() (bool, string) {
-		return testwait.Blocked("gather.flockAccount")
+		return testwait.Blocked("gather.acquireAccountGuardWithin")
 	})
 	if err := parent.Close(); err != nil {
 		t.Fatal(err)
@@ -303,6 +291,7 @@ func TestLaunchPassthroughDecidesTheCostLedgerOfASessionOnly(t *testing.T) {
 		{"output-format is print mode", []string{"--output-format=json", "hi"}, true, 0},
 		{"a subcommand starts no session", []string{"mcp", "list"}, true, 0},
 		{"help starts no session", []string{"--help"}, true, 0},
+		{"a background agent is no chat here", []string{"--bg", "hi"}, true, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var enabled []bool
@@ -362,6 +351,7 @@ func TestLaunchPassthroughDropsTheHerdrPaneOfAHeadlessRunOnly(t *testing.T) {
 		{"output format", "", "", []string{"--output-format=json", "hi"}, true},
 		{"non-interactive subcommand", "", "", []string{"mcp", "list"}, true},
 		{"help", "", "", []string{"--help"}, true},
+		{"background agent", "", "", []string{"--bg", "hi"}, true},
 		{"version", "", "", []string{"--version"}, true},
 		{"forced pass-through", "", "1", []string{"--resume", "X"}, false},
 		{"forced pass-through of a print run", "", "1", []string{"-p", "hi"}, false},
@@ -414,24 +404,4 @@ func proveLauncherTmux(t *testing.T) {
 	previous := launchContext
 	launchContext = func() context.Context { return pfmtmux.WithClientRunner(context.Background(), tmux) }
 	t.Cleanup(func() { launchContext = previous })
-}
-
-// TestLaunchWithFindsTmuxThroughItsRunner pins the seam LaunchWith hands down:
-// the tmux a chat launch needs is looked up through the runner the entry
-// received, and a runner that cannot find it stops the launch with that error.
-func TestLaunchWithFindsTmuxThroughItsRunner(t *testing.T) {
-	testjail.Fleet(t)
-	t.Setenv("TMUX", "")
-	t.Setenv("PFM_LAUNCH_PASSTHROUGH", "")
-	proveLauncherTmux(t)
-	runner := &deps.FakeRunner{}
-	var stderr bytes.Buffer
-	code := LaunchWith(
-		[]string{"--real", "/bin/echo", "--", "--resume", "fixture-session"},
-		&bytes.Buffer{}, &stderr, config.Runtime{}, paths.OSEnv{}, runner,
-	)
-	want := "pfm internal launch: find tmux: exec: \"tmux\": executable file not found in $PATH\n"
-	if code != 1 || stderr.String() != want {
-		t.Fatalf("LaunchWith with a runner that finds no tmux = %d, %q; want 1, %q", code, stderr.String(), want)
-	}
 }

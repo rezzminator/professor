@@ -76,7 +76,7 @@ type Result struct {
 	Live     gather.Snapshot
 	Counters fleetindex.Counters
 	Env      Env
-	// Data is what the scan composed its rows from (Scan only; ScanCached leaves it empty).
+	// Data is what the scan composed its rows from.
 	Data Data
 }
 
@@ -192,6 +192,7 @@ func ScanCached(
 		Output: output,
 		Errors: failures,
 		Env:    env,
+		Data:   data,
 	}, nil
 }
 
@@ -325,7 +326,11 @@ func ResolveEnv(request Request) (Env, error) {
 				faults = append(faults, workbench.WalkError{Root: currentDir, Path: currentDir, Err: rootsErr})
 			}
 			var walkErrors []workbench.WalkError
-			env.Workbenches, walkErrors = workbench.Discover(context.Background(), roots)
+			var cut error
+			env.Workbenches, walkErrors, cut = workbench.Discover(context.Background(), roots)
+			if cut != nil {
+				faults = append(faults, workbench.WalkError{Root: currentDir, Path: currentDir, Err: cut})
+			}
 			faults = append(faults, walkErrors...)
 			env.WorkbenchErrors = faults
 		}
@@ -355,6 +360,7 @@ func ComposeFleet(
 		HerdrSeats:       native,
 		Transcripts:      data.Transcripts,
 		Rollouts:         data.Rollouts,
+		Conversations:    data.Conversations,
 		OpenCodeSessions: data.OpenCodeSessions,
 		CxNames:          data.CxNames,
 		Killed:           data.Killed,

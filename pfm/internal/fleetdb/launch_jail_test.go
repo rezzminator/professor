@@ -15,101 +15,27 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-func TestRecordLaunchFirst(t *testing.T) {
+// A launch is read back as recorded, a repeat keeps its launch time, and another session misses.
+func TestRecordLaunchThenLaunchFor(t *testing.T) {
 	t.Parallel()
 	_, values := openFileTestStore(t)
 	ctx := context.Background()
-	first := Launch{SessionID: "S", Engine: pfmengine.ID("cc"), Account: 2, Cache1H: true}
-	if err := RecordLaunch(ctx, values, first, 100); err != nil {
-		t.Fatal(err)
-	}
 	launches, err := OpenLaunches(ctx, values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := launches.LaunchFor(ctx, "S")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != (Launch{SessionID: "S", Engine: pfmengine.ID("cc"), Account: 2, Cache1H: true, LaunchedAt: 100, UpdatedAt: 100}) {
-		t.Fatalf("first launch=%+v", got)
-	}
-	if err := launches.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestRecordLaunchAgain(t *testing.T) {
-	t.Parallel()
-	_, values := openFileTestStore(t)
-	ctx := context.Background()
+	must(t, err)
+	defer closeAndReport(t, launches)
 	first := Launch{SessionID: "S", Engine: pfmengine.ID("cc"), Account: 2, Cache1H: true}
-	if err := RecordLaunch(ctx, values, first, 100); err != nil {
-		t.Fatal(err)
+	for _, step := range []struct {
+		account int
+		cache   bool
+		at      int64
+	}{{2, true, 100}, {3, false, 200}} {
+		record := first
+		record.Account, record.Cache1H = step.account, step.cache
+		must(t, RecordLaunch(ctx, values, record, step.at))
+		record.LaunchedAt, record.UpdatedAt = 100, step.at
+		expect(t, "LaunchFor(S)", record)(launches.LaunchFor(ctx, "S"))
 	}
-	second := first
-	second.Account, second.Cache1H = 3, false
-	if err := RecordLaunch(ctx, values, second, 200); err != nil {
-		t.Fatal(err)
-	}
-	launches, err := OpenLaunches(ctx, values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := launches.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	got, err := launches.LaunchFor(ctx, "S")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != (Launch{SessionID: "S", Engine: pfmengine.ID("cc"), Account: 3, Cache1H: false, LaunchedAt: 100, UpdatedAt: 200}) {
-		t.Fatalf("updated launch=%+v", got)
-	}
-}
-
-func TestLaunchForHit(t *testing.T) {
-	t.Parallel()
-	_, values := openFileTestStore(t)
-	ctx := context.Background()
-	if err := RecordLaunch(
-		ctx,
-		values,
-		Launch{SessionID: "hit", Engine: pfmengine.ID("cc"), Account: 2},
-		100,
-	); err != nil {
-		t.Fatal(err)
-	}
-	l, err := OpenLaunches(ctx, values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := l.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	got, err := l.LaunchFor(ctx, "hit")
-	if err != nil || got.SessionID != "hit" || got.Account != 2 {
-		t.Fatalf("LaunchFor(hit)=%+v,%v", got, err)
-	}
-}
-
-func TestLaunchForMiss(t *testing.T) {
-	t.Parallel()
-	_, values := openFileTestStore(t)
-	l, err := OpenLaunches(context.Background(), values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := l.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	if _, err := l.LaunchFor(context.Background(), "unknown"); !errors.Is(err, ErrNoLaunch) {
+	if _, err := launches.LaunchFor(ctx, "unknown"); !errors.Is(err, ErrNoLaunch) {
 		t.Fatalf("miss=%v", err)
 	}
 }
@@ -119,48 +45,18 @@ func TestLaunchForV1DoesNotMigrate(t *testing.T) {
 	root := t.TempDir()
 	testjail.DatabaseFiles(t, root)
 	values := paths.Values{StateDB: filepath.Join(root, "pfm.db")}
-	db, err := sql.Open("sqlite", values.StateDB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(schemaDDL); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	seedSharedState(t, values.StateDB, schemaDDL)
 	l, err := OpenLaunches(context.Background(), values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := l.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	must(t, err)
+	defer closeAndReport(t, l)
 	if _, err := l.LaunchFor(context.Background(), "S"); !errors.Is(err, ErrNoLaunch) {
 		t.Fatalf("v1 miss=%v", err)
 	}
-	db, err = sql.Open("sqlite", values.StateDB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 0 {
-		t.Fatalf("reader changed version=%d,%v", version, err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	state := OpenSharedState(context.Background(), values)
-	if err := state.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := state.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	db, err := sql.Open("sqlite", values.StateDB)
+	must(t, err)
+	wantScalar(t, db, "PRAGMA user_version", 0)
+	must(t, db.Close())
+	openState(t, values.StateDB)
 	if _, err := os.Stat(values.StateDB + ".bak-before-v2"); err != nil {
 		t.Fatalf("reader migrated v1: %v", err)
 	}
@@ -171,18 +67,10 @@ func TestLaunchForBrokenFileReturnsError(t *testing.T) {
 	root := t.TempDir()
 	testjail.DatabaseFiles(t, root)
 	values := paths.Values{StateDB: filepath.Join(root, "pfm.db")}
-	if err := os.WriteFile(values.StateDB, []byte("not sqlite"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(values.StateDB, []byte("not sqlite"), 0o600))
 	l, err := OpenLaunches(context.Background(), values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := l.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
+	must(t, err)
+	defer closeAndReport(t, l)
 	if _, err := l.LaunchFor(context.Background(), "S"); err == nil || errors.Is(err, ErrNoLaunch) {
 		t.Fatalf("broken query=%v", err)
 	}

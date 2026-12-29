@@ -10,9 +10,7 @@ import (
 
 func TestRepointPreservesOperatorAtRenameBoundary(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "CLAUDE.md")
-	if err := os.Symlink("old", path); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink("old", path))
 	previous := accountLinkRename
 	t.Cleanup(func() { accountLinkRename = previous })
 	accountLinkRename = func(from, to string) error {
@@ -35,9 +33,7 @@ func TestRepointReportsDisplacedEntryOnRestoreConflictAndFailure(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		t.Run(map[bool]string{false: "restore-conflict", true: "move-failure"}[partial], func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "CLAUDE.md")
-			if err := os.Symlink("old", path); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink("old", path))
 			previous := accountLinkRename
 			t.Cleanup(func() { accountLinkRename = previous })
 			displaced := ""

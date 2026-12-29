@@ -12,12 +12,6 @@
  "env": {
   "TOKEN_AUDIT_PRICES": "{FIX}/model-cost.json"
  },
- "exit": 0,
- "signal": null,
- "inputs": [
-  "price-iters-M9GG3Z",
-  "price-rh9sj5xu6z.json"
- ],
  "outputs": {
   "--out": "{TMP}/price-rh9sj5xu6z.json"
  }

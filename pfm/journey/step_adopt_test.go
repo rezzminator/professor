@@ -11,16 +11,16 @@ import (
 )
 
 // The templates pfm init leaves for the owner to settle, as docs/SETUP.md closes them: the testing
-// manual it materializes by hand, and the global settings template nothing installs into a project.
+// rule it materializes by hand, and the global settings template nothing installs into a project.
 const (
-	manualTemplate = "project/commands/per-project/testing-manual.md"
-	manualLocal    = ".claude/commands/testing-manual.md"
+	manualTemplate = "project/rules/per-project/testing.md"
+	manualLocal    = ".claude/rules/adopter-testing.md"
 	globalTemplate = "project/settings-global.json"
 )
 
 // adopt: right after pfm init the owner's report holds three NEW rows; the owner settles them the way
 // docs/SETUP.md says: `pfm update adopt` pins the owner's own file on a scaffold path as it stands, the
-// testing manual copied in is pinned with `pfm update pin --template`, the global settings template
+// testing rule copied in is pinned with `pfm update pin --template`, the global settings template
 // is ignored. The owner's file is as it was, the baseline holds the two pins and the ignore, and the
 // report ends clean.
 func adopt(c *harness.Ctx, s State) State {
@@ -45,7 +45,7 @@ func adopt(c *harness.Ctx, s State) State {
 	}
 	for _, typed := range []struct{ label, command, says string }{
 		{"adopt", "pfm update adopt", "adopted 1 file(s) at " + head},
-		{"manual", `cp "$HOME/.professor/templates/` + manualTemplate + `" ` + manualLocal +
+		{"manual", `mkdir -p .claude/rules && cp "$HOME/.professor/templates/` + manualTemplate + `" ` + manualLocal +
 			" && pfm update pin --template " + manualTemplate + " " + manualLocal, "pinned 1 file(s) at " + head},
 		{"ignore", "pfm update ignore " + globalTemplate, "ignored 1 template(s)"},
 	} {

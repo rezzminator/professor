@@ -16,12 +16,11 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// A chat reaches another through two doors: `pfm chat {verb}` run in its shell tool (the CLI door) and
-// a tool of pfm's chat MCP server (the MCP door). The steps of herdr-mesh play each chat function
-// through both from inside a live Claude chat in Herdr, as a real Claude makes the calls, and read
-// what each door answered from the caller's own transcript.
+// A chat reaches another by `pfm chat {verb}` run in its shell tool, or by a tool of crosschat's MCP
+// server. The steps of herdr-mesh play each chat function from inside a live Claude chat in Herdr, as a
+// real Claude makes the calls, and read what it was answered from the caller's own transcript.
 
-// cli is a fake-engine shell-tool call that runs command: the CLI door of a chat function.
+// cli is a fake-engine shell-tool call that runs command.
 func cli(command string) map[string]any {
 	return map[string]any{
 		"type": "tool_call", "tool": "Bash", "perform": true,
@@ -29,7 +28,7 @@ func cli(command string) map[string]any {
 	}
 }
 
-// answer is what one door answered a call: the CLI's exit code and its stdout and stderr together, or
+// answer is what one call was answered: a command's exit code and its stdout and stderr together, or
 // the MCP tool's text and whether it is a tool error (Code 1, else 0).
 type answer struct {
 	Code int
@@ -169,30 +168,18 @@ func toolResults(c *harness.Ctx, session string) []toolResult {
 	return results
 }
 
-// receipt is a chat function's MCP answer decoded as pfm's action receipt: status, code and message.
-type receipt struct {
-	Status  string `json:"status"`
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-// mcpReceipt is the receipt of the latest MCP tool call of the chat name, read from its Claude
+// mcpSaid is what the latest tool call of the chat name, an MCP one, answered, read from its Claude
 // transcript, session's file.
-func mcpReceipt(c *harness.Ctx, name, session string) receipt {
+func mcpSaid(c *harness.Ctx, name, session string) answer {
 	results := toolResults(c, session)
-	var decoded receipt
 	if len(results) == 0 {
 		c.Failf("no tool result in %s's transcript %s", name, session)
 	}
-	got := mcpAnswer(c, name, results[len(results)-1])
-	if err := json.Unmarshal([]byte(got.Text), &decoded); err != nil {
-		c.Failf("%s's last MCP answer is no receipt (%v): %q", name, err, got.Text)
-	}
-	return decoded
+	return mcpAnswer(c, name, results[len(results)-1])
 }
 
-// door is one cell of the chat-function matrix: one function played through one door from inside a
-// live Claude chat, and the answer that door must give.
+// door is one cell of the chat-function matrix: one function called from inside a live Claude chat, and
+// the answer it must give.
 type door struct {
 	step  map[string]any
 	want  answer              // the exact answer, when check is nil
@@ -232,20 +219,14 @@ func playDoors(c *harness.Ctx, term *harness.Terminal, s *State, label string, c
 	return answers
 }
 
-// cliIs is the CLI door running command, answering exactly code and text.
+// cliIs is the chat running command, answering exactly code and text.
 func cliIs(command string, code int, text string) door {
 	return door{step: cli(command), want: answer{Code: code, Text: text}}
 }
 
-// cliMatch is the CLI door running command, answering code and a text pattern matches whole.
+// cliMatch is the chat running command, answering code and a text pattern matches whole.
 func cliMatch(command string, code int, pattern string) door {
 	return door{step: cli(command), check: matches(code, pattern)}
-}
-
-// mcpJSON is the MCP door's tool called with input, answering with no tool error a JSON value equal
-// to want.
-func mcpJSON(tool string, input map[string]any, want any) door {
-	return door{step: mcpStep(tool, input), check: jsonIs(0, "", want)}
 }
 
 // matches is a check that the answer's code is code and pattern matches its whole text.
@@ -260,8 +241,8 @@ func matches(code int, pattern string) func(answer) string {
 }
 
 // jsonIs is a check that the answer's code is code and its text is a JSON value equal to want followed
-// by tail; a want map holding idleSeconds for a field asks only that the field is a number, one holding
-// fleetCount that the field is a number or absent, and one holding turnStart that it is an RFC3339 time.
+// by tail; a want map holding idleSeconds for a field asks only that the field is a number, and one
+// holding turnStart that it is an RFC3339 time.
 func jsonIs(code int, tail string, want any) func(answer) string {
 	return func(got answer) string {
 		body, found := strings.CutSuffix(got.Text, tail)
@@ -279,12 +260,10 @@ func jsonIs(code int, tail string, want any) func(answer) string {
 		wantedFields, isMap := wanted.(map[string]any)
 		if fields, ok := decoded.(map[string]any); ok && isMap {
 			for key, value := range wantedFields {
-				_, present := fields[key]
 				_, number := fields[key].(float64)
 				stamp, _ := fields[key].(string)
 				_, notTime := time.Parse(time.RFC3339, stamp)
-				if (number && value == idleSeconds) || (value == fleetCount && (number || !present)) ||
-					(notTime == nil && value == turnStart) {
+				if (number && value == idleSeconds) || (notTime == nil && value == turnStart) {
 					fields[key] = value
 				}
 			}
@@ -296,49 +275,24 @@ func jsonIs(code int, tail string, want any) func(answer) string {
 	}
 }
 
-// idleSeconds stands in a wanted value for a number a clock or the rest of the fleet decides: the
-// idle_seconds of a status, the count of killed chats in a listing.
+// idleSeconds stands in a wanted value for the number of a status a clock decides, its
+// idle_seconds.
 const idleSeconds = "a number"
-
-// fleetCount stands in a wanted value for a count the rest of the fleet decides and the answer leaves out
-// at zero: the chats elsewhere in an MCP listing (mcpserv.LSOutput.Elsewhere is omitempty), absent when a
-// step runs alone and no sibling branch holds a chat in another repository.
-const fleetCount = "a number or absent"
 
 // turnStart stands in a wanted value for the time a clock decides a working chat's turn began.
 const turnStart = "an RFC3339 time"
 
-// notFound is the CLI door's answer for a name no chat holds.
+// notFound is pfm's answer for a name no chat holds.
 func notFound(name string) string {
 	return name + "\tnot-found\npfm chat: no chat named \"" + name + "\"\n"
 }
 
-// statusJSON is a chat's status as both doors print it, less the idle seconds a clock decides.
+// statusJSON is a chat's status as `pfm chat status --json` prints it, less the idle seconds a clock decides.
 type statusJSON = map[string]any
 
-// cliStatus is the CLI door's `pfm chat status {target} --json`, answering code and want.
+// cliStatus is the chat's `pfm chat status {target} --json`, answering code and want.
 func cliStatus(target string, code int, want statusJSON) door {
 	return door{step: cli("pfm chat status " + target + " --json"), check: statusIs(code, want)}
-}
-
-// mcpStatus is the MCP door's status of target, answering want; a chat not alive (the CLI's exit 3)
-// carries that code in the receipt.
-func mcpStatus(target string, code int, want statusJSON) door {
-	if code != 0 {
-		coded := statusJSON{"code": code}
-		for key, value := range want {
-			coded[key] = value
-		}
-		want = coded
-	}
-	return door{step: mcpStep("status", map[string]any{"target": target}), check: statusIs(0, want)}
-}
-
-// mcpNotAnswered is the MCP door's last of target, the chat named name that has not answered yet.
-func mcpNotAnswered(target, name string) door {
-	return mcpJSON("last", map[string]any{"target": target}, map[string]any{
-		"code": 3, "message": fmt.Sprintf("%q has not answered yet", name), "status": "not_answered", "target": target,
-	})
 }
 
 // herdrUnknown is the state source a live Herdr chat's status names while Herdr knows no state for
@@ -408,31 +362,3 @@ func mustJSON(value any) string {
 
 // rule is the 40-column line Claude's composer is drawn between.
 var rule = strings.Repeat("─", 40)
-
-// captureHead is a check that the MCP door's capture of pane, its last tail lines, is a Herdr snapshot
-// of exactly tail lines, truncated, whose first lines are head: the last tail lines of the CLI door's
-// capture of the same pane.
-func captureHead(pane, sock string, tail int, head ...string) func(answer) string {
-	return func(got answer) string {
-		var decoded struct {
-			Bytes      int    `json:"bytes"`
-			Code       int    `json:"code"`
-			Message    string `json:"message"`
-			Pane       string `json:"pane"`
-			SocketPath string `json:"socket_path"`
-			Status     string `json:"status"`
-			Text       string `json:"text"`
-			Truncated  bool   `json:"truncated"`
-		}
-		err := json.Unmarshal([]byte(got.Text), &decoded)
-		lines := strings.Split(decoded.Text, "\n")
-		if err != nil || got.Code != 0 || decoded.Status != "ok" || decoded.Code != 0 || decoded.Message != "" ||
-			!decoded.Truncated || decoded.Pane != pane || decoded.SocketPath != sock ||
-			decoded.Bytes != len(decoded.Text) || len(lines) != tail+1 || lines[tail] != "" ||
-			!reflect.DeepEqual(lines[:len(head)], head) {
-			return fmt.Sprintf("want status ok, code 0, no message, truncated, pane %s on %s, bytes its text's "+
-				"length, text %d lines then a newline, opening %q (%v)", pane, sock, tail, head, err)
-		}
-		return ""
-	}
-}

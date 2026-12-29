@@ -30,9 +30,7 @@ func TestGitSourceReadsRealCheckoutsInOneProcess(t *testing.T) {
 	}
 	write := func(path, body string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, path), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(root, path), body)
 	}
 	for _, name := range []string{"library", "repo"} {
 		git(root, "init", "-b", "main", name)
@@ -51,9 +49,7 @@ func TestGitSourceReadsRealCheckoutsInOneProcess(t *testing.T) {
 	write("repo/staged", "new\n")
 	git(repo, "add", "staged")
 	commit, err := (commandRunner{}).Output(context.Background(), "git", "-C", repo, "rev-parse", "HEAD")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	// An inherited selector must not steer the read into another repository.
 	t.Setenv("GIT_DIR", filepath.Join(root, "library", ".git"))
@@ -70,9 +66,7 @@ func TestGitSourceReadsRealCheckoutsInOneProcess(t *testing.T) {
 			trace := filepath.Join(t.TempDir(), "trace")
 			t.Setenv("GIT_TRACE2_EVENT", trace)
 			top, err := gitroot.Checkout(filepath.Join(root, tc.directory))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			got, err := gitSource(commandRunner{}).Fetch(context.Background(), top)
 			if err != nil || got != tc.want {
 				t.Fatalf("%s = %+v, err %v; want %+v", top, got, err, tc.want)
@@ -92,9 +86,7 @@ func TestGitSourceReadsRealCheckoutsInOneProcess(t *testing.T) {
 func tracedGit(t *testing.T, path string) [][]string {
 	t.Helper()
 	file, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = file.Close() })
 	var started [][]string
 	for lines := bufio.NewScanner(file); lines.Scan(); {

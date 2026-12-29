@@ -1,5 +1,5 @@
 import { describe as suite, expect, it } from 'vitest';
-import { readSignal, reloadAction, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
+import { failedPlugins, killedPlugin, killNames, killsBack, noteDue, readSignal, reloadAction, reloadKillRepeated, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText } from '../plugins/professor/src/reload.ts';
 
 suite('reload signal file', () => {
   it.each([
@@ -82,10 +82,86 @@ suite('reload watch', () => {
     expect([watch.take(2000), watch.take(2000)]).toEqual(['signal', undefined]);
   });
 
+  it("answers a kill's ask once, gives it back with a reload that did not run, and drops it at a reload from anywhere", () => {
+    const watch = new ReloadWatch(1000);
+    watch.askKill(1500);
+    expect([watch.killedAt, watch.take(undefined), watch.take(undefined)]).toEqual([1500, 'kill', undefined]);
+    watch.askKill(1600);
+    expect(watch.take(undefined)).toBe('kill');
+    watch.giveBack();
+    expect(watch.take(undefined)).toBe('kill');
+    watch.askKill(1700);
+    watch.loaded(1800);
+    expect(watch.take(undefined)).toBe(undefined);
+    watch.askKill(1900);
+    expect(watch.take(undefined)).toBe('kill');
+    watch.loaded(2000);
+    watch.giveBack();
+    expect(watch.take(undefined)).toBe(undefined);
+  });
+
+  it.each([
+    // The same worker, or one that cannot be told from it: what newly failed, and nothing while a reload ran.
+    [undefined, ['a'], 900, undefined],
+    [null, ['a'], 900, undefined],
+    ['x', ['a'], 900, undefined],
+    [{ failed: 'b', reloading: false, age: 1000 }, ['a'], 900, undefined],
+    [{ failed: [], age: 1000 }, ['a'], 1000, undefined],
+    [{ failed: [], reloading: false }, ['a'], 900, 'a'],
+    [{ failed: [], reloading: false, age: 1000 }, ['a'], 1000, 'a'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a', 'b'], 1000, 'b'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a'], 1000, undefined],
+    [{ failed: ['a'], reloading: false }, ['a'], 900, undefined],
+    [{ failed: [], reloading: true, age: 1000 }, ['a'], 1000, undefined],
+    [{ failed: [], reloading: true }, ['a'], 900, undefined],
+    // A worker younger than the noted one replaced it: a reload hides nothing, and a plugin failed before may be the one.
+    [{ failed: [], reloading: true, age: 1000 }, ['a'], 999, 'a'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a', 'b'], 999, 'b'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, ['a'], 999, 'a'],
+    [{ failed: ['a', 'b'], reloading: true, age: 1000 }, ['a', 'b'], 999, 'a or b'],
+    [{ failed: [], reloading: false, age: 1000 }, ['a', 'b'], 999, 'a or b'],
+    [{ failed: ['a'], reloading: false, age: 1000 }, [], 999, undefined],
+  ])('with the note %j and %j failed now, a worker %j ms old takes %j as ended with the one before', (note, failed, age, killed) => {
+    expect(killedPlugin(note, failed, age)).toBe(killed);
+  });
+
+  it.each([
+    [undefined, true],
+    [{ failed: ['a'], reloading: false, age: 1000 }, false],
+    [{ failed: ['a'], reloading: false, age: 501 }, false],
+    [{ failed: ['a'], reloading: false, age: 500 }, true],
+    [{ failed: ['a'], reloading: false, age: 1001 }, true],
+    [{ failed: ['a'], reloading: false }, true],
+    [{ failed: [], reloading: false, age: 1000 }, true],
+    [{ failed: ['a'], reloading: true, age: 1000 }, true],
+  ])('a worker 1000 ms old, plugin a failed, writes over the note %j: %j', (note, due) => {
+    expect(noteDue(note, { failed: ['a'], reloading: false, age: 1000 })).toBe(due);
+  });
+
+  it('takes a kill as answered once Claude Code lists every plugin it may have ended as enabled', () => {
+    const list = [{ name: 'a', state: 'enabled' }, { name: 'b', state: 'enabled' }, { name: 'c', state: 'failed' }, { name: 'a c', state: 'disabled' }];
+    expect([[], ['a'], ['a', 'b'], ['a or b'], ['a or c'], ['a', 'c'], ['a c'], ['gone']].map((culprits) => killsBack(culprits, list))).toEqual([false, true, true, true, false, false, false, false]);
+    expect([killsBack(['a'], undefined), killNames('a or b'), killNames('a')]).toEqual([false, ['a', 'b'], ['a']]);
+  });
+
+  it('reads the failed plugins off the list, each once, and an absent list as unread', () => {
+    const row = (name: string, state: string) => ({ name, scope: 'user', state });
+    expect([failedPlugins([row('a', 'failed'), row('b', 'enabled'), row('c', 'disabled'), row('a', 'failed')]), failedPlugins([]), failedPlugins(undefined)]).toEqual([['a'], [], undefined]);
+  });
+
+  it("holds a kill's reload for an idle chat's next message, and off the foot like any other", () => {
+    expect([reloadAction('kill', false, true, false), reloadAction('kill', true, true, false), reloadAction('kill', false, false, false), reloadAction('kill', false, false, true)]).toEqual(['wait', 'reload', 'reload', 'hold']);
+  });
+
+  it('takes a reload made under 10 minutes ago as repeated, and anything but a finite number as no record', () => {
+    expect([599_999, 600_000].map((age) => reloadKillRepeated(1000, 1000 + age))).toEqual([true, false]);
+    expect([undefined, 'x', Number.NaN].map((stored) => reloadKillRepeated(stored, 1000))).toEqual([false, false, false]);
+  });
+
   it('takes a reload given back again at the next look, unless a reload was counted meanwhile', () => {
     const watch = new ReloadWatch(1000);
     expect(watch.take(2000)).toBe('signal');
-    watch.giveBack();
+    expect(watch.giveBack()).toBe(true);
     expect([watch.take(2000), watch.take(2000)]).toEqual(['signal', undefined]);
     watch.askSelf();
     expect(watch.take(undefined)).toBe('self');
@@ -93,7 +169,7 @@ suite('reload watch', () => {
     expect([watch.take(undefined), watch.take(undefined)]).toEqual(['self', undefined]);
     expect(watch.take(3000)).toBe('signal');
     watch.loaded(3500);
-    watch.giveBack();
+    expect(watch.giveBack()).toBe(false);
     expect(watch.take(3000)).toBe(undefined);
   });
 });
@@ -103,8 +179,8 @@ suite('reload action', () => {
     ['signal', false, false, false, 'reload'],
     ['signal', true, true, false, 'reload'],
     ['self', false, true, false, 'reload'],
-    ['signal', false, true, false, 'box'],
-    ['signal', false, true, true, 'box'],
+    ['signal', false, true, false, 'wait'],
+    ['signal', false, true, true, 'wait'],
     ['signal', false, false, true, 'hold'],
     ['signal', true, true, true, 'hold'],
     ['self', false, false, true, 'hold'],

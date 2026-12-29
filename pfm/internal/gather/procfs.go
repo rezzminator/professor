@@ -25,6 +25,9 @@ type FDLink struct {
 type ProcStat struct {
 	ParentPID int
 	StartTime uint64
+	// Image differs once the process runs another program or name: where the kernel laid out this one. "" where that
+	// is not told: on macOS, of a zombie, and of a process whose layout is withheld.
+	Image string
 }
 
 // ProcFS abstracts all /proc access used by gather.
@@ -38,7 +41,8 @@ type ProcFS interface {
 
 // ProcessIdentity is process metadata available without reading argv.
 type ProcessIdentity struct {
-	// Zombie marks a terminal zombie or dead process (Linux Z/X); it cannot do work.
+	// Zombie marks a terminal zombie or dead process (Linux Z/X with no other
+	// thread left); it cannot do work.
 	Zombie       bool
 	EffectiveUID uint32
 	Command      string
@@ -126,12 +130,6 @@ var ErrNoProcRoot = errors.New("gather: proc root does not exist")
 var ErrForeignProcess = errors.New(
 	"gather: process environment withheld: another uid's, non-dumpable or privileged",
 )
-
-// ProcTerminals is the optional ProcFS extension that maps each pid to the
-// terminal its standard input names, "/dev/" trimmed.
-type ProcTerminals interface {
-	Terminals() (map[int]string, error)
-}
 
 // ProcFDNames is the optional ProcFS extension that lists every descriptor
 // entry of a process, readable or not: the census FDLinks is checked against.
@@ -273,39 +271,6 @@ func (proc RealProcFS) FDLinks(pid int) ([]FDLink, error) {
 	return links, nil
 }
 
-// Stat reads parent pid and kernel start ticks from /proc/<pid>/stat.
-func (proc RealProcFS) Stat(pid int) (ProcStat, error) {
-	fields, err := proc.statFields(pid)
-	if err != nil {
-		return ProcStat{}, err
-	}
-	if len(fields) <= 19 {
-		return ProcStat{}, fmt.Errorf("short proc stat for pid %d", pid)
-	}
-	parentPID, err := strconv.Atoi(fields[1])
-	if err != nil {
-		return ProcStat{}, fmt.Errorf("parse parent pid for %d: %w", pid, err)
-	}
-	startTime, err := strconv.ParseUint(fields[19], 10, 64)
-	if err != nil {
-		return ProcStat{}, fmt.Errorf("parse start time for %d: %w", pid, err)
-	}
-	return ProcStat{ParentPID: parentPID, StartTime: startTime}, nil
-}
-
-// statFields are /proc/<pid>/stat's fields after the command name, state first.
-func (proc RealProcFS) statFields(pid int) ([]string, error) {
-	content, err := proc.readPID(pid, "stat")
-	if err != nil {
-		return nil, err
-	}
-	closeParen := strings.LastIndex(string(content), ") ")
-	if closeParen < 0 {
-		return nil, fmt.Errorf("malformed proc stat for pid %d", pid)
-	}
-	return strings.Fields(string(content[closeParen+2:])), nil
-}
-
 // withheld tags a refused environment read of a process that can never be a
 // pane of the caller's: another uid's or a non-dumpable one, or one with no
 // terminal holding capabilities this process lacks (a systemd user manager).
@@ -330,7 +295,7 @@ func (proc RealProcFS) withheld(pid int, err error) error {
 // capabilities exceed this process's; this process absent from the proc root
 // holds none. A pane's process has a terminal, so it is never passed over.
 func (proc RealProcFS) privileged(pid int) bool {
-	fields, err := proc.statFields(pid)
+	_, fields, err := proc.statFields(pid)
 	if err != nil || len(fields) < 5 || fields[4] != "0" {
 		return false
 	}
@@ -359,22 +324,6 @@ func (proc RealProcFS) effectiveCapabilities(pid int) (uint64, error) {
 		}
 	}
 	return 0, fmt.Errorf("no CapEff line in %s", path)
-}
-
-// Terminals maps each pid to the target of its fd 0, "/dev/" trimmed: the
-// pts a pane's process reads. A pid whose fd 0 cannot be read has no entry.
-func (proc RealProcFS) Terminals() (map[int]string, error) {
-	pids, err := proc.PIDs()
-	if err != nil {
-		return nil, err
-	}
-	terminals := make(map[int]string, len(pids))
-	for _, pid := range pids {
-		if target, err := os.Readlink(filepath.Join(proc.path(pid, "fd"), "0")); err == nil {
-			terminals[pid] = strings.TrimPrefix(target, "/dev/")
-		}
-	}
-	return terminals, nil
 }
 
 // FDNames lists every entry of /proc/<pid>/fd, readable link or not.

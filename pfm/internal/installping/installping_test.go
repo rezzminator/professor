@@ -16,6 +16,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 func TestReasonNamesTheSwitchThatTurnsThePingOff(t *testing.T) {
@@ -225,8 +226,7 @@ func TestPingOffSendsAndWritesNothing(t *testing.T) {
 
 func TestFailedPingLogsWarnAndReturnsTheCause(t *testing.T) {
 	refused := newCounter(t, http.StatusBadRequest, "os must be darwin, linux, windows or freebsd\n")
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
+	dead := "http://" + testjail.DeadAddr
 	for _, test := range []struct {
 		name, endpoint, wantErr string
 	}{
@@ -235,7 +235,7 @@ func TestFailedPingLogsWarnAndReturnsTheCause(t *testing.T) {
 			wantErr: "counter answered 400 Bad Request: os must be darwin, linux, windows or freebsd",
 		},
 		{
-			name: "unreachable", endpoint: closed.URL, wantErr: "post: Post \"" + closed.URL + "\": dial tcp",
+			name: "unreachable", endpoint: dead, wantErr: "post: Post \"" + dead + "\": dial tcp",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

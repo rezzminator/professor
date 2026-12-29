@@ -5,10 +5,12 @@
 # It builds the fake engine and puts claude, codex and opencode on the owner's PATH as it, writes the
 # owner's shell and Herdr configuration, snapshots the tree into the repository INSTALL.md
 # clones (~/.local/share/journey/mirror) with the script that clones it (~/.local/share/journey/install.sh),
+# the plugin submodules pinned there and fetched from the tree's own checkouts through the owner's git
+# configuration (no network reaches the Linux machine),
 # leaves a file of the owner's own in ~/.claude, a project at $HOME/work/demo and a second Claude account's
 # directory at ~/.cc/2, and Codex and OpenCode logged in. It installs nothing of pfm: the suite's first step does.
-# With GOCOVERDIR set, every login and service also carries it; every login builds with -tags=pfmfloor,
-# instrumented too under GOCOVERDIR (3b).
+# With GOCOVERDIR set, every login and service also carries it; every login builds with the caller's GOFLAGS
+# and -tags=pfmfloor, instrumented too under GOCOVERDIR (3b).
 # Bash 3.2 and BSD-tool safe; every OS difference goes through scripts/platform.sh.
 # BROKEN STATE: `prepare: FAIL {step}: {cause}` and exit 1; refuses outright off a disposable machine.
 set -euo pipefail
@@ -26,7 +28,8 @@ case "${SHELL:-}" in
 esac
 # The tree may belong to another user (CI's runner mounts its checkout into the machine), and git
 # refuses to read a repository someone else owns: the two fixtures built here carry no VCS stamp.
-export GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false"
+caller_goflags="${GOFLAGS:+$GOFLAGS }"
+export GOFLAGS="$caller_goflags-buildvcs=false"
 
 j="$HOME/.local/share/journey"
 rm -rf "$HOME/.local/share/journey"
@@ -35,7 +38,9 @@ mkdir -p "$j/bin" "$j/mirror" "$HOME/.local/bin" "$HOME/.claude" || fail "setup:
 # 1. The fake engine, on PATH after ~/.local/bin, where pfm's own claude launcher lands at install.
 GOTOOLCHAIN=local go -C "$root/pfm" build -o "$j/bin/mock-engine" ./cmd/mock-engine ||
   fail "engines: cannot build the fake engine"
-for engine in claude codex opencode; do ln -sfn "$j/bin/mock-engine" "$j/bin/$engine"; done
+for engine in claude opencode; do ln -sfn "$j/bin/mock-engine" "$j/bin/$engine"; done
+# A running Codex is asked for `codex queue` by its executable's own path: a link would resolve to mock-engine.
+ln -f "$j/bin/mock-engine" "$j/bin/codex" || fail "engines: cannot install the fake Codex"
 # Claude's native install keeps its builds as regular files named by their version; pfm runs the newest.
 # The herdr-native reload stages 2.1.271 and leaves it, as Claude's updater would: a run starts without it.
 claude_builds="$HOME/.local/share/claude/versions"
@@ -53,6 +58,9 @@ else
   engine_sync="$j/bin/engine-sync"
 fi
 engine_sync_link_stable "$engine_sync" || fail "engine-sync: cannot link the stable path"
+
+# 2b. crosschat, under every chat verb that moved onto it.
+bash "$root/pfm/scripts/install-crosschat.sh" "$root/plugins/crosschat" >&2 || fail "crosschat: cannot install it"
 
 # 3. The owner's shell: PATH and a prompt the suite knows. pfm install appends its own lines.
 go_bin=$(dirname "$(command -v go)")
@@ -78,7 +86,7 @@ if [ -n "${GOCOVERDIR:-}" ]; then
   platform_service_env GOCOVERDIR "$GOCOVERDIR" ||
     fail "coverage: cannot set GOCOVERDIR for the owner's services (rc $?)"
 fi
-printf 'export GOFLAGS="%s"\n' "$goflags" >>"$HOME/.zshenv"
+printf 'export GOFLAGS="%s"\n' "$caller_goflags$goflags" >>"$HOME/.zshenv"
 
 # 4. Herdr: its config names no shell, so pfm's install wires its own wrapper, as on any owner's machine.
 install -d -m 0700 "$HOME/.config/herdr" || fail "herdr: cannot create $HOME/.config/herdr"
@@ -104,8 +112,32 @@ src_git() { git -C "$root" -c safe.directory='*' "$@"; }
 # shellcheck source=scripts/install-snapshot.sh
 . "$root/scripts/install-snapshot.sh"
 version=$(cat "$root/VERSION") || fail "snapshot: cannot read $root/VERSION"
-install_snapshot_mirror "$root" "$j/mirror" "${version%%-*}" || fail "$install_snapshot_why"
+install_snapshot_mirror "$root" "$j/mirror" "${version%%-*}" gitlinks || fail "$install_snapshot_why"
 install_snapshot_script "$root/INSTALL.md" "$j/mirror" "$j" || fail "$install_snapshot_why"
+
+# The mirror pins each plugin as a plain clone does, so INSTALL.md's `git submodule update --init` and
+# pfm install fetch them: the owner's git takes each url .gitmodules records from the tree's checkout,
+# which holds the pinned commit, published or not, and may belong to another user.
+git config --global protocol.file.allow always || fail "plugins: cannot allow the file transport in the owner's git"
+modules=$(git config -f "$root/.gitmodules" --get-regexp '^submodule\..*\.path$') ||
+  fail "plugins: cannot read the submodules in $root/.gitmodules"
+while read -r key path; do
+  name=${key#submodule.} name=${name%.path}
+  url=$(git config -f "$root/.gitmodules" --get "submodule.$name.url") || fail "plugins: .gitmodules records no url for $path"
+  [ -e "$root/$path/.git" ] ||
+    fail "plugins: $path is not checked out in the tree: run git submodule update --init $path there"
+  gitdir=$(git -c safe.directory='*' -C "$root/$path" rev-parse --absolute-git-dir) ||
+    fail "plugins: cannot find the git directory of $root/$path"
+  # A file:// fetch checks $root/$path/.git, a clone of the path the path itself and its git directory.
+  git config --global --add safe.directory "$root/$path" && git config --global --add safe.directory "$root/$path/.git" &&
+    git config --global --add safe.directory "$gitdir" &&
+    git config --global --replace-all "url.file://$root/$path.insteadOf" "$url" ||
+    fail "plugins: cannot point the owner's git at $root/$path"
+  # Read as another user's repository, as on CI's runner, whoever owns this tree: a path safe.directory
+  # misses fails here on every machine.
+  GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git -C "$HOME" ls-remote -q "$url" >/dev/null ||
+    fail "plugins: the owner's git cannot fetch $root/$path when another user owns it"
+done <<<"$modules"
 
 # 6. A file the owner had before pfm, and a member of the owner's own in Claude's settings: the
 # uninstall leaves both as they were.
@@ -137,6 +169,8 @@ printf '{"fetched_at":"2026-11-12T00:00:00Z","models":[{"slug":"gpt-journey"}]}\
 install -d -m 0700 "$j/control" || fail "engines: cannot create the fake engines' control folder $j/control"
 cat >"$j/scenario.json" <<JSON
 {"control":"$j/control/{pid}",
+ "record_dir":"$j/record",
+ "plugins":{"crosschat@professor":"$root/plugins/crosschat/plugins/crosschat"},
  "pane":{"busy":"Working (1s · esc to interrupt) · esc interrupt","compacted":"Context compacted","composer":"FIXTURE-OPENCODE-PROMPT"},
  "rate_limits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":4102444800},"secondary":{"usedPercent":34,"windowDurationMins":10080,"resetsAt":4102444800},"planType":"plus"}}
 JSON

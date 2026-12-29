@@ -34,6 +34,9 @@
 #           stream's directory unless --resources / --profile name them; a
 #           stream read from stdin has neither. A judge that fails leaves every
 #           line `not measured (judge failed: …)` and says so on stderr.
+#           Several FILEs are one suite whose tests ran in several go test runs: a package's wall
+#           times add up. --partial: the streams hold a part of the suite by design, so budgeted
+#           packages absent from them are one TIMING GAP line, never TIMING-INCOMPLETE.
 # --measure --suite NAME F1 F2 F3   three separate `go test -json` runs of the
 #           SAME suite; takes the median wall_s per package and ratchets
 #           pfm/.testtiming.yml DOWN only — a package already in that suite's
@@ -67,6 +70,7 @@ SUITE_NAME="unit"
 OUT=""
 RESOURCES=""
 PROFILE_DIR=""
+PARTIAL=0
 MODE="parse"
 MEASURE_FILES=()
 POSITIONAL=()
@@ -74,13 +78,14 @@ POSITIONAL=()
 usage() {
   cat >&2 <<'EOF'
 usage: test-timing.sh [--suite NAME] [--out FILE] [--yml FILE] [FILE]
-       test-timing.sh [--suite NAME] [--out FILE] [--yml FILE] [--resources FILE] [--profile DIR] --check [FILE]
+       test-timing.sh [--suite NAME] [--out FILE] [--yml FILE] [--resources FILE] [--profile DIR] [--partial] --check [FILE...]
        test-timing.sh --suite NAME [--yml FILE] --measure FILE1 FILE2 FILE3
        test-timing.sh --self-test
 FILE defaults to stdin (a `go test -json` stream). With no FILE and no pipe,
 this blocks reading a terminal — pass '-' explicitly only if you mean stdin.
 --resources FILE (default resources.tsv) and --profile DIR (default profile)
 default to the stream's own directory; a stream on stdin has neither default.
+--check takes one suite's several streams, one run each of a part of its tests.
 EOF
   exit 2
 }
@@ -92,6 +97,7 @@ while [ $# -gt 0 ]; do
     --yml) YML="${2:?--yml needs FILE}"; shift 2 ;;
     --resources) RESOURCES="${2:?--resources needs FILE}"; shift 2 ;;
     --profile) PROFILE_DIR="${2:?--profile needs DIR}"; shift 2 ;;
+    --partial) PARTIAL=1; shift ;;
     --check) MODE="check"; shift ;;
     --measure) MODE="measure"; shift ;;
     --self-test) MODE="self-test"; shift ;;
@@ -110,7 +116,7 @@ fi
 if [ "$MODE" = measure ]; then
   MEASURE_FILES=("${POSITIONAL[@]}")
   [ "${#MEASURE_FILES[@]}" -eq 3 ] || { echo "test-timing: --measure needs exactly 3 FILE args (median-of-3), got ${#MEASURE_FILES[@]}" >&2; usage; }
-else
+elif [ "$MODE" != check ]; then
   [ "${#POSITIONAL[@]}" -le 1 ] || { echo "test-timing: at most one FILE in this mode" >&2; usage; }
 fi
 
@@ -249,6 +255,37 @@ parse_agg() {
     *) echo "TIMING-UNREADABLE: jq could not aggregate the go test -json stream" >&2; sed 's/^/  /' "$jqerr" >&2; return 2 ;;
   esac
   return 0
+}
+
+# parse_streams <agg-out> <input-file...> — parse_agg over each stream, then one aggregate and one event list
+# ($T/clean.jsonl) of them all. A package in several streams is one package whose tests ran in several
+# processes: its wall times and test counts add up, and its worst status is its status.
+parse_streams() {
+  local agg="$1" i=0 src parts=() events=()
+  shift
+  [ $# -gt 1 ] || { parse_agg "${1:-}" "$agg"; return; }
+  for src in "$@"; do
+    i=$((i+1))
+    parse_agg "$src" "$T/agg-part-$i.json" || { echo "test-timing: the stream above is $src" >&2; return 2; }
+    mv "$T/clean.jsonl" "$T/clean-part-$i.jsonl" || return 2
+    parts+=("$T/agg-part-$i.json"); events+=("$T/clean-part-$i.jsonl")
+  done
+  jq -s '{events: (map(.events) | add)}' "${events[@]}" > "$T/clean.jsonl" &&
+    jq -s '{
+      packages: (map(.packages) | add | group_by(.package) | map(
+        (max_by(.slowest_s)) as $slow | {
+          package: .[0].package,
+          wall_s: ((map(.wall_s) | add) * 1000 | round / 1000),
+          tests: (map(.tests) | add),
+          parallel_tests: (map(.parallel_tests) | add),
+          slowest_test: $slow.slowest_test,
+          slowest_s: $slow.slowest_s,
+          status: (if any(.[]; .status == "fail") then "fail"
+            elif any(.[]; .status == "skip" and .tests > 0) then "skip"
+            elif any(.[]; .status == "pass") then "pass" else "skip" end)
+        })),
+      times: (map(.times) | add)
+    }' "${parts[@]}" > "$agg" || { echo "TIMING-UNREADABLE: jq could not add the streams up" >&2; return 2; }
 }
 
 # emit_tsv <agg> <out-file>
@@ -442,29 +479,33 @@ with open(out_path, 'w', encoding='utf-8') as output:
 PY
 }
 
-# load_factors <input-json> <out-tsv> <windows-tsv> — match each event window
-# to bracketing CPU samples. The first row is LOADED or UNAVAILABLE with its
-# reason.
+# load_factors <out-tsv> <windows-tsv> <input-json...> — match each event window
+# to bracketing CPU samples, every stream's record as one: the counters they sample are the machine's.
+# The first row is LOADED or UNAVAILABLE with its reason.
 load_factors() {
-  local input="$1" factors="$2" windows="$3" record
-  if [ -z "$input" ] || [ "$input" = - ]; then
-    printf 'UNAVAILABLE\tstream read from stdin\n' > "$factors"
-    return 0
-  fi
-  if [[ "$input" != *.json ]]; then
-    printf 'UNAVAILABLE\tstream path does not end in .json\n' > "$factors"
-    return 0
-  fi
-  record="${input%.json}.load"
-  if [ ! -e "$record" ]; then
-    printf 'UNAVAILABLE\tload record %s missing\n' "$record" > "$factors"
-    return 0
-  fi
-  python3 - "$record" "$windows" "$factors" <<'PY'
+  local factors="$1" windows="$2" input records=()
+  shift 2
+  for input in "$@"; do
+    if [ -z "$input" ] || [ "$input" = - ]; then
+      printf 'UNAVAILABLE\tstream read from stdin\n' > "$factors"
+      return 0
+    fi
+    if [[ "$input" != *.json ]]; then
+      printf 'UNAVAILABLE\tstream path does not end in .json\n' > "$factors"
+      return 0
+    fi
+    if [ ! -e "${input%.json}.load" ]; then
+      printf 'UNAVAILABLE\tload record %s missing\n' "${input%.json}.load" > "$factors"
+      return 0
+    fi
+    records+=("${input%.json}.load")
+  done
+  python3 - "$windows" "$factors" "${records[@]}" <<'PY'
 import math
 import sys
 
-record_path, windows_path, out_path = sys.argv[1:]
+windows_path, out_path = sys.argv[1:3]
+record_path = windows_path
 
 
 def invalid(cause):
@@ -472,40 +513,44 @@ def invalid(cause):
     raise SystemExit(2)
 
 
-try:
-    with open(record_path, encoding='utf-8') as source:
-        lines = source.read().splitlines()
-except OSError as exc:
-    invalid(str(exc))
-if not lines or lines[0] != 'epoch_s\tvm_busy_s\town_s\tcpus':
-    invalid('bad header')
-samples = []
-unavailable = None
-for number, line in enumerate(lines[1:], 2):
-    if line.startswith('UNAVAILABLE\t'):
-        if number != len(lines) or not line.split('\t', 1)[1]:
-            invalid(f'line {number}: malformed UNAVAILABLE')
-        unavailable = line.split('\t', 1)[1]
-        break
-    fields = line.split('\t')
-    if len(fields) != 4:
-        invalid(f'line {number}: expected four fields')
+every_sample = []
+for record_path in sys.argv[3:]:
     try:
-        epoch, busy, own = map(float, fields[:3])
-        cpus = int(fields[3])
-    except ValueError:
-        invalid(f'line {number}: non-numeric field')
-    if not all(math.isfinite(value) for value in (epoch, busy, own)) or cpus < 1:
-        invalid(f'line {number}: invalid numeric field or cpus < 1')
-    if samples and epoch <= samples[-1][0]:
-        invalid(f'line {number}: time not increasing')
-    samples.append((epoch, busy, own, cpus))
-if not samples and unavailable is None:
-    invalid('no samples')
-if unavailable is not None:
-    with open(out_path, 'w', encoding='utf-8') as output:
-        output.write(f'UNAVAILABLE\t{unavailable}\n')
-    raise SystemExit(0)
+        with open(record_path, encoding='utf-8') as source:
+            lines = source.read().splitlines()
+    except OSError as exc:
+        invalid(str(exc))
+    if not lines or lines[0] != 'epoch_s\tvm_busy_s\town_s\tcpus':
+        invalid('bad header')
+    samples = []
+    unavailable = None
+    for number, line in enumerate(lines[1:], 2):
+        if line.startswith('UNAVAILABLE\t'):
+            if number != len(lines) or not line.split('\t', 1)[1]:
+                invalid(f'line {number}: malformed UNAVAILABLE')
+            unavailable = line.split('\t', 1)[1]
+            break
+        fields = line.split('\t')
+        if len(fields) != 4:
+            invalid(f'line {number}: expected four fields')
+        try:
+            epoch, busy, own = map(float, fields[:3])
+            cpus = int(fields[3])
+        except ValueError:
+            invalid(f'line {number}: non-numeric field')
+        if not all(math.isfinite(value) for value in (epoch, busy, own)) or cpus < 1:
+            invalid(f'line {number}: invalid numeric field or cpus < 1')
+        if samples and epoch <= samples[-1][0]:
+            invalid(f'line {number}: time not increasing')
+        samples.append((epoch, busy, own, cpus))
+    if not samples and unavailable is None:
+        invalid('no samples')
+    if unavailable is not None:
+        with open(out_path, 'w', encoding='utf-8') as output:
+            output.write(f'UNAVAILABLE\t{unavailable}\n')
+        raise SystemExit(0)
+    every_sample += samples
+samples = sorted(every_sample)
 
 windows = {}
 try:
@@ -546,7 +591,9 @@ attribute_windows() {
   if [ -z "$resources" ]; then
     if [ -n "$INPUT" ] && [ "$INPUT" != - ]; then resources="$(dirname -- "$INPUT")/resources.tsv"; else why="stream read from stdin"; fi
   fi
-  if [ -z "$profile" ] && [ -n "$INPUT" ] && [ "$INPUT" != - ]; then profile="$(dirname -- "$INPUT")/profile"; fi
+  if [ -z "$profile" ] && [ -n "$INPUT" ] && [ "$INPUT" != - ]; then
+    profile="$(for src in "${POSITIONAL[@]}"; do printf '%s/profile\n' "$(dirname -- "$src")"; done)"
+  fi
   python3 - "$timing" "$budgets" "$want" "$windows" "$out" "$resources" "$why" "$profile" \
     "$PFM/scripts/test-contention.sh" "$T/judge-windows.tsv" <<'PY'
 import json
@@ -604,9 +651,9 @@ def process_totals(package):
     delay = cpu = 0.0
     found = False
     pattern = re.compile(re.escape(label) + r'\.[0-9]+')
-    if not profile or not Path(profile).is_dir():
-        return None
-    for directory in sorted(Path(profile).iterdir()):
+    # profile: one directory a line, a stream's own each
+    roots = [Path(root) for root in profile.splitlines() if Path(root).is_dir()]
+    for directory in (entry for root in roots for entry in sorted(root.iterdir())):
         if not pattern.fullmatch(directory.name) or not (directory / 'summary.json').is_file():
             continue
         summary = directory / 'summary.json'
@@ -670,7 +717,7 @@ with open(out_path, 'w', encoding='utf-8') as sink:
 PY
 }
 
-# check_timing <timing-tsv> <budgets-tsv> <suite-name> <load-factors> <active> <attributions> — the awk(1) comparator.
+# check_timing <timing-tsv> <budgets-tsv> <suite-name> <load-factors> <active> <attributions> <partial> — the awk(1) comparator.
 # Deliberately POSIX awk (no gawk-only length(array)/asort): the fence
 # image's /usr/bin/awk is not guaranteed to be gawk. <suite-name> selects
 # which `suites:` entry (and ONLY that entry's own packages) gates this run —
@@ -678,8 +725,8 @@ PY
 # since dev.sh checks each tier separately and an e2e run never sees the unit
 # package set.
 check_timing() {
-  local timing="$1" budgets="$2" want="$3" factors="$4" active="$5" attributions="$6"
-  awk -F'\t' -v OFS='\t' -v want="$want" -v factors="$factors" -v active="$active" -v attributions="$attributions" '
+  local timing="$1" budgets="$2" want="$3" factors="$4" active="$5" attributions="$6" partial="$7"
+  awk -F'\t' -v OFS='\t' -v want="$want" -v factors="$factors" -v active="$active" -v attributions="$attributions" -v partial="$partial" '
     BEGIN {
       while ((getline row < factors) > 0) {
         split(row, parts, "\t")
@@ -742,7 +789,9 @@ check_timing() {
       full = 1
       for (p in budget) if (!(p in seen)) full = 0
       complete = (full && nbudget > 0 && suite_wall != "")
-      if (!complete) {
+      if (!complete && partial && nbudget > 0 && suite_wall != "") {
+        printf "TIMING GAP suite %s judged in part: %d of %d budgeted packages have no test in this stream, no suite verdict\n", want, nbudget - seen_count, nbudget
+      } else if (!complete) {
         printf "TIMING-INCOMPLETE: suite %s is partial (%d/%d budgeted packages present, suite summary=%s) — no timing verdict\n", want, seen_count, nbudget, (suite_wall != "" ? "present" : "missing") > "/dev/stderr"
         bad++
       }
@@ -803,7 +852,7 @@ default_out() {
 INPUT="${POSITIONAL[0]:-}"
 if [ "$MODE" != measure ]; then
   AGG="$T/agg.json"
-  parse_agg "$INPUT" "$AGG" || exit 2
+  parse_streams "$AGG" ${POSITIONAL[@]+"${POSITIONAL[@]}"} || exit 2
   [ -n "$OUT" ] || OUT="$(default_out)"
   emit_tsv "$AGG" "$OUT" || { echo "test-timing: could not write $OUT" >&2; exit 2; }
   echo "test-timing: wrote $OUT"
@@ -820,7 +869,7 @@ case "$MODE" in
     WINDOWS="$T/event-windows.tsv"
     event_windows "$WINDOWS" || exit 2
     FACTORS="$T/load-factors.tsv"
-    load_factors "$INPUT" "$FACTORS" "$WINDOWS" || exit 2
+    load_factors "$FACTORS" "$WINDOWS" "${POSITIONAL[@]:-}" || exit 2
     LOAD_ACTIVE=0
     if IFS=$'\t' read -r state reason < "$FACTORS" && [ "$state" = LOADED ]; then
       LOAD_ACTIVE=1
@@ -829,7 +878,7 @@ case "$MODE" in
     fi
     ATTRIBUTIONS="$T/attributions.tsv"
     attribute_windows "$OUT" "$BUDGETS" "$SUITE_NAME" "$WINDOWS" "$ATTRIBUTIONS" || exit 2
-    check_timing "$OUT" "$BUDGETS" "$SUITE_NAME" "$FACTORS" "$LOAD_ACTIVE" "$ATTRIBUTIONS"
+    check_timing "$OUT" "$BUDGETS" "$SUITE_NAME" "$FACTORS" "$LOAD_ACTIVE" "$ATTRIBUTIONS" "$PARTIAL"
     exit $?
     ;;
   measure)

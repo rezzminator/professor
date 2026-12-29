@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 )
 
 // previousBuild is the previous-release pfm a background goroutine clones,
@@ -54,7 +53,8 @@ func (h *e2eHarness) previousBinary() string {
 // fetchPreviousBinary clones repo, checks out tag (the newest semantic release
 // tag when empty) and builds that pfm to output.
 func fetchPreviousBinary(repo, clone, output, tag string) (string, error) {
-	if result := runGit(repo, "clone", "--no-local", repo, clone); result.err != nil {
+	// --shared: the clone is read only while repo lives, so it copies no object.
+	if result := runGit(repo, "clone", "--shared", repo, clone); result.err != nil {
 		return "", fmt.Errorf("previous release setup failed; differing paths: local clone; status: %w", result.err)
 	}
 	if tag == "" {
@@ -85,43 +85,4 @@ func fetchPreviousBinary(repo, clone, output, tag string) (string, error) {
 		)
 	}
 	return buildPFM(clone, output)
-}
-
-func TestPreviousReleaseSetupFailureKeepsItsMessage(t *testing.T) {
-	t.Parallel()
-	requireE2EFence(t)
-	const prefix = "previous release setup failed; differing paths: "
-	notRepo := t.TempDir()
-	harness := &e2eHarness{t: t, repo: notRepo}
-	harness.startPreviousBuild()
-	<-harness.previous.done
-	if err := harness.previous.err; err == nil || !strings.HasPrefix(err.Error(), prefix+"local clone; status: ") {
-		t.Fatalf("background clone of a non-repository: path=%q err=%v, want the local clone failure",
-			harness.previous.path, err)
-	}
-
-	repo := filepath.Join(t.TempDir(), "repo")
-	runGitFixture(t, t.TempDir(), "init", "--quiet", repo)
-	runGitFixture(t, repo, "-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid",
-		"commit", "--quiet", "--allow-empty", "-m", "fixture")
-	fetch := func(tag string) error {
-		root := t.TempDir()
-		previous, output := filepath.Join(root, "previous"), filepath.Join(root, "pfm-previous")
-		path, err := fetchPreviousBinary(repo, previous, output, tag)
-		if err == nil {
-			t.Fatalf("previous release from a repository without pfm: path=%q, want an error", path)
-		}
-		return err
-	}
-	if err := fetch(""); err.Error() != prefix+"semantic release tag; status: none found" {
-		t.Fatalf("no release tag: %v", err)
-	}
-	if err := fetch("v9.9.9"); !strings.HasPrefix(err.Error(), prefix+"checkout v9.9.9; status: ") {
-		t.Fatalf("missing tag: %v", err)
-	}
-	runGitFixture(t, repo, "tag", "v0.0.1")
-	if err := fetch(""); !strings.HasPrefix(err.Error(), "build ") ||
-		!strings.Contains(err.Error(), "pfm-previous: go build ./cmd/pfm: ") {
-		t.Fatalf("previous build without a pfm module: %v", err)
-	}
 }

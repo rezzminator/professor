@@ -16,11 +16,9 @@ import (
 type psRow struct {
 	counter    ProcessCounter
 	rssUnknown bool
-	// tty is the controlling terminal's short name, "" without one.
-	tty string
 }
 
-// parsePSSnapshot reads `ps -A -o pid=,ppid=,time=,rss=,tty=,comm=` output.
+// parsePSSnapshot reads `ps -A -o pid=,ppid=,time=,rss=,comm=` output.
 // A row without a pid and parent is dropped with a warning; a row whose CPU
 // or RSS does not parse is kept with that reading unknown and a warning.
 func parsePSSnapshot(output string) (map[int]psRow, []string) {
@@ -31,7 +29,7 @@ func parsePSSnapshot(output string) (map[int]psRow, []string) {
 		if len(fields) == 0 {
 			continue
 		}
-		if len(fields) < 6 {
+		if len(fields) < 5 {
 			warnings = append(warnings, fmt.Sprintf("parse Darwin process row: short record %q", line))
 			continue
 		}
@@ -59,17 +57,12 @@ func parsePSSnapshot(output string) (map[int]psRow, []string) {
 				rssKB = 0
 			}
 		}
-		tty := fields[4]
-		if tty == "??" || tty == "?" {
-			tty = ""
-		}
 		rows[pid] = psRow{
 			counter: ProcessCounter{
 				Parent: parent, CPUTicks: cpu, CPUUnknown: cpuErr != nil, RSSBytes: rssKB * 1024,
-				Command: strings.Join(fields[5:], " "),
+				Command: strings.Join(fields[4:], " "),
 			},
 			rssUnknown: rssErr != nil,
-			tty:        tty,
 		}
 	}
 	return rows, warnings

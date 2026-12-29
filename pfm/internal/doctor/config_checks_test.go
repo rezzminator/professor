@@ -43,19 +43,13 @@ func TestDoctorReportsCodexLoginStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			if tc.authDir {
-				if err := os.Mkdir(filepath.Join(home, "auth.json"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(filepath.Join(home, "auth.json"), 0o700))
 			}
 			if tc.auth != "" {
-				if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(tc.auth), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Join(home, "auth.json"), []byte(tc.auth), 0o600))
 			}
 			if tc.config != "" {
-				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.config), 0o600))
 			}
 			runtime := config.Runtime{Config: config.Config{CodexAccounts: []config.CodexAccount{{ID: 2, Home: home}}}}
 			var output bytes.Buffer
@@ -80,9 +74,7 @@ func TestDoctorConfigFileRows(t *testing.T) {
 	if !strings.Contains(output.String(), "config: missing "+path+" — run pfm install") {
 		t.Fatalf("missing file row absent: %s", output.String())
 	}
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(path, 0o700))
 	output.Reset()
 	PrintConfig(&output, config.Runtime{Config: config.Config{Path: path}})
 	if !strings.Contains(output.String(), "config: unreadable "+path) {
@@ -128,15 +120,11 @@ func TestDoctorConfigFileRows(t *testing.T) {
 			if tc.content != "" || tc.directory {
 				runtime.Config.Path = filepath.Join(runtime.Paths.Home, "pfm.config.json")
 				if tc.directory {
-					if err := os.Mkdir(runtime.Config.Path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Mkdir(runtime.Config.Path, 0o700))
 					_, err := os.ReadFile(runtime.Config.Path)
 					want = fmt.Sprintf("doctor: config: unreadable %s error=%v", runtime.Config.Path, err)
 				} else {
-					if err := os.WriteFile(runtime.Config.Path, []byte(tc.content), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(runtime.Config.Path, []byte(tc.content), 0o600))
 					want = fmt.Sprintf(want, runtime.Config.Path)
 				}
 			}
@@ -156,23 +144,19 @@ func TestDoctorConfigFileRows(t *testing.T) {
 
 func TestDoctorReportsMissingConfigKeysOnlyAfterParse(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pfm.config.json")
-	if err := os.WriteFile(path, []byte(`{"version":2}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(`{"version":2}`), 0o600))
 	var output bytes.Buffer
 	warnings, failures := PrintConfig(&output, config.Runtime{Config: config.Config{Path: path}})
 	if got, want := doctorRows(
 		output.String(),
 		"doctor: config: ",
-	), "doctor: config: missing key theme (default default) — informational: unset, its default applies\ndoctor: config: missing key chat.backend (default auto) — informational: unset, its default applies\ndoctor: config: missing key chat.herdrTabStatus (default emoji) — informational: unset, its default applies\ndoctor: config: missing key chat.router (default pfm) — informational: unset, its default applies\ndoctor: config: missing key chat.crosschat_bin (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key herdr.keys (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key herdr.settings (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key state.db (default ~/.local/state/pfm/pfm.db) — informational: unset, its default applies\ndoctor: config: missing key state.cacheDb (default ~/.local/state/pfm/pfm-cache.db) — informational: unset, its default applies\ndoctor: config: missing key claude.permissionMode (default bypass) — informational: unset, its default applies\ndoctor: config: missing key claude.binary (default claude) — informational: unset, its default applies\ndoctor: config: missing key claude.theme (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key claude.cache1h (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.remoteControl (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.systemPrompt (default professor) — informational: unset, its default applies\ndoctor: config: missing key claude.requireManagedCleanup (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.pluginCheckoutRoot (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key claude.pluginSource (default release) — informational: unset, its default applies\ndoctor: config: missing key claude.plugins (default [cache-live-control handoff-compaction thinking-harder god-speed engine-sync flights professor]) — informational: unset, its default applies\ndoctor: config: missing key claude.env (default map[]) — informational: unset, its default applies\ndoctor: config: missing key claude.costLedger (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.gptAgents (default false) — informational: unset, its default applies\ndoctor: config: missing key claude.statusLine (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key claude.settings (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key envs (default map[]) — informational: unset, its default applies\ndoctor: config: missing key harnessPrompt (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key installPing (default true) — informational: unset, its default applies\ndoctor: config: missing key statusline.sources (default []) — informational: unset, its default applies\ndoctor: config: missing key self (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key links (default map[]) — informational: unset, its default applies\ndoctor: config: missing key codex.yolo (default true) — informational: unset, its default applies\ndoctor: config: missing key codex.binary (default codex) — informational: unset, its default applies\ndoctor: config: missing key opencode.binary (default opencode) — informational: unset, its default applies\ndoctor: config: missing key tmux.titles.enabled (default true) — informational: unset, its default applies\ndoctor: config: missing key nameSync.interval (default 15m0s) — informational: unset, its default applies\ndoctor: config: missing key mcp.servers.chat.enabled (default false) — informational: unset, its default applies\ndoctor: config: missing key mcp.http.port (default 18377) — informational: unset, its default applies\ndoctor: config: missing key mcp.thirdParty (default map[]) — informational: unset, its default applies\ndoctor: config: missing key ask.engine (default codex) — informational: unset, its default applies\ndoctor: config: missing key ask.claude.model (default claude-haiku-4-5) — informational: unset, its default applies\ndoctor: config: missing key ask.claude.effort (default low) — informational: unset, its default applies\ndoctor: config: missing key ask.codex.model (default gpt-5.6-luna) — informational: unset, its default applies\ndoctor: config: missing key ask.codex.effort (default low) — informational: unset, its default applies\ndoctor: config: missing key ask.opencode.model (default gpt-5.6-luna) — informational: unset, its default applies\ndoctor: config: missing key ask.opencode.effort (default low) — informational: unset, its default applies\ndoctor: config: missing key log.level (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key log.components (default map[]) — informational: unset, its default applies\ndoctor: config: missing key log.keepFiles (default 10) — informational: unset, its default applies\ndoctor: config: missing key log.maxMB (default 8) — informational: unset, its default applies\ndoctor: config: missing key doctor.ignoreWarnings (default []) — informational: unset, its default applies\ndoctor: config: missing key doctor.ignoreProjects (default []) — informational: unset, its default applies\ndoctor: config: missing key doctor.ignorePlugins (default []) — informational: unset, its default applies\ndoctor: config: missing key doctor.acceptedMCP (default []) — informational: unset, its default applies\n"+
+	), "doctor: config: missing key theme (default default) — informational: unset, its default applies\ndoctor: config: missing key chat.backend (default auto) — informational: unset, its default applies\ndoctor: config: missing key chat.herdrTabStatus (default emoji) — informational: unset, its default applies\ndoctor: config: missing key chat.memoryLimitGB (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key herdr.keys (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key herdr.settings (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key state.db (default ~/.local/state/pfm/pfm.db) — informational: unset, its default applies\ndoctor: config: missing key state.cacheDb (default ~/.local/state/pfm/pfm-cache.db) — informational: unset, its default applies\ndoctor: config: missing key claude.permissionMode (default bypass) — informational: unset, its default applies\ndoctor: config: missing key claude.binary (default claude) — informational: unset, its default applies\ndoctor: config: missing key claude.theme (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key claude.cache1h (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.remoteControl (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.systemPrompt (default professor) — informational: unset, its default applies\ndoctor: config: missing key claude.requireManagedCleanup (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.pluginCheckoutRoot (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key claude.pluginSource (default release) — informational: unset, its default applies\ndoctor: config: missing key claude.plugins (default [cache-live-control handoff-compaction thinking-harder god-speed engine-sync flights crosschat professor]) — informational: unset, its default applies\ndoctor: config: missing key claude.env (default map[]) — informational: unset, its default applies\ndoctor: config: missing key claude.costLedger (default true) — informational: unset, its default applies\ndoctor: config: missing key claude.gptAgents (default false) — informational: unset, its default applies\ndoctor: config: missing key claude.statusLine (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key claude.settings (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key envs (default map[]) — informational: unset, its default applies\ndoctor: config: missing key harnessPrompt (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key installPing (default true) — informational: unset, its default applies\ndoctor: config: missing key statusline.sources (default []) — informational: unset, its default applies\ndoctor: config: missing key self (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key links (default map[]) — informational: unset, its default applies\ndoctor: config: missing key codex.yolo (default true) — informational: unset, its default applies\ndoctor: config: missing key codex.binary (default codex) — informational: unset, its default applies\ndoctor: config: missing key opencode.binary (default opencode) — informational: unset, its default applies\ndoctor: config: missing key tmux.titles.enabled (default true) — informational: unset, its default applies\ndoctor: config: missing key nameSync.interval (default 15m0s) — informational: unset, its default applies\ndoctor: config: missing key mcp.thirdParty (default map[]) — informational: unset, its default applies\ndoctor: config: missing key ask.engine (default codex) — informational: unset, its default applies\ndoctor: config: missing key ask.claude.model (default claude-haiku-4-5) — informational: unset, its default applies\ndoctor: config: missing key ask.claude.effort (default low) — informational: unset, its default applies\ndoctor: config: missing key ask.codex.model (default gpt-5.6-luna) — informational: unset, its default applies\ndoctor: config: missing key ask.codex.effort (default low) — informational: unset, its default applies\ndoctor: config: missing key ask.opencode.model (default gpt-5.6-luna) — informational: unset, its default applies\ndoctor: config: missing key ask.opencode.effort (default low) — informational: unset, its default applies\ndoctor: config: missing key log.level (default <nil>) — informational: unset, its default applies\ndoctor: config: missing key log.components (default map[]) — informational: unset, its default applies\ndoctor: config: missing key log.keepFiles (default 10) — informational: unset, its default applies\ndoctor: config: missing key log.maxMB (default 8) — informational: unset, its default applies\ndoctor: config: missing key doctor.ignoreWarnings (default []) — informational: unset, its default applies\ndoctor: config: missing key doctor.ignoreProjects (default []) — informational: unset, its default applies\ndoctor: config: missing key doctor.ignorePlugins (default []) — informational: unset, its default applies\ndoctor: config: missing key doctor.acceptedMCP (default []) — informational: unset, its default applies\n"+
 		"doctor: config: missing key doctor.agentTools (default [timeout rg jq shellcheck python3]) — informational: unset, its default applies\n"+
 		"doctor: config: missing key projects.searchDirs (default []) — informational: unset, its default applies\n"; warnings != 0 || failures != 0 ||
 		got != want {
 		t.Errorf("warnings=%d failures=%d config rows = %q, want %q", warnings, failures, got, want)
 	}
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("{"), 0o600))
 	output.Reset()
 	PrintConfig(&output, config.Runtime{Config: config.Config{Path: path}})
 	if got, want := rooted(
@@ -188,20 +172,14 @@ func TestDoctorAdvisesWhenConfiguredSeatsShareOAuthLogin(t *testing.T) {
 	home := filepath.Join(root, "home")
 	first := config.DefaultAccountDir(home, 1)
 	second := filepath.Join(home, ".cc", "2")
-	if err := os.MkdirAll(first, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(second, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, first)
+	mkdir(t, second)
 	for _, path := range []string{filepath.Join(first, ".claude.json"), filepath.Join(second, ".claude.json")} {
-		if err := os.WriteFile(
+		must(t, os.WriteFile(
 			path,
 			[]byte(`{"oauthAccount":{"emailAddress":"fixture@example.invalid"}}`),
 			0o600,
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 	}
 	machine := config.Config{Accounts: []config.Account{
 		{ID: 1, ConfigDir: first},
@@ -223,12 +201,8 @@ func TestDoctorCountsUnreadableSeatRegistryAsWarning(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	configDir := filepath.Join(home, ".cc", "2")
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(configDir, ".claude.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, configDir)
+	must(t, os.WriteFile(filepath.Join(configDir, ".claude.json"), []byte("{"), 0o600))
 	runtime := config.Runtime{
 		Paths:  paths.Values{Home: home},
 		Config: config.Config{Accounts: []config.Account{{ID: 2, ConfigDir: configDir}}},
@@ -252,9 +226,7 @@ func TestDoctorReportsUnavailableSeatRegistryAsWarning(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")
 	configDir := filepath.Join(home, ".cc", "2")
-	if err := os.MkdirAll(filepath.Join(configDir, ".claude.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(configDir, ".claude.json"))
 	runtime := config.Runtime{
 		Paths:  paths.Values{Home: home},
 		Config: config.Config{Accounts: []config.Account{{ID: 2, ConfigDir: configDir}}},
@@ -301,9 +273,7 @@ func TestDoctorSortsDuplicateSeatLoginAdvisoriesByEmail(t *testing.T) {
 	}
 	for _, account := range accounts {
 		directory := account.ConfigDir
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, directory)
 	}
 	for path, email := range map[string]string{
 		filepath.Join(config.DefaultAccountDir(home, 1), ".claude.json"): "z@example.invalid",
@@ -311,13 +281,11 @@ func TestDoctorSortsDuplicateSeatLoginAdvisoriesByEmail(t *testing.T) {
 		filepath.Join(home, ".cc", "3", ".claude.json"):                  "a@example.invalid",
 		filepath.Join(home, ".cc", "4", ".claude.json"):                  "z@example.invalid",
 	} {
-		if err := os.WriteFile(
+		must(t, os.WriteFile(
 			path,
 			[]byte(fmt.Sprintf(`{"oauthAccount":{"emailAddress":%q}}`, email)),
 			0o600,
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 	}
 	runtime := config.Runtime{Paths: paths.Values{Home: home}, Config: config.Config{Accounts: accounts}}
 	var output bytes.Buffer
@@ -347,10 +315,7 @@ func TestDoctorConfigScopeRows(t *testing.T) {
 				`"helperModel":"claude-sonnet-5-5","tmuxTruecolor":true,"cleanupPeriodDays":36500,`+
 				`"maxSubagentSpawnDepth":8,"maxConcurrentSubagents":null}}`,
 		)
-		machine, err := config.Load(path, t.TempDir(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+		machine := mustValue(config.Load(path, t.TempDir(), nil))(t)
 		var output bytes.Buffer
 		warnings, failures := PrintConfig(&output, config.Runtime{Config: machine})
 		want := "doctor: config: claude.helperModel is retired: set claude.settings.env.ANTHROPIC_SMALL_FAST_MODEL instead (" +

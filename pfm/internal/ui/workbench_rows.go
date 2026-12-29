@@ -5,6 +5,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
@@ -38,23 +39,21 @@ func (model Model) newChatActionRow(row compose.Row) (compose.Row, bool) {
 
 // newChatRowFor turns a ✦ row into the launch row of engine id.
 func (model Model) newChatRowFor(row compose.Row, id pfmengine.ID) (compose.Row, bool) {
-	switch id {
-	case pfmengine.Claude:
-		row.Kind = compose.NewClaude
-	case pfmengine.Codex:
-		row.Kind = compose.NewCodex
-	case pfmengine.OpenCode:
-		row.Kind = compose.NewOpenCode
-	default:
+	kind, ok := compose.NewKindFor(id)
+	if !ok {
 		return row, false
 	}
+	row.Kind = kind
 	row.Name = "New " + pfmengine.MustLookup(id).Short + " chat"
 	row.Account = model.accountForKind(row.Kind)
 	return row, true
 }
 
 func workbenchNameGroup(row compose.Row) (key, prefix string, ok bool) {
-	prefix, ok = nameGroupPrefix(row.Name)
+	prefix, ok = nameGroupPrefix(row.ShownName())
+	if !ok && row.Workbench != "" {
+		prefix, ok = naming.NumberedPrefix(row.ShownName())
+	}
 	key = prefix
 	if row.Workbench != "" {
 		key = row.Workbench + "\x00" + prefix

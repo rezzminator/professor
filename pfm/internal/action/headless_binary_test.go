@@ -18,10 +18,6 @@ func TestHeadlessPlansCarryTheEngineBinaryWord(t *testing.T) {
 	codex, codexErr := headlessWithTestConfig(HeadlessRequest{
 		Engine: pfmengine.Codex, Name: "worker", CWD: "/work/alpha", Home: home, PrimaryAccount: 1,
 	})
-	fork, forkErr := HeadlessFork(HeadlessForkRequest{
-		Engine: pfmengine.Claude, SessionID: "b1111111-1111-4111-8111-111111111111", Name: "fork",
-		CWD: "/work/alpha", Home: home, PrimaryAccount: 1, Config: testMachineConfig(home),
-	})
 	for _, plan := range []struct {
 		name, want string
 		plan       HeadlessPlan
@@ -29,7 +25,6 @@ func TestHeadlessPlansCarryTheEngineBinaryWord(t *testing.T) {
 	}{
 		{"claude", "claude", claude, claudeErr},
 		{"codex", "codex", codex, codexErr},
-		{"fork", "claude", fork, forkErr},
 	} {
 		words, err := cmdparse.SplitShellWords(plan.plan.Run)
 		if plan.err != nil || err != nil {

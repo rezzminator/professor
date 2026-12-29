@@ -72,20 +72,14 @@ func TestDoctorLeavesHomeByteIdenticalWithALoggedOutClaude(t *testing.T) {
 	scratch := t.TempDir()
 	record := filepath.Join(scratch, "config-dirs.log")
 	bin := filepath.Join(scratch, "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteLoggedOutClaude(
+	mkdir(t, bin)
+	must(t, testjail.WriteLoggedOutClaude(
 		filepath.Join(bin, engine.MustLookup(engine.Claude).Binary), record, "",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	codexRecord := filepath.Join(scratch, "codex-homes.log")
-	if err := testjail.WriteLoggedOutCodex(
+	must(t, testjail.WriteLoggedOutCodex(
 		filepath.Join(bin, engine.MustLookup(engine.Codex).Binary), codexRecord, "",
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	before := homeSnapshot(t, home)
 	var stdout, stderr bytes.Buffer

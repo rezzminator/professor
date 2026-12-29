@@ -8,65 +8,63 @@ import (
 	"testing"
 )
 
+// stopHookSettings writes the store settings whose one Stop hook runs command.
+func stopHookSettings(t *testing.T, env Env, command string) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"hooks": map[string]any{"Stop": []any{
+		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(env.Store, "settings.json"), string(raw))
+}
+
 func TestUnclassifiedPreservesEvidencedRuntimeEntries(t *testing.T) {
-	for _, scenario := range []string{"regular", "symlink", "new output", "zsh"} {
-		t.Run(scenario, func(t *testing.T) {
+	const logging = "#!/bin/sh\nLOG=\"$HOME/.claude/custom-hook.log\"\necho hello >> \"$LOG\"\n"
+	for _, test := range []struct {
+		name, body, suffix string
+		linked             bool
+	}{
+		{"regular", logging, "", false},
+		{"symlinked scripts dir", logging, "", true},
+		{"command writes a new output", logging, `; printf hello >> "$HOME/.claude/new.log"`, false},
+		{
+			"zsh script", "#!/bin/zsh\nfiles=(/tmp/*.txt(N))\nprintf '%s' $files\n",
+			`; printf hello >> "$HOME/.claude/custom-hook.log"`, false,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			env := fixtureEnv(t)
-			for _, name := range []string{"debug", "daemon.lock", "daemon.status.json", "tmp", "chrome", "dev-mods", "keybindings.json", "engine-sync.json", "fixture-plugin", "custom-hook.log", "future-entry"} {
+			for _, name := range strings.Fields("debug daemon.lock daemon.status.json tmp chrome dev-mods " +
+				"keybindings.json engine-sync.json fixture-plugin custom-hook.log future-entry") {
 				writeFile(t, filepath.Join(env.Store, name), "data")
 			}
 			scripts := filepath.Join(env.Store, "scripts")
 			target := scripts
-			if scenario == "symlink" {
+			if test.linked {
 				target = filepath.Join(env.Home, "operator-hooks")
 			}
-			script := filepath.Join(target, "hook.sh")
-			body := "#!/bin/sh\nLOG=\"$HOME/.claude/custom-hook.log\"\necho hello >> \"$LOG\"\n"
-			if scenario == "zsh" {
-				body = "#!/bin/zsh\nfiles=(/tmp/*.txt(N))\nprintf '%s' $files\n"
-			}
-			writeFile(t, script, body)
-			if scenario == "symlink" {
+			writeFile(t, filepath.Join(target, "hook.sh"), test.body)
+			if test.linked {
 				if err := os.Symlink(target, scripts); err != nil {
 					t.Fatal(err)
 				}
 			}
-			command := filepath.Join(scripts, "hook.sh")
-			if scenario == "new output" {
-				command += `; printf hello >> "$HOME/.claude/new.log"`
-			}
-			if scenario == "zsh" {
-				command += `; printf hello >> "$HOME/.claude/custom-hook.log"`
-			}
-			raw, err := json.Marshal(
-				map[string]any{
-					"hooks": map[string]any{
-						"Stop": []any{
-							map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command}}},
-						},
-					},
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, filepath.Join(env.Store, "settings.json"), string(raw))
-			writeFile(
-				t,
-				filepath.Join(env.Store, "plugins", "installed_plugins.json"),
-				`{"version":2,"plugins":{"fixture-plugin@market":[{"scope":"user"}]}}`,
-			)
-			rows := detect(t, "unclassified", env)
-			if len(rows) != 1 || rows[0].Path != filepath.Join(env.Store, "future-entry") {
-				t.Fatalf("expected only unknown entry, got %+v", rows)
-			}
+			stopHookSettings(t, env, filepath.Join(scripts, "hook.sh")+test.suffix)
+			installRecord(t, env.Store, "fixture-plugin@market", "")
+			assertRows(t, detect(t, "unclassified", env),
+				warn("unclassified", filepath.Join(env.Store, "future-entry"), unclassifiedProblem, unclassifiedFix))
 		})
 	}
 }
 
 func TestRuntimeEvidenceRejectsMalformedOrUnresolvedProvenance(t *testing.T) {
 	for _, tc := range []struct{ name, registry, script string }{
-		{"malformed registry", `{"plugins":{"fixture-plugin@market":null}}`, "#!/bin/sh\nLOG=\"$UNSET/.claude/custom.log\"\n"},
+		{
+			"malformed registry", `{"plugins":{"fixture-plugin@market":null}}`,
+			"#!/bin/sh\nLOG=\"$UNSET/.claude/custom.log\"\n",
+		},
 		{"missing registry object", `{}`, "#!/bin/sh\nLOG=\"$(printf /tmp)/custom.log\"\n"},
 		{"script parse failure", `{"plugins":{}}`, "#!/bin/sh\necho \"\n"},
 	} {
@@ -74,19 +72,7 @@ func TestRuntimeEvidenceRejectsMalformedOrUnresolvedProvenance(t *testing.T) {
 			env := fixtureEnv(t)
 			script := filepath.Join(env.Home, "hook.sh")
 			writeFile(t, script, tc.script)
-			raw, err := json.Marshal(
-				map[string]any{
-					"hooks": map[string]any{
-						"Stop": []any{
-							map[string]any{"hooks": []any{map[string]any{"type": "command", "command": script}}},
-						},
-					},
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, filepath.Join(env.Store, "settings.json"), string(raw))
+			stopHookSettings(t, env, script)
 			writeFile(t, filepath.Join(env.Store, "plugins", "installed_plugins.json"), tc.registry)
 			writeFile(t, filepath.Join(env.Store, "fixture-plugin"), "data")
 			writeFile(t, filepath.Join(env.Store, "custom.log"), "data")

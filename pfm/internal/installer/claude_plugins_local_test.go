@@ -21,9 +21,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
-// writePluginCheckout lays out {root}/{name}/plugins/{name} the way a plugin
-// repository does, plus the node_modules, .DS_Store and __pycache__ entries a
-// mirror skips.
+// writePluginCheckout lays out a plugin repository, plus the entries a mirror skips.
 func writePluginCheckout(t *testing.T, root, name string) string {
 	t.Helper()
 	plugin := filepath.Join(root, name, "plugins", name)
@@ -45,9 +43,7 @@ func writePluginFiles(t *testing.T, dir, name string) {
 	writeFixture(t, filepath.Join(dir, ".claude-plugin", "plugin.json"),
 		`{"name":"`+name+`","version":"`+checkoutVersion+`"}`)
 	writeFixture(t, filepath.Join(dir, "hooks", "hook.ts"), "export const hook = '"+name+"'\n")
-	if err := os.Chmod(filepath.Join(dir, "hooks", "hook.ts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chmod(filepath.Join(dir, "hooks", "hook.ts"), 0o755))
 }
 
 // pluginTreeFiles maps every regular file under root to its mode and content.
@@ -76,9 +72,7 @@ func pluginTreeFiles(t *testing.T, root string) map[string]string {
 		files[rel] = fmt.Sprintf("%v %s", info.Mode().Perm(), content)
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return files
 }
 
@@ -106,12 +100,10 @@ func TestClaudePluginTargets(t *testing.T) {
 		writePluginCheckout(t, root, p.Name)
 	}
 	partial := t.TempDir()
-	writePluginCheckout(t, partial, table[0].Name)
-	writePluginCheckout(t, partial, table[2].Name)
-	writePluginCheckout(t, partial, table[3].Name)
-	writePluginCheckout(t, partial, table[4].Name)
-	writePluginCheckout(t, partial, table[5].Name)
-	writePluginCheckout(t, partial, table[6].Name)
+	present := []int{0, 2, 3, 4, 5, 6, 7}
+	for _, index := range present {
+		writePluginCheckout(t, partial, table[index].Name)
+	}
 	// github is a release target; with a fallback, an -alpha one with no
 	// checkout, which has no source: one professor marketplace has one source.
 	github := func(p testPlugin, fallback string) ClaudePluginTarget {
@@ -132,6 +124,27 @@ func TestClaudePluginTargets(t *testing.T) {
 		}
 	}
 	pro := func(targets ...ClaudePluginTarget) []ClaudePluginTarget { return targets }
+	// each is one target per table plugin, in table order.
+	each := func(target func(testPlugin) ClaudePluginTarget) []ClaudePluginTarget {
+		targets := []ClaudePluginTarget{}
+		for _, p := range table {
+			targets = append(targets, target(p))
+		}
+		return targets
+	}
+	release := func(p testPlugin) ClaudePluginTarget { return github(p, "") }
+	noClone := func(p testPlugin) ClaudePluginTarget {
+		return github(p, "claude.pluginCheckoutRoot unset and no source clone")
+	}
+	from := func(root string) func(testPlugin) ClaudePluginTarget {
+		return func(p testPlugin) ClaudePluginTarget { return local(p, root) }
+	}
+	// allBut is from(root) with the plugin at index 1 falling back to github.
+	allBut := func(root, fallback string) []ClaudePluginTarget {
+		targets := each(from(root))
+		targets[1] = github(table[1], fallback)
+		return targets
+	}
 	installOnly := func(target ClaudePluginTarget) ClaudePluginTarget {
 		target.InstallOnly = true
 		return target
@@ -154,7 +167,7 @@ func TestClaudePluginTargets(t *testing.T) {
 		writePluginCheckout(t, cloneRoot, p.Name)
 	}
 	partialClone := t.TempDir()
-	for _, index := range []int{0, 2, 3, 4, 5, 6} {
+	for _, index := range present {
 		writePluginCheckout(t, filepath.Join(partialClone, "plugins"), table[index].Name)
 	}
 	cloneMissing := filepath.Join(
@@ -168,70 +181,27 @@ func TestClaudePluginTargets(t *testing.T) {
 	}{
 		{"release", ClaudePluginBuild{
 			Home: home, CheckoutRoot: root, SourceRepo: clone, Plugins: defaults,
-		}, pro(
-			github(table[0], ""), github(table[1], ""), github(table[2], ""), github(table[3], ""), github(table[4], ""),
-			github(table[5], ""),
-			github(table[6], ""),
-		)},
+		}, each(release)},
 		{"checkout source without the key or a source clone", ClaudePluginBuild{
 			FromCheckout: true, Home: home, Plugins: defaults,
-		}, pro(
-			github(table[0], "claude.pluginCheckoutRoot unset and no source clone"),
-			github(table[1], "claude.pluginCheckoutRoot unset and no source clone"),
-			github(table[2], "claude.pluginCheckoutRoot unset and no source clone"),
-			github(table[3], "claude.pluginCheckoutRoot unset and no source clone"),
-			github(table[4], "claude.pluginCheckoutRoot unset and no source clone"),
-			github(table[5], "claude.pluginCheckoutRoot unset and no source clone"),
-			github(table[6], "claude.pluginCheckoutRoot unset and no source clone"),
-		)},
+		}, each(noClone)},
 		{"checkout source without the key installs from the source clone", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepo: clone, Plugins: defaults,
-		}, pro(
-			local(table[0], cloneRoot), local(table[1], cloneRoot), local(table[2], cloneRoot), local(table[3], cloneRoot),
-			local(table[4], cloneRoot),
-			local(table[5], cloneRoot),
-			local(table[6], cloneRoot),
-		)},
+		}, each(from(cloneRoot))},
 		{"the key wins over the source clone", ClaudePluginBuild{
 			FromCheckout: true, Home: home, CheckoutRoot: root, SourceRepo: clone, Plugins: defaults,
-		}, pro(
-			local(table[0], root), local(table[1], root), local(table[2], root), local(table[3], root),
-			local(table[4], root),
-			local(table[5], root),
-			local(table[6], root),
-		)},
+		}, each(from(root))},
 		{"a source clone missing a checkout", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepo: partialClone, Plugins: defaults,
-		}, pro(
-			local(table[0], filepath.Join(partialClone, "plugins")),
-			github(table[1], "no checkout at "+cloneMissing+
-				" (the source clone's plugins/; claude.pluginCheckoutRoot unset)"),
-			local(table[2], filepath.Join(partialClone, "plugins")),
-			local(table[3], filepath.Join(partialClone, "plugins")),
-			local(table[4], filepath.Join(partialClone, "plugins")),
-			local(table[5], filepath.Join(partialClone, "plugins")),
-			local(table[6], filepath.Join(partialClone, "plugins")),
-		)},
+		}, allBut(filepath.Join(partialClone, "plugins"), "no checkout at "+cloneMissing+
+			" (the source clone's plugins/; claude.pluginCheckoutRoot unset)")},
 		{"an unresolved source clone leaves the copy undecided", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepoErr: unresolved, Plugins: defaults[:1],
 		}, pro(
 			undecided(table[0], "source clone unresolved (claude.pluginCheckoutRoot unset): "+unresolved.Error()),
 		)},
-		{"checkout source with a checkout missing", ClaudePluginBuild{FromCheckout: true, Home: home, CheckoutRoot: partial, Plugins: defaults}, pro(
-			local(table[0], partial),
-			github(table[1], "no checkout at "+missing+" (claude.pluginCheckoutRoot)"),
-			local(table[2], partial),
-			local(table[3], partial),
-			local(table[4], partial),
-			local(table[5], partial),
-			local(table[6], partial),
-		)},
-		{"checkout source with every checkout", ClaudePluginBuild{FromCheckout: true, Home: home, CheckoutRoot: root, Plugins: defaults}, pro(
-			local(table[0], root), local(table[1], root), local(table[2], root), local(table[3], root),
-			local(table[4], root),
-			local(table[5], root),
-			local(table[6], root),
-		)},
+		{"checkout source with a checkout missing", ClaudePluginBuild{FromCheckout: true, Home: home, CheckoutRoot: partial, Plugins: defaults}, allBut(partial, "no checkout at "+missing+" (claude.pluginCheckoutRoot)")},
+		{"checkout source with every checkout", ClaudePluginBuild{FromCheckout: true, Home: home, CheckoutRoot: root, Plugins: defaults}, each(from(root))},
 		{"the list decides which bare names", ClaudePluginBuild{
 			Home: home, CheckoutRoot: root, Plugins: []pfmconfig.ClaudePlugin{{ID: extra.Name}, {ID: table[2].Name}},
 		}, pro(github(extra, ""), github(table[2], ""))},
@@ -282,20 +252,14 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 	handManifest := `{"name":"professor","description":"Local install.","owner":{"name":"rezzminator","url":"https://github.com/rezzminator"},` +
 		`"plugins":[{"name":"` + zero + `","source":"./plugins/` + zero + `"}]}`
 	writeFixture(t, manifestPath, handManifest)
-	if err := os.MkdirAll(filepath.Dir(mirror(zero)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(checkouts[zero], mirror(zero)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(mirror(zero)), 0o755))
+	must(t, os.Symlink(checkouts[zero], mirror(zero)))
 	// plugin 1: a stale copy with a file the checkout no longer has.
 	one := testPlugins[1].Name
 	writeFixture(t, filepath.Join(mirror(one), ".claude-plugin", "plugin.json"), `{"name":"old"}`)
 	writeFixture(t, filepath.Join(mirror(one), "old.txt"), "gone")
 	inst.options.Now = func() time.Time { return time.UnixMilli(1766332800123) }
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	// Every refreshed copy reaches the open chats through the professor plugin's reload signal.
 	signal := filepath.Join(home, ".local", "state", "professor", "reload.json")
 	if got, want := readFixture(t, signal), `{"at":1766332800123,"by":"pfm install"}`+"\n"; got != want {
@@ -309,9 +273,7 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 		" refreshed): write " + signal + "\n"; !strings.Contains(out.String(), line) {
 		t.Fatalf("missing %q:\n%s", line, out.String())
 	}
-	if err := os.Remove(signal); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(signal))
 	var want []pluginCall
 	for _, p := range testPlugins {
 		want = append(want,
@@ -338,10 +300,7 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 	}
 	// The one manifest lists every plugin, each added after the hand-made
 	// entry, its description kept.
-	var manifest map[string]any
-	if err := json.Unmarshal([]byte(readFixture(t, manifestPath)), &manifest); err != nil {
-		t.Fatal(err)
-	}
+	manifest := readJSONFile[map[string]any](t, manifestPath)
 	entries := []any{}
 	for _, p := range testPlugins {
 		entries = append(entries, map[string]any{"name": p.Name, "source": "./plugins/" + p.Name})
@@ -355,20 +314,14 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 	if !reflect.DeepEqual(manifest, wantManifest) {
 		t.Fatalf("manifest = %v, want %v", manifest, wantManifest)
 	}
-	for _, line := range []string{
-		"  change  replace symlink " + mirror(zero) + " with a copy of " + checkouts[zero] + "\n",
-		"  change  refresh " + mirror(one) + " from " + checkouts[one] + "\n",
-		"  change  copy " + checkouts[testPlugins[2].Name] + " to " + mirror(testPlugins[2].Name) + "\n",
-		"  change  copy " + checkouts[testPlugins[3].Name] + " to " + mirror(testPlugins[3].Name) + "\n",
-		"  change  add " + one + " to " + manifestPath + "\n",
-	} {
-		if !strings.Contains(out.String(), line) {
-			t.Fatalf("missing %q:\n%s", line, out.String())
-		}
-	}
-	if strings.Contains(out.String(), "add "+zero+" to "+manifestPath) {
-		t.Fatalf("a manifest listing the plugin was rewritten:\n%s", out.String())
-	}
+	wantIn(t, out.String(),
+		"  change  replace symlink "+mirror(zero)+" with a copy of "+checkouts[zero]+"\n",
+		"  change  refresh "+mirror(one)+" from "+checkouts[one]+"\n",
+		"  change  copy "+checkouts[testPlugins[2].Name]+" to "+mirror(testPlugins[2].Name)+"\n",
+		"  change  copy "+checkouts[testPlugins[3].Name]+" to "+mirror(testPlugins[3].Name)+"\n",
+		"  change  add "+one+" to "+manifestPath+"\n",
+	)
+	wantNotIn(t, out.String(), "add "+zero+" to "+manifestPath)
 
 	// A second run with every professor id installed and enabled runs nothing
 	// and finds every copy current.
@@ -395,9 +348,7 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 	writeFixture(t, filepath.Join(mirror(zero), "tsconfig.json"), `{"extends": "./.claude-plugin/types/tsconfig.json"}`)
 	runner.calls = nil
 	out.Reset()
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("second run: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	if len(runner.calls) != 0 || strings.Contains(out.String(), "change") {
 		t.Fatalf("second run changed something: calls=%v\n%s", runner.calls, out.String())
 	}
@@ -406,20 +357,14 @@ func TestEnsureClaudePluginsFromCheckoutInstallsTheLocalCopy(t *testing.T) {
 		t.Fatalf("second run wrote the reload signal %s: stat err=%v\n%s", signal, err, out.String())
 	}
 	for _, p := range testPlugins {
-		for _, line := range []string{
-			"  ok      claude plugin " + p.Name + " copy " + mirror(p.Name) + " matches " + checkouts[p.Name] + "\n",
-			"  ok      claude plugin " + ownID(p.Name) + " installed and enabled in " + first + "\n",
-		} {
-			if !strings.Contains(out.String(), line) {
-				t.Fatalf("missing %q:\n%s", line, out.String())
-			}
-		}
+		wantIn(t, out.String(),
+			"  ok      claude plugin "+p.Name+" copy "+mirror(p.Name)+" matches "+checkouts[p.Name]+"\n",
+			"  ok      claude plugin "+ownID(p.Name)+" installed and enabled in "+first+"\n",
+		)
 	}
 }
 
-// TestEnsureClaudePluginsKeepsAnUnparsableLocalManifest: a local professor
-// manifest that does not parse is rewritten whole, its bytes kept as a backup
-// the change line names.
+// An unparsable local manifest is rewritten, its bytes kept in the named backup.
 func TestEnsureClaudePluginsKeepsAnUnparsableLocalManifest(t *testing.T) {
 	root := t.TempDir()
 	inst, runner, out, home, _ := alphaPluginEngine(t, root)
@@ -431,25 +376,15 @@ func TestEnsureClaudePluginsKeepsAnUnparsableLocalManifest(t *testing.T) {
 	manifestPath := filepath.Join(home, ".local", "share", "professor-dev", ".claude-plugin", "marketplace.json")
 	broken := `{"name":"professor","description":"hand note",`
 	writeFixture(t, manifestPath, broken)
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	backup := manifestPath + ".pre-professor-fixture"
-	if got := readFixture(t, backup); got != broken {
-		t.Fatalf("backup %s = %q, want %q\n%s", backup, got, broken, out.String())
-	}
+	wantContent(t, backup, broken)
 	line := "  change  add " + testPlugins[0].Name + " to " + manifestPath +
 		"; the manifest it replaces kept as " + backup + "\n"
-	if !strings.Contains(out.String(), line) {
-		t.Fatalf("missing %q:\n%s", line, out.String())
-	}
+	wantIn(t, out.String(), line)
 }
 
-// TestEnsureClaudePluginsFromCheckoutWithoutACheckout: on a checkout host each listed plugin
-// with a checkout installs as {name}@professor from the professor-dev
-// marketplace; one with no checkout installs nothing and fails naming where it
-// looked. A release installs every plugin from the GitHub professor
-// marketplace and creates no local one.
+// A checkout host never falls back to GitHub; a release creates no local marketplace.
 func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 	// root is claude.pluginCheckoutRoot (withRoot) or the source clone
 	// (fromClone, its checkouts under plugins/); with neither, the source clone
@@ -470,7 +405,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 	}{
 		{
 			"checkout source without the key or a clone at the default path", true, false, false, nil,
-			[]bool{false, false, false, false, false, false, false},
+			[]bool{false, false, false, false, false, false, false, false},
 			func(_, home string, p testPlugin) string {
 				return "no checkout at " + filepath.Join(home, ".professor", "plugins", p.Name, "plugins", p.Name,
 					".claude-plugin", "plugin.json") + " (the source clone's plugins/; claude.pluginCheckoutRoot unset)"
@@ -480,16 +415,16 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 		},
 		{
 			"checkout source without the key installs from the source clone", true, false, true,
-			[]int{0, 1, 2, 3, 4, 5, 6},
-			[]bool{true, true, true, true, true, true, true},
+			[]int{0, 1, 2, 3, 4, 5, 6, 7},
+			[]bool{true, true, true, true, true, true, true, true},
 			nil,
 			nil,
 			false,
 		},
 		{
 			"checkout source from the source clone with a submodule never initialised", true, false, true,
-			[]int{0, 2, 3, 4, 5, 6},
-			[]bool{true, false, true, true, true, true, true},
+			[]int{0, 2, 3, 4, 5, 6, 7},
+			[]bool{true, false, true, true, true, true, true, true},
 			func(root, _ string, p testPlugin) string {
 				return "submodule plugins/" + p.Name + " is not initialised in " + root +
 					": run git submodule update --init plugins/" + p.Name + " there"
@@ -500,14 +435,14 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 		{
 			name:         "checkout source from the source clone with a renamed plugin's submodule never initialised",
 			fromCheckout: true, fromClone: true, renamed: true,
-			checkouts:     []int{0, 2, 3, 4, 5, 6},
-			local:         []bool{true, false, true, true, true, true, true},
+			checkouts:     []int{0, 2, 3, 4, 5, 6, 7},
+			local:         []bool{true, false, true, true, true, true, true, true},
 			uninitialised: []int{1},
 		},
 		{
 			"checkout source with a checkout missing", true, true, false,
-			[]int{0, 2, 3, 4, 5, 6},
-			[]bool{true, false, true, true, true, true, true},
+			[]int{0, 2, 3, 4, 5, 6, 7},
+			[]bool{true, false, true, true, true, true, true, true},
 			func(root, _ string, p testPlugin) string {
 				return "no checkout at " + filepath.Join(root, p.Name, "plugins", p.Name, ".claude-plugin", "plugin.json") +
 					" (claude.pluginCheckoutRoot)"
@@ -515,7 +450,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 			nil,
 			false,
 		},
-		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5, 6}, []bool{false, false, false, false, false, false, false}, nil, nil, false},
+		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5, 6, 7}, []bool{false, false, false, false, false, false, false, false}, nil, nil, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -532,9 +467,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 				gitmodules += "[submodule \"" + name + "\"]\n\tpath = plugins/" + name + "\n"
 			}
 			for _, index := range test.uninitialised {
-				if err := os.MkdirAll(filepath.Join(checkoutRoot, testPlugins[index].Name), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Join(checkoutRoot, testPlugins[index].Name), 0o755))
 			}
 			if test.uninitialised != nil {
 				writeFixture(t, filepath.Join(root, ".gitmodules"), gitmodules)
@@ -601,9 +534,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 				t.Fatalf("calls=%v want %v\n%s", runner.calls, want, out.String())
 			}
 			if !test.fromCheckout {
-				if strings.Contains(out.String(), "not installed") {
-					t.Fatalf("release build reported a missing checkout:\n%s", out.String())
-				}
+				wantNotIn(t, out.String(), "not installed")
 				if _, err := os.Stat(filepath.Join(home, ".local", "share")); err == nil {
 					t.Fatalf("release build created a local marketplace:\n%s", out.String())
 				}
@@ -627,11 +558,7 @@ func TestOnlyAnUninitialisedSuccessorOfAKeptPluginWaits(t *testing.T) {
 	}
 }
 
-// TestEnsureClaudePluginsUndecidedLeavesEveryID: a checkout host that cannot
-// tell where a plugin's checkout is — its source clone moved away, or its
-// checkout cannot be read — decides nothing. It leaves the plugin's enabled
-// and disabled ids from other marketplaces as they are, runs no plugin command,
-// and fails the step naming the error, never acting as if no checkout existed.
+// An unfindable checkout decides nothing: it never reads as "no checkout exists".
 func TestEnsureClaudePluginsUndecidedLeavesEveryID(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -640,28 +567,18 @@ func TestEnsureClaudePluginsUndecidedLeavesEveryID(t *testing.T) {
 	}{
 		{"the recorded source clone moved away", func(t *testing.T, _ *engine, home string) {
 			clone := filepath.Join(home, "src", "professor")
-			if err := os.MkdirAll(clone, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.RemoveAll(clone); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, clone)
+			must(t, paths.WriteSourceRepoMarker(home, clone))
+			must(t, os.RemoveAll(clone))
 		}, func(string, testPlugin) string { return "source clone unresolved (claude.pluginCheckoutRoot unset)" }},
 		{"a checkout that cannot be read", func(t *testing.T, inst *engine, home string) {
 			root := filepath.Join(home, "checkouts")
 			inst.options.ClaudePluginCheckoutRoot = root
 			for _, p := range testPlugins {
 				manifest := filepath.Join(writePluginCheckout(t, root, p.Name), ".claude-plugin", "plugin.json")
-				if err := os.Remove(manifest); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(manifest))
 				// A manifest that links to itself stats as ELOOP: present, unreadable.
-				if err := os.Symlink(manifest, manifest); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(manifest, manifest))
 			}
 		}, func(string, testPlugin) string { return "checkout unreadable (claude.pluginCheckoutRoot)" }},
 	} {
@@ -681,16 +598,12 @@ func TestEnsureClaudePluginsUndecidedLeavesEveryID(t *testing.T) {
 					dev(testPlugins[0].Name): map[string]any{"options": map[string]any{"a": 1}},
 				},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			settings := filepath.Join(first, "settings.json")
 			writeFixture(t, settings, string(raw))
 			writeInstalledPlugins(t, first, ids...)
 			err = inst.ensureClaudePlugins(context.Background())
-			if after := readFixture(t, settings); after != string(raw) {
-				t.Fatalf("settings rewritten on an undecided source:\n%s\n%s", after, out.String())
-			}
+			wantContent(t, settings, string(raw))
 			if len(runner.calls) != 0 {
 				t.Fatalf("calls=%v, want none on an undecided source\n%s", runner.calls, out.String())
 			}
@@ -700,16 +613,12 @@ func TestEnsureClaudePluginsUndecidedLeavesEveryID(t *testing.T) {
 					t.Fatalf("err = %v, want %s named with %q\n%s", err, p.Name, test.reason(home, p), out.String())
 				}
 			}
-			if strings.Contains(out.String(), "is not installed with claude.pluginSource checkout") {
-				t.Fatalf("an undecided source read as a missing checkout:\n%s", out.String())
-			}
+			wantNotIn(t, out.String(), "is not installed with claude.pluginSource checkout")
 		})
 	}
 }
 
-// TestSettingsEditKeepsAWriteMadeAfterItsRead: a chat may write settings.json
-// between pfm's read and its rename; pfm re-reads before the rename and
-// re-applies its edit to that content, so neither write is lost.
+// A chat's write between pfm's read and rename survives.
 func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 	const name = "thinking-harder"
 	target := &ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}
@@ -735,16 +644,12 @@ func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 			}
 			// The chat's write lands after pfm's read.
 			writeFixture(t, path, `{"enabledPlugins":{"`+test.disabled+`":true,"chat@chat":true},"theme":"dark"}`)
-			if err := edit(); err != nil {
-				t.Fatalf("edit: %v", err)
-			}
+			must(t, edit())
 			var got struct {
 				EnabledPlugins map[string]bool `json:"enabledPlugins"`
 				Theme          string          `json:"theme"`
 			}
-			if err := json.Unmarshal([]byte(readFixture(t, path)), &got); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(readFixture(t, path)), &got))
 			want := map[string]bool{test.disabled: false, "chat@chat": true}
 			if !maps.Equal(got.EnabledPlugins, want) || got.Theme != "dark" {
 				t.Fatalf("settings %+v, want enabledPlugins %v and theme dark", got, want)
@@ -753,10 +658,7 @@ func TestSettingsEditKeepsAWriteMadeAfterItsRead(t *testing.T) {
 	}
 }
 
-// TestSettingsEditFailsAfterItsRetries: a settings.json that changes again
-// before every rename is re-applied settingsEditRetries times, then the edit
-// fails naming the file and its repair, leaving the file as the other writer
-// left it.
+// A file that keeps changing fails the edit after settingsEditRetries, left as the writer's.
 func TestSettingsEditFailsAfterItsRetries(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	writeFixture(t, path, `{"enabledPlugins":{"old@old":true}}`)
@@ -776,16 +678,12 @@ func TestSettingsEditFailsAfterItsRetries(t *testing.T) {
 	if err == nil || err.Error() != want || rereads != 4 || applied != 3 {
 		t.Fatalf("err = %v after %d re-reads and %d re-applies, want %q after 4 and 3", err, rereads, applied, want)
 	}
-	if got := readFixture(t, path); got != `{"enabledPlugins":{"old@old":true}}` {
-		t.Fatalf("settings %q, want the file untouched", got)
-	}
+	wantContent(t, path, `{"enabledPlugins":{"old@old":true}}`)
 }
 
 func TestSettingsEditPreservesDanglingSymlink(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.Symlink("missing.json", path); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink("missing.json", path))
 	err := writeSettingsDocument(
 		path,
 		nil,

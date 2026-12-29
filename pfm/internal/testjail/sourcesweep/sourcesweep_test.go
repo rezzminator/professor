@@ -20,6 +20,9 @@ func TestSkipDirLeavesDotAndGeneratedDirectories(t *testing.T) {
 		{"tmp", true},
 		{"internal/tmp", false},
 		{"tmpx", false},
+		{"python/__pycache__", true},
+		{"python", false},
+		{"python/__pycache__x", false},
 	} {
 		if got := SkipDir(tc.rel); got != tc.want {
 			t.Errorf("SkipDir(%q) = %t, want %t", tc.rel, got, tc.want)

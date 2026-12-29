@@ -18,16 +18,12 @@ func TestPrimaryAccountAbsenceIsNotAnErrorRecord(t *testing.T) {
 			ctx, recorder := obs.Test(t)
 			state, values := openFileTestStore(t)
 			if broken {
-				if _, err := state.db.ExecContext(ctx, "DROP TABLE meta"); err != nil {
-					t.Fatal(err)
-				}
+				run(t, state, "DROP TABLE meta")
 			}
 			if mode == "uncreated" {
 				// Another process has created the file and not yet its schema.
 				values.StateDB = filepath.Join(t.TempDir(), "pfm.db")
-				if err := os.WriteFile(values.StateDB, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(values.StateDB, nil, 0o600))
 			}
 			account, found, err := ClaudePrimaryAccount(ctx, values)
 			if found || account != 0 {

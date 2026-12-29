@@ -20,9 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// shiftWall moves the wall clock every exchange's socket deadline is built
-// from by offset until the test ends, so a default deadline is already past,
-// or far off, for the kernel. A test that shifts it never runs in parallel.
+// shiftWall offsets the wall clock socket deadlines build from; a test that shifts it never runs parallel.
 func shiftWall(t *testing.T, offset time.Duration) {
 	t.Helper()
 	wallOffset.Store(int64(offset))
@@ -32,10 +30,7 @@ func shiftWall(t *testing.T, offset time.Duration) {
 func serve(t *testing.T, respond func(request string) string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "h.sock")
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", path))(t)
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		for {
@@ -61,15 +56,11 @@ func serve(t *testing.T, respond func(request string) string) string {
 	return path
 }
 
-// serveOnePerConnection is Herdr's real socket: it reads one request line,
-// answers it and closes the connection (a second line on it is never read).
+// Herdr's real socket: one request line per connection, answered then closed.
 func serveOnePerConnection(t *testing.T, connections *int, mu *sync.Mutex) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "h.sock")
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", path))(t)
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		for {
@@ -108,9 +99,7 @@ func TestCallOpensOneConnectionPerRequestLikeHerdr(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if connections != 3 {
-		t.Fatalf("Call dialed %d connections for 3 lines, want 3", connections)
-	}
+	eq(t, connections, 3, "Call dialed, connections for 3 lines, want 3")
 }
 
 func TestSendDeliversEachLineAndReadsItsResponse(t *testing.T) {
@@ -122,9 +111,7 @@ func TestSendDeliversEachLineAndReadsItsResponse(t *testing.T) {
 		seen = append(seen, request)
 		return `{"id":"x","result":{"type":"ok"}}`
 	})
-	if err := Send(context.Background(), path, []byte("one"), []byte("two")); err != nil {
-		t.Fatalf("Send: %v", err)
-	}
+	must(t, Send(context.Background(), path, []byte("one"), []byte("two")), "Send")
 	mu.Lock()
 	defer mu.Unlock()
 	if strings.Join(seen, "|") != "one|two" {
@@ -163,23 +150,15 @@ func TestSendReportsEveryTransportFailure(t *testing.T) {
 	}
 }
 
-// A socket nothing serves reads as gone on both kernels: a missing file, a file
-// that is no socket, a socket file a dead server left; a Herdr that answers is not gone.
+// Missing, non-socket and dead-server files read as gone on both kernels; an answering Herdr is not.
 func TestSocketGoneNamesASocketNothingServes(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "plain.sock")
-	if err := os.WriteFile(plain, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(plain, nil, 0o600))
 	stale := filepath.Join(dir, "stale.sock")
-	listener, err := net.Listen("unix", stale)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", stale))(t)
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, listener.Close())
 	refusing := serve(t, func(string) string {
 		return `{"id":"x","error":{"code":"pane_not_found","message":"no pane"}}`
 	})
@@ -208,10 +187,7 @@ func TestSocketGoneNamesASocketNothingServes(t *testing.T) {
 func rawServe(t *testing.T, handle func(net.Conn)) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "h.sock")
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", path))(t)
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		for {
@@ -228,12 +204,9 @@ func rawServe(t *testing.T, handle func(net.Conn)) string {
 	return path
 }
 
-// A hook's whole budget is its context: a silent Herdr ends the exchange at
-// the context's deadline, and a response that never ends a line stops at the
-// read cap, not at the I/O deadline.
+// A hook's budget is its context: a silent Herdr ends at its deadline, an endless line at the read cap.
 func TestSendIsBoundedByItsContextAndAResponseCap(t *testing.T) {
-	// The I/O deadline is an hour off: only the context, or the read cap, can
-	// end an exchange.
+	// The I/O deadline is an hour off: only the context, or the read cap, can end an exchange.
 	shiftWall(t, time.Hour)
 	silent := rawServe(t, func(conn net.Conn) { _, _ = io.Copy(io.Discard, conn) })
 	ctx, expire := testwait.Deadline(t)

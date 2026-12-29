@@ -2,12 +2,10 @@ package fleetdb
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,7 +21,7 @@ import (
 // openUnderHeldLock runs open under a deadline bound on fake, the process
 // clock, while another holder keeps the migration lock. An open that finishes
 // without waiting returns as it is; one that waits on the lock is proven
-// waiting (parked in flockWait's pause) before fake fires its deadline, so the
+// waiting (parked in LockMigration's pause) before fake fires its deadline, so the
 // wait ends at the deadline and never races it.
 func openUnderHeldLock(
 	t *testing.T, fake *clock.Fake, bound time.Duration, open func(context.Context) error,
@@ -42,7 +40,7 @@ func openUnderHeldLock(
 			return true, ""
 		default:
 		}
-		return testwait.Blocked("clock.(*Fake).Sleep", "fleetdb.flockWait")
+		return testwait.Blocked("clock.(*Fake).Sleep", "filelock.LockPolling", "fleetdb.LockMigration")
 	})
 	if finished {
 		return openErr
@@ -60,25 +58,8 @@ var v3Schema = strings.Replace(
 	1,
 ) + migrationV2 + migrationV3 + "PRAGMA user_version=3;"
 
-// seedSharedState writes a database file the way an older pfm left it.
-func seedSharedState(t *testing.T, path, script string) {
-	t.Helper()
-	db, err := sqlitedb.OpenReadWrite(path, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(script); err != nil {
-		t.Fatal(errors.Join(err, db.Close()))
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSharedOpenUpgradesSupportedSchemasAndPreservesKills(t *testing.T) {
-	// The backup before a migration bounds its WAL checkpoint on the process
-	// clock: on a fake one that bound arms no real timer.
-	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
+	processClock(t)
 	for _, version := range []int{0, 1, 3, 4} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			ctx := context.Background()
@@ -97,123 +78,82 @@ func TestSharedOpenUpgradesSupportedSchemasAndPreservesKills(t *testing.T) {
 					),
 				)
 			}
-			state := OpenSharedState(ctx, paths.Values{StateDB: path})
-			if err := state.Degraded(); err != nil {
-				t.Fatal(err)
-			}
+			state := openState(t, path)
 			revision, err := state.KillWithRevision(ctx, "new", 90)
 			if err != nil || revision == "" {
 				t.Fatalf("current kill=%q,%v", revision, err)
 			}
-			var got int
-			if err := state.db.QueryRow("PRAGMA user_version").Scan(&got); err != nil || got != SchemaVersion {
-				t.Fatalf("version=%d err=%v", got, err)
-			}
-			if err := state.Close(); err != nil {
-				t.Fatal(err)
-			}
-			again := OpenSharedState(ctx, paths.Values{StateDB: path})
-			defer func() {
-				if err := again.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
+			wantScalar(t, state.db, "PRAGMA user_version", SchemaVersion)
+			must(t, state.Close())
+			again := openState(t, path)
 			want := map[string]int64{"new": 90}
 			if version != 0 {
 				want["kept"] = 77
 			}
-			kills, err := again.KilledAt(ctx)
-			if err != nil || !reflect.DeepEqual(kills, want) {
-				t.Fatalf("preserved current kills=%v,%v want%v", kills, err, want)
-			}
+			expect(t, "preserved kills", want)(again.KilledAt(ctx))
 		})
 	}
+}
+
+// seedSeats writes rows past PutSeat, so a moved tmux row stands beside its Herdr seat.
+func seedSeats(t *testing.T, path string, seats ...Seat) {
+	t.Helper()
+	seed := OpenSharedState(context.Background(), paths.Values{StateDB: path})
+	for index := range seats {
+		values := seatValues(seats[index])
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
+		run(t, seed, "INSERT INTO seat ("+seatColumns+") VALUES ("+placeholders+")", values...)
+	}
+	must(t, seed.Close())
+}
+
+func movedSeat(id, session, backend string, at int64) Seat {
+	seat := Seat{SeatID: id, SessionID: session, Backend: backend, State: "live", UpdatedAt: at}
+	if backend == "herdr" {
+		seat.HerdrSocket, seat.HerdrPane = "/h.sock", id
+	}
+	return seat
 }
 
 func TestSharedOpenRepairsMovedTmuxSeatsWithoutSchemaBump(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "pfm.db")
 	values := paths.Values{StateDB: path}
-	seed := OpenSharedState(ctx, values)
-	for _, seat := range []Seat{
-		{SeatID: "tmux-s1", SessionID: "S1", Backend: "tmux", State: "live", UpdatedAt: 100},
-		{SeatID: "herdr-s1", SessionID: "S1", Backend: "herdr", State: "live", HerdrSocket: "/h.sock", HerdrPane: "w1:p1", UpdatedAt: 200},
-		{SeatID: "tmux-s2", SessionID: "S2", Backend: "tmux", State: "live", UpdatedAt: 300},
-		{SeatID: "herdr-s2", SessionID: "S2", Backend: "herdr", State: "live", HerdrSocket: "/h.sock", HerdrPane: "w1:p2", UpdatedAt: 200},
-		{SeatID: "tmux-s3", SessionID: "S3", Backend: "tmux", State: "live", UpdatedAt: 100},
-		{SeatID: "herdr-s3", SessionID: "S3", Backend: "herdr", State: "lost", HerdrSocket: "/h.sock", HerdrPane: "w1:p3", UpdatedAt: 200},
-		{SeatID: "tmux-empty", Backend: "tmux", State: "live"},
-	} {
-		if _, err := seed.db.ExecContext(ctx,
-			"INSERT INTO seat ("+seatColumns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-			seatValues(seat)...,
-		); err != nil {
-			t.Fatal(err)
+	lost := movedSeat("herdr-s3", "S3", "herdr", 200)
+	lost.State = "lost"
+	seedSeats(t, path,
+		movedSeat("tmux-s1", "S1", "tmux", 100), movedSeat("herdr-s1", "S1", "herdr", 200),
+		movedSeat("tmux-s2", "S2", "tmux", 300), movedSeat("herdr-s2", "S2", "herdr", 200),
+		movedSeat("tmux-s3", "S3", "tmux", 100), lost,
+		movedSeat("tmux-empty", "", "tmux", 0),
+	)
+	state := openState(t, path)
+	for id, want := range map[string]bool{"tmux-s1": false, "tmux-s2": true, "tmux-s3": true, "tmux-empty": true} {
+		if _, found, err := state.Seat(ctx, id); err != nil || found != want {
+			t.Errorf("seat %s found=%v err=%v, want found=%v", id, found, err, want)
 		}
 	}
-	if err := seed.Close(); err != nil {
-		t.Fatal(err)
-	}
-	state := OpenSharedState(ctx, values)
-	if err := state.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range []struct {
-		id   string
-		want bool
-	}{{"tmux-s1", false}, {"tmux-s2", true}, {"tmux-s3", true}, {"tmux-empty", true}} {
-		if _, found, err := state.Seat(ctx, test.id); err != nil || found != test.want {
-			t.Errorf("seat %s found=%v err=%v want %v", test.id, found, err, test.want)
-		}
-	}
-	var version int
-	if err := state.db.QueryRowContext(ctx, "PRAGMA user_version").
-		Scan(&version); err != nil ||
-		version != SchemaVersion {
-		t.Fatalf("user_version=%d err=%v want %d", version, err, SchemaVersion)
-	}
-	if err := state.Close(); err != nil {
-		t.Fatal(err)
-	}
+	wantScalar(t, state.db, "PRAGMA user_version", SchemaVersion)
+	must(t, state.Close())
 	release, err := LockMigration(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake := clock.NewFake(time.Unix(1_800_000_000, 0))
-	testwait.ProcessClock(t, fake)
+	must(t, err)
+	fake := processClock(t)
 	openedErr := openUnderHeldLock(t, fake, time.Second, func(waiting context.Context) error {
 		again := OpenSharedState(waiting, values)
 		return errors.Join(again.Degraded(), again.Close())
 	})
-	releaseErr := release()
-	if err := errors.Join(openedErr, releaseErr); err != nil {
+	if err := errors.Join(openedErr, release()); err != nil {
 		t.Fatalf("second clean open took migration lock: %v", err)
 	}
-	state = OpenSharedState(ctx, values)
-	if err := state.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.PutSeat(
-		ctx,
-		Seat{SeatID: "tmux-s1", SessionID: "S1", Backend: "tmux", State: "live", UpdatedAt: 300},
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.db.ExecContext(ctx, "UPDATE seat SET updated_at=100 WHERE seat_id='tmux-s1'"); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path + ".migrate.lock"); !os.IsNotExist(err) {
-		t.Fatalf("second open left/took migration lock: %v", err)
-	}
+	state = openState(t, path)
+	putSeats(t, state, movedSeat("tmux-s1", "S1", "tmux", 300))
+	run(t, state, "UPDATE seat SET updated_at=100 WHERE seat_id='tmux-s1'")
+	must(t, state.Close())
+	wantNoFile(t, path+".migrate.lock")
 
 	readonly := OpenSharedStateReadOnly(ctx, values)
 	defer func() { _ = readonly.Close() }()
-	if err := readonly.Degraded(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, readonly.Degraded())
 	if _, found, err := readonly.Seat(ctx, "tmux-s1"); err != nil || !found {
 		t.Fatalf("read-only open repaired stale tmux row: found=%v err=%v", found, err)
 	}
@@ -224,40 +164,17 @@ func TestSharedOpenRepairsMovedTmuxSeatsWithoutSchemaBump(t *testing.T) {
 func TestSharedOpenKeepsMovedTmuxSeatsWhenTheirRepairFails(t *testing.T) {
 	ctx, recorder := obs.Test(t)
 	path := filepath.Join(t.TempDir(), "pfm.db")
-	values := paths.Values{StateDB: path}
-	seed := OpenSharedState(ctx, values)
-	for _, seat := range []Seat{
-		{SeatID: "tmux-s1", SessionID: "S1", Backend: "tmux", State: "live", UpdatedAt: 100},
-		{SeatID: "herdr-s1", SessionID: "S1", Backend: "herdr", State: "live", HerdrSocket: "/h.sock", HerdrPane: "w1:p1", UpdatedAt: 200},
-	} {
-		if _, err := seed.db.ExecContext(ctx,
-			"INSERT INTO seat ("+seatColumns+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-			seatValues(seat)...,
-		); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := seed.Close(); err != nil {
-		t.Fatal(err)
-	}
+	seedSeats(t, path, movedSeat("tmux-s1", "S1", "tmux", 100), movedSeat("herdr-s1", "S1", "herdr", 200))
 	// A directory where the migration lock file goes makes the lock unopenable.
-	if err := os.Mkdir(path+".migrate.lock", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	state := OpenSharedState(ctx, values)
+	must(t, os.Mkdir(path+".migrate.lock", 0o700))
+	state := OpenSharedState(ctx, paths.Values{StateDB: path})
 	defer func() { _ = state.Close() }()
-	if err := state.Degraded(); err != nil {
-		t.Fatalf("open with an unrunnable repair: %v, want the store open", err)
-	}
+	must(t, state.Degraded())
 	if _, found, err := state.Seat(ctx, "tmux-s1"); err != nil || !found {
 		t.Fatalf("stale tmux seat found=%v err=%v, want it kept", found, err)
 	}
-	if got, want := openWarnings(recorder, "fleet.seats.repair_deferred"),
-		[]string{
-			"open migration lock " + path + ".migrate.lock: open " + path + ".migrate.lock: is a directory",
-		}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("repair warnings = %q, want %q", got, want)
-	}
+	want := "open migration lock " + path + ".migrate.lock: open " + path + ".migrate.lock: is a directory"
+	expect(t, "repair warnings", []string{want})(openWarnings(recorder, "fleet.seats.repair_deferred"), nil)
 }
 
 // openWarnings lists the err text of every WARN record named event.
@@ -293,18 +210,12 @@ func TestSharedOpenMigratesAtOpenUnderTheMigrationLock(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "pfm.db")
 			seedSharedState(t, path, test.seed)
 			if !test.waits {
-				current := OpenSharedState(ctx, paths.Values{StateDB: path})
-				if err := errors.Join(current.Degraded(), current.Close()); err != nil {
-					t.Fatal(err)
-				}
+				must(t, openState(t, path).Close())
 			}
 			release, err := LockMigration(ctx, path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			// A held lock never releases: the deadline fires only once the open waits on it.
-			fake := clock.NewFake(time.Unix(1_800_000_000, 0))
-			testwait.ProcessClock(t, fake)
+			fake := processClock(t)
 			var heldErr, closeErr error
 			if err := openUnderHeldLock(t, fake, 2*time.Second, func(waiting context.Context) error {
 				held := OpenSharedState(waiting, paths.Values{StateDB: path})
@@ -313,27 +224,12 @@ func TestSharedOpenMigratesAtOpenUnderTheMigrationLock(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := errors.Join(closeErr, release()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, errors.Join(closeErr, release()))
 			waited := heldErr != nil && strings.Contains(heldErr.Error(), "wait for migration lock")
 			if waited != test.waits {
 				t.Fatalf("open under a held migration lock: %v; want waited=%v", heldErr, test.waits)
 			}
-			state := OpenSharedState(ctx, paths.Values{StateDB: path})
-			if err := state.Degraded(); err != nil {
-				t.Fatalf("open after release: %v", err)
-			}
-			defer func() {
-				if err := state.Close(); err != nil {
-					t.Error(err)
-				}
-			}()
-			if columns := queryColumn(t, state, "SELECT name FROM pragma_table_info('hidden')"); !reflect.DeepEqual(
-				columns, []string{"uuid", "hidden_at", "at_payload", "revision"},
-			) {
-				t.Fatalf("hidden columns = %v", columns)
-			}
+			wantColumns(t, openState(t, path), "hidden", "uuid", "hidden_at", "at_payload", "revision")
 		})
 	}
 }
@@ -352,14 +248,7 @@ INSERT INTO hidden(uuid,hidden_at) VALUES('keep',77);
 	return seed
 }
 
-func countIssueObjects(t *testing.T, db *sql.DB) int {
-	t.Helper()
-	var count int
-	if err := db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name LIKE 'issues%'").Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
-}
+const countIssueObjects = "SELECT count(*) FROM sqlite_master WHERE name LIKE 'issues%'"
 
 // A row filed after the backup, by an older pfm still running, keeps the table:
 // the drop recounts under its write lock and drops only the backed-up count.
@@ -369,68 +258,35 @@ func TestSharedIssuesDropRefusesARowFiledAfterItsBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pfm.db")
 	seedSharedState(t, path, retiredIssuesSeed(1))
 	db, err := sqlitedb.OpenReadWrite(path, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = db.Close() }()
-	dropped, err := dropIssuesHolding(ctx, db, path, 0)
-	if err != nil || dropped {
-		t.Fatalf("drop with one unbacked row: dropped=%v err=%v, want kept", dropped, err)
-	}
-	if count := countIssueObjects(t, db); count != 2 {
-		t.Fatalf("issues objects=%d after a changed count, want the table and index kept", count)
-	}
-	if dropped, err := dropIssuesHolding(ctx, db, path, 1); err != nil || !dropped {
-		t.Fatalf("drop at the backed-up count: dropped=%v err=%v, want dropped", dropped, err)
-	}
-	if count := countIssueObjects(t, db); count != 0 {
-		t.Fatalf("issues objects=%d after the drop, want none", count)
-	}
+	expect(t, "drop with one unbacked row", false)(dropIssuesHolding(ctx, db, path, 0))
+	wantScalar(t, db, countIssueObjects, 2)
+	expect(t, "drop at the backed-up count", true)(dropIssuesHolding(ctx, db, path, 1))
+	wantScalar(t, db, countIssueObjects, 0)
 }
 
 // A backup that cannot be written leaves the ledger in place and the store
 // open: the cleanup warns and retries at the next open. Serial: obs.Test.
 func TestSharedOpenKeepsTheIssuesTableWhenItsBackupFails(t *testing.T) {
-	// The backup before a migration bounds its WAL checkpoint on the process
-	// clock: on a fake one that bound arms no real timer.
-	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
+	processClock(t)
 	ctx, recorder := obs.Test(t)
 	path := filepath.Join(t.TempDir(), "pfm.db")
+	backup := path + ".bak-before-issues-drop"
 	seedSharedState(t, path, retiredIssuesSeed(1))
-	if err := os.Mkdir(path+".bak-before-issues-drop", 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(backup, 0o700))
 	state := OpenSharedState(ctx, paths.Values{StateDB: path})
-	err := state.Degraded()
-	if closeErr := state.Close(); closeErr != nil {
-		t.Fatal(closeErr)
-	}
-	if err != nil {
-		t.Fatalf("open with an unwritable backup: %v, want the store open", err)
-	}
-	if got, want := openWarnings(recorder, "fleet.issues.kept"),
-		[]string{"keep retired issues before their drop: backup " + path + ": " + path +
-			".bak-before-issues-drop is not a regular file"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("issues warnings = %q, want %q", got, want)
-	}
-	db, openErr := sqlitedb.OpenReadOnly(path, time.Second)
-	if openErr != nil {
-		t.Fatal(openErr)
-	}
+	must(t, errors.Join(state.Degraded(), state.Close()))
+	want := "keep retired issues before their drop: backup " + path + ": " + backup + " is not a regular file"
+	expect(t, "issues warnings", []string{want})(openWarnings(recorder, "fleet.issues.kept"), nil)
+	db, err := sqlitedb.OpenReadOnly(path, time.Second)
+	must(t, err)
 	defer func() { _ = db.Close() }()
-	if count := countIssueObjects(t, db); count != 2 {
-		t.Fatalf("issues objects=%d after a failed backup, want the table and index kept", count)
-	}
-	if err := os.Remove(path + ".bak-before-issues-drop"); err != nil {
-		t.Fatal(err)
-	}
+	wantScalar(t, db, countIssueObjects, 2)
+	must(t, os.Remove(backup))
 	retried := OpenSharedState(ctx, paths.Values{StateDB: path})
-	if err := errors.Join(retried.Degraded(), retried.Close()); err != nil {
-		t.Fatalf("open of %s once the backup can be written: %v", path, err)
-	}
-	if count := countIssueObjects(t, db); count != 0 {
-		t.Fatalf("issues objects=%d in %s after the next open, want the table and index dropped", count, path)
-	}
+	must(t, errors.Join(retried.Degraded(), retried.Close()))
+	wantScalar(t, db, countIssueObjects, 0)
 }
 
 // A read-only open never drops the ledger.
@@ -440,18 +296,11 @@ func TestSharedReadOnlyOpenLeavesTheIssuesTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pfm.db")
 	seedSharedState(t, path, retiredIssuesSeed(1))
 	state := OpenSharedStateReadOnly(ctx, paths.Values{StateDB: path})
-	if err := state.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.KilledAt(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if count := countIssueObjects(t, state.db); count != 2 {
-		t.Fatalf("issues objects=%d after a read-only open, want them kept", count)
-	}
-	if err := state.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, state.Degraded())
+	_, err := state.KilledAt(ctx)
+	must(t, err)
+	wantScalar(t, state.db, countIssueObjects, 2)
+	must(t, state.Close())
 }
 
 // TestLockMigrationSerializesOpenersAndRemovesItsFile pins the cross-process
@@ -461,14 +310,11 @@ func TestLockMigrationSerializesOpenersAndRemovesItsFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pfm.db")
 	lockPath := path + ".migrate.lock"
 	release, err := LockMigration(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := os.Stat(lockPath); err != nil {
 		t.Fatalf("held lock file: %v", err)
 	}
-	fake := clock.NewFake(time.Unix(1_800_000_000, 0))
-	testwait.ProcessClock(t, fake)
+	fake := processClock(t)
 	var second func() error
 	if err := openUnderHeldLock(t, fake, 50*time.Millisecond, func(waiting context.Context) (err error) {
 		second, err = LockMigration(waiting, path)
@@ -481,17 +327,11 @@ func TestLockMigrationSerializesOpenersAndRemovesItsFile(t *testing.T) {
 	} else if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for migration lock") {
 		t.Fatalf("second LockMigration error = %v, want a context-bounded wait", err)
 	}
-	if err := release(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(lockPath); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("released lock file: %v, want removed", err)
-	}
+	must(t, release())
+	wantNoFile(t, lockPath)
 	again, err := LockMigration(context.Background(), path)
 	if err != nil {
 		t.Fatalf("LockMigration after release: %v", err)
 	}
-	if err := again(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, again())
 }

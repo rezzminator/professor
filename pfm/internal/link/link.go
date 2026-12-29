@@ -65,6 +65,9 @@ type Chat struct {
 	Dir        string `json:"dir,omitempty"`
 	LastPrompt string `json:"lastPrompt,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Address is the target every chat verb takes for exactly this chat, two of one name included;
+	// "" from a linked pfm that does not send it.
+	Address string `json:"address,omitempty"`
 }
 
 // Named is one link with its name, the unit Each and the CLI walk.

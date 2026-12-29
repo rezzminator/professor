@@ -71,9 +71,7 @@ func healthyKit(t *testing.T, home string) string {
 // writeKit replaces the staged kit file with source.
 func writeKit(t *testing.T, home, source string) {
 	t.Helper()
-	if err := os.WriteFile(healthyKit(t, home), []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(healthyKit(t, home), []byte(source), 0o644))
 }
 
 // editStoreRecord rewrites the JSON document at rel under the shared Claude
@@ -81,22 +79,14 @@ func writeKit(t *testing.T, home, source string) {
 func editStoreRecord(t *testing.T, home, rel string, edit func(document map[string]any)) {
 	t.Helper()
 	path := filepath.Join(installer.ClaudeStore(home), rel)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := mustValue(os.ReadFile(path))(t)
 	var document map[string]any
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
 	edit(document)
-	content, err := json.Marshal(document)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	content := mustValue(json.Marshal(document))(t)
+	must(t, os.WriteFile(path, content, 0o600))
 }
 
 // flightsKeys calls each for every flights@ key of the record map.
@@ -187,9 +177,7 @@ func TestTracetreeKitDoctor(t *testing.T) {
 		{
 			name: "kit file absent from the plugin folder",
 			stage: func(t *testing.T, home string) {
-				if err := os.Remove(healthyKit(t, home)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(healthyKit(t, home)))
 			},
 			rows: func(kit, _ string) []string {
 				return []string{
@@ -204,12 +192,8 @@ func TestTracetreeKitDoctor(t *testing.T) {
 			name: "kit path holding a directory",
 			stage: func(t *testing.T, home string) {
 				kit := healthyKit(t, home)
-				if err := os.Remove(kit); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(kit, 0o755); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(kit))
+				must(t, os.Mkdir(kit, 0o755))
 			},
 			rows: func(kit, _ string) []string {
 				return []string{
@@ -299,9 +283,7 @@ func TestTracetreeKitDoctor(t *testing.T) {
 			name: "flights plugin records unreadable",
 			stage: func(t *testing.T, home string) {
 				path := filepath.Join(installer.ClaudeStore(home), "plugins", "known_marketplaces.json")
-				if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(path, []byte("{not json"), 0o600))
 			},
 			rows: func(kit, _ string) []string {
 				claudeStore, _, _ := strings.Cut(kit, "/plugins/cache/")
@@ -332,6 +314,7 @@ func TestTracetreeKitDoctor(t *testing.T) {
 			fake := &deps.FakeRunner{}
 			testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
 			scriptHealthyAgentTools(fake)
+			testjail.ScriptCrosschatDoctor(fake)
 			python := tracerPython
 			if scenario.run != nil {
 				python = scenario.run(fake, home, kit)

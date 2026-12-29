@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -17,12 +16,7 @@ func TestPrintThemeOwnershipDoctorWarnsPerUnownedShippedTheme(t *testing.T) {
 	}
 	write := func(path string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, path, "{}")
 	}
 	write(filepath.Join(home, ".professor", "templates", "themes", "tokyo-night", "theme.json"))
 	out.Reset()

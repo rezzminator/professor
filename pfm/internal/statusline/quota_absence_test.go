@@ -21,9 +21,7 @@ func renderPlain(t *testing.T, runtime Runtime, now time.Time, payload string) s
 	t.Helper()
 	runtime.Now = func() time.Time { return now }
 	got, err := Render(context.Background(), []byte(payload), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return stripANSICodes(got)
 }
 
@@ -43,13 +41,12 @@ func TestAWindowThePlanDroppedStaysHiddenThroughTheDoorsCycle(t *testing.T) {
 		t.Run(payload.name, func(t *testing.T) {
 			root := t.TempDir()
 			runtime := fableRuntime(root, 2, start)
-			if err := os.MkdirAll(runtime.ConfigDir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(runtime.ConfigDir, ".credentials.json"),
-				[]byte(`{"claudeAiOauth":{"accessToken":"fixture-token"}}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(runtime.ConfigDir, 0o700))
+			writeFile(
+				t,
+				filepath.Join(runtime.ConfigDir, ".credentials.json"),
+				`{"claudeAiOauth":{"accessToken":"fixture-token"}}`,
+			)
 			// The record a plan with a 5-hour window left behind.
 			before := start.Add(-30 * time.Minute)
 			writeFableCacheRecord(t, runtime.CacheDir, runtime.UID, 2, usagehook.CacheRecord{

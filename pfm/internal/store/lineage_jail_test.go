@@ -15,13 +15,9 @@ import (
 func TestV2MigrationCollapsesExistingCodexKillsToLineageRoot(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
 	database, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := database.ExecContext(ctx, schemaV1); err != nil {
 		t.Fatal(err)
 	}
@@ -80,9 +76,7 @@ VALUES (?, ?, ?, ?)`,
 			t.Fatal(err)
 		}
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 
 	migrated := openFileTestStore(t)
 	// The whole chain runs, v1 through the newest: the lineage collapse below
@@ -90,18 +84,14 @@ VALUES (?, ?, ?, ?)`,
 	// it.
 	assertSchemaVersion(t, migrated, SchemaVersion)
 	rollouts, err := migrated.Rollouts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, rollout := range rollouts {
 		if rollout.LineageRoot != "root" {
 			t.Fatalf("%s lineage_root = %q", rollout.ID, rollout.LineageRoot)
 		}
 	}
 	killed, err := migrated.KilledChats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	// The merged row keeps the newest hidden_at and drops the retired
 	// baseline: the column is NULL for every kill the fleet writes.
 	if len(killed) != 1 ||
@@ -112,15 +102,11 @@ VALUES (?, ?, ?, ?)`,
 		t.Fatalf("migrated kills = %#v", killed)
 	}
 	counts, err := migrated.Counts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if counts.OrphanedKills != 0 {
 		t.Fatalf("migrated orphaned kills = %d", counts.OrphanedKills)
 	}
-	if err := migrated.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, migrated.Close())
 
 	reopened := openFileTestStore(t)
 	t.Cleanup(func() { _ = reopened.Close() })
@@ -138,20 +124,14 @@ VALUES (?, ?, ?, ?)`,
 func TestLegacyKillWithAnUnreadableTimeSurvivesTheMigrations(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(dbPath), 0o700))
 	database, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := database.ExecContext(ctx, schemaV1+`;PRAGMA user_version=1;
 INSERT INTO hidden (id, engine, hidden_at) VALUES ('timeless', 'cx', 'noon')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 	var warnings strings.Builder
 	migrated := openFileTestStore(t, WithWarningWriter(&warnings))
 	t.Cleanup(func() { _ = migrated.Close() })

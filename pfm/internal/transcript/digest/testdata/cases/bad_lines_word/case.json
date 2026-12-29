@@ -5,5 +5,7 @@
   "--lines",
   "a-b"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

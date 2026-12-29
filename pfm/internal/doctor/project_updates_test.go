@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,10 +79,8 @@ func TestDoctorProjectUpdatesReportsRetiredNamesInUnpinnedFiles(t *testing.T) {
 		{"name":"/wave","kind":"command","successor":"the flights:foreman agent","match":"family"},
 		{"name":"/pfm:refresh","kind":"command","successor":"the pcm agent","match":"exact"},
 		{"name":"/pcm","kind":"command","successor":"the pcm agent","match":"exact"},
-		{"name":"mcp__chat__","kind":"tool","successor":"mcp__chat-professor__*","match":"prefix"}]}`)
-	if err := paths.WriteSourceRepoMarker(runtime.Paths.Home, clone); err != nil {
-		t.Fatal(err)
-	}
+		{"name":"mcp__chat__","kind":"tool","successor":"mcp__crosschat__*","match":"prefix"}]}`)
+	must(t, paths.WriteSourceRepoMarker(runtime.Paths.Home, clone))
 
 	var stdout, stderr bytes.Buffer
 	code := runDoctor([]string{"--project-updates", "--root", project}, &stdout, &stderr, runtime)
@@ -96,7 +93,7 @@ func TestDoctorProjectUpdatesReportsRetiredNamesInUnpinnedFiles(t *testing.T) {
 	for _, want := range []string{
 		"  RETIRED-NAME  2\n",
 		"    scripts/legacy.sh:2   /wave — retired command, now the flights:foreman agent\n",
-		"    .claude/codex-build.json:3   mcp__chat__ — retired tool, now mcp__chat-professor__*\n",
+		"    .claude/codex-build.json:3   mcp__chat__ — retired tool, now mcp__crosschat__*\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("doctor --project-updates missing %q:\n%s", want, stdout.String())
@@ -110,12 +107,7 @@ func TestDoctorProjectUpdatesReportsRetiredNamesInUnpinnedFiles(t *testing.T) {
 func writeProjectUpdatesFixture(t *testing.T, root, relative, content string) {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(relative))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, content)
 }
 
 // newProjectUpdatesStore is a minimal blueprint store: the templates a
@@ -134,9 +126,7 @@ func newProjectUpdatesStore(t *testing.T) string {
 	for _, dir := range []string{
 		"commands", "agents", "scripts", "skills", "epics", "codex", "docs-commands", "docs-hub", "rules",
 	} {
-		if err := os.MkdirAll(filepath.Join(store, "templates", "project", dir), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, filepath.Join(store, "templates", "project", dir))
 	}
 	return store
 }
@@ -158,9 +148,7 @@ func stageRetiredClone(t *testing.T, home, raw string) {
 	t.Helper()
 	clone := t.TempDir()
 	writeProjectUpdatesFixture(t, clone, retired.FileRel, raw)
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, clone))
 }
 
 // scaffoldAdopter is a project scaffolded from store whose manifest names the
@@ -171,10 +159,11 @@ func scaffoldAdopter(t *testing.T, store string) string {
 	if _, err := professor.Scaffold(store, project, false, io.Discard); err != nil {
 		t.Fatalf("Scaffold() err = %v", err)
 	}
-	manifest, err := json.Marshal(map[string]any{"interview": map[string]string{"blueprint_clone_path": store}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	manifest := mustValue(
+		json.Marshal(map[string]any{"interview": map[string]string{"blueprint_clone_path": store}}),
+	)(
+		t,
+	)
 	writeProjectUpdatesFixture(t, project, ".professor/manifest.json", string(manifest))
 	return project
 }

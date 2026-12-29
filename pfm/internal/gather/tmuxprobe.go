@@ -158,7 +158,7 @@ func (tmux TmuxProbe) ListPanes(ctx context.Context, socket string) ([]ProbePane
 	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
 		return nil, fmt.Errorf("%w: %s", ErrServerGone, socket)
 	}
-	probeCtx, cancel := ProbeContext(ctx)
+	probeCtx, cancel := ProbeContext(ctx, tmux.socketPath(socket))
 	defer cancel()
 	command := tmux.probeCommand(probeCtx, socket, "list-panes", "-a", "-F", paneFormat)
 	output, err := command.Output()
@@ -261,6 +261,10 @@ func parseLegacyPaneOutput(socket string, output []byte) ([]ProbePane, error) {
 // signals comes from the server itself, never from a guess over a process
 // listing.
 func (tmux TmuxProbe) ServerPID(ctx context.Context, socket string) (int, error) {
+	// A dead socket file is the kernel's answer: a tmux run against it can time out on a loaded host.
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
+		return 0, fmt.Errorf("read tmux server pid on %s: %w", socket, ErrServerGone)
+	}
 	command := tmux.probeCommand(ctx, socket, "display-message", "-p", "#{pid}")
 	output, err := command.Output()
 	if err != nil {
@@ -400,6 +404,9 @@ func (tmux TmuxProbe) ShowGlobalOption(
 	ctx context.Context,
 	socket, name string,
 ) (string, error) {
+	if pfmtmux.NothingListens(ctx, tmux.socketPath(socket)) {
+		return "", fmt.Errorf("read tmux option %s %s: %w", socket, name, ErrServerGone)
+	}
 	command := tmux.probeCommand(ctx, socket, "show", "-gv", name)
 	output, err := command.Output()
 	if err != nil && command.TimedOut() {
@@ -419,7 +426,7 @@ func (tmux TmuxProbe) ShowGlobalOption(
 
 // ApplyGlobalOptions runs each `set-option -g` argument vector against socket
 // — the exact argv shape config.TmuxTitles.Options() returns, and the same
-// shape action.TmuxExecutor and spawn.TmuxSpawner apply at server creation.
+// shape spawn.TmuxAdopter applies as a chat starts in its server.
 // Reusing that shape here means an EXISTING server converges onto the same
 // policy a fresh one is created with, through one option-setting mechanism
 // rather than a second one (K3).
@@ -609,8 +616,8 @@ func probeTmux(
 			// tmux itself never started, so no socket in this pass can be
 			// read: the whole probe fails, naming why. Filing it per socket
 			// returned zero panes and no error — "no chats" when the truth is
-			// "could not look" — and the MCP daemon on a service manager's bare
-			// PATH answered every chat tool that way.
+			// "could not look" — and a service on its manager's bare PATH
+			// answered that way.
 			if pfmtmux.CouldNotRun(err) {
 				return fmt.Errorf("tmux could not run to probe socket %s: %w", socket.name, err)
 			}

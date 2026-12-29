@@ -57,8 +57,8 @@ func seedStaleHome(t *testing.T, runtime config.Runtime) map[string]string {
 	seeded := map[string]string{}
 	seeded[filepath.Join(store, "settings.json"+staleStamp)] = "install-backup"
 	seeded[filepath.Join(home, ".zshrc"+staleStamp)] = "install-backup"
-	seeded[filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.mcp.plist"+staleStamp)] = "install-backup"
-	seeded[filepath.Join(home, ".config", "systemd", "user", "pfm-mcp.service"+staleStamp)] = "install-backup"
+	seeded[filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.statusline.plist"+staleStamp)] = "install-backup"
+	seeded[filepath.Join(home, ".config", "systemd", "user", "pfm-statusline.service"+staleStamp)] = "install-backup"
 	seeded[runtime.Paths.StateDB+".bak-before-v7"] = "migration-backup"
 	seeded[filepath.Join(installer.RetiredStoreArchive(home), ".last-update-result.json"+staleStamp)] = "retired-archive"
 	seeded[filepath.Join(home, ".local", "state", "pfm", "retired-commands", "cc-ls"+staleStamp)] = "retired-archive"
@@ -67,9 +67,7 @@ func seedStaleHome(t *testing.T, runtime config.Runtime) map[string]string {
 		seedStaleFile(t, path)
 	}
 	link := filepath.Join(store, "skills", "deep-rr")
-	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(link))
 	if err := os.Symlink(filepath.Join(installer.ManagedRoot(home), "skills", "deep-rr"), link); err != nil {
 		t.Fatalf("link %s: %v", link, err)
 	}
@@ -132,10 +130,7 @@ func TestDoctorStaleListsAndPurgesEveryRetiredPath(t *testing.T) {
 		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("purged %s still present: err=%v\n%s", path, err, stdout.String())
 		}
-		relative, err := filepath.Rel(home, path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		relative := mustValue(filepath.Rel(home, path))(t)
 		if _, err := os.Lstat(filepath.Join(backup, relative)); err != nil {
 			t.Fatalf("purged %s missing from backup %s: %v", path, backup, err)
 		}

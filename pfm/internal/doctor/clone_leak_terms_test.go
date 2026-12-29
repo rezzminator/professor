@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -92,9 +91,7 @@ func TestPrintLeakTermsDoctor(t *testing.T) {
 				writeCloneFile(t, clone, "scripts/leak-terms.txt", *test.terms)
 			}
 			if test.name == "not a regular file" {
-				if err := os.MkdirAll(filepath.Join(clone, "scripts", "leak-terms.txt"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, filepath.Join(clone, "scripts", "leak-terms.txt"))
 			}
 			filter := warningFilter{
 				ignored:    map[warningID]bool{warnLeakTerms: test.ignored},

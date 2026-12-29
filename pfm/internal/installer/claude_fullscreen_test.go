@@ -63,18 +63,12 @@ func fullscreenEngine(t *testing.T, apply bool, accounts ...pfmconfig.Account) (
 func fullscreenAccount(t *testing.T, settings, registry string) pfmconfig.Account {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "cc")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, dir)
 	if settings != "" {
-		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(dir, "settings.json"), []byte(settings), 0o600))
 	}
 	if registry != "" {
-		if err := os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(registry), 0o640); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(dir, ".claude.json"), []byte(registry), 0o640))
 	}
 	return pfmconfig.Account{ID: 3, ConfigDir: dir}
 }
@@ -82,25 +76,19 @@ func fullscreenAccount(t *testing.T, settings, registry string) pfmconfig.Accoun
 func readRegistry(t *testing.T, account pfmconfig.Account) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(account.ConfigDir, ".claude.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return string(raw)
 }
 
 func TestClearFullscreenAutoDisableRemovesOnlyTheVerdictKeys(t *testing.T) {
 	account := fullscreenAccount(t, `{"tui":"fullscreen"}`, canaryRegistry)
 	installer, output := fullscreenEngine(t, true, account)
-	if err := installer.clearFullscreenAutoDisable(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.clearFullscreenAutoDisable())
 	if got := readRegistry(t, account); got != canaryCleared {
 		t.Fatalf("registry after clear:\n%s\nwant:\n%s", got, canaryCleared)
 	}
 	info, err := os.Stat(filepath.Join(account.ConfigDir, ".claude.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if info.Mode().Perm() != 0o640 {
 		t.Errorf("mode = %v, want 0640 preserved", info.Mode().Perm())
 	}
@@ -112,9 +100,7 @@ func TestClearFullscreenAutoDisableRemovesOnlyTheVerdictKeys(t *testing.T) {
 func TestClearFullscreenAutoDisableDryRunReportsWithoutWriting(t *testing.T) {
 	account := fullscreenAccount(t, `{"tui":"fullscreen"}`, canaryRegistry)
 	installer, output := fullscreenEngine(t, false, account)
-	if err := installer.clearFullscreenAutoDisable(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.clearFullscreenAutoDisable())
 	if got := readRegistry(t, account); got != canaryRegistry {
 		t.Fatalf("dry run wrote the registry:\n%s", got)
 	}
@@ -135,17 +121,11 @@ func TestClearFullscreenAutoDisableLeavesOtherRegistriesAlone(t *testing.T) {
 			account := fullscreenAccount(t, test.settings, test.registry)
 			path := filepath.Join(account.ConfigDir, ".claude.json")
 			before, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			installer, output := fullscreenEngine(t, true, account)
-			if err := installer.clearFullscreenAutoDisable(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.clearFullscreenAutoDisable())
 			after, err := os.Stat(path)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if readRegistry(t, account) != test.registry || !os.SameFile(before, after) {
 				t.Fatal("registry was rewritten")
 			}
@@ -159,17 +139,11 @@ func TestClearFullscreenAutoDisableLeavesOtherRegistriesAlone(t *testing.T) {
 func TestClearFullscreenAutoDisableWritesThroughASymlink(t *testing.T) {
 	account := fullscreenAccount(t, `{"tui":"fullscreen"}`, "")
 	physical := filepath.Join(t.TempDir(), "shared.claude.json")
-	if err := os.WriteFile(physical, []byte(canaryRegistry), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(physical, []byte(canaryRegistry), 0o600))
 	link := filepath.Join(account.ConfigDir, ".claude.json")
-	if err := os.Symlink(physical, link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(physical, link))
 	installer, _ := fullscreenEngine(t, true, account)
-	if err := installer.clearFullscreenAutoDisable(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.clearFullscreenAutoDisable())
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("the symlink was replaced: %v %v", info, err)
 	}
@@ -181,9 +155,7 @@ func TestClearFullscreenAutoDisableWritesThroughASymlink(t *testing.T) {
 
 func TestClearFullscreenAutoDisableReportsAnUnreadableRegistry(t *testing.T) {
 	account := fullscreenAccount(t, `{"tui":"fullscreen"}`, "")
-	if err := os.MkdirAll(filepath.Join(account.ConfigDir, ".claude.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Join(account.ConfigDir, ".claude.json"))
 	installer, output := fullscreenEngine(t, true, account)
 	err := installer.clearFullscreenAutoDisable()
 	want := "claude fullscreen canary in " + filepath.Join(account.ConfigDir, ".claude.json") +
@@ -201,9 +173,7 @@ func TestClearFullscreenAutoDisableSkipsLiveChats(t *testing.T) {
 		t.Run(fmt.Sprint(unreadable), func(t *testing.T) {
 			account := fullscreenAccount(t, `{"tui":"fullscreen"}`, canaryRegistry)
 			proc := filepath.Join(t.TempDir(), "proc")
-			if err := os.MkdirAll(filepath.Join(proc, "4242"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, filepath.Join(proc, "4242"))
 			if unreadable {
 				writeFixture(t, filepath.Join(account.ConfigDir, "sessions"), "not a directory")
 			} else {
@@ -270,9 +240,7 @@ func TestClearFullscreenAutoDisableHandlesEveryAccount(t *testing.T) {
 	second := fullscreenAccount(t, `{"tui":"fullscreen"}`, canaryRegistry)
 	second.ID = 2
 	path := filepath.Join(first.ConfigDir, ".claude.json")
-	if err := os.Mkdir(path, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(path, 0o700))
 	installer, output := fullscreenEngine(t, true, first, second)
 	err := installer.clearFullscreenAutoDisable()
 	if err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), second.ConfigDir) {
@@ -296,25 +264,17 @@ func TestClearFullscreenAutoDisableHonorsNativeWriter(t *testing.T) {
 			physical := path
 			if state == "physical locked" {
 				physical = filepath.Join(t.TempDir(), "registry.json")
-				if err := os.Rename(path, physical); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(physical, path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Rename(path, physical))
+				must(t, os.Symlink(physical, path))
 			}
 			installer, _ := fullscreenEngine(t, true, account)
 			want := canaryRegistry
 			if state != "edited" {
-				if err := os.Mkdir(physical+".lock", 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(physical+".lock", 0o700))
 			} else {
 				want = strings.Replace(canaryRegistry, `"numStartups": 12`, `"numStartups": 13`, 1)
 				installer.options.Stdout = &storeMutationWriter{match: "change  clear Claude", mutate: func() {
-					if err := os.WriteFile(path, []byte(want), 0o640); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(path, []byte(want), 0o640))
 				}}
 			}
 			if err := installer.clearFullscreenAutoDisable(); err == nil {

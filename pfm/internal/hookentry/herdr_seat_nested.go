@@ -50,7 +50,7 @@ func herdrNestedReporter(proc gather.ProcFS, pid int, seat fleetdb.Seat, reporte
 		return false, fmt.Errorf("reporter %w", err)
 	}
 	reporterSeen, nativeSeen := false, false
-	for _, ancestor := range chain {
+	for _, ancestor := range gather.ThroughCodexScreen(proc, chain) {
 		if seat.SeatHostPID > 0 && ancestor == seat.SeatHostPID {
 			return nativeSeen, nil
 		}

@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
@@ -16,7 +18,8 @@ import (
 // a Codex chat in a tmux server of its own; the fake Codex's composer comes up, and pfm lists it as the
 // one live Codex chat on that socket, run by one engine. From a second terminal he reloads it with a
 // follow-up (`pfm chat reload --then`): a new Codex resumes the thread in the same terminal, and the
-// follow-up reaches it once and is answered. When the branch's subtree ends, failed or not, the chat
+// follow-up reaches it once and is answered. Before that, a message sent to the fresh chat reaches it over its
+// app server, nothing typed into its terminal. When the branch's subtree ends, failed or not, the chat
 // is ended and no engine of it is left.
 func plainCodex(c *harness.Ctx, s State) State {
 	s.Term, s.Project = "plain-codex", filepath.Join(s.Home, "work", "demo")
@@ -43,10 +46,35 @@ func plainCodex(c *harness.Ctx, s State) State {
 		s.Chat = Chat{Session: listed[0], Engine: pids[0]}
 		return true, seen
 	})
-	reply := c.Unique("then-pong")
-	then := "the reborn thread answers this follow-up " + directive(turnStep(reply))
 	cli := c.Terminal(s.Term + "-cli")
 	cli.WaitFor(prompt)
+	pong := c.Unique("fresh-pong")
+	message := "answer the fresh chat " + directive(turnStep(pong))
+	command := "pfm chat call --allow-unsigned " + s.Chat.Session + " '" + message + "'"
+	if shellRun(cli, "call", command) != 0 {
+		c.Failf("%s exited non-zero, want 0", command)
+	}
+	term.WaitFor("⏺ " + pong)
+	screen := gather.CodexScreenOf(procTable(c), s.Chat.Engine)
+	if screen == 0 {
+		c.Failf("the Codex chat's engine %d has no screen on an app server of its own", s.Chat.Engine)
+	}
+	typed := s.Home + "/.local/share/journey/record/typed-" + strconv.Itoa(screen)
+	if got := c.Read("cat", typed); got.Code == 0 {
+		c.Failf("the fresh chat's terminal was typed %q to deliver a message, want nothing typed", got.Stdout)
+	}
+	queued := s.Home + "/.local/share/journey/record/queued-" + s.Chat.Session
+	if got := c.Read("cat", queued); got.Code == 0 {
+		c.Failf("the message went by codex queue (%q), want the app server's turn/start", got.Stdout)
+	}
+	prompts := codexPrompts(c, s.Chat.Session)
+	if n := len(
+		slices.DeleteFunc(slices.Clone(prompts), func(p string) bool { return !strings.Contains(p, pong) }),
+	); n != 1 {
+		c.Failf("the message reached the thread %d times, want once: %q", n, prompts)
+	}
+	reply := c.Unique("then-pong")
+	then := "the reborn thread answers this follow-up " + directive(turnStep(reply))
 	if command := "pfm chat reload --sock " + socket + " --then '" + then + "'"; shellRun(cli, "reload", command) != 0 {
 		c.Failf("%s exited non-zero, want 0", command)
 	}
@@ -55,7 +83,7 @@ func plainCodex(c *harness.Ctx, s State) State {
 		return pid != 0 && pid != s.Chat.Engine, fmt.Sprintf("engine %d, before %d", pid, s.Chat.Engine)
 	})
 	c.Poll("pfm's reload run on "+socket+" done", func() (bool, string) {
-		run := reloadRun(c, socket)
+		run := reloadRun(c, s)
 		return run == "", run
 	})
 	c.Poll("the --then text once among thread "+s.Chat.Session+"'s prompts", func() (bool, string) {
@@ -107,8 +135,14 @@ func codexPrompts(c *harness.Ctx, thread string) []string {
 func plainCodexEnd(c *harness.Ctx, s State) State {
 	term := c.Terminal(s.Term)
 	socket := attached(c, term)
+	screen := gather.CodexScreenOf(procTable(c), s.Chat.Engine)
 	term.Type("/exit\r")
 	term.WaitGone("Ask Codex to do anything")
+	// The presence beside "nothing typed" above: what the owner does type is recorded.
+	typed := s.Home + "/.local/share/journey/record/typed-" + strconv.Itoa(screen)
+	if got := read(c, "cat", typed); !strings.Contains(got, "/exit") {
+		c.Failf("the screen %d recorded %q typed, want the /exit", screen, got)
+	}
 	plainGone(c, s, term, socket)
 	return s
 }

@@ -162,9 +162,9 @@ func (s *Sink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	if r.URL.Path == pathLogs {
-		err = s.ingestLogs(body, now)
+		err = s.ingest(pathLogs, body, now, DecodeLogs, logOnlyRow, s.joiner.AddLog)
 	} else {
-		err = s.ingestSpans(body, now)
+		err = s.ingest(pathTraces, body, now, DecodeSpans, spanOnlyRow, s.joiner.AddSpan)
 	}
 	answer := []byte("{}")
 	var refused *RefusedError
@@ -236,8 +236,12 @@ const logPrefixBytes = 256
 
 func bodyPrefix(body []byte) []byte { return body[:min(len(body), logPrefixBytes)] }
 
-func (s *Sink) ingestLogs(body []byte, now time.Time) error {
-	halves, undecodable, err := DecodeLogs(body)
+// ingest joins the halves of one POST to path; alone is a half as a row of its own.
+func (s *Sink) ingest(
+	path string, body []byte, now time.Time,
+	decode func([]byte) ([]Half, int, error), alone func(Half, time.Time) costledger.Row, add func(Half, time.Time),
+) error {
+	halves, undecodable, err := decode(body)
 	if err != nil {
 		return err
 	}
@@ -248,30 +252,9 @@ func (s *Sink) ingestLogs(body []byte, now time.Time) error {
 			refused++
 			continue
 		}
-		row := logOnlyRow(*half, now)
-		s.noteUnreadableCounts(pathLogs, row.RequestID, half.UnreadableCounts)
-		s.noteIdentity(pathLogs, half.SessionID, row.Identity())
-		s.joiner.AddLog(*half, now)
-	}
-	return refusals(refused, undecodable)
-}
-
-func (s *Sink) ingestSpans(body []byte, now time.Time) error {
-	halves, undecodable, err := DecodeSpans(body)
-	if err != nil {
-		return err
-	}
-	refused := 0
-	for index := range halves {
-		half := &halves[index]
-		if half.SessionID != "" && !costledger.ValidSessionID(half.SessionID) {
-			refused++
-			continue
-		}
-		row := spanOnlyRow(*half, now)
-		s.noteUnreadableCounts(pathTraces, row.RequestID, half.UnreadableCounts)
-		s.noteIdentity(pathTraces, half.SessionID, row.Identity())
-		s.joiner.AddSpan(*half, now)
+		s.noteUnreadableCounts(path, half.RequestID, half.UnreadableCounts)
+		s.noteIdentity(path, half.SessionID, alone(*half, now).Identity())
+		add(*half, now)
 	}
 	return refusals(refused, undecodable)
 }

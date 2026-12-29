@@ -8,10 +8,12 @@ import (
 
 func decodeClaudePrefs(raw rawClaude, path, scope string, index int) (ClaudePrefs, error) {
 	prefs := ClaudePrefs{}
-	if claudeEnvSet(raw.Settings) && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.settings is machine-wide: set %s", path, configScope(scope, index), KeyClaudeSettings,
-		)
+	if claudeEnvSet(raw.Settings) && index >= 0 { // the machine's claude.settings is a scope key (scope.go)
+		settings, err := decodeLaunchClaudeSettings(raw.Settings, configScope(scope, index)+".claude.settings")
+		if err != nil {
+			return ClaudePrefs{}, fmt.Errorf("config %s: %w", path, err)
+		}
+		prefs.Settings = settings
 	}
 	if raw.PermissionMode != nil {
 		mode := *raw.PermissionMode
@@ -43,53 +45,28 @@ func decodeClaudePrefs(raw rawClaude, path, scope string, index int) (ClaudePref
 		}
 		prefs.Binary = *raw.Binary
 	}
-	if raw.PluginCheckoutRoot != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.pluginCheckoutRoot is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudePluginCheckoutRoot,
-		)
-	}
-	if raw.PluginSource != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.pluginSource is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudePluginSource,
-		)
-	}
-	if raw.Plugins != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.plugins is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudePlugins,
-		)
-	}
-	if claudeEnvSet(raw.Env) && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.env is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudeEnv,
-		)
-	}
-	if raw.GptAgents != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.gptAgents is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudeGptAgents,
-		)
-	}
-	if raw.CostLedger != nil && index >= 0 {
-		return ClaudePrefs{}, fmt.Errorf(
-			"config %s: %s.costLedger is machine-wide: set %s",
-			path,
-			configScope(scope, index),
-			KeyClaudeCostLedger,
-		)
+	if index >= 0 {
+		for _, machine := range []struct {
+			set       bool
+			name, key string
+		}{
+			{raw.PluginCheckoutRoot != nil, "pluginCheckoutRoot", KeyClaudePluginCheckoutRoot},
+			{raw.PluginSource != nil, "pluginSource", KeyClaudePluginSource},
+			{raw.Plugins != nil, "plugins", KeyClaudePlugins},
+			{claudeEnvSet(raw.Env), keyClaudeEnv, KeyClaudeEnv},
+			{raw.GptAgents != nil, "gptAgents", KeyClaudeGptAgents},
+			{raw.CostLedger != nil, "costLedger", KeyClaudeCostLedger},
+		} {
+			if machine.set {
+				return ClaudePrefs{}, fmt.Errorf(
+					"config %s: %s.%s is machine-wide: set %s",
+					path,
+					configScope(scope, index),
+					machine.name,
+					machine.key,
+				)
+			}
+		}
 	}
 	if err := checkClaudeStatusLine(raw.StatusLine, path, scope, index); err != nil {
 		return ClaudePrefs{}, err
@@ -254,6 +231,9 @@ func marshalClaudeAccount(config Config, account Account, index int) map[string]
 	}
 	if account.Claude.Binary != "" {
 		claude[engineKeyBinary] = account.Claude.Binary
+	}
+	if account.Claude.Settings != nil {
+		claude[keySettings] = account.Claude.Settings
 	}
 	return claude
 }

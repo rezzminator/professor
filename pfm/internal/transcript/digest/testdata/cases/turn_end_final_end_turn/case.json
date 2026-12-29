@@ -3,5 +3,7 @@
   "show",
   "{CLAUDE}"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

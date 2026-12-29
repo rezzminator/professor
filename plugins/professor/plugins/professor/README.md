@@ -125,7 +125,8 @@ After a plugin's files change, each open chat keeps the copy it loaded until `/r
 | `self` | the calling chat only |
 
 - An idle chat reloads within about 5 seconds; a chat in the middle of a turn reloads when the turn ends, never interrupted. A chat scrolled back from the bottom of its transcript, or showing an agent's, holds its reload and runs it within about 5 seconds of being back at the bottom of its main transcript: off the bottom a reload looks like a turn to a tool reading the screen, such as Herdr, which then rings. Claude Code 2.1.336 or later tells a scrolled chat; an older one tells only the agent view. Each chat runs its own `/reload-plugins`, shown in its transcript as a command the plugin ran.
-- A chat whose last prompt or turn end is 5 hours or more old is not reloaded: `/reload-plugins` is typed into its prompt box for you to run with Enter, only when the box is empty; a box holding any text, a space included, is left untouched and nothing is typed. The chat's last activity is kept in the plugin's store per session, so a reload of the plugin keeps it.
+- A chat whose last prompt or turn end is 5 hours or more old keeps its loaded plugins, and its prompt box is never read or written: one line above the box says `new plugin files are ready: this chat reloads them after its next message, or type /reload-plugins now`. Its next message makes it a working chat, so it reloads when that turn ends; the line goes once the chat has loaded its plugins, whoever asked. The chat's last activity is kept in the plugin's store per session, so a reload of the plugin keeps it.
+- When Claude Code ends a chat's hooks worker because a plugin ignored its abort signal, that chat alone reloads by itself, by the same rules (a chat inactive for 5 hours or more waits for its next message), once per kill. It learns of the kill from its own hooks cut short by it, or, when none was running, at the start of the new hooks worker, from Claude Code's plugin list, where the ended plugin newly stands as failed. A kill right after a `/clear`, during a plugin reload, or of a plugin already listed as failed counts too: a new worker has run for less time than the last one had. Where several plugins may be the ended one, the line names each; a reload that brought the plugin back by itself is not followed by another. A new chat, a resume, `/clear`, an exit and a `/reload-plugins` you type never count as a kill. A plugin killed again within 10 minutes of that reload is left out: the screen says to type `/reload-plugins`.
 - The signal is one file, `$HOME/.local/state/professor/reload.json`, holding when the reload was asked for and by which session. Each chat reads it every 5 seconds and reloads once when it is newer than the chat's last plugin load; a `/reload-plugins` you type counts as that load.
 - The tool answers one line saying who reloads; a failure answers `Nothing reloaded:` and the reason, and sends nothing.
 - It is an MCP tool like any other: a `visibility` block or the scope file keeps it from a loop (`"mcp": { "exclude": ["professor/reload_plugins"] }`).
@@ -137,6 +138,7 @@ After a plugin's files change, each open chat keeps the copy it loaded until `/r
 - A slash command the person types runs: only the model's `Skill` calls are checked.
 - A hidden skill's entry is removed up to the first blank line in its description; an MCP server's instructions are dropped only when the session knows its tools, and a level-two heading (`##`) inside them reads as the next server's heading, so the text below it stays.
 - Plugin-provided agents, skills and commands are not read for `visibility`; rule them in the scope file. Commands are read three subdirectories deep; a deeper directory holding a command file is logged as an error and its commands' `visibility` is not enforced.
+- A kill of the hooks worker none of this plugin's hooks was cut short by is not learned while `/clear` itself runs, nor, during a reload or of a plugin already listed as failed, in the worker's first seconds.
 - The reload signal reaches the chats of one user on one machine, those sharing one `$HOME`, that run this plugin.
 - It is a convenience, not a security boundary: it fails open. Use `permissions.deny` for a tool that must never run.
 
@@ -209,12 +211,33 @@ Every feature fails open: an unreadable file, a malformed block or key, a loop w
 
 Rows append to `errors.jsonl`, `warnings.jsonl`, `info.jsonl` and `debug.jsonl` under `$PLUGIN_LOG_DIR/professor/`, else `~/.local/state/professor/logs/`; they never hold a prompt, a transcript, a tool input or a rule's body. Rows stay within 4096 bytes, files and directories are private (0600, 0700), each write runs with a 15-second process timeout, and a level file over 20 MiB moves to `.1`, older generations shifting up to `.5`, with a `log-capped` warning. A failed write keeps its rows for the next one (at most 2000, past which a `plugin-log-rows-dropped` error row counts the dropped ones) and shows one notice per failing streak.
 
-The screen shows only errors and the log's own failing or off notice. Failures of one cause (the failure kind and its message, whatever the hook, loop, tool or listing) show their first line once, then one count line for the rest of their 30 seconds, on a timer and at session end, naming the cause; every failure is still its own row in `errors.jsonl`. Hooks Claude Code ended because a plugin overran the shared hooks worker are one cause per culprit: one screen line naming it, then the count; when the culprit is another plugin, each failure's row is a `hook-cut-by-runaway` error and one `hooks-worker-ended` warning names that plugin and the fix. Denial reasons returned to the model are product output, not diagnostics.
+The screen shows only errors and the log's own failing or off notice. Failures of one cause (the failure kind and its message, whatever the hook, loop, tool or listing) show their first line once, then one count line for the rest of their 30 seconds, on a timer and at session end, naming the cause; every failure is still its own row in `errors.jsonl`. Hooks Claude Code ended because a plugin overran the shared hooks worker are one cause per culprit: one screen line naming it, then the count; when the culprit is another plugin, each failure's row is a `hook-cut-by-runaway` error and one `hooks-worker-ended` warning names that plugin, and the chat reloads its plugins by itself (§ Reload plugins in every open chat). Denial reasons returned to the model are product output, not diagnostics.
 
 A Claude Code build that refuses one feature's hooks loses that feature alone and logs it once at the session's start (`visibility-refused`, `rules-refused`, `menu-refused`; a refused `classic.SubagentStart` hook, `subagent-start-refused`; a refused `classic.SubagentStop` hook, `subagent-stop-refused`), the other features working.
 
 ## Install
 
-Install with `/plugin install professor --marketplace rezzminator/professor`. Requires function hooks (`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`), Claude Code 2.1.335 or later (an older build rejects the menu's Enter hook and with it the whole plugin, the agent rows included), and `pfm` on `PATH` or at `~/.local/bin/pfm`, where `pfm install` links it (a hook's `PATH` can lack that folder). Remove it with `claude plugin uninstall professor@professor`. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor [--since <RFC3339 UTC>]` checks them read-only, one `ok`, `WARN` or `FAIL` line per check: the log folder, the error and warning events since then (24 hours by default) with their fixes, a stale writer lock, the level files' size, the log writer, pfm and the reload signal folder.
+```sh
+claude plugin install professor --marketplace rezzminator/professor
+```
+
+Or inside Claude Code: `/plugin install professor --marketplace rezzminator/professor`. Then start a new chat, or type `/reload-plugins`. It keeps itself up to date.
+
+- Needs Claude Code 2.1.335 or later, and `pfm` on `PATH` or at `~/.local/bin/pfm`.
+- Update by hand: `claude plugin update professor@professor`. Remove: `claude plugin uninstall professor@professor`.
+- Sends nothing.
+
+`pfm install` links `pfm` at `~/.local/bin/pfm`; a hook's `PATH` can lack that folder. An older Claude Code rejects the menu's Enter hook and with it the whole plugin, the agent rows included. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor [--since <RFC3339 UTC>]` checks them read-only, one `ok`, `WARN` or `FAIL` line per check: the log folder, the error and warning events since then (24 hours by default) with their fixes, a stale writer lock, the level files' size, the log writer, pfm and the reload signal folder.
+
+## For agents
+
+- Install: `claude plugin install professor --marketplace rezzminator/professor`. It ends with `✔ Successfully installed plugin: professor@professor (scope: user)`. Every option is optional.
+- Version: `claude --version` must print 2.1.335 or later; `claude update` fixes an older one.
+- Runs: a module inside Claude Code that asks `pfm` for the rows it draws. Nothing of it keeps running once the chat ends.
+- Writes: `~/.local/state/professor/` (logs). Once, in `~/.claude/settings.json`, it turns on Claude Code's auto-update for the marketplace it came from (with `FORCE_AUTOUPDATE_PLUGINS=1` when Claude Code's own updater is off; switch it off in `/plugin` → Marketplaces).
+- Sends: nothing.
+- Check: `claude plugin list` shows `professor@professor` with `Status: ✔ enabled`; bare `/pfm` in a chat opens the chat menu.
+- Remove: `claude plugin uninstall professor@professor`. `~/.local/state/professor/` stays until you delete it.
+- `Cannot add marketplace "professor"` or `Marketplace "professor" is already added from a different source`: another repository was added under that name. `claude plugin marketplace remove professor` removes it, its plugins and their saved options; then run the install command again for each plugin.
 
 Built and maintained with [Professor](https://github.com/rezzminator/professor).

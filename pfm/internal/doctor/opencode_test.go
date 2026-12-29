@@ -16,11 +16,8 @@ import (
 func TestDoctorRejectsMalformedOpenCodeRowsInsteadOfReportingHealthy(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	root := t.TempDir()
-	db, err := sqlitedb.OpenReadWrite(filepath.Join(root, "opencode.db"), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = db.Exec(`
+	db := mustValue(sqlitedb.OpenReadWrite(filepath.Join(root, "opencode.db"), 5*time.Second))(t)
+	_, err := db.Exec(`
 CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL);
 CREATE TABLE session (
   id TEXT PRIMARY KEY,
@@ -71,9 +68,7 @@ INSERT INTO part VALUES ('part', 'message', 'session', 1, 1, '{"type":"text","te
 		}
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 
 	var stdout bytes.Buffer
 	warnings := printOpenCodeStoreDoctor(context.Background(), &stdout, pfmconfig.Config{

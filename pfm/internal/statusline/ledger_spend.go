@@ -2,8 +2,6 @@ package statusline
 
 import (
 	"context"
-	"fmt"
-	"io"
 	"math"
 	"strings"
 	"time"
@@ -66,7 +64,7 @@ func readLedgerBooks(runtime Runtime, sessionID string) ledgerBooks {
 		return books
 	}
 	dir := paths.CostLedgerDir(runtime.pathsEnv(), runtime.Home)
-	ledger, err := costledger.ForSession(dir, sessionID)
+	ledger, err := runtime.Memory.sessionLedger(dir, sessionID)
 	if err != nil {
 		obs.Logger(context.Background()).Warn(
 			"statusline: the cost ledger could not be read; the line falls back to Claude Code's total",
@@ -140,41 +138,6 @@ func spendMarker(books ledgerBooks, claudeTotal, loggedUSD float64, logged bool,
 	return ""
 }
 
-// ledgerSpend is what rows billed: Claude Code's own price, every prompt token (uncached, cache
-// read, cache write) and every output token. A row whose cost never arrived leaves the sum a
-// floor; priced counts the rows that carry a cost.
-func ledgerSpend(rows []costledger.Row) agentSpend {
-	sum := costledger.Sum(rows)
-	spend := agentSpend{
-		usd:        float64(sum.Micros) / 1e6,
-		in:         sum.InputTokens + sum.CacheReadTokens + sum.CacheCreationTokens,
-		out:        sum.OutputTokens,
-		priced:     sum.Rows - sum.UnknownCost,
-		partial:    sum.UnknownCost > 0,
-		fromLedger: true,
-	}
-	for index := range rows {
-		row := &rows[index]
-		if !gatewayModel(row.Model) {
-			continue
-		}
-		usd := 0.0
-		if row.CostUSDMicros != nil {
-			usd = float64(*row.CostUSDMicros) / 1e6
-		}
-		spend.gateway.add(
-			gatewaySpend{
-				present: true,
-				usd:     usd,
-				in:      row.InputTokens + row.CacheReadTokens + row.CacheCreationTokens,
-				out:     row.OutputTokens,
-				partial: row.CostUSDMicros == nil,
-			},
-		)
-	}
-	return spend
-}
-
 // withLedger preserves native dollars and supplements missing gateway API-equivalent
 // spend. Tool calls and advisor spend come only from the transcripts.
 func (spend agentSpend) withLedger(ledger agentSpend) agentSpend {
@@ -194,73 +157,6 @@ func (spend agentSpend) withLedger(ledger agentSpend) agentSpend {
 	ledger.advisorUSD = spend.advisorUSD
 	ledger.advisorUnpriced = spend.advisorUnpriced
 	return ledger
-}
-
-// ledgerView is one session's ledger indexed for Agents: the rows of each agent and
-// the agent tree its parent_agent_id values draw.
-type ledgerView struct {
-	byAgent  map[string][]costledger.Row
-	children map[string][]string
-}
-
-func newLedgerView(rows []costledger.Row) *ledgerView {
-	view := &ledgerView{byAgent: map[string][]costledger.Row{}, children: map[string][]string{}}
-	edges := map[[2]string]bool{}
-	for index := range rows {
-		row := &rows[index]
-		view.byAgent[row.AgentID] = append(view.byAgent[row.AgentID], *row)
-		parent := row.ParentAgentID
-		if row.AgentID == "" || row.AgentID == costledger.UnknownAgent || parent == "" || parent == row.AgentID ||
-			edges[[2]string{parent, row.AgentID}] {
-			continue
-		}
-		edges[[2]string{parent, row.AgentID}] = true
-		view.children[parent] = append(view.children[parent], row.AgentID)
-	}
-	return view
-}
-
-// spend is what agent id and every agent below it billed, at any depth, the tree being the ledger's
-// edges joined with the meta files' (metaChildren: parent to children). False when the ledger
-// holds no row of any of them yet: its calls reach the ledger up to 20 s late.
-func (view *ledgerView) spend(id string, metaChildren map[string][]string) (agentSpend, bool) {
-	var rows []costledger.Row
-	seen := map[string]bool{}
-	queue := []string{id}
-	for len(queue) > 0 {
-		next := queue[0]
-		queue = queue[1:]
-		if seen[next] {
-			continue
-		}
-		seen[next] = true
-		rows = append(rows, view.byAgent[next]...)
-		queue = append(queue, view.children[next]...)
-		queue = append(queue, metaChildren[next]...)
-	}
-	if len(rows) == 0 {
-		return agentSpend{}, false
-	}
-	return ledgerSpend(rows), true
-}
-
-// loadLedgerView reads the session's ledger for Agents, under the home and env the
-// read is handed (the main line's readLedgerBooks reads the same one through its Runtime): nil
-// when the payload names no session or the session has no ledger. A ledger that cannot be read is told on warn and leaves
-// the rows on their transcripts' pricing.
-func loadLedgerView(sessionID, home string, env paths.Env, warn io.Writer) *ledgerView {
-	if strings.TrimSpace(sessionID) == "" {
-		return nil
-	}
-	ledger, err := costledger.ForSession(paths.CostLedgerDir(env, home), sessionID)
-	if err != nil {
-		fmt.Fprintf(warn, "%s: cost ledger (rows price from transcripts): %v\n", agentsWho, err)
-		return nil
-	}
-	if !ledger.Present {
-		return nil
-	}
-	return newLedgerView(ledger.Rows)
 }
 
 // gatewaySpend is the transcript's API-equivalent subtotal, not subscription

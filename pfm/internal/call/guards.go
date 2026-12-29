@@ -1,7 +1,6 @@
 package call
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"unicode"
@@ -53,20 +52,13 @@ var (
 	claudeAgentRow = lazyregexp.MustCompile(
 		`^❯[[:space:]]+[●⏺◯○][[:space:]]+(main[[:space:]]*$|[^[:space:]].*?[^[:space:]][[:space:]]{2,}[^[:space:]])`,
 	)
-	compactPattern    = lazyregexp.MustCompile(`^[\s\v]*/compact([\s\v]|$)`)
-	queueProofPattern = lazyregexp.MustCompile(
-		`(?i)press up to edit queued messages|queued messages?|pending messages?|message (will be|was) (queued|submitted)|submitted after (the )?next tool call`,
-	)
+	compactPattern = lazyregexp.MustCompile(`^[\s\v]*/compact([\s\v]|$)`)
 )
 
 // isCompactCommand mirrors chat.sh's `grep -qE '^[[:space:]]*/compact([[:space:]]|$)'`
 // test, used both for the primary message and for every then steer.
 func isCompactCommand(message string) bool {
 	return compactPattern.MatchString(message)
-}
-
-func isHarnessCommand(message string) bool {
-	return strings.HasPrefix(strings.TrimLeftFunc(message, unicode.IsSpace), "/")
 }
 
 // ExitDialogOpen reports Claude Code's background-work confirmation on
@@ -89,25 +81,24 @@ func IsBusy(capture string) bool {
 }
 
 // openCodeBusyFooterLines is how much of the tail the OpenCode busy test sees.
-// The hint lives on the LAST rendered line of the pane; three lines of slack
-// covers a wrapped footer without letting a turn that ended long ago keep the
-// pane "busy" from scrollback forever.
+// The hint lives on the pane's LAST line; three lines cover a wrapped footer
+// without letting a turn long ended read as busy from scrollback forever.
 const openCodeBusyFooterLines = 3
 
-// openCodeBusyHint is the footer OpenCode 1.18.18 renders WHILE a turn runs:
-// the keybind label for session_interrupt followed by its hint word. Note the
-// missing "to" — `esc interrupt`, not Claude's `esc to interrupt` — which is
-// why busyPattern cannot see it.
+// openCodeBusyHint is the footer OpenCode 1.18.18 renders WHILE a turn runs.
+// It has no "to" — not Claude's `esc to interrupt` — so busyPattern misses it.
 const openCodeBusyHint = "esc interrupt"
+
+// openCodeInterruptArmed is the footer after one Escape: the turn still runs.
+const openCodeInterruptArmed = "esc again to interrupt"
 
 // IsBusyFor is the engine-aware busy test.
 //
 // OpenCode needs its own rule in BOTH directions. busyPattern's `\d+ tokens`
 // arm matches OpenCode's permanently-rendered sidebar token counter, so every
 // OpenCode pane — idle or not — reads as busy under the Claude/Codex rule;
-// and OpenCode's own running-turn footer says `esc interrupt`, which none of
-// busyPattern's arms match. One rule for three engines was wrong in both
-// directions at once here.
+// and none of busyPattern's arms match OpenCode's own running-turn footers.
+// One rule for three engines was wrong in both directions at once here.
 //
 // Claude needs its own rule too. busyPattern's `\d+ tokens` and `· \d+s` arms
 // read transcript prose ("wrote 24,768 tokens") and background-agent rows
@@ -123,7 +114,8 @@ func IsBusyFor(engine pfmengine.ID, capture string) bool {
 	}
 	tail := lastNonEmptyLines(capture, openCodeBusyFooterLines)
 	for _, line := range strings.Split(tail, "\n") {
-		if strings.Contains(ansi.Strip(line), openCodeBusyHint) {
+		line = ansi.Strip(line)
+		if strings.Contains(line, openCodeBusyHint) || strings.Contains(line, openCodeInterruptArmed) {
 			return true
 		}
 	}
@@ -192,16 +184,6 @@ func hasDraft(line string) bool {
 	return false
 }
 
-// HasPastePlaceholder reports whether value contains the collapsed-paste
-// placeholder Claude Code and Codex render in place of a large literal paste
-// (e.g. "[Pasted text #3 +72 lines]"). Exported so internal/reload can prove
-// a large --then prompt landed even when its own tail text never renders.
-func HasPastePlaceholder(value string) bool {
-	lower := strings.ToLower(value)
-	return strings.Contains(lower, "[pasted text") ||
-		strings.Contains(lower, "[pasted content")
-}
-
 // ComposerIsDimPlaceholder reports whether the composer in a STYLED capture
 // (tmux capture-pane -e) holds only dim hint text — Claude Code's prompt
 // suggestion, Codex's placeholder — and so is empty underneath. Exported so
@@ -259,6 +241,12 @@ func isDimPlaceholder(styledLine string) bool {
 	if !strings.Contains(styledLine, "\x1b[2m") && !strings.Contains(styledLine, ";2m") {
 		return false
 	}
+	return !hasDraft(WithoutDim(styledLine))
+}
+
+// WithoutDim is styled text without its dim characters and its styling: a
+// draft without the hint an engine paints around it.
+func WithoutDim(styledLine string) string {
 	// Walk the SGR sequences and drop every character painted while dim is
 	// on. Dim is an attribute, not a span: it starts with a parameter 2
 	// (alone or in a list such as 1;2) and ends only at a full reset (0 or
@@ -306,7 +294,7 @@ func isDimPlaceholder(styledLine string) bool {
 		}
 		rest = rest[match[1]:]
 	}
-	return !hasDraft(ansi.Strip(visible.String()))
+	return ansi.Strip(visible.String())
 }
 
 func composerLastLine(capture string) string {
@@ -379,97 +367,9 @@ func lastNonEmptyLines(capture string, limit int) string {
 	return strings.Join(filtered, "\n")
 }
 
-// deliveryProven distinguishes a cleared composer from evidence that the turn
-// moved into the transcript/engine. A busy delivery needs queue-specific
-// evidence; the spinner was already present before we typed and proves only
-// the older turn.
-func deliveryProven(engine pfmengine.ID, before, after, message string, queued, fileBacked bool) bool {
-	pastComposer := withoutLastComposerLine(after)
-	if messageVisible(pastComposer, message) ||
-		(fileBacked && HasPastePlaceholder(pastComposer)) {
-		return true
-	}
-	if queued {
-		return queueProofPattern.MatchString(after) &&
-			!queueProofPattern.MatchString(before)
-	}
-	return !IsBusyFor(engine, before) && IsBusyFor(engine, after)
-}
-
-func proofExpectation(queued bool) string {
-	if queued {
-		return "queue indicator"
-	}
-	return "engine processing state"
-}
-
-func withoutLastComposerLine(capture string) string {
-	composer := composerLastLine(capture)
-	if composer == "" {
-		return capture
-	}
-	lines := strings.Split(capture, "\n")
-	for index := len(lines) - 1; index >= 0; index-- {
-		if lines[index] == composer {
-			lines = append(lines[:index], lines[index+1:]...)
-			break
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-func messageVisible(capture, message string) bool {
-	capture = normalizeSpace(capture)
-	message = normalizeSpace(message)
-	if capture == "" || message == "" {
-		return false
-	}
-	if len([]rune(message)) <= 80 {
-		return strings.Contains(capture, message)
-	}
-	return strings.Contains(capture, headRunes(message, 40)) ||
-		strings.Contains(capture, tailRunes(message, 40))
-}
-
 // CompactionReceipt reports whether the pane is showing the receipt a finished
 // compaction leaves behind. Presence alone proves only that SOME compaction
 // ran; waitForSettledTurn is what establishes that it was this turn's.
 func CompactionReceipt(capture string) bool {
 	return compactReceipt.MatchString(capture)
-}
-
-// countCompactionReceipts counts the receipt LINES in a capture — the same
-// evidence CompactionReceipt tests for, as a quantity. Presence answers "a
-// receipt is on screen", which a stale receipt scrolling back into view
-// satisfies just as well as a fresh one; a count taken over the same window
-// twice answers "another compaction finished since", which only a receipt
-// that was actually printed can make true (waitForSettledTurn).
-func countCompactionReceipts(capture string) int {
-	count := 0
-	for _, line := range strings.Split(capture, "\n") {
-		if compactReceipt.MatchString(line) {
-			count++
-		}
-	}
-	return count
-}
-
-// refuseNonIdleRetry guards a retry whose prior submission was uncertain. Unlike
-// an initial call it cannot queue a second turn or stash an existing draft.
-func (engine *Engine) refuseNonIdleRetry(ctx context.Context, target Target, capture string, base *Result) bool {
-	if base.Busy {
-		base.Code, base.Message = CodeBusy, "target is busy; idle-only retry typed nothing"
-		return true
-	}
-	empty, _, err := ComposerEmpty(capture, func() (string, error) {
-		return engine.tmux.Capture(ctx, target.SocketPath, target.Pane, true, 0)
-	})
-	if err != nil || !empty || !ComposerRowShown(capture) || SelectorLine(capture) != "" {
-		base.Code, base.Message = CodeUndelivered, "idle-only retry requires an empty composer; nothing typed"
-		if err != nil {
-			base.Message += ": " + err.Error()
-		}
-		return true
-	}
-	return false
 }

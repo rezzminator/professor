@@ -10,11 +10,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-// A door whose caller is the process running it is placed by that process's
+// A door that carries no caller is placed by that process's
 // own lookup, read against its environment: a plain process is outside Herdr,
 // a Herdr pane claim or an engine's shell no pane proves is unproven; with no
 // Herdr server at its environment's socket each is hosted in tmux.
-func TestWithLocalCallerIdentifiesTheProcess(t *testing.T) {
+func TestBirthIdentifiesTheProcessRunningTheDoor(t *testing.T) {
 	notInChat := resolve.ErrNotInChat.Error()
 	for _, tc := range []struct {
 		name, herdrPane, session, callerErr string
@@ -42,7 +42,7 @@ func TestWithLocalCallerIdentifiesTheProcess(t *testing.T) {
 				t.Setenv(name, value)
 			}
 			ctx, recorder := obs.Test(t)
-			choice, err := BirthBackend(WithLocalCaller(ctx, "mcp.new"), "cli.new", "auto")
+			choice, err := BirthBackend(ctx, "cli.new", "auto")
 			if choice.Backend != "tmux" || err != nil {
 				t.Fatalf("choice=%+v error=%v; want tmux", choice, err)
 			}
@@ -55,8 +55,8 @@ func TestWithLocalCallerIdentifiesTheProcess(t *testing.T) {
 			if callerErr != wantErr || read != wantRead {
 				t.Fatalf("caller_err=%v herdr_server=%v; want %q, %q", callerErr, read, wantErr, wantRead)
 			}
-			if door, _ := records[len(records)-1].Field("door"); door != "mcp.new" {
-				t.Fatalf("placement door=%v, want mcp.new", door)
+			if door, _ := records[len(records)-1].Field("door"); door != "cli.new" {
+				t.Fatalf("placement door=%v, want cli.new", door)
 			}
 		})
 	}

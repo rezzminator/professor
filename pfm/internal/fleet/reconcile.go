@@ -13,7 +13,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
@@ -137,13 +136,15 @@ func ReconcileCodexPanesWith(
 		warn(fmt.Sprintf("Codex pane reconcile: %v", err))
 		return changed
 	}
+	if err := manager.PruneCodexPanes(ctx, runtime.Paths.TmuxDir, live.Panes); err != nil {
+		warn(fmt.Sprintf("Codex pane reconcile: drop the bindings of ended chats: %v", err))
+	}
 	cxNames, err := database.CxNames(ctx)
 	if err != nil {
 		warn(fmt.Sprintf("Codex pane reconcile: read thread names: %v", err))
 		return changed
 	}
 	capturer := gather.TmuxProbe{TmuxDir: runtime.Paths.TmuxDir}
-
 	_, actions := ObserveCodexPanes(ctx, database, manager, capturer, live, runtime, cxNames, warn)
 	for index := range actions {
 		action := actions[index]
@@ -184,17 +185,6 @@ func ReconcileCodexPanesWith(
 			))
 		}
 		if action.ClearKill != "" {
-			inFlight, probeErr := reload.InFlight(runtime.Paths.SIDDir, filepath.Base(action.Socket), action.PaneID)
-			if probeErr != nil {
-				warn(fmt.Sprintf(
-					"codex pane %s %s: probe reload lock (binding retained for retry): %v",
-					action.Socket, action.PaneID, probeErr,
-				))
-				continue
-			}
-			if inFlight {
-				continue
-			}
 			capture, captureErr := screen.CaptureScreen(ctx, codexPaneTarget(runtime, action.Socket, action.PaneID))
 			if captureErr != nil {
 				warn(fmt.Sprintf(

@@ -150,24 +150,9 @@ func (installer *engine) wireHerdrReloadRule(ctx context.Context) {
 		if !owned {
 			return
 		}
-		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
-		var late error
-		err = installer.change("herdr: plugin-reload rule removed from "+path, func() error {
-			removed, err := herdr.RemoveReloadRule(ctx, home, env)
-			if err != nil && removed {
-				late = err
-				return nil
-			}
-			return err
+		installer.changeHerdrReloadRule("herdr: plugin-reload rule removed from "+path, func() (bool, error) {
+			return herdr.RemoveReloadRule(ctx, home, env)
 		})
-		if err != nil {
-			// The rule is optional: a removal it could not make leaves the uninstall going.
-			installer.warn("herdr plugin-reload rule: "+err.Error(), err)
-			return
-		}
-		if late != nil {
-			installer.warn(late.Error(), late)
-		}
 		return
 	}
 	if !herdr.HostHasHerdr(env.Get, installer.processRunner().LookPath) {
@@ -197,23 +182,32 @@ func (installer *engine) wireHerdrReloadRule(ctx context.Context) {
 	case herdr.ReloadCurrent:
 		installer.ok("herdr: plugin-reload rule present in " + path)
 	default:
-		// A reload Herdr refuses after the file changed is a warn: the change stands and Herdr picks it up at its next start.
-		var late error
-		err := installer.change("herdr: plugin-reload rule written into "+path, func() error {
+		installer.changeHerdrReloadRule("herdr: plugin-reload rule written into "+path, func() (bool, error) {
 			_, written, err := herdr.SyncReloadRule(ctx, home, env)
-			if err != nil && written {
-				late = err
-				return nil
-			}
-			return err
+			return written, err
 		})
-		if err != nil {
-			// The rule is optional: a write it could not make leaves the install going.
-			installer.warn("herdr plugin-reload rule: "+err.Error(), err)
-			return
+	}
+}
+
+// changeHerdrReloadRule reports one change of the reload rule; apply says
+// whether the file changed beside its error. A reload Herdr refuses after the
+// file changed is a warn: the change stands and Herdr picks it up at its next
+// start. A change it could not make is a warn too: the rule is optional.
+func (installer *engine) changeHerdrReloadRule(message string, apply func() (changed bool, err error)) {
+	var late error
+	err := installer.change(message, func() error {
+		changed, err := apply()
+		if err != nil && changed {
+			late = err
+			return nil
 		}
-		if late != nil {
-			installer.warn(late.Error(), late)
-		}
+		return err
+	})
+	if err != nil {
+		installer.warn("herdr plugin-reload rule: "+err.Error(), err)
+		return
+	}
+	if late != nil {
+		installer.warn(late.Error(), late)
 	}
 }

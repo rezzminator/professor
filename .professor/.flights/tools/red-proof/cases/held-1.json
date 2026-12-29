@@ -1,0 +1,23 @@
+{
+ "from": "aa2e23e6 #84",
+ "at": "3e270d33a",
+ "paths": [
+  "infra/install-ping",
+  ".claude-plugin/marketplace.json",
+  "templates/global/retired.json"
+ ],
+ "made": {
+  "breaks.json": "{\n \"test\": [\n  \"node\",\n  \"--test\",\n  \"infra/install-ping/src/ping.test.mjs\"\n ],\n \"breaks\": [\n  {\n   \"name\": \"plugins keep an old name\",\n   \"file\": \"infra/install-ping/src/ping.mjs\",\n   \"old\": \"  plugins = plugins.map(renamed);\",\n   \"new\": \"\"\n  },\n  {\n   \"name\": \"product keeps an old name\",\n   \"file\": \"infra/install-ping/src/ping.mjs\",\n   \"old\": \"  const product = renamed(body.product);\",\n   \"new\": \"  const product = body.product;\"\n  }\n ]\n}\n"
+ },
+ "args": [
+  "breaks.json"
+ ],
+ "exit": 0,
+ "says": [
+  "KILLED plugins keep an old name by validatePing counts every plugin the retired lists file under a successor as that successor, product and plugin name",
+  "KILLED product keeps an old name by validatePing takes every marketplace plugin as a product with no plugins, and refuses one carrying plugins, validatePing counts every plugin the retired lists file under a successor as that successor, product and plugin name"
+ ],
+ "never": [
+  "SURVIVED"
+ ]
+}

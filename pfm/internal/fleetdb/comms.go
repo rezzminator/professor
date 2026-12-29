@@ -2,42 +2,11 @@ package fleetdb
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
+
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
-
-type rowSet interface {
-	Next() bool
-	Scan(...any) error
-	Err() error
-	Close() error
-}
-
-func collectRows[T any](
-	ctx context.Context,
-	rows rowSet,
-	scan func(rowSet) (T, error),
-	table, iterationContext, closeContext string,
-) (result []T, returnErr error) {
-	result = make([]T, 0)
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("%s: %w", closeContext, err))
-		}
-	}()
-	for rows.Next() {
-		value, err := scan(rows)
-		if err != nil {
-			skipRow(ctx, table, err)
-			continue
-		}
-		result = append(result, value)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: %w", iterationContext, err)
-	}
-	return result, nil
-}
 
 const (
 	KindCall  = "call"
@@ -115,9 +84,9 @@ LIMIT ?`, sinceNS, limit)
 	if err != nil {
 		return nil, fmt.Errorf("query comms events: %w", err)
 	}
-	return collectRows(ctx, rows, func(rows rowSet) (CommsEvent, error) {
+	err = sqlitedb.Each(rows, "iterate comms events", "close comms rows", func(rows *sql.Rows) error {
 		var event CommsEvent
-		err := rows.Scan(
+		if err := rows.Scan(
 			&event.ID,
 			&event.AtNS,
 			&event.Kind,
@@ -130,9 +99,17 @@ LIMIT ?`, sinceNS, limit)
 			&event.GroupName,
 			&event.Members,
 			&event.Message,
-		)
-		return event, err
-	}, "comms", "iterate comms events", "close comms rows")
+		); err != nil {
+			skipRow(ctx, "comms", err)
+			return nil
+		}
+		result = append(result, event)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // CommsStamp is the ledger's change signal: two stamps that compare equal mean

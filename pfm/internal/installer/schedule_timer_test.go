@@ -25,9 +25,9 @@ func TestScheduleUnitsStageRendered(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	if _, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestScheduleUnitsStageRendered(t *testing.T) {
 		"pfm-schedule.timer": "[Unit]\nDescription=Fire due pfm schedules every 5 minutes\n\n[Timer]\nOnCalendar=*:0/5\n" +
 			"Persistent=true\nUnit=pfm-schedule.service\n\n[Install]\nWantedBy=timers.target",
 		scheduleServiceUnit: "[Unit]\nDescription=Fire every due pfm schedule (pfm internal schedule-fire)\n\n[Service]\n" +
-			"Type=oneshot\nEnvironment=PATH={home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\n" +
+			"Type=oneshot\nKillMode=process\nEnvironment=PATH={home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin\n" +
 			"Environment=PFM_INSTALL_MARK={mark}\nExecStart=%h/.local/bin/pfm internal schedule-fire",
 	} {
 		staged := filepath.Join(home, ".local", "share", "pfm", "install", "systemd", unit)
@@ -74,9 +74,7 @@ func TestWireScheduleLaunchAgentWritesTheFiveMinuteAgent(t *testing.T) {
 		t.Fatalf("schedule launch agent is a symlink; launchd will never load it")
 	}
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	plist := string(content)
 	if strings.Contains(plist, "__PFM_") {
 		t.Errorf("schedule launch agent keeps an unrendered marker:\n%s", plist)
@@ -91,6 +89,11 @@ func TestWireScheduleLaunchAgentWritesTheFiveMinuteAgent(t *testing.T) {
 		t.Errorf("schedule launch agent does not tick every 300 s:\n%s", plist)
 	}
 
+	// The turn runners a fire starts outlive the agent's process.
+	if !strings.Contains(plist, "<key>AbandonProcessGroup</key>\n\t<true/>") {
+		t.Errorf("schedule launch agent kills its process group when the fire exits:\n%s", plist)
+	}
+
 	// A second wire is a no-op, and unwire removes the agent.
 	if err := installer.wireScheduleLaunchAgent(context.Background()); err != nil {
 		t.Fatalf("second wireScheduleLaunchAgent: %v", err)
@@ -98,9 +101,7 @@ func TestWireScheduleLaunchAgentWritesTheFiveMinuteAgent(t *testing.T) {
 	if err := installer.unwireScheduleLaunchAgent(context.Background()); err != nil {
 		t.Fatalf("unwireScheduleLaunchAgent: %v", err)
 	}
-	if _, err := os.Lstat(path); !os.IsNotExist(err) {
-		t.Fatalf("unwire left the schedule launch agent at %s: %v", path, err)
-	}
+	wantGone(t, path)
 	if err := installer.unwireScheduleLaunchAgent(context.Background()); err != nil {
 		t.Fatalf("unwire of an absent schedule launch agent: %v", err)
 	}
@@ -177,24 +178,6 @@ func TestUnwireScheduleLaunchAgentRemovesOnlyAnUnloadedAgent(t *testing.T) {
 	}
 }
 
-func TestScheduleUnitsAreManagedAndEnabled(t *testing.T) {
-	t.Parallel()
-	for _, unit := range []string{scheduleServiceUnit, scheduleTimerUnit} {
-		if !slices.Contains(unitNames, unit) {
-			t.Errorf("unitNames = %v, want it to contain %q", unitNames, unit)
-		}
-	}
-	found := false
-	for _, enablement := range unitEnablements {
-		if enablement.unit == scheduleTimerUnit && enablement.wants == "timers.target.wants" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("unitEnablements = %v, want %q under timers.target.wants", unitEnablements, scheduleTimerUnit)
-	}
-}
-
 // Install, uninstall and reinstall leave the schedule pair exactly as name-sync's
 // is left: linked and enabled, gone, then linked and enabled again.
 func TestScheduleUnitsSurviveInstallUninstallReinstall(t *testing.T) {
@@ -214,9 +197,9 @@ func TestScheduleUnitsSurviveInstallUninstallReinstall(t *testing.T) {
 		t.Helper()
 		var output strings.Builder
 		if _, err := Run(context.Background(), Options{
-			scheduler:     schedulerFor(servicemanager.KindSystemd),
-			MCPConfigPath: testConfigPath(t),
-			Mode:          mode, Home: home, Stdout: &output, Runner: &fakeRunner{manager: true},
+			scheduler:  schedulerFor(servicemanager.KindSystemd),
+			ConfigPath: testConfigPath(t),
+			Mode:       mode, Home: home, Stdout: &output, Runner: &fakeRunner{manager: true},
 		}); err != nil {
 			t.Fatalf("mode %d: %v\n%s", mode, err, output.String())
 		}
@@ -227,9 +210,7 @@ func TestScheduleUnitsSurviveInstallUninstallReinstall(t *testing.T) {
 	}
 	run(ModeUninstall)
 	for link := range links {
-		if _, err := os.Lstat(link); !os.IsNotExist(err) {
-			t.Fatalf("uninstall left %s: %v", link, err)
-		}
+		wantGone(t, link)
 	}
 	run(ModeApply)
 	for link, want := range links {
@@ -266,12 +247,10 @@ func TestScheduleTimerDrift(t *testing.T) {
 							Home: home, Runner: &fakeRunner{}, Stdout: io.Discard, Sleep: func(time.Duration) {},
 							scheduler: schedulerFor(kind),
 						}}
-						if err := installer.wireScheduleLaunchAgent(context.Background()); err != nil {
-							t.Fatal(err)
-						}
+						must(t, installer.wireScheduleLaunchAgent(context.Background()))
 					} else {
 						if _, err := Run(context.Background(), Options{
-							Mode: ModeApply, Home: home, MCPConfigPath: testConfigPath(t),
+							Mode: ModeApply, Home: home, ConfigPath: testConfigPath(t),
 							Runner: &fakeRunner{manager: true}, Stdout: io.Discard,
 							scheduler: schedulerFor(kind),
 						}); err != nil {
@@ -283,9 +262,7 @@ func TestScheduleTimerDrift(t *testing.T) {
 					if !launchd {
 						path = filepath.Join(home, ".config", "systemd", "user", scheduleServiceUnit)
 					}
-					if err := os.WriteFile(path, []byte("stale\n"), 0o644); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(path, []byte("stale\n"), 0o644))
 					if !launchd {
 						target, err := os.Readlink(path)
 						if err != nil {
@@ -298,23 +275,17 @@ func TestScheduleTimerDrift(t *testing.T) {
 				}
 				if scenario == "missing service" {
 					path = filepath.Join(home, ".config", "systemd", "user", scheduleServiceUnit)
-					if err := os.Remove(path); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Remove(path))
 				}
 				if scenario == "dangling unit link" {
 					target, err := os.Readlink(path)
 					if err != nil {
 						t.Fatalf("dangling fixture must start from the installed symlink: %v", err)
 					}
-					if err := os.Remove(target); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Remove(target))
 				}
 				if scenario == "unreadable unit" {
-					if err := os.MkdirAll(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					makeDirs(t, path)
 				}
 				if scenario == "no home" {
 					home = ""
@@ -361,12 +332,8 @@ func TestWireScheduleLaunchAgentRetiresTheRenamedAgent(t *testing.T) {
 	} {
 		writeFixture(t, retired, "<plist/>\n")
 		runner.calls = nil
-		if err := wire(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Lstat(retired); !os.IsNotExist(err) {
-			t.Fatalf("the renamed launch agent remains at %s: %v", retired, err)
-		}
+		must(t, wire(context.Background()))
+		wantGone(t, retired)
 		if !slices.ContainsFunc(runner.calls, func(call string) bool {
 			return strings.HasPrefix(call, "launchctl bootout ") &&
 				strings.HasSuffix(call, "/"+retiredScheduleLaunchdLabel)

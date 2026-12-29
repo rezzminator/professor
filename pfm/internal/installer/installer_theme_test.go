@@ -21,8 +21,8 @@ func TestThemeInstallIsIdempotentVisibleOnDriftAndReversible(t *testing.T) {
 	run := func(mode Mode) (Report, string, error) {
 		var output bytes.Buffer
 		report, err := Run(context.Background(), Options{
-			MCPConfigPath: testConfigPath(t),
-			Mode:          mode, Home: home, SourceRepo: sourceRepo, Stdout: &output,
+			ConfigPath: testConfigPath(t),
+			Mode:       mode, Home: home, SourceRepo: sourceRepo, Stdout: &output,
 			Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{}, InstallThemes: true,
 		})
 		return report, output.String(), err
@@ -70,9 +70,7 @@ func TestThemeInstallIsIdempotentVisibleOnDriftAndReversible(t *testing.T) {
 	}
 }
 
-// TestReleaseProfileFetchFailureIsLoudAndNonFatal: with no themes in the
-// clone, a theme the release listing names but whose files it will not serve
-// is a named skip, and the rest of the host install carries on.
+// TestReleaseProfileFetchFailureIsLoudAndNonFatal.
 func TestReleaseProfileFetchFailureIsLoudAndNonFatal(t *testing.T) {
 	home := t.TempDir()
 	sourceRepo := t.TempDir()
@@ -80,8 +78,8 @@ func TestReleaseProfileFetchFailureIsLoudAndNonFatal(t *testing.T) {
 	client := releaseThemeClient(t, "v1.0.0", nil, `[{"name":"sonar-gold","type":"dir"}]`)
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, SourceRepo: sourceRepo, Stdout: &output,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, SourceRepo: sourceRepo, Stdout: &output,
 		Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{}, InstallThemes: true,
 		ThemeReleaseURL: releaseThemeURL("v1.0.0"), ThemeHTTPClient: client,
 	})

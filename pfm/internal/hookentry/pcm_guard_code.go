@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -20,9 +19,6 @@ const (
 	pcmGuardPerl   = "perl"
 	pcmGuardRuby   = "ruby"
 	pcmGuardSh     = "sh"
-	// pcmGuardMaxShellDepth bounds shell programs read inside shell programs,
-	// as cmdparse bounds nested -c strings; past it the command is unreadable.
-	pcmGuardMaxShellDepth = 8
 	// pcmGuardMaxValueDepth bounds how far a python name is followed to its literal.
 	pcmGuardMaxValueDepth = 4
 	pcmGuardQuotes        = "'\"`"
@@ -74,8 +70,8 @@ var pcmGuardOptionTable = map[string]pcmGuardOptions{
 // pcmGuardEscapes are the code that can run or write what its text does not
 // show — a shell, an eval, a dynamic import or call, a module used as a
 // value — per language; one of them sends the code to the reading before.
-var pcmGuardEscapes = map[string]*regexp.Regexp{
-	pcmGuardPython: regexp.MustCompile(
+var pcmGuardEscapes = map[string]*lazyregexp.Regexp{
+	pcmGuardPython: lazyregexp.MustCompile(
 		`(?:^|[^.\w])(?:exec|eval|compile|getattr|setattr|delattr|globals|locals|vars|__import__)\s*\(` +
 			`|\b(?:subprocess|importlib|fileinput|ctypes|pty|runpy|builtins|__builtins__|__dict__` +
 			`|sqlite3|dbm|shelve|tempfile|FileHandler|basicConfig|operator|methodcaller|attrgetter` +
@@ -86,18 +82,18 @@ var pcmGuardEscapes = map[string]*regexp.Regexp{
 			`|\bimport\s+(?:os|shutil|io|codecs|gzip|bz2|lzma|tarfile|zipfile)\s+as\b` +
 			`|(?:[=(,\[:]|\breturn)\s*(?:os|shutil|pathlib|io|codecs|gzip|bz2|lzma|tarfile|zipfile)\s*(?:$|[;\n),\]}])`,
 	),
-	pcmGuardNode: regexp.MustCompile(
+	pcmGuardNode: lazyregexp.MustCompile(
 		`\bchild_process\b|\b(?:exec|spawn|fork)\w*|(?:^|[^.\w])(?:eval|Function)\s*\(|\bvm\b|\bimport\s*\(` +
 			`|\bprocess\s*\.\s*(?:binding|dlopen|chdir)\b|\brequire\s*\(\s*[^'"` + "`" + `\s]|\]\s*\(` +
 			`|\bReflect\b|\bglobalThis\b|\bconstructor\b`,
 	),
-	pcmGuardPerl: regexp.MustCompile(
+	pcmGuardPerl: lazyregexp.MustCompile(
 		`\b(?:system|exec|eval|qx|syscall|sysopen|readpipe|fork|pipe|chdir|chmod|chown|utime|INPLACE_EDIT)\b` +
 			`|\$\^I|\bArchive::|` + "`" +
 			`|\b(?:Path::Tiny|File::Slurp\w*|IO::File|File::Temp|Tie::File)\b` +
 			`|->\s*\(|&\s*[$\{]|\*\{|\bdo\s*["'$]|\brequire\s*\$|/[msixpodualngcr]*e[msixpodualngcr]*\b`,
 	),
-	pcmGuardRuby: regexp.MustCompile(
+	pcmGuardRuby: lazyregexp.MustCompile(
 		`\b(?:system|exec|spawn|fork|eval|instance_eval|class_eval|module_eval|instance_exec|class_exec` +
 			`|send|__send__|public_send|method|const_get|Open3|popen\w*|syscall|load|require_relative|Pathname` +
 			`|binding|chdir|reopen|sysopen|chmod|chown|lchmod|lchown|utime|lutime|mkfifo)\b|` + "`" +
@@ -306,27 +302,17 @@ func (judge *pcmGuardJudge) scriptFile(word, dir string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// shell judges shell code run in dir the way a Bash command is judged, one
-// level deeper; past pcmGuardMaxShellDepth it is unreadable. script is the
-// file the code came from, zero for inline code.
-func (judge *pcmGuardJudge) shell(code, dir string, script cmdparse.Script, depth int) {
-	if depth >= pcmGuardMaxShellDepth {
-		judge.unreadable = true
-		return
-	}
-	if err := judge.bash(code, dir, script, depth+1); err != nil {
-		judge.unreadable = true // a malformed batch: the code went unread
-	}
-}
-
 // interpret judges an interpreter's code by its writes: nothing when it has
 // none, exactly their targets when every write names a literal one, and every
 // path any piece names (the reading before) when a target cannot be read or
 // the code can escape to a shell, an eval or a dynamic call.
 func (judge *pcmGuardJudge) interpret(lang string, pieces []string, dir string) {
+	if !judge.enters(lang, strings.Join(pieces, "\n"), dir, cmdparse.Script{}, 0) {
+		return
+	}
 	var targets []string
 	for _, piece := range pieces {
-		found, ok := pcmGuardWrites(lang, piece)
+		found, ok := judge.writes(lang, piece)
 		if !ok {
 			for _, each := range pieces {
 				judge.code(each, dir)
@@ -336,6 +322,9 @@ func (judge *pcmGuardJudge) interpret(lang string, pieces []string, dir string) 
 		targets = append(targets, found...)
 	}
 	for _, target := range targets {
+		if !judge.charge(pcmGuardPartCost) {
+			return
+		}
 		judge.codePath(target, dir)
 	}
 }
@@ -376,11 +365,11 @@ func (judge *pcmGuardJudge) codeInto(dest, name, dir string) {
 	}
 }
 
-func pcmGuardNodeWrites(code string) ([]string, bool) {
+func pcmGuardNodeWrites(code string, charge func(int) bool) ([]string, bool) {
 	var targets []string
 	complete := true
 	for _, m := range pcmGuardNodeSites.FindAllStringSubmatchIndex(code, -1) {
-		args, ok := pcmGuardCallAt(code, m[1], pcmGuardNode)
+		args, ok := pcmGuardCallAt(code, m[1], pcmGuardNode, charge)
 		if !ok || len(args) == 0 {
 			complete = false
 			continue
@@ -419,11 +408,11 @@ func pcmGuardNodeWrites(code string) ([]string, bool) {
 	return targets, complete
 }
 
-func pcmGuardPerlWrites(code string) ([]string, bool) {
+func pcmGuardPerlWrites(code string, charge func(int) bool) ([]string, bool) {
 	var targets []string
 	complete := true
 	for _, m := range pcmGuardPerlSites.FindAllStringSubmatchIndex(code, -1) {
-		name, args := code[m[2]:m[3]], pcmGuardLooseArgs(code, m[3], pcmGuardPerl)
+		name, args := code[m[2]:m[3]], pcmGuardLooseArgs(code, m[3], pcmGuardPerl, charge)
 		var found []string
 		var ok bool
 		switch {
@@ -481,11 +470,11 @@ func pcmGuardPerlOpen(args []string) ([]string, bool) {
 	return pcmGuardLiterals(pcmGuardPerl, args[2:3])
 }
 
-func pcmGuardRubyWrites(code string) ([]string, bool) {
+func pcmGuardRubyWrites(code string, charge func(int) bool) ([]string, bool) {
 	var targets []string
 	complete := true
 	for _, m := range pcmGuardRubyOpen.FindAllStringSubmatchIndex(code, -1) {
-		found, ok := pcmGuardRubyOpenCall(pcmGuardLooseArgs(code, m[3], pcmGuardRuby))
+		found, ok := pcmGuardRubyOpenCall(pcmGuardLooseArgs(code, m[3], pcmGuardRuby, charge))
 		if !ok {
 			complete = false
 			continue
@@ -498,7 +487,7 @@ func pcmGuardRubyWrites(code string) ([]string, bool) {
 		if count == 0 {
 			continue
 		}
-		args := pcmGuardLooseArgs(code, m[5], pcmGuardRuby)
+		args := pcmGuardLooseArgs(code, m[5], pcmGuardRuby, charge)
 		var found []string
 		var ok bool
 		switch {

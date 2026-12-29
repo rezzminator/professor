@@ -33,8 +33,7 @@ func printLeakedProbeHomesWith(
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintf(stdout, "doctor: warning probe_home could not look: %v\n", err)
-		return 1
+		return printRow(stdout, "doctor: warning probe_home could not look: %v\n", err)
 	}
 	warnings := 0
 	for _, entry := range entries {
@@ -43,8 +42,7 @@ func printLeakedProbeHomesWith(
 		}
 		info, err := entry.Info()
 		if err != nil {
-			fmt.Fprintf(stdout, "doctor: warning probe_home could not look: %v\n", err)
-			warnings++
+			warnings += printRow(stdout, "doctor: warning probe_home could not look: %v\n", err)
 			continue
 		}
 		age := now.Sub(info.ModTime())
@@ -52,14 +50,13 @@ func printLeakedProbeHomesWith(
 			continue
 		}
 		path := filepath.Join(sidDir, entry.Name())
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"doctor: warning probe_home %s left %s ago by a probe that never cleaned up — remove it: rm -rf %s\n",
 			path,
 			age.Truncate(time.Second),
 			path,
 		)
-		warnings++
 	}
 	return warnings
 }
@@ -160,12 +157,10 @@ func sidScratchFile(name string) bool {
 	return false
 }
 
-// nativeReloadScheduleFile reports whether name is a native seat's reload
-// schedule file, paths.SIDReloadHerdrPrefix+seat+".pid" (the worker's record),
-// ".log" (its log) or ".then" (a --then message kept for the reborn chat's
-// first prompt, reload.ThenBackstopPath). The seat id is whatever reload.LockWorkerSchedule built
-// from the seat row, so any non-empty one is accepted; ending the seat removes
-// the record and keeps the log.
+// nativeReloadScheduleFile reports whether name is a file an earlier pfm's
+// native seat reload left: paths.SIDReloadHerdrPrefix+seat+".pid" (its
+// worker's record), ".log" (its log) or ".then" (a kept --then message). Any
+// non-empty seat id is accepted.
 func nativeReloadScheduleFile(name string) bool {
 	rest, ok := strings.CutPrefix(name, paths.SIDReloadHerdrPrefix)
 	if !ok {

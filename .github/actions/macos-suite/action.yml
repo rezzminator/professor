@@ -52,6 +52,8 @@ runs:
             # admits on this hosted runner: real processes, so every one runs here.
             go -C pfm test -timeout 30m -count=1 -tags jail ./... ;;
           e2e)
+            # The e2e pfm is built with crosschat beside it, from its submodule.
+            git submodule update --init -- plugins/crosschat
             export PFM_E2E_SOURCE_REPO="$GITHUB_WORKSPACE"
             export PFM_DEV_REPO_WORK_TREE="$GITHUB_WORKSPACE"
             PFM_DEV_REPO_GIT_DIR="$(git rev-parse --absolute-git-dir)"

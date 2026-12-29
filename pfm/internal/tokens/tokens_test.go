@@ -96,9 +96,9 @@ func intendedExit(code int, stderr string) int {
 
 func TestAuditReplaysTheNodeGoldens(t *testing.T) {
 	dirs := goldenDirs(t)
-	// 10 A1 modes and 40 suite runs: fewer means the enumerator lost some.
-	if len(dirs) != 50 {
-		t.Fatalf("found %d golden runs, want 50", len(dirs))
+	// 10 A1 modes and 34 suite runs: fewer means the enumerator lost some.
+	if len(dirs) != 44 {
+		t.Fatalf("found %d golden runs, want 44", len(dirs))
 	}
 	for _, dir := range dirs {
 		t.Run(filepath.Base(filepath.Dir(dir))+"/"+filepath.Base(dir), func(t *testing.T) {

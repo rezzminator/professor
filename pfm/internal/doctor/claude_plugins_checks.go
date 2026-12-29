@@ -56,7 +56,7 @@ func printEngineSyncHookDoctor(stdout io.Writer, plugins []pfmconfig.ClaudePlugi
 // lists' plugin ids once ours, keyed by their successor's bare name; nil when
 // the lists could not be read, a failure the caller reports) a gap while it is
 // enabled, listed or configured (installer.ClaudePluginGaps), unless install
-// keeps it (installer.KeptRetiredClaudePlugins, over store and dirs). A checkout host also checks
+// keeps it (installer.StayingRetiredClaudePlugins, over home and dirs). A checkout host also checks
 // every plugin the source clone's marketplace lists that claude.plugins does
 // not, installed with no copy enabled; a marketplace list it cannot read is a
 // failure. On a checkout host each gap of a plugin of ours claude.plugins
@@ -87,12 +87,15 @@ func printClaudePluginsDoctor(
 ) {
 	build, listErr := build.WithMarketplacePlugins()
 	if listErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins %v — repair it, then run pfm install --yes\n", listErr)
+		tally.failures += printRow(
+			stdout,
+			"doctor: claude_plugins %v — repair it, then run pfm install --yes\n",
+			listErr,
+		)
 	}
 	targets := tally.ignored.targets(installer.ClaudePluginTargets(build))
 	// An id install keeps gets no row telling the user to remove it.
-	kept := installer.KeptRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build)
+	kept := installer.StayingRetiredClaudePlugins(build.Home, dirs, retiredPlugins, build)
 	retiredPlugins = installer.WithoutKeptRetired(retiredPlugins, kept)
 	targets, waiting := installer.WaitingSuccessors(targets, kept)
 	failing := listedPluginGaps(build.FromCheckout, targets)
@@ -107,8 +110,12 @@ func printClaudePluginsDoctor(
 	}
 	unresolved, recordErr := installer.ClaudePluginsUnresolved(store, targets)
 	if recordErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins could not read the plugin records in %s: %v\n", store, recordErr)
+		tally.failures += printRow(
+			stdout,
+			"doctor: claude_plugins could not read the plugin records in %s: %v\n",
+			store,
+			recordErr,
+		)
 	}
 	resolved := make([]installer.ClaudePluginTarget, 0, len(targets))
 	for index := range targets {
@@ -179,8 +186,7 @@ func printClaudePluginsDoctor(
 	})
 	cacheGaps, cacheErr := installer.ClaudePluginCacheGaps(store, installedTargets)
 	if cacheErr != nil {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins could not read the plugin cache: %v\n", cacheErr)
+		tally.failures += printRow(stdout, "doctor: claude_plugins could not read the plugin cache: %v\n", cacheErr)
 	}
 	gaps = append(gaps, cacheGaps...)
 	gaps = bareNameInstallFixes(gaps, targets, store)
@@ -188,8 +194,12 @@ func printClaudePluginsDoctor(
 	// An unreadable known_marketplaces.json is one failure, reported once: by recordErr, else here.
 	knownMarketplaces := filepath.Join(store, "plugins", "known_marketplaces.json")
 	if marketplaceErr != nil && (recordErr == nil || !strings.Contains(recordErr.Error(), knownMarketplaces)) {
-		tally.fail()
-		fmt.Fprintf(stdout, "doctor: claude_plugins could not read %s: %v\n", knownMarketplaces, marketplaceErr)
+		tally.failures += printRow(
+			stdout,
+			"doctor: claude_plugins could not read %s: %v\n",
+			knownMarketplaces,
+			marketplaceErr,
+		)
 	}
 	gaps = append(gaps, marketplaceGaps...)
 	for index := range targets {

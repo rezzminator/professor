@@ -4,20 +4,20 @@ Gitter phase card — every core `gitter.md` rule (Remote Publication Boundary, 
 
 ## 0. Acquire the merge lock + check for concurrent merges
 
-The advisory lock guards `main` against two pipelines merging at once; busy = another pipeline is mid-merge — report busy, retry shortly. Released in Step 6b. Then check concurrency:
+The advisory lock guards `main` against two pipelines merging at once; busy = another's lock: the phase ends here — report busy; no later step runs, Step 6b's release included. Released in Step 6b. Then check concurrency:
 
 ```bash
-bash .claude/scripts/git-lock.sh acquire "pipeline/$PIPELINE"
+bash .claude/scripts/git-lock.sh acquire "pipeline/$PIPELINE" || exit 1
 git status --short  # main may carry uncommitted WIP — a flight can launch dirty; expected
 ls .worktrees/*/MERGING 2>/dev/null && echo "CONCURRENT MERGE DETECTED" || echo "Clear"
 ```
 
-If another pipeline is actively merging, wait and retry.
+On `CONCURRENT MERGE DETECTED`, wait and rerun that `ls` check alone: the lock is already yours.
 
 ## 1. Validate preconditions
 
 - The REPORT_PATH the brief names must exist ON DISK with every `F{n}` finding above its `# RULED OUT` `status: resolved` or `status: waived — {why}` — file absent (the merge-gating review never ran) or any `open` finding → refuse and name which. The dispatch brief's own verdict text never substitutes for the file — a merge validated against an in-brief claim is ungated.
-- Confirm worktree exists: `./.claude/scripts/worktree.sh list $PIPELINE`
+- Confirm worktree exists: `~/.claude/scripts/worktree.sh list $PIPELINE`
 
 ## 2. Commit all worktree changes
 
@@ -42,7 +42,7 @@ Git's per-file refusal to overwrite a dirty tracked or untracked path is a STOP 
 
 **Branch merge conflicts** — `gitter.md` § Conflicts, then commit: type `merge($PIPELINE)`, desc "resolve conflicts for $PIPELINE".
 
-Verify with `git log --oneline -5`.
+Verify with `git log --oneline -5`, then push `main` only where the brief names that push (core § Remote Publication Boundary); else the confirmation says `Not pushed: main goes out only on the user's order`.
 
 ## 4. Propagate new .env fields
 
@@ -59,7 +59,7 @@ bash .claude/scripts/checkpoint.sh archive "$WORKTREE" "$RESIDUE/audit-trail.jso
 Apply `gitter.md` § Worktree close's KEEP-lock rule first. Otherwise remove the clean worktree and merged branch:
 
 ```bash
-./.claude/scripts/worktree.sh remove "$PIPELINE" --delete-branch
+~/.claude/scripts/worktree.sh remove "$PIPELINE" --delete-branch
 git worktree list --porcelain  # source registration must be absent
 git branch --list "pipeline/$PIPELINE"  # must print nothing
 ```

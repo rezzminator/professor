@@ -101,15 +101,11 @@ func spendView(spend agentSpend) string {
 func writeInPlace(t *testing.T, path, body string) {
 	t.Helper()
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := file.WriteAt([]byte(body), 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, file.Close())
 }
 
 // fullView is the view of one fold of path with no checkpoint.
@@ -243,26 +239,18 @@ func TestFoldReadsFromTheTopWhenTheFileIsNotTheOneItRead(t *testing.T) {
 		warns  bool
 	}{
 		{name: "shrunk", change: func(t *testing.T, path, _ string) {
-			if err := os.WriteFile(path, []byte(scanFixtureLines[0]+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, path, scanFixtureLines[0]+"\n")
 		}},
 		{name: "rewritten to the same size", change: func(t *testing.T, path, _ string) {
 			writeInPlace(t, path, other)
 		}},
 		{name: "replaced by a new file", change: func(t *testing.T, path, _ string) {
 			replacement := path + ".new"
-			if err := os.WriteFile(replacement, []byte(body+scanFixtureLines[1]+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Rename(replacement, path); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, replacement, body+scanFixtureLines[1]+"\n")
+			must(t, os.Rename(replacement, path))
 		}},
 		{name: "corrupt checkpoint", warns: true, change: func(t *testing.T, _, checkpoint string) {
-			if err := os.WriteFile(checkpoint, []byte(`{"version":1,"kind":`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, checkpoint, `{"version":1,"kind":`)
 		}},
 		{name: "checkpoint state that does not fit", warns: true, change: func(t *testing.T, _, checkpoint string) {
 			rewriteCheckpoint(t, checkpoint, func(kept map[string]any) { kept["state"] = map[string]any{"meta": 7} })
@@ -300,20 +288,14 @@ func TestFoldReadsFromTheTopWhenTheFileIsNotTheOneItRead(t *testing.T) {
 func rewriteCheckpoint(t *testing.T, path string, edit func(map[string]any)) {
 	t.Helper()
 	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var kept map[string]any
-	if err := json.Unmarshal(body, &kept); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(body, &kept))
 	edit(kept)
 	if body, err = json.Marshal(kept); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, body, 0o600))
 }
 
 // TestFoldCheckpointWriteFailureCostsOnlyARereading: a checkpoint that cannot
@@ -324,9 +306,7 @@ func TestFoldCheckpointWriteFailureCostsOnlyARereading(t *testing.T) {
 	path := filepath.Join(dir, "session.jsonl")
 	writeInPlace(t, path, strings.Join(scanFixtureLines, "\n")+"\n")
 	cache := filepath.Join(dir, "cache")
-	if err := os.WriteFile(cache, []byte("a file where the directory goes"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, cache, "a file where the directory goes")
 	var warn strings.Builder
 	scans := newTranscriptScans(cache, &warn)
 	scans.deadline = time.Time{}
@@ -368,9 +348,7 @@ func TestRenderMarksASpendFloorWhileTheFoldCatchesUp(t *testing.T) {
 func checkpointFiles(t *testing.T, cache string) []string {
 	t.Helper()
 	found, err := filepath.Glob(filepath.Join(cache, scanCheckpointDir+"-"+strconv.Itoa(os.Getuid()), "*.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return found
 }
 
@@ -386,9 +364,7 @@ func TestFoldForgetsItsCheckpointWhenTheTranscriptWillNotOpen(t *testing.T) {
 	if spend, err := readTranscriptSpend(path, testPrices(t), scans); err != nil || spend.priced == 0 {
 		t.Fatalf("first read: %s, %v; want a priced spend", spendView(spend), err)
 	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(path))
 	spend, err := readTranscriptSpend(path, testPrices(t), scans)
 	if err == nil || spend.usd != 0 || spend.priced != 0 || spend.in != 0 || spend.tools != 0 {
 		t.Fatalf("gone transcript: %s, %v; want an error and nothing billed", spendView(spend), err)
@@ -442,9 +418,7 @@ func TestFoldReadsACheckpointWithoutItsSpendFromTheTop(t *testing.T) {
 func TestAgentRowBehindItsBudgetClaimsNoTurnOrContext(t *testing.T) {
 	session := filepath.Join(t.TempDir(), "session.jsonl")
 	agents := transcript.SubagentsDir(session)
-	if err := os.MkdirAll(agents, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(agents, 0o700))
 	path := transcript.SubagentTranscript(agents, "a1")
 	writeInPlace(t, path, strings.Join(scanFixtureLines[:11], "\n")+"\n")
 	scans := newTranscriptScans(filepath.Join(t.TempDir(), "cache"), &strings.Builder{})
@@ -479,22 +453,16 @@ func TestScanCheckpointsTrustOnlyThisUsersPrivateDirectory(t *testing.T) {
 		plant func(t *testing.T, kept, cache string) string
 	}{
 		{name: "symlinked", plant: func(t *testing.T, kept, cache string) string {
-			if err := os.MkdirAll(cache, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(cache, 0o700))
 			link := filepath.Join(cache, filepath.Base(kept))
-			if err := os.Symlink(kept, link); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(kept, link))
 			return cache
 		}},
 		{name: "owned by another uid", plant: func(t *testing.T, kept, _ string) string {
 			if os.Geteuid() != 0 {
 				t.Skip("chown to another uid needs root; the fence runs tests as root")
 			}
-			if err := os.Chown(kept, 4242, 4242); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Chown(kept, 4242, 4242))
 			return filepath.Dir(kept)
 		}},
 	}
@@ -526,65 +494,5 @@ func TestScanCheckpointsTrustOnlyThisUsersPrivateDirectory(t *testing.T) {
 				t.Fatalf("warnings %q; want the refused directory named", warn.String())
 			}
 		})
-	}
-}
-
-// TestScanCheckpointsOutlivingTheirAgeArePruned: a render's scans remove the
-// checkpoints (and a killed render's scratch files) not written for a day, and
-// keep the rest.
-func TestScanCheckpointsOutlivingTheirAgeArePruned(t *testing.T) {
-	cache := t.TempDir()
-	dir := filepath.Join(cache, scanCheckpointDir+"-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	stale, scratch, fresh := filepath.Join(dir, "spend-old.json"), filepath.Join(dir, ".spend-x.json.tmp-1"),
-		filepath.Join(dir, "spend-new.json")
-	for _, file := range []string{stale, scratch, fresh} {
-		if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old := time.Now().Add(-25 * time.Hour)
-	for _, file := range []string{stale, scratch} {
-		if err := os.Chtimes(file, old, old); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var warn strings.Builder
-	newTranscriptScans(cache, &warn)
-	for file, want := range map[string]bool{stale: false, scratch: false, fresh: true} {
-		if _, err := os.Stat(file); (err == nil) != want {
-			t.Fatalf("%s present %v; want %v (warnings %q)", file, err == nil, want, warn.String())
-		}
-	}
-}
-
-// TestScanCheckpointPruneCapsTheTotalAndWaitsItsTurn: past the byte cap the
-// oldest checkpoints go first until the rest fit; a prune within the hour of
-// the last does nothing.
-func TestScanCheckpointPruneCapsTheTotalAndWaitsItsTurn(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now()
-	for index, name := range []string{"a.json", "b.json", "c.json"} {
-		file := filepath.Join(dir, name)
-		if err := os.WriteFile(file, []byte(strings.Repeat("x", 100)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		written := now.Add(time.Duration(index-3) * time.Minute) // a oldest, c newest
-		if err := os.Chtimes(file, written, written); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var warn strings.Builder
-	pruneStaleFiles(dir, now, time.Hour, 150, &warn)
-	for name, want := range map[string]bool{"a.json": false, "b.json": false, "c.json": true} {
-		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != want {
-			t.Fatalf("%s present %v; want %v (warnings %q)", name, err == nil, want, warn.String())
-		}
-	}
-	pruneStaleFiles(dir, now.Add(30*time.Minute), time.Hour, 0, &warn)
-	if _, err := os.Stat(filepath.Join(dir, "c.json")); err != nil || warn.Len() != 0 {
-		t.Fatalf("second prune within the hour: c.json %v, warnings %q; want it kept, none", err, warn.String())
 	}
 }

@@ -68,11 +68,7 @@ func writeCallmeterCheckout(t *testing.T, root, version string) (module, checkou
 	return module, checkout
 }
 
-// TestEnsureCallmeterBinary: a checkout-host install builds callmeter from its
-// checkout, stamped with the checkout's version, into the path the wrapper
-// runs; the binary there is kept as callmeter.prev, an equal build changes
-// nothing, a failed build leaves the binary as it was, and a dry run builds
-// nothing. The database beside it is never touched.
+// A failed or dry-run build leaves the binary as it was; the database is never touched.
 func TestEnsureCallmeterBinary(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -135,9 +131,7 @@ func TestEnsureCallmeterBinary(t *testing.T) {
 					mode = 0o644
 				}
 				writeFixture(t, binary, strings.TrimSuffix(test.existing, "-"))
-				if err := os.Chmod(binary, mode); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chmod(binary, mode))
 			}
 			var out bytes.Buffer
 			runner := test.runner
@@ -210,9 +204,7 @@ func TestEnsureCallmeterBinary(t *testing.T) {
 	}
 }
 
-// TestPlaceGoPluginBinaryTakesTheWrapperLock: placing holds the wrapper's
-// bin/.lock-{version}, so a download in flight is never overwritten and never
-// overwrites; a lock past the wrapper's stale bound is a killed run's, taken over.
+// The wrapper's lock: a download in flight is never overwritten, a stale lock is taken over.
 func TestPlaceGoPluginBinaryTakesTheWrapperLock(t *testing.T) {
 	for _, test := range []struct {
 		name    string
@@ -232,13 +224,9 @@ func TestPlaceGoPluginBinaryTakesTheWrapperLock(t *testing.T) {
 			writeFixture(t, built, "new")
 			lock := filepath.Join(bin, ".lock-0.4.0")
 			if test.lockAge != 0 {
-				if err := os.Mkdir(lock, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(lock, 0o700))
 				at := time.Now().Add(-test.lockAge)
-				if err := os.Chtimes(lock, at, at); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(lock, at, at))
 			}
 			err := placeGoPluginBinary(goBinaryPlugins[callmeterPlugin], built, binary, true)
 			want := map[bool]string{true: "old", false: "new"}[test.wantErr != ""]
@@ -277,9 +265,7 @@ func TestGoPluginCheckoutVersion(t *testing.T) {
 	}
 }
 
-// TestEnsureClaudePluginsBuildsCallmeterBeforeItsCopy: the callmeter build
-// runs before its copy is refreshed, and a failed build leaves the copy as it
-// was — its hooks never run a version whose binary is not in place.
+// A copy's hooks never run a version whose binary is not in place.
 func TestEnsureClaudePluginsBuildsCallmeterBeforeItsCopy(t *testing.T) {
 	for _, failed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "built", true: "build failed"}[failed], func(t *testing.T) {
@@ -336,9 +322,7 @@ func TestEnsureClaudePluginsSkipsDisabledCallmeterBuild(t *testing.T) {
 	inst.options.ClaudePlugins = bareList()
 	inst.options.SourceRepo = writeMarketplaceClone(t, []string{"callmeter"}, nil)
 	simulateClaude(t, &runner.pluginRunner)
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("disabled callmeter required a toolchain: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	if len(runner.builds) != 0 {
 		t.Fatalf("disabled callmeter built: %v", runner.builds)
 	}
@@ -374,12 +358,10 @@ func TestCallmeterBuildUsesClaudeEnvHome(t *testing.T) {
 		},
 		apply: true,
 	}
-	if err := inst.ensureGoPluginBinary(
+	must(t, inst.ensureGoPluginBinary(
 		context.Background(),
 		&ClaudePluginTarget{Name: "callmeter", Checkout: checkout},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	if got, err := os.ReadFile(
 		filepath.Join(wantHome, "bin", "0.4.0", "callmeter"),
 	); err != nil ||

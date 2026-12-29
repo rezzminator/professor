@@ -93,11 +93,11 @@ func runInstall(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 	}
 	// An explicit --config naming a file that does not exist quietly loads
 	// as defaults (config.go); converging host wiring on that would boot out
-	// and delete every MCP service the missing file actually enabled (issue
+	// and delete the wiring of every account the missing file names (issue
 	// #24 finding 3/4). Apply refuses; a preview names the skip and continues.
 	if runtime.ConfigExplicit && !runtime.Config.Exists {
 		refusal := fmt.Sprintf(
-			"--config %s does not exist; refusing to converge host wiring on defaults (a missing explicit config would disable every MCP service it names)",
+			"--config %s does not exist; refusing to converge host wiring on defaults (a missing explicit config would unwire every account it names)",
 			runtime.Config.Path,
 		)
 		if mode == installer.ModeApply || *check {
@@ -260,12 +260,7 @@ func newInstallerOptions(
 		options.RequireManagedCleanup = runtime.Config.Claude.RequireManagedCleanup
 		options.Home = runtime.Paths.Home
 		options.StateDB, options.ProcRoot = runtime.Paths.StateDB, runtime.Paths.ProcRoot
-		options.MCPEnabled = make(map[string]bool, len(runtime.Config.MCPServers))
-		for name, server := range runtime.Config.MCPServers {
-			options.MCPEnabled[name] = server.Enabled
-		}
-		options.MCPPort = runtime.Config.MCP.HTTP.Port
-		options.MCPConfigPath = runtime.Config.Path
+		options.ConfigPath = runtime.Config.Path
 		options.OpenCodeConfigPath = installer.OpenCodeConfigPath(runtime.Paths.Home)
 		options.ClaudeBinary, options.GptAgents = runtime.Config.Claude.Binary, runtime.Config.Claude.GptAgents
 		options.ClaudePluginCheckoutRoot = runtime.Config.Claude.PluginCheckoutRoot
@@ -276,7 +271,7 @@ func newInstallerOptions(
 		if options.CodexBinary == "" {
 			options.CodexBinary = pfmengine.MustLookup(pfmengine.Codex).Binary
 		}
-		options.NameSyncInterval = runtime.Config.NameSync.Interval
+		options.NameSyncInterval, options.ChatMemoryLimitGB = runtime.Config.NameSync.Interval, runtime.Config.Chat.MemoryLimitGB
 		options.CodexHomes = runtime.Config.CodexHomes()
 		options.ClaudeRosterHost = len(runtime.Config.Accounts) > 0
 		for _, account := range runtime.Config.Accounts {
@@ -284,15 +279,18 @@ func newInstallerOptions(
 		}
 		if configDir == "" {
 			options.ClaudeAccounts = runtime.Config.Accounts
+			primary := 0
 			if len(runtime.Config.Accounts) > 0 {
 				id, err := fleet.PrimaryAccountOrImplicit(runtime.Paths, runtime.Config)
 				if err != nil {
 					fmt.Fprintf(stdout, "  skip    primary account unreadable (%v); using account %d\n", err, id)
 				}
+				primary = id
 				account, _ := runtime.Config.AccountByID(id)
 				options.PrimaryConfigDir = account.ConfigDir
 				options.VSCodeClaudeConfigDir = accounts.Cached(context.Background(), runtime, id).BestConfigDir
 			}
+			options.Crosschat = installer.CrosschatWiringOf(paths.OSEnv{}, runtime, primary)
 		}
 	}
 	options.SourceRepo = resolveInstallSourceRepo(options.Home, stderr)

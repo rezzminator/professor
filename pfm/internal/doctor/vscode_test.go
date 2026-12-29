@@ -25,21 +25,15 @@ func TestDoctorReportsEachVSCodeProductLinkAndIndexState(t *testing.T) {
 	home := t.TempDir()
 	managedRoot := filepath.Join(home, ".local", "share", "pfm", "install")
 	source := filepath.Join(managedRoot, "vscode", "professor")
-	if err := os.MkdirAll(source, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(source, 0o755))
 
 	rootRegistered := filepath.Join(home, "product-registered")
 	rootMissing := filepath.Join(home, "product-missing")
 	targetRegistered := filepath.Join(rootRegistered, "extensions", "professor")
 	targetMissing := filepath.Join(rootMissing, "extensions", "professor")
 	for _, target := range []string{targetRegistered, targetMissing} {
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(source, target); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(filepath.Dir(target), 0o755))
+		must(t, os.Symlink(source, target))
 	}
 
 	registeredIndex := filepath.Join(filepath.Dir(targetRegistered), "extensions.json")
@@ -49,26 +43,14 @@ func TestDoctorReportsEachVSCodeProductLinkAndIndexState(t *testing.T) {
 		"relativeLocation": "professor",
 		"location":         map[string]any{"$mid": 1, "path": targetRegistered, "scheme": "file"},
 	}
-	encodedIndex, err := json.Marshal([]map[string]any{entry})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(registeredIndex, encodedIndex, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	encodedIndex := mustValue(json.Marshal([]map[string]any{entry}))(t)
+	must(t, os.WriteFile(registeredIndex, encodedIndex, 0o644))
 	missingIndex := filepath.Join(filepath.Dir(targetMissing), "extensions.json")
-	if err := os.WriteFile(missingIndex, []byte("[]"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(missingIndex, []byte("[]"), 0o644))
 
 	ledger := map[string]any{"version": 1, "extensions": []string{targetRegistered, targetMissing}}
-	encodedLedger, err := json.Marshal(ledger)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(managedRoot, "vscode-ownership.json"), encodedLedger, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	encodedLedger := mustValue(json.Marshal(ledger))(t)
+	must(t, os.WriteFile(filepath.Join(managedRoot, "vscode-ownership.json"), encodedLedger, 0o600))
 
 	var out bytes.Buffer
 	warnings := printVSCodeDoctor(&out, home, "", &paths.MapEnv{}, warningFilter{})
@@ -105,9 +87,7 @@ func TestDoctorReportsEachVSCodeProductLinkAndIndexState(t *testing.T) {
 	// missing from an editor the user has, a warning naming the flag.
 	vscodeHost := t.TempDir()
 	server := filepath.Join(vscodeHost, ".vscode-server")
-	if err := os.MkdirAll(server, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(server, 0o755))
 	var unlinked bytes.Buffer
 	unlinkedWarnings := printVSCodeDoctor(
 		&unlinked,
@@ -162,14 +142,10 @@ func TestDoctorVSCodeClaudeEnvironment(t *testing.T) {
 				profileFix = `rename or remove the "PFM" terminal profile in ` + settings + ", then run pfm install --yes --vscode"
 			}
 			if tc.name != "owned settings deleted" {
-				if err := os.WriteFile(settings, []byte(raw), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(settings, []byte(raw), 0o600))
 			}
 			root := filepath.Join(home, ".local", "share", "pfm", "install")
-			if err := os.MkdirAll(root, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, root)
 			ledger, _ := json.Marshal(
 				map[string]any{
 					"version": 1,
@@ -184,9 +160,7 @@ func TestDoctorVSCodeClaudeEnvironment(t *testing.T) {
 					},
 				},
 			)
-			if err := os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600))
 			var out bytes.Buffer
 			warnings := printVSCodeDoctor(
 				&out,
@@ -228,20 +202,14 @@ func TestDoctorVSCodeConflictingProfileFixWorksVerbatim(t *testing.T) {
 			home := t.TempDir()
 			settings := filepath.Join(home, "settings.json")
 			raw := `{"terminal.integrated.profiles.linux":{"PFM":` + profile + `},"terminal.integrated.defaultProfile.linux":"PFM"}`
-			if err := os.WriteFile(settings, []byte(raw), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(settings, []byte(raw), 0o600))
 			root := filepath.Join(home, ".local", "share", "pfm", "install")
-			if err := os.MkdirAll(root, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, root)
 			ledger, _ := json.Marshal(map[string]any{
 				"version": 1,
 				"files":   []map[string]any{{"path": settings, "platform": "linux", "defaultOwned": true}},
 			})
-			if err := os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600))
 			var out bytes.Buffer
 			warnings := printVSCodeDoctor(
 				&out,
@@ -357,13 +325,9 @@ func TestDoctorVSCodeWarningsCarryIDsAndHonourIgnoreWarnings(t *testing.T) {
 			target := filepath.Join(root, "extensions", "professor")
 			settings := filepath.Join(home, "settings.json")
 			raw := `{"claudeCode.environmentVariables":[{"name":"CLAUDE_CONFIG_DIR","value":"other"}]}`
-			if err := os.WriteFile(settings, []byte(raw), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(settings, []byte(raw), 0o600))
 			managed := filepath.Join(home, ".local", "share", "pfm", "install")
-			if err := os.MkdirAll(managed, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, managed)
 			ledger, err := json.Marshal(map[string]any{
 				"version":    1,
 				"extensions": []string{target},
@@ -374,9 +338,7 @@ func TestDoctorVSCodeWarningsCarryIDsAndHonourIgnoreWarnings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(managed, "vscode-ownership.json"), ledger, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(managed, "vscode-ownership.json"), ledger, 0o600))
 
 			var out bytes.Buffer
 			filter, warnings := newWarningFilter(&out, test.machine)
@@ -422,32 +384,20 @@ func doctorVSCodeWant(t *testing.T, primaryMirror, wantRow string) {
 			}},
 			ConfigDir: account.ConfigDir, FetchedAt: &now,
 		}
-		if err := usagehook.WriteCacheRecord(usagehook.CachePath(usagehook.DefaultCacheDir(), id), record); err != nil {
-			t.Fatal(err)
-		}
+		must(t, usagehook.WriteCacheRecord(usagehook.CachePath(usagehook.DefaultCacheDir(), id), record))
 	}
 	settings := filepath.Join(home, "vscode-user", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Dir(settings))
 	env := `{"claudeCode.environmentVariables":[{"name":"CLAUDE_CONFIG_DIR","value":"` + primaryDir + `"}]}`
-	if err := os.WriteFile(settings, []byte(env), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(settings, []byte(env), 0o600))
 	root := filepath.Join(home, ".local", "share", "pfm", "install")
 	ledger, _ := json.Marshal(map[string]any{"version": 1, "files": []map[string]any{
 		{"path": settings, "platform": "linux", "envOwned": true, "envValue": primaryDir},
 	}})
-	if err := os.MkdirAll(root, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, root)
+	must(t, os.WriteFile(filepath.Join(root, "vscode-ownership.json"), ledger, 0o600))
 	if primaryMirror != "" {
-		if err := os.WriteFile(filepath.Join(home, ".claude-primary"), []byte(primaryMirror), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(home, ".claude-primary"), []byte(primaryMirror), 0o600))
 	}
 	var stdout, stderr bytes.Buffer
 	runDoctor(nil, &stdout, &stderr, runtime)

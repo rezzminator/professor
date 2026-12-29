@@ -18,6 +18,9 @@ import (
 // pluginServiceLaunchTimeout bounds a launcher: a minute for its lock, two for its download.
 const pluginServiceLaunchTimeout = 5 * time.Minute
 
+// pluginLauncherArg is what a launcher is run with to put its binary in place and do nothing else.
+const pluginLauncherArg = "version"
+
 // serviceAbsent is the state a service answers replace with when none runs.
 const serviceAbsent = "absent"
 
@@ -71,7 +74,11 @@ func (command pluginServiceCommand) launch(source string, service pluginService)
 	launcher := filepath.Join(source, service.launcher)
 	// A missing binary reads as no digest: the launcher downloads it.
 	before, _ := fileSHA256(command.binary)
-	if _, err := command.run([]string{launcher, "version"}, service.verify, pluginServiceLaunchTimeout); err != nil {
+	if _, err := command.run(
+		[]string{launcher, pluginLauncherArg},
+		service.verify,
+		pluginServiceLaunchTimeout,
+	); err != nil {
 		return fmt.Errorf("install the released %s %s through %s: %w", command.name, command.version, launcher, err)
 	}
 	after, err := fileSHA256(command.binary)

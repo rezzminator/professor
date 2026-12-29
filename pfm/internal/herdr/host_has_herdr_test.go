@@ -5,9 +5,7 @@ import (
 	"testing"
 )
 
-// HostHasHerdr is the one Herdr-presence rule the probe and the hook reporter
-// share: HERDR_BIN_PATH or herdr on PATH proves a Herdr, a nil seam proves
-// nothing.
+// The one presence rule of probe and hook: HERDR_BIN_PATH or herdr on PATH; a nil seam proves nothing.
 func TestHostHasHerdrIsTheOnePresenceRule(t *testing.T) {
 	binSet := func(name string) string {
 		if name == EnvBin {

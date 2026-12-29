@@ -41,7 +41,7 @@ func TestWorkbenchNameOutside(t *testing.T) {
 		io.Discard,
 		nil,
 	); err != nil || !found ||
-		name != "_SCRIBE:1" {
+		name != "_SCRIBE.1" {
 		t.Fatalf("inside control = %q, %t, %v", name, found, err)
 	}
 	name, found, err := WorkbenchName(context.Background(), filepath.Join(root, "acme", "src"), io.Discard, nil)
@@ -53,9 +53,9 @@ func TestWorkbenchNameOutside(t *testing.T) {
 func TestWorkbenchNameReservedNames(t *testing.T) {
 	root := testjail.Fleet(t)
 	dir := chatWorkbenchFixture(t, root)
-	name, found, err := WorkbenchName(context.Background(), dir, io.Discard, nil, "_SCRIBE:1", "_SCRIBE:3")
-	if err != nil || !found || name != "_SCRIBE:2" {
-		t.Fatalf("WorkbenchName with reserved names = %q, %t, %v; want _SCRIBE:2, true, nil", name, found, err)
+	name, found, err := WorkbenchName(context.Background(), dir, io.Discard, nil, "_SCRIBE.1", "_SCRIBE.3")
+	if err != nil || !found || name != "_SCRIBE.2" {
+		t.Fatalf("WorkbenchName with reserved names = %q, %t, %v; want _SCRIBE.2, true, nil", name, found, err)
 	}
 }
 
@@ -100,16 +100,16 @@ func TestWorkbenchNameClaimsAcrossIndependentProducers(t *testing.T) {
 	}
 	// A claim pfm cannot read keeps its number and the next one is chosen.
 	claims := filepath.Join(root, "sid", ".name-claims")
-	broken := filepath.Join(claims, fmt.Sprintf("%x", sha256.Sum256([]byte("_SCRIBE:3"))))
+	broken := filepath.Join(claims, fmt.Sprintf("%x", sha256.Sum256([]byte("_SCRIBE.3"))))
 	if err := atomicfile.Write(broken, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var warn bytes.Buffer
 	third, found, err := WorkbenchName(context.Background(), dir, &warn, nil)
 	wantWarn := "pfm WARN: parse workbench claim " + broken +
-		": unexpected end of JSON input; _SCRIBE:3 treated as taken\n"
-	if err != nil || !found || third != "_SCRIBE:4" || warn.String() != wantWarn {
-		t.Fatalf("past an unreadable claim chose %q, %t, %v; warned %q, want _SCRIBE:4 and %q",
+		": unexpected end of JSON input; _SCRIBE.3 treated as taken\n"
+	if err != nil || !found || third != "_SCRIBE.4" || warn.String() != wantWarn {
+		t.Fatalf("past an unreadable claim chose %q, %t, %v; warned %q, want _SCRIBE.4 and %q",
 			third, found, err, warn.String(), wantWarn)
 	}
 }

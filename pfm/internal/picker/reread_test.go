@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -54,5 +55,36 @@ func TestRereadFactsRefreshesHerdrBlockedMarks(t *testing.T) {
 	}
 	if !rowFactsMoved(last.snapshot, got) {
 		t.Error("a changed blocked mark must count as a change to publish")
+	}
+}
+
+// A question answered while parked drops the mark once crosschat is read again in full.
+func TestRereadFactsDropsAnAnsweredQuestion(t *testing.T) {
+	rows := []compose.Row{{Kind: compose.LiveClaude, ID: liveID, Socket: "cc-1", PaneID: "%0"}}
+	marked := []compose.Row{rows[0]}
+	marked[0].Blocked = true
+	request := scanRequest{LiveStates: func(context.Context) (chatrouter.LiveReading, error) {
+		return chatrouter.LiveReading{States: map[string]string{liveID: "busy"}}, nil
+	}}
+	last := sentRefresh{output: compose.Output{Rows: rows}, snapshot: ui.Snapshot{Rows: marked}}
+	got := rereadFacts(context.Background(), fleet.Env{Paths: paths.Values{Home: t.TempDir()}}, request, last)
+	if len(got.Rows) != 1 || got.Rows[0].Blocked || !got.Rows[0].Working || got.FactsError != "" {
+		t.Errorf("rows after the re-read = %+v, error %q; want working, not blocked", got.Rows, got.FactsError)
+	}
+}
+
+// A parked re-read asks crosschat for states again, so a turn that began or a question asked while parked shows.
+func TestRereadFactsRefreshesCrosschatStates(t *testing.T) {
+	rows := []compose.Row{{Kind: compose.LiveClaude, ID: liveID, Socket: "cc-1", PaneID: "%0"}}
+	request := scanRequest{LiveStates: func(context.Context) (chatrouter.LiveReading, error) {
+		return chatrouter.LiveReading{States: map[string]string{liveID: "waiting"}}, errors.New("half read")
+	}}
+	last := sentRefresh{output: compose.Output{Rows: rows}, snapshot: ui.Snapshot{Rows: rows}}
+	got := rereadFacts(context.Background(), fleet.Env{Paths: paths.Values{Home: t.TempDir()}}, request, last)
+	if len(got.Rows) != 1 || got.Rows[0].Working || !got.Rows[0].Blocked {
+		t.Errorf("rows after the re-read = %+v, want idle and blocked", got.Rows)
+	}
+	if want := "crosschat: half read"; got.FactsError != want {
+		t.Errorf("row facts error = %q, want %q", got.FactsError, want)
 	}
 }

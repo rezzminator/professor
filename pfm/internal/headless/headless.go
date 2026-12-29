@@ -13,13 +13,19 @@
 // reader can tell it from the transcript. It feeds no state: State, Alive, and
 // everything Inspect decides are still derived from transcript and socket
 // alone, and Ask reports a capture it could not take as an explicit failure
-// rather than as an empty screen. StateBlocked is likewise never Inspect's
-// verdict: it is the pane rule's, decided in internal/chat on top of Inspect.
-// turnstart.go says when a working chat's turn began.
+// rather than as an empty screen. Await has one more: until the prompt arrives
+// it asks its caller's Look for the live screen, because a chat held at a start
+// dialog writes no transcript. StateBlocked is never Inspect's verdict: it is
+// the pane rule's (pane.go), applied on top of Inspect by its callers, or an
+// Await's report of a chat held at such a dialog.
+// turnstart.go says when a working chat's turn began, and whether a Codex turn still runs.
+// await_record.go reads the record an Await follows, an OpenCode session included; start_look.go ends an Await
+// whose chat a dialog holds at its start, and words one that ran out; row.go makes a Chat of a fleet row.
 package headless
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -85,7 +91,8 @@ type Chat struct {
 
 // Handle preserves a resolved conversation across calls and waits. A native
 // socket hosts many seats. Its durable seat survives replacement of a planner's
-// provisional thread id; a tmux socket is dedicated to one chat.
+// provisional thread id; a tmux socket is dedicated to one chat. A chat with
+// no socket answers to its id, which a namesake does not share.
 func (chat Chat) Handle() string {
 	if chat.Backend == "herdr" {
 		if chat.SeatID != "" {
@@ -96,10 +103,7 @@ func (chat Chat) Handle() string {
 		}
 		return chat.Name
 	}
-	if chat.Socket != "" {
-		return chat.Socket
-	}
-	return chat.Name
+	return cmp.Or(chat.Socket, chat.ID, chat.Name)
 }
 
 // Status is the machine-readable verdict. Field names are a contract — a

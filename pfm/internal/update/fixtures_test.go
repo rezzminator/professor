@@ -371,7 +371,7 @@ func buildAdoptAtStoreFixture(t *testing.T, root string) []string {
 		"templates/project/pfm.config.json":                                "{}\n",
 		"templates/project/commands/dev.md":                                "old\n",
 		"templates/project/agents/gitter.md":                               "---\nname: gitter\n---\nbody\n",
-		"templates/project/scripts/worktree.sh":                            "#!/usr/bin/env bash\nset -euo pipefail\n",
+		"templates/project/scripts/format-md.sh":                           "#!/usr/bin/env bash\nset -euo pipefail\n",
 		"templates/project/skills/legal/SKILL.md":                          "---\nname: legal\n---\nbody\n",
 		"templates/project/epics/TEMPLATE.md":                              "# Epic\n",
 		"templates/project/codex/config.toml":                              "model = \"{TOKEN}\"\n",
@@ -429,11 +429,11 @@ func buildScaffoldStoreFixture(t *testing.T, root string) []string {
 			content: "---\nname: gitter\n---\nbody\n",
 			mode:    0o600,
 		},
-		"templates/project/commands/per-project/testing-manual.md": {
-			content: "---\nname: testing-manual\n---\nbody\n",
+		"templates/project/rules/per-project/testing.md": {
+			content: "---\nname: testing\n---\nbody\n",
 			mode:    0o600,
 		},
-		"templates/project/scripts/worktree.sh": {
+		"templates/project/scripts/format-md.sh": {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
 			mode:    0o755,
 		},

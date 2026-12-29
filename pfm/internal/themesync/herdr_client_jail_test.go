@@ -48,17 +48,13 @@ func TestHerdrSessionClientRestartedShowsItsOwnThemeAfterTheSync(t *testing.T) {
 	short := testjail.ShortRoot(t)
 	xdg := filepath.Join(short, "c")
 	for _, rel := range []string{"config.toml", "plugins.json"} {
-		if err := os.MkdirAll(filepath.Join(xdg, "herdr"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.MkdirAll(filepath.Join(xdg, "herdr"), 0o755))
 		text := []byte(h.read(".config/herdr/" + rel))
 		if rel == "config.toml" {
 			// No background check reaches herdr.dev: the gate's egress scan fails on it.
 			text = append(text, "\n[update]\nversion_check = false\nmanifest_check = false\n"...)
 		}
-		if err := os.WriteFile(filepath.Join(xdg, "herdr", rel), text, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(filepath.Join(xdg, "herdr", rel), text, 0o644))
 	}
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 	h.env.Runner = herdrReloadRunner{FakeRunner: h.runner, herdr: herdrPath}

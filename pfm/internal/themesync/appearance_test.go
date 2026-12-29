@@ -67,10 +67,7 @@ func TestReadBackKeepsTheMatrixWhenTheAppearanceCannotBeRead(t *testing.T) {
 	stateBefore := h.read(".local/state/pfm/theme/state.json")
 	h.write(settingsRel, `{"theme":"auto"}`)
 	h.rearm()
-	report, err := ReadBack(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	report := try(ReadBack(context.Background(), h.env))(t)
 	if len(report.Surfaces) != 5 {
 		t.Fatalf("read-back rows = %+v, want all five surfaces", report.Surfaces)
 	}

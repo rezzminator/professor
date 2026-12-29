@@ -24,9 +24,7 @@ type cacheFixtureEntry struct {
 	gone                        bool
 }
 
-// writeCacheRecord writes dir's plugins/installed_plugins.json holding id
-// alone, an entry per scope the way Claude records one: its snapshot under
-// plugins/cache/{marketplace}/{name}/{version}.
+// writeCacheRecord records id the way Claude does: one entry per scope, each with its snapshot.
 func writeCacheRecord(t *testing.T, dir, id string, entries ...cacheFixtureEntry) {
 	t.Helper()
 	name, marketplace, _ := strings.Cut(id, "@")
@@ -34,9 +32,7 @@ func writeCacheRecord(t *testing.T, dir, id string, entries ...cacheFixtureEntry
 	for _, entry := range entries {
 		installPath := filepath.Join(dir, "plugins", "cache", marketplace, name, entry.version)
 		if !entry.gone {
-			if err := os.MkdirAll(installPath, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, installPath)
 			for rel, content := range entry.files {
 				writeFixture(t, filepath.Join(installPath, rel), content)
 			}
@@ -48,16 +44,14 @@ func writeCacheRecord(t *testing.T, dir, id string, entries ...cacheFixtureEntry
 		maps.Copy(record, entry.recorded)
 		list = append(list, record)
 	}
-	raw, err := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{id: list}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(dir, "plugins", "installed_plugins.json"), string(raw))
+	writeJSONFile(
+		t,
+		filepath.Join(dir, "plugins", "installed_plugins.json"),
+		map[string]any{"version": 2, "plugins": map[string]any{id: list}},
+	)
 }
 
-// cacheFiles is the snapshot of writePluginFiles' tree at version, plus
-// entries a snapshot holds beside it: the typings Claude Code generates for its
-// own build into .claude-plugin/types/ and the marker of an orphaned snapshot.
+// cacheFiles is a snapshot: the plugin tree plus what Claude Code itself adds beside it.
 func cacheFiles(name, version, hook string) map[string]string {
 	return map[string]string{
 		filepath.Join(".claude-plugin", "plugin.json"):                              `{"name":"` + name + `","version":"` + version + `"}`,
@@ -69,11 +63,7 @@ func cacheFiles(name, version, hook string) map[string]string {
 	}
 }
 
-// simulateClaudeUpdate plays `claude plugin update {id} --scope {scope} -y`:
-// the entry of that scope — of the working directory for a project scope —
-// moves to the version of the plugin.json in its marketplace copy, with a
-// fresh snapshot of that copy. `claude plugin install {id} -y` does the same
-// for the user scope, adding its entry when there is none.
+// simulateClaudeUpdate plays `claude plugin update` (or install) from the marketplace copy.
 func simulateClaudeUpdate(t *testing.T, runner *pluginRunner, home string) {
 	t.Helper()
 	runner.onRun = func(configDir, argv string) {
@@ -143,11 +133,9 @@ func cacheRecordVersions(t *testing.T, configDir, id string) []string {
 			Version string `json:"version"`
 		} `json:"plugins"`
 	}
-	if err := json.Unmarshal(
+	must(t, json.Unmarshal(
 		[]byte(readFixture(t, filepath.Join(configDir, "plugins", "installed_plugins.json"))), &record,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	versions := []string{}
 	for _, entry := range record.Plugins[id] {
 		versions = append(versions, entry.Version)
@@ -155,15 +143,7 @@ func cacheRecordVersions(t *testing.T, configDir, id string) []string {
 	return versions
 }
 
-// TestEnsureClaudePluginsBringsTheCacheToTheCheckout: Claude runs an installed
-// checkout copy from the snapshot it records per scope in installed_plugins.json,
-// so a checkout-host install runs `claude plugin update {id} --scope {scope} -y` for
-// every entry whose version is not the checkout's — a project scope's from its
-// project dir — and reads the record back: an entry still behind is a failure
-// naming both versions. An entry at the checkout's version whose snapshot
-// differs from the checkout is no warning: Claude reads a directory
-// marketplace's plugin in place from the copy; a preview names each update and
-// runs none.
+// Claude runs a checkout copy from its per-scope snapshot, so every entry behind is updated.
 func TestEnsureClaudePluginsBringsTheCacheToTheCheckout(t *testing.T) {
 	const name = "handoff-compaction"
 	id := ownID(name)
@@ -378,17 +358,15 @@ func TestEnsureClaudePluginsBringsTheCacheToTheCheckout(t *testing.T) {
 				writeFixture(t, filepath.Join(checkout, ".claude-plugin", "plugin.json"), `{"name":"`+name+`"}`)
 			}
 			project := filepath.Join(home, "project")
-			if err := os.MkdirAll(project, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, project)
 			writeFixture(t, filepath.Join(first, "settings.json"), `{"enabledPlugins":{"`+id+`":true}}`)
-			known, err := json.Marshal(map[string]any{"professor": map[string]any{"source": map[string]any{
-				"source": "directory", "path": filepath.Join(home, ".local", "share", "professor-dev"),
-			}}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"), string(known))
+			writeJSONFile(
+				t,
+				filepath.Join(first, "plugins", "known_marketplaces.json"),
+				map[string]any{"professor": map[string]any{"source": map[string]any{
+					"source": "directory", "path": filepath.Join(home, ".local", "share", "professor-dev"),
+				}}},
+			)
 			writeCacheRecord(t, first, id, test.entries(project)...)
 			if test.simulate {
 				simulateClaudeUpdate(t, runner, home)
@@ -398,7 +376,7 @@ func TestEnsureClaudePluginsBringsTheCacheToTheCheckout(t *testing.T) {
 					first + " plugin update " + id + " --scope " + test.failScope + " -y": "boom",
 				}
 			}
-			err = inst.ensureClaudePlugins(context.Background())
+			err := inst.ensureClaudePlugins(context.Background())
 			replace := strings.NewReplacer(
 				"{first}", first, "{binary}", inst.options.ClaudeBinary, "{checkout}", checkout, "{project}", project,
 			)
@@ -458,20 +436,18 @@ func TestEnsureClaudePluginsUpdatesCallmetersCacheAfterItsBinary(t *testing.T) {
 	inst.options.ClaudePlugins = bareList(callmeterPlugin)
 	id := ownID(callmeterPlugin)
 	writeFixture(t, filepath.Join(first, "settings.json"), `{"enabledPlugins":{"`+id+`":true}}`)
-	known, err := json.Marshal(map[string]any{"professor": map[string]any{"source": map[string]any{
-		"source": "directory", "path": filepath.Join(home, ".local", "share", "professor-dev"),
-	}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"), string(known))
+	writeJSONFile(
+		t,
+		filepath.Join(first, "plugins", "known_marketplaces.json"),
+		map[string]any{"professor": map[string]any{"source": map[string]any{
+			"source": "directory", "path": filepath.Join(home, ".local", "share", "professor-dev"),
+		}}},
+	)
 	writeCacheRecord(t, first, id, cacheFixtureEntry{scope: "user", version: "0.3.0", files: map[string]string{
 		filepath.Join(".claude-plugin", "plugin.json"): `{"name":"callmeter","version":"0.3.0"}`,
 	}})
 	simulateClaudeUpdate(t, &runner.pluginRunner, home)
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	want := []string{"plugin update " + id + " --scope user -y"}
 	got := pluginArgvs(&runner.pluginRunner)
 	if len(runner.builds) != 1 || updatedBeforeBuild || !reflect.DeepEqual(got, want) {

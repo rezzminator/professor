@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -153,7 +154,7 @@ func parseCodexRolloutFile(
 	// may carry a parent/session/event ID; accepting one here collapses a user
 	// rollout and its fork/subagent into one SQLite primary key, forcing the
 	// displaced file to be fully reparsed on every warm pass.
-	rollout.ID = file.ID
+	rollout.ID = codexmeta.RolloutID(filepath.Base(file.Path))
 	rollout.Path = file.Path
 	rollout.Size = file.Size
 	rollout.MTimeNS = file.MTimeNS
@@ -223,7 +224,7 @@ func readCodexHomes(
 	existing, err = database.Rollouts(ctx)
 	for position, root := range roots {
 		home := &homes[position]
-		reading.Go(func() { home.threads, home.stateErr = loadIndexedCodexThreads(ctx, root) })
+		reading.Go(func() { home.threads, home.stateErr = loadIndexedCodexThreads(ctx, database, root) })
 	}
 	reading.Wait()
 	for position := range homes {

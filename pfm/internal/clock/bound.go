@@ -1,8 +1,11 @@
 package clock
 
 import (
+	"fmt"
 	"sync/atomic"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // TestFloor is the floor a test build of pfm starts its bounds at: the `go test -timeout` the fence's
@@ -11,6 +14,29 @@ const TestFloor = 30 * time.Minute
 
 // boundFloor is the least a Bound may be; zero, the shipped binary's value, leaves every bound as written.
 var boundFloor atomic.Int64
+
+// boundFloorText is the floor a test build of pfm starts its bounds at, empty in a released one. The e2e
+// suite sets it at link time (-ldflags "-X .../clock.boundFloorText=30m0s", testjail.BoundFloorLinkFlag),
+// so the build recompiles nothing; the journey's build sets it by tag (bound_floor.go).
+var boundFloorText string
+
+// exactSocket is the server BoundTo never raises a bound for: the one a suite stopped, empty in a
+// released pfm and wherever paths.EnvTestBoundExact is unset. Set by init alone.
+var exactSocket string
+
+// A test build's every Bound starts at boundFloorText. A server the step stopped answers nobody, so the
+// bound on a call to it has to expire: paths.EnvTestBoundExact names it. A released pfm reads neither.
+func init() {
+	if boundFloorText == "" {
+		return
+	}
+	floor, err := time.ParseDuration(boundFloorText)
+	if err != nil {
+		panic(fmt.Sprintf("boundFloorText=%q: %v", boundFloorText, err))
+	}
+	SetBoundFloor(floor)
+	exactSocket = (paths.OSEnv{}).Get(paths.EnvTestBoundExact)
+}
 
 // Bound is how long production code gives something outside it (a process, a socket, a lock, a server)
 // before giving up, wherever the host's own clock or kernel counts it: d, or longer where a test binary
@@ -21,6 +47,15 @@ func Bound(d time.Duration) time.Duration {
 		return d
 	}
 	return max(d, time.Duration(boundFloor.Load()))
+}
+
+// BoundTo is Bound for a call to the tmux server at socketPath: d itself for the server a suite stopped
+// (exactSocket), whose silence is the subject, so its bound expires when a released pfm's does.
+func BoundTo(socketPath string, d time.Duration) time.Duration {
+	if exactSocket != "" && socketPath == exactSocket {
+		return d
+	}
+	return Bound(d)
 }
 
 // busyFloor is the same floor for BusyBound, apart so a test holding a database lock can have the

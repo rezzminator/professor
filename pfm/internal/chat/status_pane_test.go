@@ -27,31 +27,6 @@ const (
 		"   ⬝■■■■■■⬝  esc interrupt                  tab agents  ctrl+p commands    • OpenCode 1.18.18\n"
 )
 
-// A live chat Inspect cannot judge from a transcript — OpenCode has none at
-// all, and a fresh Claude or Codex seat has one with no turn in it — used to
-// be reported "working" unconditionally, i.e. an empty prompt described as a
-// chat mid-answer. Its own screen is the evidence.
-func TestPaneStateDecidesALiveChatInspectCannotJudge(t *testing.T) {
-	tests := []struct {
-		name    string
-		engine  pfmengine.ID
-		capture string
-		want    string
-	}{
-		{"opencode idle", pfmengine.OpenCode, openCodeIdlePane, headless.StateIdle},
-		{"opencode busy", pfmengine.OpenCode, openCodeBusyPane, headless.StateWorking},
-		{"claude idle", pfmengine.Claude, "conversation\n❯ \n", headless.StateIdle},
-		{"claude busy", pfmengine.Claude, "thinking\n· 4s · esc to interrupt\n", headless.StateWorking},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := paneState(test.engine, test.capture); got != test.want {
-				t.Fatalf("paneState(%s) = %q, want %q", test.engine, got, test.want)
-			}
-		})
-	}
-}
-
 func TestNeedsPaneStateOnlyForALiveChatWithNoTranscriptEvidence(t *testing.T) {
 	tests := []struct {
 		name string
@@ -494,3 +469,8 @@ func TestHerdrStatusRequiresDurableOwnership(t *testing.T) {
 		t.Fatalf("status without owner=%v; want explicit ownership unproved", err)
 	}
 }
+
+const (
+	codexTaskStarted  = `{"type":"event_msg","payload":{"type":"task_started","turn_id":"turn-0002"}}`
+	codexTaskComplete = `{"type":"event_msg","payload":{"type":"task_complete","turn_id":"turn-0002","last_agent_message":null}}`
+)

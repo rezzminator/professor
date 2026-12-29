@@ -17,6 +17,7 @@ const (
 	globalSkillsRegistry   = "skills"
 	globalAgentsRegistry   = "agents"
 	globalRulesRegistry    = "rules"
+	globalScriptsRegistry  = "scripts"
 )
 
 // unwireGlobalRegistries removes pfm links from the store registries and ~/.agents/skills.
@@ -36,7 +37,9 @@ func (installer *engine) unwireGlobalRegistries() error {
 	// --repo nor a marker still has to find the links a normal install made.
 	repos = append(repos, filepath.Join(installer.options.Home, ".professor"))
 	config := installer.options.ConfigDir
-	for _, registry := range []string{globalCommandsRegistry, globalAgentsRegistry, globalRulesRegistry} {
+	for _, registry := range []string{
+		globalCommandsRegistry, globalAgentsRegistry, globalRulesRegistry, globalScriptsRegistry,
+	} {
 		if err := installer.unwireGlobalRegistry(filepath.Join(config, registry), registry, repos); err != nil {
 			return err
 		}

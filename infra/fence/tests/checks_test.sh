@@ -187,7 +187,7 @@ graph_order() {
 }
 static_names() { { grep -Ev '^(pfm\.(unit-proof|e2e|unit|race)|pfm\.self\..*|templates\.fence\..*|fixture\..*)$' "$T/registered" || true; } | sort | paste -sd, -; }
 pfm_static='pfm.lint-new,pfm.fmt-check,pfm.vet,pfm.vet-darwin,pfm.arch'
-templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests'
+templates_static='templates.clone,templates.leak,templates.plugin-logs,templates.plugin-lab,templates.placeholders,templates.scratch-paths,templates.descriptions,templates.mirrors,templates.generated-agents,templates.harness-prompts,templates.release-check,templates.refresh-scope,templates.plugin-workflows,templates.plugin-prompts,templates.plugin-install,templates.worktree-script,templates.dev-report,templates.format-md,templates.theme-glyphs,templates.shtest-clock,templates.test-tests,templates.gate-tests,templates.unit-path-tests,templates.engine-sync-action-tests,templates.install-ping-tests,templates.skill-tests,templates.pfm-python-tests'
 heavy_names='pfm.e2e,pfm.fmt-check,pfm.lint-new,pfm.race,pfm.unit,pfm.unit-proof,pfm.vet,pfm.vet-darwin'
 if gate_run all >"$T/all.out" &&
   [ "$(grep -c '^templates\.leak$' "$T/registered")" -eq 1 ] &&
@@ -227,7 +227,7 @@ if gate_run templates >"$T/templates.out" &&
   graph_order templates; then
   ok 'templates graph registers its checks, mirrors first, then its self-test suites'
 else bad 'templates graph' "$(cat "$T/registered")"; fi
-for n in test unit-path; do
+for n in test gate unit-path; do
   if grep -Fxq "templates.$n-tests checks_templates_unit_script $n" "$T/registered.args"; then
     ok "$n suite is registered with its own name"
   else bad "$n suite registration" "$(grep 'checks_templates_unit_script' "$T/registered.args")"; fi
@@ -303,7 +303,7 @@ for refusal in only skip; do
   else bad "filter refusal $refusal" "expected '$want' (rc $rc)" "$(cat "$T/sliced-registry.out")"; fi
 done
 for rejected in pfm.unit pfm.self.arch-check templates.fence.steps \
-  fixture.go-fail fixture.bound pfm.arch templates.clone templates.test-tests templates.engine-sync-action-tests; do
+  fixture.go-fail fixture.bound pfm.arch templates.clone templates.test-tests templates.gate-tests templates.engine-sync-action-tests; do
   rm -f "$T/refused-registry"
   if ! PFM_GATE_FIXTURES=1 registry_probe all "$rejected" "$REPO_ROOT" "$T/refused-registry" >"$T/refused-registry.out" 2>&1 &&
     grep -Fq "fixture registration refused: $rejected" "$T/refused-registry.out" && [ ! -e "$T/refused-registry" ]; then
@@ -490,9 +490,10 @@ if [ "$GATE_RC" -ne 0 ] && [ "$(tail -1 "$RUN/gate.tsv")" = "$(printf 'BUDGET\tP
   ok 'red steps: the BUDGET row still records its own verdict'
 else bad 'red steps with a budget row' "$(cat "$RUN/gate.tsv")"; fi
 
-PFM_FENCE_CONCURRENT=3 PFM_GATE_FIXTURES=1 fx_case meta all
+PFM_FENCE_PIDS=4096 PFM_FENCE_CONCURRENT=3 PFM_GATE_FIXTURES=1 fx_case meta all
 ts='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-if [ "$(cut -f1 "$RUN/gate.meta" | paste -sd, -)" = 'target,commit,dirty_files,started,finished,fixtures,steps_bound_s,steps_jobs,steps_heavy_jobs,profile,cpus,mem,cpuset,gomaxprocs,concurrent_runs' ] &&
+if [ "$(cut -f1 "$RUN/gate.meta" | paste -sd, -)" = 'target,commit,dirty_files,started,finished,fixtures,steps_bound_s,steps_jobs,steps_heavy_jobs,profile,cpus,mem,cpuset,gomaxprocs,pids,concurrent_runs' ] &&
+  [ "$(meta_get pids "$RUN/gate.meta")" = 4096 ] &&
   [ "$(meta_get concurrent_runs "$RUN/gate.meta")" = 3 ] &&
   [ "$(meta_get target "$RUN/gate.meta")" = all ] && [ "$(meta_get commit "$RUN/gate.meta")" = abcdef012345 ] &&
   [ "$(meta_get dirty_files "$RUN/gate.meta")" = 3 ] && [ "$(meta_get fixtures "$RUN/gate.meta")" = 1 ] &&
@@ -621,7 +622,7 @@ cur="$PFM_TEST_TIMING_DIR/run.current"
 export STUB_FAILURES_OUT="  PROFILE github.com/rezzminator/professor/pfm/internal/pricing: $cur/profile/internal_pricing.42/exit/DIAGNOSIS.txt"
 checks_pfm_unit "$T/fx/pfm" "$cur" >"$T/unit.out"
 unset STUB_FAILURES_OUT
-if grep -Fq "test-shard.sh run --out $cur/unit.json --history $PFM_TEST_TIMING_DIR/run.new/unit.json -- -tags jail -race" "$T/unit.calls"; then
+if grep -Fq "test-shard.sh run --out $cur/unit.json --history $PFM_TEST_TIMING_DIR/run.new/unit.json --jail -- -tags jail -race" "$T/unit.calls"; then
   ok 'unit row uses sharder with newest usable history and TESTFLAGS'
 else bad 'unit row or history selection' "$(cat "$T/unit.calls")"; fi
 if grep -Fq "$cur/profile pfm: go test -- checks_tracked_view bash $T/fx/pfm/scripts/test-shard.sh run --out" "$T/unit.calls" && [ -z "${PFM_TEST_ARTIFACT_DIR+x}" ]; then
@@ -643,11 +644,46 @@ if grep -Fxq '  PROFILE failures NOT REPORTED — profile-report.sh failures exi
   ok 'a failures report that cannot be built is named and still points at the profile root'
 else bad 'failures report error' "$(cat "$T/unit-report-failed.out")"; fi
 
-# checks_pfm_unit_proof: a proof that traced one execve of /usr/bin/git fails the step with its
-# verdict and prints the reach row; a PASS is one ok line.
+# checks_pfm_unit_timing: the step that ends last judges both streams; alone, it judges its own and names the tests
+# it did not judge. A red half is its own step's to report.
+timing_case() { # timing_case <label> <step> <the other step's marker or absent> <own failures> <streams, --out and all> <gap line or empty>
+  local rd="$T/timing-run" other=pfm.unit
+  [ "$2" != pfm.unit ] || other=pfm.unit-proof
+  rm -rf "$rd"; mkdir -p "$rd"; : > "$T/unit.calls"
+  [ "$3" = absent ] || printf '%s\n' "$3" > "$rd/timing.$other"
+  (info() { printf '%s\n' "$*"; }; FAILURES="$4"; checks_pfm_unit_timing "$T/fx/pfm" "$rd" "$2" 0) > "$T/timing.out" 2>&1
+  local call="${PFM_TEST_ARTIFACT_DIR:-unset} pfm: test timing (budget) -- bash $T/fx/pfm/scripts/test-timing.sh --check --suite unit --resources $rd/resources.tsv ${5//@/$rd}"
+  if [ "$(cat "$T/unit.calls")" = "$call" ] && [ "$(cat "$T/timing.out")" = "$6" ] &&
+    [ "$(cat "$rd/timing.$2")" = "$([ "$4" = 0 ] && echo green || echo red)" ]; then ok "unit timing: $1"
+  else bad "unit timing: $1" "$(cat "$T/unit.calls")" "$(cat "$T/timing.out")" "$(cat "$rd/timing.$2")"; fi
+}
+unended='has not ended. Ending last it judges both; left out of this run, it leaves them unrun'
+timing_case 'the jail step ends last' pfm.unit green 0 '--out @/unit.tsv @/unit.json @/unit-proof/tests.json' ''
+timing_case 'the proof ends last' pfm.unit-proof green 0 '--out @/unit.tsv @/unit.json @/unit-proof/tests.json' ''
+timing_case 'the jail step alone' pfm.unit absent 0 '--partial --out @/unit-jail.tsv @/unit.json' \
+  "TIMING GAP the unit tests are not judged here: pfm.unit-proof $unended"
+timing_case 'the proof alone holds every package' pfm.unit-proof absent 0 '--out @/unit-proof.tsv @/unit-proof/tests.json' \
+  "TIMING GAP the jail tests are not judged here: pfm.unit $unended"
+timing_case 'a red other half is not reported again' pfm.unit red 0 '--partial --out @/unit-jail.tsv @/unit.json' \
+  'TIMING GAP the unit tests are not judged here: pfm.unit-proof is red and says why'
+timing_case 'its own red is left for the other to see' pfm.unit-proof absent 2 '--out @/unit-proof.tsv @/unit-proof/tests.json' \
+  "TIMING GAP the jail tests are not judged here: pfm.unit $unended"
+timing_case 'a proof whose every package is kept ran none' pfm.unit kept 0 '--partial --out @/unit-jail.tsv @/unit.json' \
+  'TIMING GAP the unit tests are not judged here: pfm.unit-proof ran none, every package is kept'
+PFM_FENCE_GATE_PROOF_KEPT=x timing_case 'both streams beside kept packages are a part of the suite' pfm.unit green 0 \
+  '--partial --out @/unit.tsv @/unit.json @/unit-proof/tests.json' ''
+PFM_FENCE_GATE_PROOF_KEPT=x timing_case 'so is the proof alone' pfm.unit-proof absent 0 '--partial --out @/unit-proof.tsv @/unit-proof/tests.json' \
+  "TIMING GAP the jail tests are not judged here: pfm.unit $unended"
+
+# checks_pfm_unit_proof: a proof that traced one execve of /usr/bin/git and failed a test fails the step with its
+# verdict, prints the reach row and hands the stream to the report, the pointers, the skip gate and the timing.
 mkdir -p "$T/up/pfm/scripts" "$T/up/run"
 cat > "$T/up/pfm/scripts/unit-proof.sh" <<'STUB'
 out="$2"; mkdir -p "$out"
+echo "flags $UNIT_PROOF_TESTFLAGS" > "$out/flags"
+if [ "${STUB_PROOF_BLIND:-0}" = 1 ]; then echo 'UNIT-PROOF ERROR the jail tests could not be listed: exit 1: x'; exit 2; fi
+[ "${STUB_PROOF_STREAM:-1}" = 0 ] || echo '{}' > "$out/tests.json"
+if [ "${STUB_PROOF_GIVEN:-0}" = 1 ]; then shift 2; echo "UNIT-PROOF GIVEN $*"; exit 0; fi
 if [ "${STUB_PROOF_PASS:-0}" = 1 ]; then echo 'UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows'; exit 0; fi
 printf 'internal/x\texec\tgit status\t1\texecve("/usr/bin/git", ["git", "status"], 0x0 /* 3 vars */) = 0\n' > "$out/reach.tsv"
 echo 'git status ×1 (internal/x)'
@@ -658,19 +694,79 @@ exit 1
 STUB
 up_case() { (FAILURES=0; head_() { :; }; info() { printf '%s\n' "$*"; }; ok() { printf 'OK %s\n' "$*"; }
   fail_step() { printf 'FAILSTEP %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
+  checks_load_sampled() { : > "$1"; echo '  PROFILE unit-proof.load sampled'; shift; "$@"; }
+  skip_gate() { printf 'skips %s\n' "$2"; }
+  checks_pfm_unit_timing() { printf 'timing %s\n' "$*"; }
   checks_pfm_unit_proof "$T/up/pfm" "$T/up/run"; echo "FAILURES=$FAILURES") > "$T/up.out" 2>&1; }
+up_judged() { # the stream reached its four readers, the load sample beside it, and the run's index holds the proof's profiles
+  [ "$(cat "$STUB_EVENTS")" = "$(printf 'go_test_report %s\nreport failures %s %s' "$T/up/run/unit-proof/tests.json" "$T/up/run/unit-proof/tests.json" "$T/up/run/unit-proof/profile")" ] &&
+    grep -Fxq "skips $T/up/run/unit-proof/tests.json" "$T/up.out" && grep -Fxq "timing $T/up/pfm $T/up/run pfm.unit-proof 0" "$T/up.out" &&
+    grep -Fxq '  PROFILE unit-proof.load sampled' "$T/up.out" && [ -e "$T/up/run/unit-proof/tests.load" ] &&
+    [ "$(readlink "$T/up/run/profile/unit-proof")" = ../unit-proof/profile ] &&
+    [ "$(cat "$T/up/run/unit-proof/flags")" = "flags -race -count=$PFM_FENCE_TEST_COUNT" ]
+}
+: > "$STUB_EVENTS"
 up_case
 if grep -Fxq "$(printf 'internal/x\texec\tgit status\t1')" "$T/up.out" &&
   grep -Fxq "FAILSTEP pfm: unit proof exit 1 — UNIT-PROOF FAIL · tests 3 pass 0 fail 0 skip · reach 1 rows (1 exec · 0 read · 0 write · 0 socket · 0 tripwire) (log $T/up/run/unit-proof.log)" "$T/up.out" &&
-  [[ "$(grep -c -e '^--- FAIL ' -e '^    reach_test' -e '^git status ×1' "$T/up.out")" == 2 ]] &&
-  grep -Fxq -- '--- FAIL internal/x TestReach' "$T/up.out" && grep -Fxq '    reach_test.go:7: want 1, got 2' "$T/up.out" &&
+  ! grep -q -e '^--- FAIL ' -e '^    reach_test' "$T/up.out" && up_judged &&
   grep -Fxq 'FAILURES=1' "$T/up.out"; then
-  ok 'pfm.unit-proof: a traced exec of git fails the step with the verdict and prints exec git and the failing test'
+  ok 'pfm.unit-proof: a traced exec of git fails the step with the verdict and prints exec git, the failing test left to the one report'
 else bad 'pfm.unit-proof, exec git' "$(cat "$T/up.out")"; fi
+: > "$STUB_EVENTS"
 STUB_PROOF_PASS=1 up_case
-if grep -Fxq 'OK pfm: unit proof — UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows' "$T/up.out" && grep -Fxq 'FAILURES=0' "$T/up.out"; then
-  ok 'pfm.unit-proof: a PASS verdict is one ok line'
+if grep -Fxq 'OK pfm: unit proof — UNIT-PROOF PASS · tests 3 pass 0 fail 0 skip · reach 0 rows' "$T/up.out" && up_judged && grep -Fxq 'FAILURES=0' "$T/up.out"; then
+  ok 'pfm.unit-proof: a PASS verdict is one ok line, its stream judged as a red one is'
 else bad 'pfm.unit-proof, pass' "$(cat "$T/up.out")"; fi
+for blind in 'STUB_PROOF_BLIND=1|pfm: unit proof exit 2 — UNIT-PROOF ERROR the jail tests could not be listed: exit 1: x (log @/unit-proof.log)' \
+  'STUB_PROOF_PASS=1 STUB_PROOF_STREAM=0|pfm: unit proof — it passed and left no @/unit-proof/tests.json'; do
+  rm -rf "$T/up/run"; mkdir "$T/up/run"; : > "$STUB_EVENTS"
+  (export ${blind%%|*}; up_case)
+  line="FAILSTEP ${blind#*|}"
+  if grep -Fxq "${line//@/$T/up/run}" "$T/up.out" && grep -Fxq 'FAILURES=1' "$T/up.out" && [ ! -s "$STUB_EVENTS" ] && ! grep -q '^timing ' "$T/up.out" &&
+    [ "$(cat "$T/up/run/timing.pfm.unit-proof" 2>/dev/null)" = red ]; then
+    ok "pfm.unit-proof: no stream (${blind%%|*}) is one red line, never a pass"
+  else bad "pfm.unit-proof, ${blind%%|*}" "$(cat "$T/up.out")"; fi
+done
+
+# Packages scripts/check holds a verdict of are left out by whole name and the rest judged as a part of the suite;
+# with all of them left out the proof does not start. A followed gate lists what the jail-tagged binaries are built of.
+mkdir -p "$T/up/bin"
+cat > "$T/up/bin/go" <<'STUB'
+#!/usr/bin/env bash
+echo 'go: downloading x.test/dep v1.0.0' >&2
+[ "${STUB_LIST_RC:-0}" = 0 ] || { echo 'no go.mod' >&2; exit 1; }
+case "$*" in *-json=*) echo "$*" ;; *) printf '%s\n' x.test/pfm x.test/pfm/internal/a x.test/pfm/internal/ab ;; esac
+STUB
+chmod +x "$T/up/bin/go"
+proof_kept() { # proof_kept <label> <kept> <the step's lines, | between> <its marker or absent>
+  rm -rf "$T/up/run"; mkdir "$T/up/run"
+  (export PATH="$T/up/bin:$PATH" PFM_FENCE_GATE_PROOF_KEPT="$2" PFM_FENCE_GATE_FOLLOW=1 STUB_PROOF_GIVEN=1; up_case)
+  local got; got="$(grep -E '^(OK|FAILSTEP|timing|FAILURES)' "$T/up.out" | paste -sd'|' -) $(cat "$T/up/run/timing.pfm.unit-proof" 2>/dev/null || echo absent)"
+  if [ "$got" = "${3//@/$T/up/run} $4" ]; then ok "pfm.unit-proof: $1"; else bad "pfm.unit-proof: $1" "want: ${3//@/$T/up/run} $4" "got:  $got"; fi
+}
+proof_kept 'a kept package is left out by its whole name' 'x.test/pfm x.test/pfm/internal/a' \
+  "OK pfm: unit proof — UNIT-PROOF GIVEN x.test/pfm/internal/ab|timing $T/up/pfm @ pfm.unit-proof 0|FAILURES=0" absent
+eq_built="-C $T/up/pfm list -e -tags jail -test -deps -json=ImportPath,Dir,Deps,EmbedFiles,TestEmbedFiles,XTestEmbedFiles ./..."
+if [ "$(cat "$T/up/run/unit-proof/built.json")" = "$eq_built" ]; then ok 'pfm.unit-proof: a followed gate lists what every jail-tagged test binary is built of'
+else bad 'pfm.unit-proof, built.json' "want: $eq_built" "got:  $(cat "$T/up/run/unit-proof/built.json")"; fi
+proof_kept 'every package kept leaves nothing to run' 'x.test/pfm x.test/pfm/internal/a x.test/pfm/internal/ab' \
+  'OK pfm: unit proof — every package kept|FAILURES=0' kept
+STUB_LIST_RC=1 proof_kept 'a package list go cannot give is red, never everything kept' x.test/pfm \
+  'FAILSTEP pfm: unit proof NOT RUN — go list failed: no go.mod|FAILURES=1' red
+
+# A followed gate's step runs as its row in gate-blind.tsv says; the view itself is tracked-view_test.sh's.
+mkdir -p "$T/gv/infra/fence" "$T/gv/scripts/check"
+printf '%s\n' '# a	whole	git	x' 'whole\..*	whole	nogit	docs' 'inside	inside	git	docs' > "$T/gv/infra/fence/gate-blind.tsv"
+printf 'echo "view $*"\n' > "$T/gv/infra/fence/tracked-view.sh"
+got="$(REPO_ROOT="$T/gv"; a_step() { echo "function $* in ${TRACKED_VIEW_STEP:-no view}"; }
+  checks_gate_view whole.x bash f 'a b'; checks_gate_view whole.x a_step 1; checks_gate_view inside a_step 2; checks_gate_view other a_step 3)"
+want="view --step whole.x $T/gv -- bash f a b
+view --step whole.x $T/gv -- bash $T/gv/scripts/check/catalogue.sh a_step 1
+function 2 in inside
+function 3 in no view"
+if [ "$got" = "$want" ]; then ok 'gate view: a command whole in the view, a function through the catalogue, a step with its own view, one without a row'
+else bad 'gate view' "want: $want" "got:  $got"; fi
 
 # checks_gate_fixture, Go kinds: the fixture package run through a stubbed go, then the shared report
 # and the failure pointers on the stream it wrote.
@@ -777,11 +873,17 @@ else bad 'pfm.race: no gcc' "$(cat "$T/need.calls")" "$(cat "$T/unit.calls")" "$
 
 # checks_pfm_test (iso test pfm): unit and e2e profiled into the one run dir it makes.
 : > "$STUB_EVENTS"; : > "$T/unit.calls"
-PFM_TEST_TIMING_DIR="$T/serial" checks_pfm_test "$T/fx/pfm" >"$T/serial.out"
+(
+  checks_pfm_unit_proof() { printf 'proof %s\n' "$*" >> "$STUB_EVENTS"; }
+  PFM_TEST_TIMING_DIR="$T/serial" checks_pfm_test "$T/fx/pfm" >"$T/serial.out"
+  printf '%s\n' "$TIMING_RUN_LAST" > "$T/serial.last"
+)
+TIMING_RUN_LAST="$(cat "$T/serial.last")"
 serial_run="$(ls -d "$T/serial"/run.* | head -1)"
 if grep -Fq "$serial_run/profile pfm: go test -- checks_tracked_view bash $T/fx/pfm/scripts/test-shard.sh run --out $serial_run/unit.json" "$T/unit.calls" &&
-  grep -Fxq "rows $T/fx/pfm $serial_run $serial_run/profile" "$STUB_EVENTS"; then
-  ok 'iso test pfm profiles its unit and e2e rows into its run dir'
+  grep -Fxq "rows $T/fx/pfm $serial_run $serial_run/profile" "$STUB_EVENTS" &&
+  grep -Fxq "proof $T/fx/pfm $serial_run -race" "$STUB_EVENTS"; then
+  ok 'iso test pfm runs the jail, unit and e2e tests, profiled into its run dir'
 else bad 'serial test rows' "$(cat "$T/unit.calls")" "$(cat "$STUB_EVENTS")"; fi
 if [ "${TIMING_RUN_LAST:-}" = "$serial_run" ]; then
   ok 'checks_pfm_test records the run dir it made for the RUN DIR line'
@@ -1137,7 +1239,7 @@ out="$( (
   done
   checks_templates
 ) 2>&1 )"
-for n in test unit-path; do
+for n in test gate unit-path; do
   if [ "$(grep -Fxc "checks_templates_unit_script $n" <<<"$out")" -eq 1 ]; then
     ok "the serial list calls the $n suite once"
   else bad "the serial list calls the $n suite once" "$out"; fi
@@ -1252,7 +1354,7 @@ if [[ "$out" == *'FAIL ORPHAN x'* && "$out" == *'fail [codex marker claim FAILED
 else bad 'F7: marker row failure' "$out"; fi
 
 # A sampler still bootstrapping may not yet honor TERM. Its emitted header
-# is the existing readiness door: real sampler.sh emits it after arming traps.
+# is the existing readiness door: real sampler.sh emits it once it holds every stop.
 # The stub stays in its bootstrap (TERM ignored) until the gate is seen polling for the header (a sleep
 # of its readiness wait under the driver); a stop sent during the bootstrap is lost and hangs the driver.
 mkdir -p "$T/boot"
@@ -1262,10 +1364,11 @@ printf started > "$1/started"
 . "$3"
 gate_polls() { pgrep -P "$PPID" -x sleep > /dev/null; }
 shtest_wait_until "the gate polls the bootstrapping sampler's readiness" gate_polls
-trap 'printf stopped > "$1/stopped"; exit 0' TERM
+# The first stop is lost, as a trapping bash can lose one: the second ends it.
+trap 'if [ -f "$1/lost" ]; then printf stopped > "$1/stopped"; exit 0; fi; : > "$1/lost"' TERM
 printf 'epoch_s\n' > "$1/resources.tsv"
 exec {boot_fd}<> <(:)
-read -r -u "$boot_fd" _
+while :; do read -r -u "$boot_fd" _; done
 SH
 cat > "$T/boot/driver.sh" <<'SH'
 source "$1"
@@ -1275,15 +1378,21 @@ pid=$!
 trap 'kill -KILL "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 shtest_wait_until "the stub sampler starts" test -f "$2/started" || exit 2
 gate_resources_stop "$pid" "$2"
-[[ -f "$2/stopped" && -s "$2/resources.tsv" ]]
+[[ -f "$2/stopped" && -s "$2/resources.tsv" ]] || exit 3
+# One that ignores every stop is killed and said so, its record judged missing.
+bash -c 'trap "" TERM; . "$1"; : > "$2/deaf"; shtest_hold deaf-sampler' _ "$3" "$2" &
+pid=$!
+shtest_wait_until "the deaf sampler ignores TERM" test -f "$2/deaf" || exit 2
+PFM_FENCE_SAMPLER_READY_TICKS=1
+[[ "$(gate_resources_stop "$pid" "$2" 2>/dev/null)" == *'PROFILE resources: sampler.sh ignored every stop and was killed'* ]]
 SH
 bash "$T/boot/driver.sh" "$SUT" "$T/boot" "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/shtest-wait.sh" > "$T/boot/out" 2>&1 &
 boot_driver=$!
 if shtest_wait_gone "the boot driver ends" "$boot_driver"; then wait "$boot_driver"; boot_rc=$?; else boot_rc=hung; kill -TERM "$boot_driver" 2>/dev/null; fi
 if [ "$boot_rc" = 0 ]; then
-  ok 'sampler stop waits for armed-trap header and finishes after bootstrap'
+  ok 'sampler stop waits for the readiness header, asks again after a lost stop and kills a deaf sampler'
 else
-  bad 'sampler stop waits for armed-trap header and finishes after bootstrap' "rc=$boot_rc" "$(cat "$T/boot/out")"
+  bad 'sampler stop waits for the readiness header, asks again after a lost stop and kills a deaf sampler' "rc=$boot_rc" "$(cat "$T/boot/out")"
 fi
 # A tracked templates/generated/agents file no fresh render produces (an
 # orphan, or a render the sources moved past) is a red step naming it; the
@@ -1452,6 +1561,23 @@ if ! (cd "$T/shard" && skill_unittest_sharded "$T/shard/missing.out" pkg/nope_te
   ! grep -Fxq OK "$T/shard/missing.out"; then
   ok 'skill shards: an unimportable test file is red, never OK'
 else bad 'skill shards missing' "$(cat "$T/shard/missing.out" 2>&1)"; fi
+
+# checks_python_suite over the same files: only a suite that ran and passed is a green row.
+while IFS='|' read -r files want; do
+  rm -rf -- "${T:?}/shard/suite"
+  mkdir -p "$T/shard/suite"
+  for f in $files; do cp "$T/shard/pkg/$f" "$T/shard/suite/$f"; done
+  got="$(cd "$T/shard" && TMP_BASE="$T/shard" && head_() { :; } && ok() { echo "ok $*"; } && fail_step() { echo "red $*"; } &&
+    checks_python_suite 'planted suite' suite | grep -E '^(ok|red) ')"
+  if [ "$got" = "$want" ]; then ok "python suite of '${files:-no file}' reads: ${want%% *}"
+  else bad "python suite of '${files:-no file}'" "$got" "$want"; fi
+done <<'ROWS'
+a_test.py b_test.py|ok planted suite tests hold (Ran 5 tests)
+a_test.py red_test.py|red planted suite tests FAILED — a behaviour regressed, or python3 could not run the suite (see output)
+skip_test.py|red planted suite tests SKIPPED — a skipped test is a named gap, never a pass
+empty_test.py|red planted suite tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass
+|red planted suite tests NOT RUN — suite/ holds no *_test.py
+ROWS
 
 # checks_templates_output_styles: an outputStyle key, a style directory, an unreadable settings file
 # or an unreadable git listing is red; only a tree with none of them passes.

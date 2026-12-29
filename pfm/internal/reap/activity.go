@@ -2,6 +2,7 @@ package reap
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"time"
@@ -104,4 +105,14 @@ func socketActivity(paths []string) (stamp time.Time, found bool) {
 		}
 	}
 	return stamp, found
+}
+
+// BusyProbe reports the sessions the engine itself considers busy.
+//
+// It returns an ERROR rather than an empty set when it cannot answer: a
+// deliberately detached chat grinding a long task is indistinguishable from an
+// idle orphan without this, so an unanswerable probe has to fail closed rather
+// than read as "nobody is working."
+type BusyProbe interface {
+	BusySessions(ctx context.Context) (map[string]struct{}, error)
 }

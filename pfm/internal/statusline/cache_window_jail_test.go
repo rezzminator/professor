@@ -18,16 +18,9 @@ func TestStatuslineLaunchReadErrorShowsWarning(t *testing.T) {
 	home := t.TempDir()
 	testjail.DatabaseFiles(t, home)
 	path := paths.DefaultStateDB(home)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("not sqlite"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, "not sqlite")
 	reader, writer, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	previous := os.Stderr
 	os.Stderr = writer
 	t.Cleanup(func() { os.Stderr = previous })
@@ -54,17 +47,11 @@ func TestStatuslineLaunchReadErrorShowsWarning(t *testing.T) {
 	if want := " │ 💾⚠ 💾1h✓58m00s 94%"; beside != want {
 		t.Fatalf("window beside an unread launch record = %q, want %q", beside, want)
 	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writer.Close())
 	os.Stderr = previous
 	logged, err := io.ReadAll(reader)
-	if err := reader.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, reader.Close())
+	must(t, err)
 	if !strings.Contains(got, "💾⚠") || !strings.Contains(got, cBad) {
 		t.Fatalf("read error window = %q, want bad-colour warning", got)
 	}

@@ -9,6 +9,7 @@
 // file: every door other packages call is a no-op without it.
 //
 // clock.go: the time seams (flip latency, backup stamps) and the read of clock.Real at the call.
+// tmux_restore.go: an off puts back each chat server's own tmux options from the priors the apply captured.
 // vscode_pick.go: vscode-pick.json, the VS Code window whose Color Theme pick made a generation; the contract's pick.
 // herdr_session.go: UseHerdrSessionTheme, a named Herdr session's theme of its own; its Herdr text and its window's contract entry.
 // herdr_client.go: herdrClientStart, a session client's last start line in its log; herdrClientLogs, the logs a start appends to.

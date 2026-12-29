@@ -25,15 +25,9 @@ func TestSeatPromptLifecyclePreservesRoleAndPrompt(t *testing.T) {
 	if err := WriteSeatPrompt(sidDir, "cc-10", "", prompt); err != nil {
 		t.Fatalf("WriteSeatPrompt() error = %v", err)
 	}
-	role, gotPrompt, matched, found, err := ReadSeatPrompt(sidDir, "cc-10", "")
-	if err != nil {
-		t.Fatalf("ReadSeatPrompt() error = %v", err)
-	}
-	if !found || role != "reviewer" || gotPrompt != wantPrompt {
-		t.Fatalf("ReadSeatPrompt() = role %q, prompt %q, found %v", role, gotPrompt, found)
-	}
-	if matched != path {
-		t.Fatalf("ReadSeatPrompt() matched %q, want %q", matched, path)
+	role, gotPrompt, found, err := ReadSeatPromptFile(path)
+	if err != nil || !found || role != "reviewer" || gotPrompt != wantPrompt {
+		t.Fatalf("ReadSeatPromptFile() = role %q, prompt %q, found %v, %v", role, gotPrompt, found, err)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -45,8 +39,8 @@ func TestSeatPromptLifecyclePreservesRoleAndPrompt(t *testing.T) {
 	if err := RemoveSeatPrompt(sidDir, "cc-10", ""); err != nil {
 		t.Fatalf("RemoveSeatPrompt() error = %v", err)
 	}
-	if _, _, _, found, err := ReadSeatPrompt(sidDir, "cc-10", ""); err != nil || found {
-		t.Fatalf("removed ReadSeatPrompt() = found %v, error %v", found, err)
+	if _, _, found, err := ReadSeatPromptFile(path); err != nil || found {
+		t.Fatalf("removed seat prompt = found %v, error %v", found, err)
 	}
 }
 
@@ -90,7 +84,8 @@ func TestComposeSeatPromptUsesEngineSpecificPromptValue(t *testing.T) {
 
 func TestReadSeatPromptDistinguishesMissingUnreadableAndMalformed(t *testing.T) {
 	sidDir := t.TempDir()
-	if _, _, _, found, err := ReadSeatPrompt(sidDir, "cc-missing", ""); err != nil || found {
+	missing := mustSeatPromptPath(t, sidDir, "cc-missing", "")
+	if _, _, found, err := ReadSeatPromptFile(missing); err != nil || found {
 		t.Fatalf("missing = found %v, error %v", found, err)
 	}
 
@@ -98,7 +93,7 @@ func TestReadSeatPromptDistinguishesMissingUnreadableAndMalformed(t *testing.T) 
 	if err := os.MkdirAll(unreadable, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, found, err := ReadSeatPrompt(sidDir, "cc-unreadable", ""); err == nil || !found {
+	if _, _, found, err := ReadSeatPromptFile(unreadable); err == nil || !found {
 		t.Fatalf("unreadable = found %v, error %v", found, err)
 	}
 
@@ -106,7 +101,7 @@ func TestReadSeatPromptDistinguishesMissingUnreadableAndMalformed(t *testing.T) 
 	if err := os.WriteFile(malformed, []byte("not a marker\nbody"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, found, err := ReadSeatPrompt(sidDir, "cc-malformed", ""); err == nil || !found {
+	if _, _, found, err := ReadSeatPromptFile(malformed); err == nil || !found {
 		t.Fatalf("malformed = found %v, error %v", found, err)
 	}
 	if err := RemoveSeatPrompt(sidDir, "cc-missing", ""); err != nil {
@@ -114,38 +109,14 @@ func TestReadSeatPromptDistinguishesMissingUnreadableAndMalformed(t *testing.T) 
 	}
 }
 
-func TestReadSeatPromptPrefersPaneAndFallsBackToSocket(t *testing.T) {
+// TestRemoveSeatPromptDropsThePaneAndSocketFiles: a pane's removal takes the
+// bare socket's prompt with it.
+func TestRemoveSeatPromptDropsThePaneAndSocketFiles(t *testing.T) {
 	sidDir := t.TempDir()
-	bare := "<!-- pfm agent-role: worker -->\nBARE"
-	specific := "<!-- pfm agent-role: reviewer -->\nPANE"
-	if err := WriteSeatPrompt(sidDir, "cc-10", "", bare); err != nil {
-		t.Fatal(err)
-	}
-	role, prompt, matched, found, err := ReadSeatPrompt(sidDir, "cc-10", "%2")
-	if err != nil || !found || role != "worker" || prompt != "BARE" {
-		t.Fatalf("fallback read = role %q prompt %q found %v err %v", role, prompt, found, err)
-	}
-	if matched != mustSeatPromptPath(t, sidDir, "cc-10", "") {
-		t.Fatalf("fallback matched %q", matched)
-	}
-	if err := WriteSeatPrompt(sidDir, "cc-10", "%2", specific); err != nil {
-		t.Fatal(err)
-	}
-	role, prompt, matched, found, err = ReadSeatPrompt(sidDir, "cc-10", "%2")
-	if err != nil || !found || role != "reviewer" || prompt != "PANE" {
-		t.Fatalf("specific read = role %q prompt %q found %v err %v", role, prompt, found, err)
-	}
-	if matched != mustSeatPromptPath(t, sidDir, "cc-10", "%2") {
-		t.Fatalf("specific matched %q", matched)
-	}
-	if err := os.Remove(matched); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(matched, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, gotPath, found, err := ReadSeatPrompt(sidDir, "cc-10", "%2"); err == nil || !found || gotPath != matched {
-		t.Fatalf("unreadable specific = path %q found %v err %v", gotPath, found, err)
+	for _, pane := range []string{"", "%2"} {
+		if err := WriteSeatPrompt(sidDir, "cc-10", pane, "<!-- pfm agent-role: worker -->\nBODY"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := RemoveSeatPrompt(sidDir, "cc-10", "%2"); err != nil {
 		t.Fatal(err)
@@ -170,7 +141,7 @@ func TestSeatPromptSocketIdentitySeparatesDuplicateDisplayNames(t *testing.T) {
 	if err := RemoveSeatPrompt(sidDir, "cc-10", ""); err != nil {
 		t.Fatal(err)
 	}
-	_, prompt, _, found, err := ReadSeatPrompt(sidDir, "cc-11", "")
+	_, prompt, found, err := ReadSeatPromptFile(mustSeatPromptPath(t, sidDir, "cc-11", ""))
 	if err != nil || !found || prompt != "cc-11" {
 		t.Fatalf("other same-name seat = prompt %q found %v err %v", prompt, found, err)
 	}

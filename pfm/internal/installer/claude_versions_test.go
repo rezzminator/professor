@@ -2,7 +2,6 @@ package installer
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -67,9 +66,7 @@ func (noImageProcFS) Environ(int) (map[string]string, error) { return nil, nil }
 func (noImageProcFS) FDLinks(int) ([]gather.FDLink, error)   { return nil, nil }
 func (noImageProcFS) Stat(int) (gather.ProcStat, error)      { return gather.ProcStat{}, nil }
 
-// alwaysAliveProbe answers every kill(pid, 0) probe as "still running" —
-// the shape a candidate's genuine Image failure takes, as opposed to the
-// pid simply having exited mid-scan.
+// alwaysAliveProbe: the pid is still running, so an Image failure is a real one.
 func alwaysAliveProbe(int) error { return nil }
 
 // goneProbe answers every kill(pid, 0) probe as ESRCH — the pid exited
@@ -78,18 +75,14 @@ func goneProbe(int) error { return syscall.ESRCH }
 
 func writeExecutable(t *testing.T, path string) {
 	t.Helper()
-	if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 }
 
 func TestInspectClaudeVersionsMarksLiveNewestConfiguredAndUnparsed(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	newest := filepath.Join(versions, "2.1.270")
 	live := filepath.Join(versions, "2.1.263")
 	configured := filepath.Join(versions, "2.1.250")
@@ -99,18 +92,14 @@ func TestInspectClaudeVersionsMarksLiveNewestConfiguredAndUnparsed(t *testing.T)
 	}
 
 	liveID, err := gather.FileIDOf(live)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	procs := fakeVersionsProcFS{
 		cmdlines: map[int][]string{4242: {live}},
 		images:   map[int]gather.FileID{4242: liveID},
 	}
 
 	report, err := InspectClaudeVersions(home, configured)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if report.LiveProbeErr != nil {
 		t.Fatalf("InspectClaudeVersions alone set a live-probe result: %v", report.LiveProbeErr)
 	}
@@ -150,18 +139,14 @@ func TestPlanClaudeVersionPruneRefusesEverythingWhenTheImageProbeFails(t *testin
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	first := filepath.Join(versions, "1.0.0")
 	second := filepath.Join(versions, "2.0.0")
 	writeExecutable(t, first)
 	writeExecutable(t, second)
 
 	report, err := InspectClaudeVersions(home, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	report = ProbeLiveClaudeVersions(report, noImageProcFS{}, alwaysAliveProbe)
 	if report.LiveProbeErr == nil {
 		t.Fatal("expected a live-probe error from a process table with no image identity")
@@ -181,30 +166,19 @@ func TestPlanClaudeVersionPruneRefusesEverythingWhenTheImageProbeFails(t *testin
 	}
 }
 
-// TestProbeLiveClaudeVersionsSkipsNonCandidatePidsEvenWhenTheirImageErrors
-// is DEFECT 2's core regression: on a real host, most pids are not Claude at
-// all, and an ordinary permission error reading a stranger's process image
-// (EACCES on Linux, an empty lsof answer on macOS) must never poison the
-// whole scan. A non-candidate pid's Image is never even called — its argv[0]
-// names something else entirely.
+// Regression: a stranger's EACCES must not poison the scan; a non-Claude pid's Image is never called.
 func TestProbeLiveClaudeVersionsSkipsNonCandidatePidsEvenWhenTheirImageErrors(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	live := filepath.Join(versions, "2.1.263")
 	writeExecutable(t, live)
 	liveID, err := gather.FileIDOf(live)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	report, err := InspectClaudeVersions(home, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	procs := fakeVersionsProcFS{
 		cmdlines: map[int][]string{
 			// A stranger's process, not Claude at all — never a candidate.
@@ -228,25 +202,17 @@ func TestProbeLiveClaudeVersionsSkipsNonCandidatePidsEvenWhenTheirImageErrors(t 
 	}
 }
 
-// TestProbeLiveClaudeVersionsRefusesWhenACandidatePidsImageErrorsAndItIsStillAlive
-// is DEFECT 2's other half: a Claude-shaped pid whose Image call genuinely
-// fails, while the pid is confirmed still running (kill(pid,0) succeeds),
-// must still refuse the whole prune — a live build pfm could not identify is
-// the unsafe direction to guess "unused" about.
+// Guessing "unused" about a live build pfm could not identify is unsafe: refuse.
 func TestProbeLiveClaudeVersionsRefusesWhenACandidatePidsImageErrorsAndItIsStillAlive(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	build := filepath.Join(versions, "2.1.263")
 	writeExecutable(t, build)
 
 	report, err := InspectClaudeVersions(home, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	procs := fakeVersionsProcFS{
 		cmdlines:  map[int][]string{4242: {build}},
 		imageErrs: map[int]error{4242: fmt.Errorf("image read failed")},
@@ -265,23 +231,17 @@ func TestProbeLiveClaudeVersionsRefusesWhenACandidatePidsImageErrorsAndItIsStill
 	}
 }
 
-// TestProbeLiveClaudeVersionsSkipsACandidateWhoseImageFailsBecauseThePidIsGone
-// pins the ESRCH carve-out precedent internal/stale.Find also relies on: a
-// candidate pid that exited mid-scan is skipped, not refused.
+// ESRCH: a candidate that exited mid-scan is skipped, not refused.
 func TestProbeLiveClaudeVersionsSkipsACandidateWhoseImageFailsBecauseThePidIsGone(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	build := filepath.Join(versions, "2.1.263")
 	writeExecutable(t, build)
 
 	report, err := InspectClaudeVersions(home, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	procs := fakeVersionsProcFS{
 		cmdlines:  map[int][]string{4242: {build}},
 		imageErrs: map[int]error{4242: fmt.Errorf("image read failed")},
@@ -300,9 +260,7 @@ func TestPlanClaudeVersionPruneKeepsNewestTwoAndRemovesTheRest(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	paths := map[string]string{
 		"2.1.270": "keep",
 		"2.1.269": "keep",
@@ -313,9 +271,7 @@ func TestPlanClaudeVersionPruneKeepsNewestTwoAndRemovesTheRest(t *testing.T) {
 		writeExecutable(t, filepath.Join(versions, name))
 	}
 	report, err := InspectClaudeVersions(home, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if report.LiveProbeErr != nil {
 		t.Fatalf("unexpected live probe error: %v", report.LiveProbeErr)
 	}
@@ -352,20 +308,12 @@ func TestPlanClaudeVersionPruneKeepsNewestTwoAndRemovesTheRest(t *testing.T) {
 	}
 }
 
-// TestInspectClaudeVersionsRefusesWhenIdentifyingTheConfiguredBinaryFailsForAReasonOtherThanAbsence
-// is the MINOR fix: a not-exist error for the configured claude.binary is
-// genuine absence and must not block enumeration, but any other error (for
-// example a permission-denied stat) means pfm could not identify what that
-// path even is, and removing a build it failed to identify is the unsafe
-// direction — InspectClaudeVersions must refuse outright, not silently treat
-// the path as unconfigured.
+// Only not-exist is absence; any other claude.binary stat error refuses the prune.
 func TestInspectClaudeVersionsRefusesWhenIdentifyingTheConfiguredBinaryFailsForAReasonOtherThanAbsence(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, versions)
 	writeExecutable(t, filepath.Join(versions, "2.1.270"))
 
 	// A path whose PARENT component is a regular file, not a directory:

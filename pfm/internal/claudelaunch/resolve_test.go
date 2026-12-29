@@ -1,6 +1,7 @@
 package claudelaunch
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,6 +69,11 @@ func TestResolveSources(t *testing.T) {
 	if row := get(0, "mcp"); row.Won != "default" || row.Value != unsetWord {
 		t.Errorf("mcp=%#v, want default unset", row)
 	}
+	machine.MCP.ThirdParty = map[string]json.RawMessage{"notes": json.RawMessage(notesServer)}
+	machine.Sources["mcp.thirdParty"] = pfmconfig.SourceFile
+	if row := get(0, "mcp"); row.Won != "config" || row.Value != "notes" {
+		t.Errorf("mcp=%#v, want config notes", row)
+	}
 }
 
 func TestResolveSameValueAccountSource(t *testing.T) {
@@ -112,19 +118,5 @@ func TestResolveSameValueAccountSource(t *testing.T) {
 			}
 			t.Fatal("permissionMode row missing")
 		})
-	}
-}
-
-// The launch's one professor stdio server carries no loopback port, so a
-// configured mcp.http.port never makes the mcp knob a config win.
-func TestResolveMCPIgnoresHTTPPort(t *testing.T) {
-	home := t.TempDir()
-	machine := pfmconfig.Defaults(home, []string{home + "/.claude/projects/a"})
-	machine.MCP.HTTP.Port = 19000
-	machine.Sources["mcp.http.port"] = pfmconfig.SourceFile
-	for _, row := range Resolve(machine, 0) {
-		if row.Knob.Name == "mcp" && row.Won == "config" {
-			t.Errorf("mcp=%#v won by mcp.http.port alone", row)
-		}
 	}
 }

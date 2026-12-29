@@ -1,5 +1,4 @@
 {
-  "editor.background": "#080c18",
   "editor.compositionBorder": "#5cf0a8",
   "editor.findMatchBackground": "#f2d48c47",
   "editor.findMatchBorder": "#f2d48c",
@@ -10,7 +9,6 @@
   "editor.focusedStackFrameHighlightBackground": "#5cf0a81f",
   "editor.foldBackground": "#b49cff12",
   "editor.foldPlaceholderForeground": "#8e9bbb",
-  "editor.foreground": "#dce5fa",
   "editor.hoverHighlightBackground": "#6fd8ff1a",
   "editor.inactiveLineHighlightBackground": "#0e152699",
   "editor.inactiveSelectionBackground": "#3d44a855",
@@ -41,8 +39,6 @@
   "editor.wordHighlightTextBorder": "#dce5fa26",
   "editorActiveLineNumber.foreground": "#5cf0a8",
   "editorCodeLens.foreground": "#5f6c92",
-  "editorCursor.background": "#080c18",
-  "editorCursor.foreground": "#5cf0a8",
   "editorGhostText.background": "#00000000",
   "editorGhostText.border": "#00000000",
   "editorGhostText.foreground": "#66749c",
@@ -60,9 +56,7 @@
   "editorMultiCursor.primary.foreground": "#5cf0a8",
   "editorMultiCursor.secondary.background": "#080c18",
   "editorMultiCursor.secondary.foreground": "#b49cff",
-  "editorPane.background": "#080c18",
   "editorRuler.foreground": "#1a2340",
-  "editorStickyScroll.background": "#080c18",
   "editorStickyScroll.border": "#151d33",
   "editorStickyScroll.shadow": "#00000099",
   "editorStickyScrollGutter.background": "#080c18",
@@ -70,7 +64,6 @@
   "editorUnicodeHighlight.background": "#f7c95c14",
   "editorUnicodeHighlight.border": "#f7c95c",
   "editorUnnecessaryCode.border": "#00000000",
-  "editorUnnecessaryCode.opacity": "#000000aa",
   "editorWhitespace.foreground": "#273152",
   "editorWordWrapIndicator.foreground": "#273152"
 }

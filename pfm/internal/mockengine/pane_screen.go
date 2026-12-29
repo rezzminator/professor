@@ -21,6 +21,8 @@ type pane struct {
 	glyph       string
 	placeholder string
 	rule        string
+	// openCode draws OpenCode's own screen while its message box shows.
+	openCode    bool
 	renameDraft *composer
 	renameError string
 	// left is set once the engine exits by /exit: like Claude Code and Codex
@@ -54,6 +56,9 @@ func (screen *pane) say(line string) {
 }
 
 func (screen *pane) render() string {
+	if screen.openCode && !screen.left && screen.menu == nil {
+		return screen.openCodeFrame()
+	}
 	var out strings.Builder
 	out.WriteString("\x1b[2J\x1b[H")
 	for _, line := range screen.history {
@@ -102,6 +107,9 @@ func (screen *pane) render() string {
 		}
 		out.WriteString(screen.agentWaitLine())
 		out.WriteString("\r\n" + screen.rule + screen.glyph + " " + text + "\r\n" + screen.rule)
+		if screen.placeholder != "" {
+			out.WriteString("\r\n") // Codex keeps a blank line below its composer
+		}
 		if screen.placeholder != "" && draft != "" && strings.HasPrefix(codexRenameCommand, draft) {
 			out.WriteString(codexRenameOffer + "\r\n")
 		}

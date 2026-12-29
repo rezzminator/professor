@@ -8,9 +8,7 @@ import (
 	"testing"
 )
 
-// TestReadTabPanesReadsPaneListThroughItsOneParser: the tab painter's pane
-// list is ParsePanes' reading, so a pane_list with no panes array is an error
-// — never an empty tab roster that would read every owned tab as gone.
+// The pane list is ParsePanes' reading: no panes array errors, never an empty roster reading tabs as gone.
 func TestReadTabPanesReadsPaneListThroughItsOneParser(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	fake := serveHerdr(t, map[string]string{"pane.list": `{"type":"pane_list"}`})
@@ -21,11 +19,7 @@ func TestReadTabPanesReadsPaneListThroughItsOneParser(t *testing.T) {
 	}
 }
 
-// TestPaneRecordKeepsItsFieldNames: a nested shell's pane record
-// (hookentry's pfm-shell-{pid}.pane) persists a Pane as JSON, so the wire
-// names Herdr speaks never leak into it: a record written before ParsePanes
-// decoded every PaneInfo field still reads back, and a new one keeps the
-// field names an older reader knows.
+// A nested shell persists Pane as JSON: Herdr's wire names never leak in, old records still read.
 func TestPaneRecordKeepsItsFieldNames(t *testing.T) {
 	var recorded Pane
 	if err := json.Unmarshal([]byte(`{"PaneID":"w1:p1","TerminalID":"term-1"}`), &recorded); err != nil ||
@@ -39,8 +33,7 @@ func TestPaneRecordKeepsItsFieldNames(t *testing.T) {
 	}
 }
 
-// TestReadTabPanesKeepsCompletePanesBesideAnIncompleteOne: one pane listed
-// without its tab is named, and every complete pane is still returned.
+// One pane listed without its tab is named; every complete pane is still returned.
 func TestReadTabPanesKeepsCompletePanesBesideAnIncompleteOne(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	fake := serveHerdr(t, map[string]string{"pane.list": `{"type":"pane_list","panes":[` +

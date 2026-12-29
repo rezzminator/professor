@@ -9,13 +9,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// TestPluginNameHeld: a retired plugin's log folder is still held while an id
-// of its bare name the retired list does not name is keyed, enabled or not, in
-// a config dir's settings.json or settings.local.json, or installed there (a
-// project-scope install too); a longer name sharing its prefix, or a retired
-// id, holds nothing; an unreadable record, a FIFO too, is an error at once,
-// never an answer, but an unreadable settings.local.json is named in unread
-// and leaves the others to answer.
+// A log folder is held while any live id shares its bare name; unreadable never answers.
 func TestPluginNameHeld(t *testing.T) {
 	retiredIDs := []string{"tinsel@professor", "tinsel@inline"}
 	for _, tc := range []struct {
@@ -82,9 +76,7 @@ func TestPluginNameHeld(t *testing.T) {
 				writeFixture(t, filepath.Join(second, "settings.local.json"), tc.local)
 			}
 			if tc.fifo {
-				if err := syscall.Mkfifo(filepath.Join(second, "settings.json"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, syscall.Mkfifo(filepath.Join(second, "settings.json"), 0o600))
 			}
 			if tc.installs != "" {
 				writeFixture(t, filepath.Join(second, "plugins", "installed_plugins.json"), tc.installs)

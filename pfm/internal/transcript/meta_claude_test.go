@@ -5,102 +5,9 @@ import (
 	"testing"
 )
 
-func TestReadMetaClaudeContextExcludesOutputTokens(t *testing.T) {
-	path := writeTranscript(
-		t,
-		"claude.jsonl",
-		`{"type":"assistant","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":400,"cache_creation_input_tokens":98,"output_tokens":500}}}`+"\n",
-	)
-	meta, err := ReadMeta(path, "cc")
-	if err != nil {
-		t.Fatalf("ReadMeta() error = %v", err)
-	}
-	if meta.ContextTokens != 500 {
-		t.Fatalf("context tokens = %d, want input occupancy 500 without output tokens", meta.ContextTokens)
-	}
-}
-
-// A response whose counts sit only in usage.iterations (claude-opus-5-5)
-// reports its context through its last iteration: the request that ran last.
-func TestReadMetaClaudeContextReadsTheLastIteration(t *testing.T) {
-	path := writeTranscript(
-		t,
-		"claude.jsonl",
-		`{"type":"assistant","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":200}}}`+"\n"+
-			`{"type":"assistant","message":{"usage":{"input_tokens":0,"output_tokens":0,"iterations":[`+
-			`{"input_tokens":5,"cache_read_input_tokens":900,"output_tokens":40},`+
-			`{"input_tokens":7,"cache_read_input_tokens":1200,"cache_creation_input_tokens":30,"output_tokens":9}]}}}`+"\n",
-	)
-	meta, err := ReadMeta(path, "cc")
-	if err != nil {
-		t.Fatalf("ReadMeta() error = %v", err)
-	}
-	if meta.ContextTokens != 1237 {
-		t.Fatalf("context tokens = %d, want the last iteration's 1237, never the stale 300", meta.ContextTokens)
-	}
-}
-
-// An advisor iteration is another model's request: it never stands for the
-// executor's context, even when it is the last iteration recorded.
-func TestReadMetaClaudeContextSkipsAnAdvisorIteration(t *testing.T) {
-	path := writeTranscript(
-		t,
-		"claude.jsonl",
-		`{"type":"assistant","message":{"usage":{"input_tokens":0,"output_tokens":0,"iterations":[`+
-			`{"input_tokens":7,"cache_read_input_tokens":1200,"output_tokens":9,"type":"message"},`+
-			`{"input_tokens":177,"cache_creation_input_tokens":89334,"output_tokens":1422,"type":"advisor_message","model":"claude-opus-5-5"}]}}}`+"\n",
-	)
-	meta, err := ReadMeta(path, "cc")
-	if err != nil {
-		t.Fatalf("ReadMeta() error = %v", err)
-	}
-	if meta.ContextTokens != 1207 {
-		t.Fatalf(
-			"context tokens = %d, want the executor's last iteration 1207, never the advisor's 89511",
-			meta.ContextTokens,
-		)
-	}
-}
-
-// An advised response's top level sums its executor's requests: the context
-// is the last request's, never the sum.
-func TestReadMetaClaudeContextReadsTheLastRequestOfAnAdvisedResponse(t *testing.T) {
-	path := writeTranscript(
-		t,
-		"claude.jsonl",
-		`{"type":"assistant","message":{"usage":{"input_tokens":4,"cache_read_input_tokens":175106,`+
-			`"cache_creation_input_tokens":1442,"output_tokens":1240,"iterations":[`+
-			`{"input_tokens":2,"cache_read_input_tokens":87277,"cache_creation_input_tokens":552,"output_tokens":26,"type":"message"},`+
-			`{"input_tokens":177,"cache_creation_input_tokens":89334,"output_tokens":1422,"type":"advisor_message","model":"claude-opus-5-5"},`+
-			`{"input_tokens":2,"cache_read_input_tokens":87829,"cache_creation_input_tokens":890,"output_tokens":1214,"type":"message"}]}}}`+"\n",
-	)
-	meta, err := ReadMeta(path, "cc")
-	if err != nil {
-		t.Fatalf("ReadMeta() error = %v", err)
-	}
-	if meta.ContextTokens != 88721 {
-		t.Fatalf("context tokens = %d, want the last request's 88721, never the summed 176552", meta.ContextTokens)
-	}
-}
-
-func TestReadMetaClaudeIgnoresNewerSidechainUsage(t *testing.T) {
-	path := writeTranscript(
-		t,
-		"claude.jsonl",
-		`{"type":"assistant","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":200,"cache_creation_input_tokens":300}}}
-{"type":"assistant","isSidechain":true,"message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":2000,"cache_creation_input_tokens":3000}}}
-`,
-	)
-	meta, err := ReadMeta(path, "cc")
-	if err != nil {
-		t.Fatalf("ReadMeta() error = %v", err)
-	}
-	if meta.ContextTokens != 600 {
-		t.Fatalf("context tokens = %d, want last main-chain input occupancy 600", meta.ContextTokens)
-	}
-}
-
-func TestReadMetaClaudeCompactBoundaryOrdering(t *testing.T) {
+// Context is the main chain's input occupancy of the last request (claude-opus-5-5 may state it only in
+// usage.iterations, and an advisor iteration is another model's), and a compaction makes it stale.
+func TestReadMetaClaudeContext(t *testing.T) {
 	tests := []struct {
 		name          string
 		lines         string
@@ -109,6 +16,41 @@ func TestReadMetaClaudeCompactBoundaryOrdering(t *testing.T) {
 		wantPost      int64
 		wantModel     string
 	}{
+		{
+			name:       "context excludes output tokens",
+			lines:      `{"type":"assistant","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":400,"cache_creation_input_tokens":98,"output_tokens":500}}}`,
+			wantTokens: 500,
+		},
+		{
+			name: "counts only in usage.iterations: the last one, never the stale 300",
+			lines: `{"type":"assistant","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":200}}}` + "\n" +
+				`{"type":"assistant","message":{"usage":{"input_tokens":0,"output_tokens":0,"iterations":[` +
+				`{"input_tokens":5,"cache_read_input_tokens":900,"output_tokens":40},` +
+				`{"input_tokens":7,"cache_read_input_tokens":1200,"cache_creation_input_tokens":30,"output_tokens":9}]}}}`,
+			wantTokens: 1237,
+		},
+		{
+			name: "an advisor iteration never stands for the context",
+			lines: `{"type":"assistant","message":{"usage":{"input_tokens":0,"output_tokens":0,"iterations":[` +
+				`{"input_tokens":7,"cache_read_input_tokens":1200,"output_tokens":9,"type":"message"},` +
+				`{"input_tokens":177,"cache_creation_input_tokens":89334,"output_tokens":1422,"type":"advisor_message","model":"claude-opus-5-5"}]}}}`,
+			wantTokens: 1207,
+		},
+		{
+			name: "an advised response: its last request, never the sum",
+			lines: `{"type":"assistant","message":{"usage":{"input_tokens":4,"cache_read_input_tokens":175106,` +
+				`"cache_creation_input_tokens":1442,"output_tokens":1240,"iterations":[` +
+				`{"input_tokens":2,"cache_read_input_tokens":87277,"cache_creation_input_tokens":552,"output_tokens":26,"type":"message"},` +
+				`{"input_tokens":177,"cache_creation_input_tokens":89334,"output_tokens":1422,"type":"advisor_message","model":"claude-opus-5-5"},` +
+				`{"input_tokens":2,"cache_read_input_tokens":87829,"cache_creation_input_tokens":890,"output_tokens":1214,"type":"message"}]}}}`,
+			wantTokens: 88721,
+		},
+		{
+			name: "newer sidechain usage is ignored",
+			lines: `{"type":"assistant","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":200,"cache_creation_input_tokens":300}}}
+{"type":"assistant","isSidechain":true,"message":{"usage":{"input_tokens":1000,"cache_read_input_tokens":2000,"cache_creation_input_tokens":3000}}}`,
+			wantTokens: 600,
+		},
 		{
 			name: "boundary after usage marks stale occupancy",
 			lines: `{"type":"assistant","message":{"usage":{"input_tokens":100,"cache_read_input_tokens":200}}}

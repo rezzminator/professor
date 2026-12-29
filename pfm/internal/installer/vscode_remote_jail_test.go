@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// shippedChrome reads the window chrome every shipped profile pins
-// (templates/themes/{name}/vscode/chrome.json), by profile name in order.
+// shippedChrome reads the window chrome every shipped profile pins (templates/themes/{name}/vscode/chrome.json), by
+// profile name in order.
 func shippedChrome(t *testing.T) ([]string, map[string]map[string]string) {
 	t.Helper()
 	root := filepath.Join("..", "..", "..", "templates", "themes")
@@ -45,13 +45,7 @@ func shippedChrome(t *testing.T) ([]string, map[string]map[string]string) {
 	return names, chrome
 }
 
-// TestVSCodeRemoteWindowRepaintsItsFrameToEveryThemeInTurn is the user's window:
-// Remote-SSH from a Mac, Professor running on the remote host (extensionKind
-// Workspace), a saved workspace file on the Mac (scheme vscode-local) that
-// Peacock painted. Walking every shipped theme as a new generation, each one's
-// own chrome.json and terminal colours land only in Workspace, the keys a theme
-// drops go back to what Peacock left, and the ack and its chrome entry advance
-// with every generation: the frame is never stuck on the first theme it got.
+// TestVSCodeRemoteWindowRepaintsItsFrameToEveryThemeInTurn is the user's window.
 func TestVSCodeRemoteWindowRepaintsItsFrameToEveryThemeInTurn(t *testing.T) {
 	t.Parallel()
 	names, chrome := shippedChrome(t)
@@ -128,13 +122,7 @@ func TestVSCodeRemoteShadowsInheritedThemeColorsWithoutChangingGlobal(t *testing
 	}
 }
 
-// TestVSCodeRemoteWindowServedFromTheClientPaintsNothing: VS Code runs
-// Professor on the client's side of a Remote-SSH window when the client's
-// copy allows it (an older "ui" extensionKind, or a remote.extensionKind
-// override); there it would read the client's contract and paint the client's
-// theme over a window whose chats live on the remote host. It writes no
-// colour, no ack and no record, whatever the generation, and says once, in a
-// warning, why and how to fix it.
+// TestVSCodeRemoteWindowServedFromTheClientPaintsNothing.
 func TestVSCodeRemoteWindowServedFromTheClientPaintsNothing(t *testing.T) {
 	t.Parallel()
 	const file = "/w/mac/project.code-workspace"
@@ -170,8 +158,8 @@ func TestVSCodeRemoteWindowServedFromTheClientPaintsNothing(t *testing.T) {
 	}
 }
 
-// remoteFrameWarning is the one warning a remote window served from the
-// client's side shows for its frame and terminal.
+// remoteFrameWarning is the one warning a remote window served from the client's side shows for its frame and
+// terminal.
 const remoteFrameWarning = "Professor: this window's frame and terminal stay unpainted" + remoteServedFromUI
 
 const remoteServedFromUI = " — this ssh-remote window runs Professor on this computer, not on the ssh-remote host its Claude chats live on:" +
@@ -194,9 +182,7 @@ func nativeMessages(steps []struct {
 // remotePfm matches the pfm path inside the harness's own temporary home.
 var remotePfm = regexp.MustCompile(`\S*/\.local/bin/pfm`)
 
-// A remote window's pick must run the remote host's pfm or say plainly why it
-// did not: the client-side copy and a remote host without pfm both warn in the
-// focused window, and run nothing anywhere.
+// A remote window's pick must run the remote host's pfm or say plainly why it did not.
 func TestNativeColorThemePickInARemoteWindowPfmDoesNotRunInWarns(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

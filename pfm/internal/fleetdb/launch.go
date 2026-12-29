@@ -26,7 +26,7 @@ var ErrNoLaunch = errors.New("no launch record")
 
 type Launches struct{ db *sql.DB }
 
-// RecordLaunch is the only launch writer. The first record creates and migrates
+// RecordLaunch writes a launch, which MoveLaunch alone rekeys. The first record creates and migrates
 // shared state; later records preserve the first launch timestamp.
 func RecordLaunch(ctx context.Context, values paths.Values, launch Launch, at int64) (returnErr error) {
 	state := OpenSharedState(ctx, values)
@@ -53,6 +53,39 @@ ON CONFLICT(session_id) DO UPDATE SET
 		launch.SessionID, string(launch.Engine), launch.Account, cache1h, at, at)
 	if err != nil {
 		return fmt.Errorf("record launch %s: %w", launch.SessionID, err)
+	}
+	return nil
+}
+
+// MoveLaunch gives the record engine's chat was launched under, from, to the session its engine began, to.
+// Without such a record, or before any launch was recorded, it changes nothing.
+func MoveLaunch(
+	ctx context.Context, values paths.Values, engine pfmengine.ID, from, to string, at int64,
+) (returnErr error) {
+	if from == to {
+		return nil
+	}
+	if _, err := os.Stat(values.StateDB); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	state := OpenSharedState(ctx, values)
+	defer func() {
+		if err := state.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close launch database: %w", err))
+		}
+	}()
+	if err := state.Degraded(); err != nil {
+		return fmt.Errorf("move launch %s to %s: %w", from, to, err)
+	}
+	if _, err := state.exec(
+		ctx,
+		`UPDATE OR REPLACE launch SET session_id=?, updated_at=? WHERE session_id=? AND engine=?`,
+		to,
+		at,
+		from,
+		string(engine),
+	); err != nil {
+		return fmt.Errorf("move launch %s to %s: %w", from, to, err)
 	}
 	return nil
 }
@@ -89,8 +122,8 @@ func (l *Launches) LaunchFor(ctx context.Context, sessionID string) (Launch, err
 
 // All is every launch record by session id, in one read: LaunchFor for a
 // caller that looks up a whole fleet's rows. Absence reads as LaunchFor's does.
-func (l *Launches) All(ctx context.Context) (launches map[string]Launch, returnErr error) {
-	launches = make(map[string]Launch)
+func (l *Launches) All(ctx context.Context) (map[string]Launch, error) {
+	launches := make(map[string]Launch)
 	if l.db == nil {
 		return launches, nil
 	}
@@ -101,20 +134,16 @@ func (l *Launches) All(ctx context.Context) (launches map[string]Launch, returnE
 	if err != nil {
 		return nil, fmt.Errorf("read launches: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close launch rows: %w", err))
-		}
-	}()
-	for rows.Next() {
+	err = sqlitedb.Each(rows, "read launches", "close launch rows", func(rows *sql.Rows) error {
 		launch, err := scanLaunch(rows)
 		if err != nil {
-			return nil, fmt.Errorf("read launches: %w", err)
+			return fmt.Errorf("read launches: %w", err)
 		}
 		launches[launch.SessionID] = launch
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read launches: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return launches, nil
 }

@@ -15,11 +15,7 @@ import (
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
-// TestUnwireClaudePlugins is uninstall's take-back over two accounts whose
-// settings.json and plugins/ link into the store: each row seeds the store's
-// records and the directory marketplace, runs the step once and asserts its
-// rows, every record after it (parsed, "" for absent), which paths remain and
-// that both account links still point at the store.
+// Uninstall's take-back keeps both account links on the store.
 func TestUnwireClaudePlugins(t *testing.T) {
 	const (
 		ownerSettings = `{"enabledPlugins":{"mine@other":true},"ownerKeep":"kept","theme":"dark"}`
@@ -115,9 +111,7 @@ func TestUnwireClaudePlugins(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			home := filepath.Join(root, "home")
 			store := filepath.Join(home, ".claude")
 			cc1, cc2 := filepath.Join(home, ".cc", "1"), filepath.Join(home, ".cc", "2")
@@ -195,20 +189,12 @@ func TestUnwireClaudePlugins(t *testing.T) {
 // writeLink links path to target, its parent made first.
 func writeLink(t *testing.T, target, path string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Dir(path))
+	makeDirs(t, filepath.Dir(target))
 	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
-		if err := os.MkdirAll(target, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, target)
 	}
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(target, path))
 }
 
 // assertRecord compares the JSON record at path with want, parsed, or its

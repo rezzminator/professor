@@ -32,7 +32,7 @@ var harnessCaptureSinkGrace = 2 * time.Second
 // to provoke the removal failure a root-run fence cannot produce by mode bits.
 var harnessRemoveAll = os.RemoveAll
 
-// harnessCaptureOverride is nil in production; printHarnessPromptDoctor then
+// harnessCaptureOverride is nil in production; printHarnessPromptDoctorWithDeps then
 // runs the real capture below. A jail has no genuine `claude` binary to spawn
 // — that flow is UNPLAYED (internal/mockengine/README.md), never jailable — so the
 // command-package TestMain supplies a deterministic stub here, the same

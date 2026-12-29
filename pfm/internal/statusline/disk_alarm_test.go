@@ -41,9 +41,7 @@ func TestRenderFirstRowStartsWithTheDiskAlarmUnderTheFloor(t *testing.T) {
 	} {
 		asked := fakeVolume(t, testcase.volume, nil)
 		got, err := Render(context.Background(), payload, Runtime{Home: t.TempDir(), Columns: 120})
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		first := strings.SplitN(got, "\n", 2)[0]
 		if len(*asked) != 1 || (*asked)[0] != transcript {
 			t.Errorf("%s: sized %v, want the transcript path", testcase.name, *asked)

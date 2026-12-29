@@ -166,7 +166,7 @@ func dossierPurpose(row compose.Row) string {
 	case row.Kind == compose.ProfessorUpdateFailed:
 		return "The last update check failed. This row is a notice, not a chat."
 	case row.Kind == compose.WorkbenchInvalid:
-		return "This workbench cannot launch: " + row.Name
+		return "This workbench cannot launch: " + row.ShownName()
 	case isNewChatActionKind(row.Kind):
 		short := "chat"
 		if descriptor, err := pfmengine.Lookup(compose.EngineForKind(row.Kind)); err == nil {
@@ -243,7 +243,7 @@ func (model Model) dossierLines(row compose.Row, inner, rows int) []dossierLine 
 		head = append(head, span{text: "  " + medals})
 	}
 
-	name := cleanField(row.Name)
+	name := cleanField(row.ShownName())
 	if name == "" {
 		name = unnamedChat
 	}

@@ -204,24 +204,8 @@ func (h *e2eHarness) assertInstalled(home string) {
 	if info, err := os.Stat(managed); err != nil || !info.IsDir() {
 		h.t.Fatalf("install surface failed; differing paths: %s; status: %v", e2eManagedRoot, err)
 	}
-	for _, relative := range managedAssets {
-		if _, err := os.Stat(filepath.Join(managed, relative)); err != nil {
-			h.t.Fatalf(
-				"install surface failed; differing paths: %s; status: %v",
-				filepath.Join(e2eManagedRoot, relative),
-				err,
-			)
-		}
-	}
-	for _, relative := range []string{"source-repo", "binary-ownership.json"} {
-		if _, err := os.Stat(filepath.Join(managed, relative)); err != nil {
-			h.t.Fatalf(
-				"install surface failed; differing paths: %s; status: %v",
-				filepath.Join(e2eManagedRoot, relative),
-				err,
-			)
-		}
-	}
+	h.requirePaths(managed, managedAssets...)
+	h.requirePaths(managed, "source-repo", "binary-ownership.json")
 	canonicalClaude := filepath.Join(home, e2eCanonicalClaude)
 	managedClaude := filepath.Join(managed, "bin", "claude")
 	info, err := os.Lstat(canonicalClaude)
@@ -232,23 +216,19 @@ func (h *e2eHarness) assertInstalled(home string) {
 	if err != nil || filepath.Clean(target) != filepath.Clean(managedClaude) {
 		h.t.Fatalf("install surface failed; differing paths: %s target=%q; status: %v", e2eCanonicalClaude, target, err)
 	}
-	if _, err := os.Stat(filepath.Join(managed, "launcher.state")); err != nil {
-		h.t.Fatalf("install surface failed; differing paths: launcher.state; status: %v", err)
-	}
+	h.requirePaths(managed, "launcher.state")
 	h.readJSON(filepath.Join(managed, "binary-ownership.json"))
 	if runtime.GOOS == "linux" {
-		for _, relative := range []string{
-			"systemd/pfm-name-sync.path", "systemd/pfm-name-sync.service", "systemd/pfm-name-sync.timer",
-			"systemd/pfm-schedule.service", "systemd/pfm-schedule.timer", "systemd/pfm-statusline.service",
-		} {
-			if _, err := os.Stat(filepath.Join(managed, relative)); err != nil {
-				h.t.Fatalf(
-					"install surface failed; differing paths: %s; status: %v",
-					filepath.Join(e2eManagedRoot, relative),
-					err,
-				)
-			}
-		}
+		h.requirePaths(
+			managed,
+			"systemd/pfm-chat-memory.service",
+			"systemd/pfm-name-sync.path",
+			"systemd/pfm-name-sync.service",
+			"systemd/pfm-name-sync.timer",
+			"systemd/pfm-schedule.service",
+			"systemd/pfm-schedule.timer",
+			"systemd/pfm-statusline.service",
+		)
 	}
 	store := installer.ClaudeStore(home)
 	targets := installer.ClaudePluginTargets(installer.ClaudePluginBuild{Plugins: pfmconfig.DefaultClaudePlugins()})
@@ -306,22 +286,16 @@ func (h *e2eHarness) assertInstalled(home string) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		h.t.Fatalf("install surface failed; differing paths: .codex/hooks.json; status: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, e2eSourceMarker)); err != nil {
-		h.t.Fatalf("install surface failed; differing paths: %s; status: %v", e2eSourceMarker, err)
-	}
-	if _, err := os.Stat(filepath.Join(home, e2eCanonicalPFM)); err != nil {
-		h.t.Fatalf("install surface failed; differing paths: %s; status: %v", e2eCanonicalPFM, err)
-	}
+	h.requirePaths(home, e2eSourceMarker, e2eCanonicalPFM)
 	if runtime.GOOS == "linux" {
-		for _, name := range []string{"pfm-name-sync.path", "pfm-name-sync.service", "pfm-name-sync.timer", "pfm-schedule.service", "pfm-schedule.timer"} {
-			if _, err := os.Stat(filepath.Join(home, ".config", "systemd", "user", name)); err != nil {
-				h.t.Fatalf("install surface failed; differing paths: systemd/%s; status: %v", name, err)
-			}
-		}
-	} else if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.name-sync.plist")); err != nil {
-		h.t.Fatalf("install surface failed; differing paths: launchd name-sync; status: %v", err)
-	} else if _, err := os.Stat(filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.schedule.plist")); err != nil {
-		h.t.Fatalf("install surface failed; differing paths: launchd schedule; status: %v", err)
+		h.requirePaths(filepath.Join(home, ".config", "systemd", "user"), "pfm-name-sync.path", "pfm-name-sync.service",
+			"pfm-name-sync.timer", "pfm-schedule.service", "pfm-schedule.timer")
+	} else {
+		h.requirePaths(
+			filepath.Join(home, "Library", "LaunchAgents"),
+			"com.professor.pfm.name-sync.plist",
+			"com.professor.pfm.schedule.plist",
+		)
 	}
 }
 

@@ -20,9 +20,7 @@ func TestLedgerDoorsRecordUnderTheInstallerComponent(t *testing.T) {
 	var stdout bytes.Buffer
 	installer := &engine{options: Options{Mode: ModeApply, Stdout: &stdout}, apply: true}
 	installer.say("pfm install: banner")
-	if err := installer.change("create ~/.local/bin/pfm", func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.change("create ~/.local/bin/pfm", func() error { return nil }))
 	installer.ok("shim current")
 	installer.skip("launchd not on this platform")
 	if err := installer.change(

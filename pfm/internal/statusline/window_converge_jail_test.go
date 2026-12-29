@@ -46,9 +46,7 @@ func TestRenderConvergesTheWindowNameOnAProbeSocket(t *testing.T) {
 	}
 	root := testjail.ShortRoot(t)
 	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(tmuxDir, 0o700))
 
 	const socket = "probe-cc-1800000001-1-1"
 	socketPath := filepath.Join(tmuxDir, socket)
@@ -144,9 +142,7 @@ func TestRenderLeavesASharedWindowAlone(t *testing.T) {
 	}
 	root := testjail.ShortRoot(t)
 	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(tmuxDir, 0o700))
 	const socket = "probe-cc-1800000002-1-1"
 	socketPath := filepath.Join(tmuxDir, socket)
 	start := exec.Command(
@@ -237,9 +233,7 @@ func TestRenderConvergesToTheSameClipNameSyncUses(t *testing.T) {
 	}
 	root := testjail.ShortRoot(t)
 	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(tmuxDir, 0o700))
 	const socket = "probe-cc-1800000007-1-1"
 	socketPath := filepath.Join(tmuxDir, socket)
 	start := exec.Command(
@@ -290,9 +284,7 @@ func TestRenderRenamesWhenOnlyTheExactNameChangesPastTheClip(t *testing.T) {
 	}
 	root := testjail.ShortRoot(t)
 	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(tmuxDir, 0o700))
 	const socket = "probe-cc-1800000008-1-1"
 	socketPath := filepath.Join(tmuxDir, socket)
 	start := exec.Command(

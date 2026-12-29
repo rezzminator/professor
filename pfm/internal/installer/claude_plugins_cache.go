@@ -37,7 +37,7 @@ func readClaudePluginCache(configDir string, target ClaudePluginTarget) (claudeP
 		target: target,
 		record: filepath.Join(configDir, "plugins", "installed_plugins.json"),
 	}
-	record, err := claudeplugin.ReadInstalls(configDir)
+	record, err := readClaudeInstalls(configDir)
 	entries := record[target.ID]
 	if err != nil || len(entries) == 0 {
 		return cache, err
@@ -126,7 +126,7 @@ func ClaudePluginCacheGaps(configDir string, targets []ClaudePluginTarget) ([]Cl
 // updateDir is the working directory `claude plugin update --scope` moves
 // entry from (claudePluginScopeDir).
 func (cache claudePluginCache) updateDir(entry claudeplugin.Install) (dir, repair string) {
-	return claudePluginScopeDir(cache.target.ID, "update", entry)
+	return claudePluginScopeDir(cache.target.ID, updateVerb, entry)
 }
 
 // claudePluginScopeDir is the working directory a `claude plugin {verb}

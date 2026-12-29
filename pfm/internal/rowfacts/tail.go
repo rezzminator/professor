@@ -34,3 +34,17 @@ func scanTail(path string, widths []int64, scan func(data []byte) (settled bool)
 	}
 	return nil
 }
+
+// tailReader is the reader of one engine's transcript tail facts.
+func tailReader(
+	widths []int64, scan func(data []byte, tail *cachedFile, decided *bool) (settled bool),
+) func(path string) (cachedFile, error) {
+	return func(path string) (cachedFile, error) {
+		var tail cachedFile
+		decided := false
+		if err := scanTail(path, widths, func(data []byte) bool { return scan(data, &tail, &decided) }); err != nil {
+			return cachedFile{}, err
+		}
+		return tail, nil
+	}
+}

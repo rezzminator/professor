@@ -116,6 +116,7 @@ func (loop *paneLoop) closePermission(allow bool) (int, bool) {
 		warn(loop.proc.stderr, "answer permission: %v", err)
 	}
 	if !allow || running == nil {
+		loop.show(claudeIdle)
 		screen.say("  ⎿  Interrupted · What should Claude do instead?")
 		loop.paint()
 		return 0, false

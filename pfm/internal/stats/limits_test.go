@@ -444,11 +444,8 @@ func TestLimitsSamplerKeepsCodexAuthAndPayloadFailuresVisible(t *testing.T) {
 	t.Run("network failure", func(t *testing.T) {
 		root := t.TempDir()
 		path := writeCodexAuth(t, root, "fixture-access", "fixture-account")
-		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-		endpoint := server.URL
-		client := server.Client()
-		server.Close()
-		assertCodexStatusPrefix(t, path, endpoint, client, "fetch Codex usage failed: ")
+		endpoint := "http://" + testjail.DeadAddr
+		assertCodexStatusPrefix(t, path, endpoint, &http.Client{}, "fetch Codex usage failed: ")
 	})
 }
 
@@ -1486,7 +1483,7 @@ func TestLimitsSamplerReadsFableWrittenByStatuslineRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := os.ReadDir(runtime.RateLimitDir)
+	entries, _ := filepath.Glob(filepath.Join(runtime.RateLimitDir, "acct-*.json"))
 	if len(entries) != 1 {
 		t.Fatalf(
 			"statusline did not write its Fable snapshot: entries=%v dir=%s render=%q",

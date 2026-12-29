@@ -56,9 +56,7 @@ func TestDefaultPluginsAddition(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(tc.file), 0o600))
 			content, added, err := DefaultPluginsAddition(path, tc.offer, names)
 			if tc.wantErr != "" {
 				want := strings.ReplaceAll(tc.wantErr, "{path}", path)

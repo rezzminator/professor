@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/ask"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/diskspace"
@@ -21,7 +20,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/installer"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/stats"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -65,6 +63,7 @@ func runDoctor(args []string, stdout, stderr interface{ Write([]byte) (int, erro
 func healthyDoctorRunner(home string) *deps.FakeRunner {
 	fake := &deps.FakeRunner{}
 	scriptHealthyAgentTools(fake)
+	testjail.ScriptCrosschatDoctor(fake)
 	testjail.ScriptStagedPluginDoctors(fake, installer.ClaudeStore(home), storePluginIDs())
 	fake.ScriptLookPath("python3", tracerPython, nil)
 	fake.Script([]string{tracerPython, "--version"}, deps.RunResult{Stdout: []byte("Python 3.12.1\n")}, nil)
@@ -139,8 +138,8 @@ func registerTestEngines() {
 	index.RegisterSource(engine.Claude, claudeengine.Source{})
 	index.RegisterSource(engine.Codex, codexengine.Source{})
 	index.RegisterSource(engine.OpenCode, opencodeengine.Source{})
-	spawn.RegisterLauncher(engine.Claude, claudeengine.Launcher{})
-	spawn.RegisterLauncher(engine.Codex, codexengine.Launcher{})
+	spawn.RegisterLauncher(engine.Claude)
+	spawn.RegisterLauncher(engine.Codex)
 	gather.RegisterMatcher(engine.Claude, claudeengine.Matcher{})
 	gather.RegisterMatcher(engine.Codex, codexengine.Matcher{})
 	gather.RegisterMatcher(engine.OpenCode, opencodeengine.Matcher{})
@@ -148,8 +147,6 @@ func registerTestEngines() {
 	stats.RegisterUsageSource(engine.Codex, codexengine.UsageSource{})
 	action.RegisterPlanner(engine.Claude, claudeengine.HeadlessPlanner{})
 	action.RegisterPlanner(engine.Codex, codexengine.HeadlessPlanner{})
-	ask.RegisterRunner(engine.Claude, claudeengine.AskRunner{})
-	ask.RegisterRunner(engine.Codex, codexengine.AskRunner{})
 }
 
 func TestMain(m *testing.M) {
@@ -157,9 +154,6 @@ func TestMain(m *testing.M) {
 	// The doctor reads a roomy volume, never the machine's real free space.
 	diskspace.Of = func(string) (diskspace.Volume, error) {
 		return diskspace.Volume{Free: 10 * diskspace.Floor, Total: 20 * diskspace.Floor, Device: 1}, nil
-	}
-	DaemonReachabilityOverride = func(config.Runtime) (mcpserv.DaemonStatus, error) {
-		return mcpserv.DaemonStatus{}, fmt.Errorf("%w: jailed test never probes a live daemon", mcpserv.ErrDaemonAbsent)
 	}
 	PrePushGateProbeOverride = func(context.Context) PrePushGate { return PrePushGate{State: "outside-repository"} }
 	// The jail reaches no user service manager: macOS always has launchctl,
@@ -236,13 +230,10 @@ func storePluginIDs() []string {
 func stageStorePlugins(t *testing.T, home string) {
 	t.Helper()
 	storeDir := installer.ClaudeStore(home)
-	ids, err := installer.ClaudePluginsNotInstalled(
+	ids := mustValue(installer.ClaudePluginsNotInstalled(
 		t.TempDir(),
 		installer.ClaudePluginTargets(installer.ClaudePluginBuild{Plugins: config.DefaultClaudePlugins()}),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	))(t)
 	testjail.StageClaudePlugins(t, storeDir, ids)
 	testjail.StageTracetreeKit(t, storeDir, ids)
 }

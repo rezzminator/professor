@@ -3,22 +3,32 @@ package mockengine
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
 // mockClock is the clock a controlled mock runs on: a clock.Fake only the test moves, which tells the control
-// reader each time a wait is armed on it, so a `next` steps to the wait the mock is parked on.
+// reader each time a wait is armed on it, so a `next` steps to the wait the mock is parked on. The embedded
+// Fake holds the mock's own timed acts; the bounds it enforces on its children (clockBound) run on a second
+// one, which only Advance moves: a `next` never ends a hook that is merely slow.
 type mockClock struct {
 	*clock.Fake
-	armed chan struct{}
+	bounds *clock.Fake
+	armed  chan struct{}
+	// moving keeps a wait from being armed between the two clocks' advances: a bound a woken goroutine arms
+	// there would count from before the advance and pass at once.
+	moving sync.Mutex
+	// between runs inside an Advance, the timed acts moved and the bounds not yet: a test arms a bound there.
+	between func()
 	// onArm runs at each wait armed, before it is signalled: the mock opens its control FIFO there.
 	onArm func()
 }
 
 func newMockClock() *mockClock {
-	return &mockClock{Fake: clock.NewFake(time.Now()), armed: make(chan struct{}, 1)}
+	now := time.Now()
+	return &mockClock{Fake: clock.NewFake(now), bounds: clock.NewFake(now), armed: make(chan struct{}, 1)}
 }
 
 func (clk *mockClock) arm() {
@@ -32,15 +42,39 @@ func (clk *mockClock) arm() {
 }
 
 func (clk *mockClock) NewTimer(d time.Duration) clock.Timer {
+	clk.moving.Lock()
 	timer := clk.Fake.NewTimer(d)
+	clk.moving.Unlock()
 	clk.arm()
 	return timer
 }
 
 func (clk *mockClock) NewTicker(d time.Duration) clock.Ticker {
+	clk.moving.Lock()
 	ticker := clk.Fake.NewTicker(d)
+	clk.moving.Unlock()
 	clk.arm()
 	return ticker
+}
+
+// newBound is NewTimer for a bound: Advance alone reaches it.
+func (clk *mockClock) newBound(d time.Duration) clock.Timer {
+	clk.moving.Lock()
+	timer := clk.bounds.NewTimer(d)
+	clk.moving.Unlock()
+	clk.arm()
+	return timer
+}
+
+// Advance moves the mock's timed acts and its bounds alike by d.
+func (clk *mockClock) Advance(d time.Duration) {
+	clk.moving.Lock()
+	defer clk.moving.Unlock()
+	clk.Fake.Advance(d)
+	if clk.between != nil {
+		clk.between()
+	}
+	clk.bounds.Advance(d)
 }
 
 func (clk *mockClock) After(d time.Duration) <-chan time.Time {
@@ -59,12 +93,13 @@ func (clk *mockClock) Sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// next moves the clock to its earliest armed wait, first waiting until one is armed; false once done closes.
+// next moves the clock to its earliest armed timed act, first waiting until one is armed, and no bound with it;
+// false once done closes.
 func (clk *mockClock) next(done <-chan struct{}) (time.Duration, bool) {
 	for {
 		if due, ok := clk.NextDue(); ok {
 			due = max(due, 0)
-			clk.Advance(due)
+			clk.Fake.Advance(due)
 			return due, true
 		}
 		select {
@@ -79,10 +114,15 @@ func (clk *mockClock) next(done <-chan struct{}) (time.Duration, bool) {
 var errBoundPassed = errors.New("the bound passed on the mock's clock")
 
 // clockBound is context.WithTimeout on clk: what the real engine enforces (a hook's timeout, a statusline
-// run's abort) passes on the mock's clock, so only the test's clock ends it.
+// run's abort) passes on the mock's clock, so only the test's Advance ends it.
 func clockBound(ctx context.Context, clk clock.Clock, bound time.Duration) (context.Context, context.CancelFunc) {
 	bounded, cancel := context.WithCancelCause(ctx)
-	timer := clk.NewTimer(bound)
+	var timer clock.Timer
+	if mock, controlled := clk.(*mockClock); controlled {
+		timer = mock.newBound(bound)
+	} else {
+		timer = clk.NewTimer(bound)
+	}
 	go func() {
 		select {
 		case <-timer.C():

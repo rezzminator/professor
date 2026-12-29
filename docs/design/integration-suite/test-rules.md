@@ -11,7 +11,7 @@ Which rules [`/design:test-suite`](../../../templates/global/commands/design/tes
 
 ## Why three carriers
 
-A path-scoped rule alone misses about four test writers in five. A shell command loads it only when it is nothing but plain reads of the file; behind a `cd` to another directory or into a pipe the same read loads nothing, and a grep, a script or a shell write almost never does. A writer whose first touch is an Edit or a Write gets the rule only with that write. The testing manual is opened before the first test write far more often, so one line there names the rule; the writer reads the rule file by its own path, which works in any command shape. A check reaches every writer, so its failure message carries the law. In this repository fixed sleeps went to zero once three checks without exceptions held the wait law, although most writers never saw its rule; a sentence alone lowered the count and did not end it. Figures: [rules.md § Reach, measured](../rules/rules.md#reach-measured).
+Under Claude Code alone, a path-scoped rule misses about four test writers in five. A shell command loads it only when it is nothing but plain reads of the file; behind a `cd` to another directory or into a pipe the same read loads nothing, and a grep, a script or a shell write almost never does. A writer whose first touch is an Edit or a Write gets the rule only with that write. Engine-sync's rule hook closes most of that gap: any shell command naming a matching file delivers the rule. One line in the orientation file, which every writer holds, names the rule too; the writer reads the rule file by its own path, which works in any command shape. A check reaches every writer, so its failure message carries the law. In this repository fixed sleeps went to zero once three checks without exceptions held the wait law, although most writers never saw its rule; a sentence alone lowered the count and did not end it. Figures: [rules.md § Reach, measured](../rules/rules.md#reach-measured).
 
 ## Kinds
 
@@ -82,7 +82,7 @@ Binds every agent writing a ledger test or fixture; exempt: the wait door, `ledg
 - Guard: `make check-waits` fails `time.sleep` and `datetime.now`; review alone holds the other lines.
 ```
 
-Its guard prints `ledger/tests/test_mail.py:14: time.sleep — write wait.until("<condition>", <check>); read .claude/rules/ledger-test-waits.md`. Its pointer line in the testing manual reads: Before writing a ledger test or fixture: read `.claude/rules/ledger-test-waits.md`.
+Its guard prints `ledger/tests/test_mail.py:14: time.sleep — write wait.until("<condition>", <check>); read .claude/rules/ledger-test-waits.md`. Its pointer line in the project's orientation file reads: Before writing a ledger test or fixture: read `.claude/rules/ledger-test-waits.md`.
 
 ## Reading the effect
 

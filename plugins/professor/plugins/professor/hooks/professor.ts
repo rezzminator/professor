@@ -19,6 +19,7 @@ import { abortOnly, untilAborted } from '../src/abort';
 // A failure is logged with its context and drawn on the row, never an empty row.
 // Bare `/pfm` opens the chat menu (menu.ts), its pfm calls through the same door.
 // doors.ts — the plugin log and the pfm program lookup both hooks share.
+// worker.ts — a hooks worker Claude Code replaced, told from its plugin list at the next session.start.
 // menu.ts — the chat menu's hooks; menu-surface.ts — its drawing thread.
 
 /** How long the first drawing of a list waits for pfm's first answer, inside the 300 ms the engine holds a new row. */
@@ -121,7 +122,7 @@ function autoUpdateIo($: EngineInterface): AutoUpdateIo {
     env: { xdgStateHome: () => $.env.get('XDG_STATE_HOME'), home: () => $.env.get('HOME'), configDir: () => $.env.get('CLAUDE_CONFIG_DIR'), disableAutoupdater: () => $.env.get('DISABLE_AUTOUPDATER') },
     exists: (path) => $.fs.exists(path),
     read: (path) => $.fs.read(path),
-    run: (argv, timeoutMs) => $.process.run(argv, { timeoutMs }),
+    run: (argv, timeoutMs, stdin) => $.process.run(argv, stdin === undefined ? { timeoutMs } : { timeoutMs, stdin }),
   };
 }
 
@@ -232,6 +233,7 @@ export const register: Register = (on) => {
     state.tick?.cancel();
     try {
       await untilAborted(async () => {
+        await state.kills.lines;
         if (visibility !== undefined) await visibilityEnd($, visibility);
         await state.log.work;
       }, next.signal);

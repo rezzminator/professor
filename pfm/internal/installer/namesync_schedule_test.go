@@ -42,36 +42,24 @@ func TestNameSyncIntervalRendersIntoEverySchedulerSurface(t *testing.T) {
 			t.Errorf("nameSyncInterval(%s) = %s, want %s", tc.interval, got, tc.want)
 		}
 		plist, err := readAsset(launchdAsset)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		renderedPlist, err := renderNameSyncLaunchAgent(plist, options)
 		if err != nil {
 			t.Fatalf("render launch agent: %v", err)
 		}
-		if got := outputLines(
-			string(renderedPlist),
-			"<integer>",
-			launchdIntervalMarker,
-		); !slices.Equal(
+		if got := outputLines(string(renderedPlist), "<integer>", launchdIntervalMarker); !slices.Equal(
 			got,
 			[]string{tc.wantPlist},
 		) {
 			t.Errorf("interval %s: launchd StartInterval lines = %q, want %q", tc.interval, got, tc.wantPlist)
 		}
 		timer, err := readAsset("systemd/" + nameSyncTimerUnit)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		renderedTimer, err := renderNameSyncTimerAsset(timer, options)
 		if err != nil {
 			t.Fatalf("render systemd timer: %v", err)
 		}
-		if got := outputLines(
-			string(renderedTimer),
-			"OnUnitInactiveSec",
-			systemdIntervalMarker,
-		); !slices.Equal(
+		if got := outputLines(string(renderedTimer), "OnUnitInactiveSec", systemdIntervalMarker); !slices.Equal(
 			got,
 			[]string{tc.wantTimer},
 		) {
@@ -83,14 +71,6 @@ func TestNameSyncIntervalRendersIntoEverySchedulerSurface(t *testing.T) {
 	}
 }
 
-// The timer the renderer names and the unit the installer links are one unit.
-func TestNameSyncTimerUnitIsAManagedUnit(t *testing.T) {
-	t.Parallel()
-	if !slices.Contains(unitNames, nameSyncTimerUnit) {
-		t.Fatalf("unitNames = %v, want it to contain %q", unitNames, nameSyncTimerUnit)
-	}
-}
-
 // The staged unit is the one systemd reads (wireUnits links it), so the marker
 // must be gone by the time the file lands in the managed root — an unrendered
 // OnUnitInactiveSec is a unit systemd refuses to load at all.
@@ -98,9 +78,9 @@ func TestApplyStagesTheTimerWithTheConfiguredInterval(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	if _, err := Run(context.Background(), Options{
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{},
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{},
 		NameSyncInterval: 4 * time.Minute,
 	}); err != nil {
 		t.Fatal(err)

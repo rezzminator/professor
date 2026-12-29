@@ -4,8 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 func TestSelectorLineExactChatShGuards(t *testing.T) {
@@ -169,26 +167,6 @@ func TestLastComposerLineUsesStructuralScreenOrder(t *testing.T) {
 				t.Fatalf("composerLastLine() = %q, want %q", got, test.want)
 			}
 		})
-	}
-}
-
-// TestDeliveryProvenPlaceholderOnlyCountsForPasteTransport pins Task C's
-// placeholder-proof rule directly at deliveryProven, the function the live
-// transport ladder's final proof check calls: a capture holding only the
-// composer's collapsed-paste placeholder (no trace of the message itself)
-// is a positive delivery signal for the paste transport, and must NOT be
-// silently widened into "any placeholder counts, however it got there" for
-// the literal transport, which never asked tmux to bracket anything.
-func TestDeliveryProvenPlaceholderOnlyCountsForPasteTransport(t *testing.T) {
-	t.Parallel()
-	before := "conversation\n❯ "
-	after := "conversation\n[Pasted text #1 +12 lines]\n❯ "
-	message := "the original long message body, never itself visible in the capture"
-	if !deliveryProven(pfmengine.Claude, before, after, message, false, true) {
-		t.Fatalf("collapsed-paste placeholder did not count as proof for the paste transport")
-	}
-	if deliveryProven(pfmengine.Claude, before, after, message, false, false) {
-		t.Fatalf("collapsed-paste placeholder incorrectly counted as proof for the literal transport")
 	}
 }
 

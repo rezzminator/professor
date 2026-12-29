@@ -18,17 +18,13 @@ func TestLiveChatPIDs(t *testing.T) {
 	root := t.TempDir()
 	account, proc := filepath.Join(root, "account"), filepath.Join(root, "proc")
 	for _, pid := range []string{"12", "3"} {
-		if err := os.MkdirAll(filepath.Join(proc, pid), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, filepath.Join(proc, pid))
 		writeFixture(t, filepath.Join(account, "sessions", pid+".json"), "{}")
 	}
 	for _, name := range []string{"42.json", "not-a-pid.json", "12.txt"} {
 		writeFixture(t, filepath.Join(account, "sessions", name), "{}")
 	}
-	if err := os.Mkdir(filepath.Join(account, "sessions", "99.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(filepath.Join(account, "sessions", "99.json"), 0o700))
 	got, err := liveChatPIDs(proc, account)
 	if err != nil || !reflect.DeepEqual(got, []string{"12", "3"}) {
 		t.Fatalf("live=%v err=%v", got, err)
@@ -54,9 +50,7 @@ func TestLiveChatDoorPlanMatchesApply(t *testing.T) {
 	liveChat := func(t *testing.T, account, proc string) {
 		t.Helper()
 		writeFixture(t, filepath.Join(account, "sessions", "4242.json"), "{}")
-		if err := os.MkdirAll(filepath.Join(proc, "4242"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, filepath.Join(proc, "4242"))
 	}
 	for _, caller := range []string{"retired store entry", "store repoint", "fullscreen canary"} {
 		t.Run(caller, func(t *testing.T) {
@@ -113,15 +107,9 @@ func TestLiveChatDoorPlanMatchesApply(t *testing.T) {
 func TestAccountChatsLiveCountsAChatOnce(t *testing.T) {
 	dir, self := t.TempDir(), os.Getpid()
 	launch, err := gather.AcquireAccountGuard(dir, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := launch.Record(self); err != nil {
-		t.Fatal(err)
-	}
-	if err := launch.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, launch.Record(self))
+	must(t, launch.Close())
 	t.Cleanup(func() {
 		if err := launch.Abort(); err != nil {
 			t.Error(err)
@@ -129,9 +117,7 @@ func TestAccountChatsLiveCountsAChatOnce(t *testing.T) {
 	})
 	writeFixture(t, filepath.Join(dir, "sessions", strconv.Itoa(self)+".json"), "{}")
 	install, err := gather.AcquireAccountGuard(dir, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() {
 		if err := install.Close(); err != nil {
 			t.Error(err)

@@ -8,10 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // DefaultKeepFiles and DefaultMaxMB are the retention the fleet ships with
@@ -39,14 +39,6 @@ const (
 // this long to the closed segment, which stays whole for hours; one that idled
 // longer looks first, so no record lands in a segment already reduced.
 const reattachAfter = time.Second
-
-// OpenRotatingLog opens a private append-only diagnostic sink using the activity
-// log's cross-process roll and error reporting, without replacing the process
-// logger. keep counts the segments of maxMB kept; an older one is deleted whole.
-// Callers bound each record below that cap and close the returned writer.
-func OpenRotatingLog(path string, keep, maxMB int, stderr io.Writer) (io.WriteCloser, error) {
-	return newRotator(path, keep, maxMB, false, clock.Real, stderr)
-}
 
 // failureReportInterval rate-limits how often a write/roll failure repeats on
 // stderr: the first failure after a healthy run is always reported, and after
@@ -211,13 +203,8 @@ func (writer *rotator) rollLocked() (err error) {
 			err = errors.Join(err, fmt.Errorf("close activity log lock %s: %w", writer.path+".lock", closeErr))
 		}
 	}()
-	for {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
-	}
-	if errors.Is(err, syscall.EWOULDBLOCK) {
+	err = filelock.Try(lock)
+	if errors.Is(err, filelock.ErrHeld) {
 		return nil
 	}
 	if err != nil {

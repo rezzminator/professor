@@ -10,9 +10,7 @@ import (
 	"testing"
 )
 
-// vscodeCanonicalSettings is the settings file an owned PFM profile in any
-// recognized legacy shape is upgraded to: vscodeProfile() with every inherited
-// chat-identity variable spelled as JSON null, the default profile kept.
+// vscodeCanonicalSettings is the settings file an owned PFM profile in any recognized legacy shape is upgraded to.
 const vscodeCanonicalSettings = `{
   "terminal.integrated.profiles.linux": {
     "PFM": {
@@ -38,10 +36,7 @@ const vscodeCanonicalSettings = `{
   "terminal.integrated.defaultProfile.linux": "PFM"
 }`
 
-// TestVSCodeLegacyProfileMigration pins what install and uninstall do to a
-// profile pfm owns in an earlier shape: an exact legacy or previous-canonical
-// shape is upgraded (install) or removed alone (uninstall); a shape an
-// operator edited is left byte-for-byte alone and its ownership given up.
+// TestVSCodeLegacyProfileMigration pins what install and uninstall do to a profile pfm owns in an earlier shape.
 func TestVSCodeLegacyProfileMigration(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -105,8 +100,8 @@ func TestVSCodeLegacyProfileMigration(t *testing.T) {
 				Path: settings, Platform: "linux", ProfileOwned: true, DefaultOwned: tc.defaultOwned,
 			})
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          tc.mode, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+				ConfigPath: testConfigPath(t),
+				Mode:       tc.mode, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 				vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 			}); err != nil {
 				t.Fatal(err)
@@ -136,8 +131,6 @@ func writeVSCodeOwnershipFixture(t *testing.T, home string, record vscodeOwnersh
 		Version: vscodeOwnershipVersion,
 		Files:   []vscodeOwnershipRecord{record},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, filepath.Join(home, ".local", "share", "pfm", "install", vscodeOwnershipName), string(ledger))
 }

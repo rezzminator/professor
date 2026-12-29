@@ -5,5 +5,7 @@
   "--final",
   "10"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

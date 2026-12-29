@@ -22,9 +22,7 @@ func TestEditSettingsErrorsOnAnAbsentFileAndCreatesNone(t *testing.T) {
 	if called {
 		t.Error("apply ran against a file that does not exist")
 	}
-	if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("the edit created %s: stat err = %v", path, statErr)
-	}
+	wantGone(t, path)
 }
 
 func TestEditSettingsWritesThroughASymlinkKeepingModeAndNumberSpellings(t *testing.T) {
@@ -32,23 +30,17 @@ func TestEditSettingsWritesThroughASymlinkKeepingModeAndNumberSpellings(t *testi
 	target := filepath.Join(dir, "dotfiles", "settings.json")
 	link := filepath.Join(dir, ".cc", "1", "settings.json")
 	for _, parent := range []string{filepath.Dir(target), filepath.Dir(link)} {
-		if err := os.MkdirAll(parent, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(parent, 0o755))
 	}
-	if err := os.WriteFile(
+	must(t, os.WriteFile(
 		target,
 		[]byte(`{"n": 1.50, "big": 12345678901234567890, "theme": "dark"}`),
 		0o640,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	if err := os.Chmod(target, 0o640); err != nil { // the umask must not narrow what the test pins
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(target, link))
 
 	if err := EditSettings(link, func(document map[string]any) error {
 		document["theme"] = "custom:gold"
@@ -61,25 +53,19 @@ func TestEditSettingsWritesThroughASymlinkKeepingModeAndNumberSpellings(t *testi
 		t.Fatalf("the link was replaced by a file: %v, %v", info, err)
 	}
 	info, err := os.Stat(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if info.Mode().Perm() != 0o640 {
 		t.Errorf("mode = %v, want 0640 kept", info.Mode().Perm())
 	}
 	content, err := os.ReadFile(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, want := range []string{`"theme": "custom:gold"`, `"n": 1.50`, `"big": 12345678901234567890`} {
 		if !strings.Contains(string(content), want) {
 			t.Errorf("target lacks %s:\n%s", want, content)
 		}
 	}
 	entries, err := os.ReadDir(filepath.Dir(target))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if len(entries) != 1 {
 		t.Errorf("the atomic write left %d files beside the target, want 1", len(entries))
 	}
@@ -88,9 +74,7 @@ func TestEditSettingsWritesThroughASymlinkKeepingModeAndNumberSpellings(t *testi
 func TestEditSettingsLeavesTheFileAloneWhenApplyFails(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	const original = `{"theme":"dark"}`
-	if err := os.WriteFile(path, []byte(original), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(original), 0o644))
 	err := EditSettings(path, func(document map[string]any) error {
 		document["theme"] = "half-written"
 		return errors.New("refused by the caller")
@@ -105,9 +89,7 @@ func TestEditSettingsLeavesTheFileAloneWhenApplyFails(t *testing.T) {
 
 func TestEditSettingsLeavesAnUnparsableFileAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(`{`), 0o644))
 	err := EditSettings(path, func(document map[string]any) error {
 		document["theme"] = "dark"
 		return nil
@@ -122,9 +104,7 @@ func TestEditSettingsLeavesAnUnparsableFileAlone(t *testing.T) {
 
 func TestEditSettingsKeepsAKeyAnotherWriterAddedBetweenTheReadAndTheRename(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o644))
 	runs := 0
 	err := EditSettings(path, func(document map[string]any) error {
 		runs++
@@ -147,9 +127,7 @@ func TestEditSettingsKeepsAKeyAnotherWriterAddedBetweenTheReadAndTheRename(t *te
 
 func TestEditSettingsCreatesNothingWhenTheFileIsRemovedBeforeTheRename(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"theme":"dark","model":"opus"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(`{"theme":"dark","model":"opus"}`), 0o644))
 	err := editSettingsRereading(path, func(document map[string]any) error {
 		document["theme"] = "custom:gold"
 		return nil
@@ -162,16 +140,12 @@ func TestEditSettingsCreatesNothingWhenTheFileIsRemovedBeforeTheRename(t *testin
 	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "was removed") {
 		t.Fatalf("err = %v, want one naming %s as removed during the edit", err, path)
 	}
-	if _, statErr := os.Lstat(path); !errors.Is(statErr, os.ErrNotExist) {
-		t.Errorf("the edit recreated %s: stat err = %v", path, statErr)
-	}
+	wantGone(t, path)
 }
 
 func TestEditSettingsGivingUpOnABusyFileAsksForTheEditAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(`{"theme":"dark"}`), 0o644))
 	rereads := 0
 	err := editSettingsRereading(path, func(document map[string]any) error {
 		document["theme"] = "custom:gold"

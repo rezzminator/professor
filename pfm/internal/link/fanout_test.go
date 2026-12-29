@@ -3,8 +3,6 @@ package link
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -66,13 +64,16 @@ func TestListChats(t *testing.T) {
 			command = remote
 			return deps.RunResult{
 				Stdout: []byte(
-					`{"protocol":1,"self":"devbox","chats":[{"name":"builder","session":"abc","state":"idle"}],"stderr":"warn\n"}`,
+					`{"protocol":1,"self":"devbox","chats":[{"name":"builder","session":"abc","state":"idle","address":"seat:7"},{"name":"old","session":"def","state":"idle"}],"stderr":"warn\n"}`,
 				),
 			}, nil
 		})
 		got, err := client.ListChats(context.Background(), "dev", devbox, row.all, ".professor")
 		want := Listing{
-			Chats:  []Chat{{Machine: "dev", Name: "builder", Session: "abc", State: "idle"}},
+			Chats: []Chat{
+				{Machine: "dev", Name: "builder", Session: "abc", State: "idle", Address: "dev:seat:7"},
+				{Machine: "dev", Name: "old", Session: "def", State: "idle"}, // a linked pfm without addresses
+			},
 			Stderr: "warn\n",
 		}
 		if err != nil || !reflect.DeepEqual(got, want) || command != row.want {
@@ -85,32 +86,6 @@ func TestListChats(t *testing.T) {
 				want,
 				row.want,
 			)
-		}
-	}
-}
-
-func TestRepoName(t *testing.T) {
-	root := filepath.Join(t.TempDir(), ".professor")
-	nested := filepath.Join(root, "pfm", "cmd")
-	if err := os.MkdirAll(nested, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	plain := filepath.Join(t.TempDir(), "notes")
-	if err := os.Mkdir(plain, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	rows := map[string]string{
-		root:   ".professor",
-		nested: ".professor",
-		filepath.Join(root, ".worktrees", "gone", "pfm"): ".professor",
-		plain: "notes",
-	}
-	for dir, want := range rows {
-		if got := RepoName(dir); got != want {
-			t.Errorf("RepoName(%s) = %q, want %q", dir, got, want)
 		}
 	}
 }

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe as suite, expect, it } from 'vitest';
@@ -23,9 +23,13 @@ function fixture() {
   return { root, home, dir: join(root, 'professor') };
 }
 
+// Root passes every permission test, as in the dev fence: there the doctor runs without the two capabilities that
+// let it, so a mode bit binds it as it binds a user. A missing setpriv fails each test, never skips it.
+const [SHELL = '', ...SHELL_ARGS] = process.getuid?.() === 0 ? ['setpriv', '--bounding-set', '-dac_override,-dac_read_search', '/bin/sh'] : ['/bin/sh'];
+
 function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]) {
   // pfm kills a doctor at 30 s; this bound turns a blocked doctor into a failed test.
-  const out = spawnSync('/bin/sh', [DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
+  const out = spawnSync(SHELL, [...SHELL_ARGS, DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
   const lines = out.stdout.split('\n').filter((line) => line !== '');
   for (const line of lines) expect(line, `${DOCTOR} printed a line outside the grammar`).toMatch(GRAMMAR);
   return { code: out.status, lines, stderr: out.stderr };
@@ -112,7 +116,11 @@ suite('libexec/doctor', () => {
     const { root, home, dir } = fixture();
     mkdirSync(join(dir, '.lock'), { recursive: true });
     expect(spawnSync('mkfifo', [join(dir, '.lock', 'pid')]).status).toBe(0);
+    // A token waits in the FIFO, so a doctor that does read it reports another line instead of blocking for ever.
+    const fifo = openSync(join(dir, '.lock', 'pid'), 'r+');
+    writeSync(fifo, '1 1\n');
     const out = doctor({ PLUGIN_LOG_DIR: root, HOME: home });
+    closeSync(fifo);
     expect([out.code, out.lines.filter((line) => line.includes(' lock: '))]).toEqual([0, [
       `WARN lock: could not read ${dir}/.lock/pid: not a readable file — fix: rm -rf ${dir}/.lock`,
     ]]);

@@ -5,5 +5,7 @@
   "--only",
   "error"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

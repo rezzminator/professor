@@ -21,17 +21,13 @@ func TestVscodeAckPublicationFailureOverridesSameGenerationSuccess(t *testing.T)
 		t.Fatal("fixture lacks successful ACK latency")
 	}
 	dir := filepath.Join(h.stateDir, "vscode-ack-failures")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	body := fmt.Sprintf(
 		`{"generation":%d,"target":"global","error":"ACK mutex held by another window"}`,
 		report.Generation,
 	)
 	failure := filepath.Join(dir, "owner.json")
-	if err := os.WriteFile(failure, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(failure, []byte(body), 0o600))
 	wantVerdict(
 		t,
 		h.status(),
@@ -44,18 +40,14 @@ func TestVscodeAckPublicationFailureOverridesSameGenerationSuccess(t *testing.T)
 	}
 	// A later generation is not held hostage by an old window's diagnostic.
 	stale := fmt.Sprintf(`{"generation":%d,"error":"old ACK mutex failure"}`, report.Generation-1)
-	if err := os.WriteFile(failure, []byte(stale), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(failure, []byte(stale), 0o600))
 	wantVerdict(t, h.status(), surfaceVscode, VerdictInSync, "")
 	// Unknown-generation publication failures (malformed contracts) are visible too.
-	if err := os.WriteFile(
+	noErr(t, os.WriteFile(
 		failure,
 		[]byte(`{"generation":null,"error":"unreadable contract ACK"}`),
 		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	wantVerdict(
 		t,
 		h.status(),
@@ -63,19 +55,13 @@ func TestVscodeAckPublicationFailureOverridesSameGenerationSuccess(t *testing.T)
 		VerdictError,
 		"themesync: acknowledgement publication {tmp}/.local/state/pfm/theme/vscode-ack-failures/owner.json (): unreadable contract ACK",
 	)
-	if err := os.Remove(failure); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(failure))
 	wantVerdict(t, h.status(), surfaceVscode, VerdictInSync, "")
 	if flip := session.flipWithAck(); flip == nil || flip.Ack == nil {
 		t.Error("recovered ACK latency stayed suppressed")
 	}
-	if err := os.WriteFile(failure, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(h.stateDir, vscodeAckFile)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(failure, []byte(body), 0o600))
+	noErr(t, os.Remove(filepath.Join(h.stateDir, vscodeAckFile)))
 	wantVerdict(
 		t,
 		h.status(),
@@ -94,13 +80,9 @@ func TestVscodeAckFailureRecordsThatCannotBeReadCostOnlyThemselves(t *testing.T)
 	report := h.on()
 	h.ackVscode(report.Generation)
 	dir := filepath.Join(h.stateDir, "vscode-ack-failures")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.MkdirAll(dir, 0o700))
 	torn := filepath.Join(dir, "torn.json")
-	if err := os.WriteFile(torn, []byte(`{"generation":`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(torn, []byte(`{"generation":`), 0o600))
 	wantVerdict(
 		t,
 		h.status(),
@@ -114,9 +96,7 @@ func TestVscodeAckFailureRecordsThatCannotBeReadCostOnlyThemselves(t *testing.T)
 		t.Errorf("flipWithAck() = %+v, want no ack offset past an unreadable failure record", flip)
 	}
 	older := fmt.Sprintf(`{"generation":%d,"error":""}`, report.Generation-1)
-	if err := os.WriteFile(filepath.Join(dir, "older.json"), []byte(older), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(filepath.Join(dir, "older.json"), []byte(older), 0o600))
 	wantVerdict(
 		t,
 		h.status(),
@@ -126,9 +106,7 @@ func TestVscodeAckFailureRecordsThatCannotBeReadCostOnlyThemselves(t *testing.T)
 	)
 	current := fmt.Sprintf(`{"generation":%d,"target":"global","error":""}`, report.Generation)
 	failure := filepath.Join(dir, "current.json")
-	if err := os.WriteFile(failure, []byte(current), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(failure, []byte(current), 0o600))
 	wantVerdict(
 		t,
 		h.status(),
@@ -148,10 +126,7 @@ func TestVscodeContractKeysAndValues(t *testing.T) {
 	if contract.Colors["terminal.background"] != "#0f0f1a" || contract.Colors["terminal.ansiRed"] != "#ff3d6e" {
 		t.Fatalf("colors = %v", contract.Colors)
 	}
-	auto, err := resolveValue("auto", t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	auto := try(resolveValue("auto", t.TempDir()))(t)
 	if got := auto.Applied.vscodeContract(Light, 2); got.Mode != "auto" || got.Appearance != "light" ||
 		got.Colors["terminal.background"] != "#ffffff" {
 		t.Fatalf("auto contract under a light appearance = %+v", got)
@@ -273,10 +248,7 @@ func TestVscodeContractCarriesTheWindowChrome(t *testing.T) {
 	if off.Chrome == nil || len(off.Chrome) != 0 {
 		t.Fatalf("off chrome = %#v, want an empty non-nil map", off.Chrome)
 	}
-	wire, err := json.MarshalIndent(off, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
+	wire := try(json.MarshalIndent(off, "", "  "))(t)
 	if !strings.Contains(string(wire), `"chrome": {}`) {
 		t.Errorf("off contract serialises as %s, want \"chrome\": {}", wire)
 	}
@@ -359,10 +331,7 @@ func TestVscodeChromeOfAGoneWorkspaceNoLongerCounts(t *testing.T) {
 			},
 		},
 	}
-	raw, err := json.Marshal(ack)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := try(json.Marshal(ack))(t)
 	h.write(".local/state/pfm/theme/vscode-ack.json", string(raw))
 	wantVerdict(t, h.status(), "vscode", VerdictInSync, "window chrome in 1 workspace")
 
@@ -384,15 +353,9 @@ func TestOffNamesTheWorkspacesStillCarryingChrome(t *testing.T) {
 			"statusBar.background": map[string]any{"value": "#221634", "prior": nil},
 		}},
 	}
-	raw, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := try(json.Marshal(record))(t)
 	h.write(".local/state/pfm/theme/vscode-chrome.json", string(raw))
-	off, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := try(Off(context.Background(), h.env))(t)
 	wantVerdict(
 		t,
 		off,
@@ -409,18 +372,12 @@ func TestOffNamesTheWorkspacesStillCarryingChrome(t *testing.T) {
 
 	h.on()
 	h.write(".local/state/pfm/theme/vscode-chrome.json", "{}\n")
-	off, err = Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off = try(Off(context.Background(), h.env))(t)
 	wantVerdict(t, off, "vscode", VerdictApplied, "the extension clears the colours when it next reads current.json")
 
 	h.on()
 	h.write(".local/state/pfm/theme/vscode-chrome.json", "not json")
-	off, err = Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off = try(Off(context.Background(), h.env))(t)
 	wantVerdict(
 		t,
 		off,
@@ -435,17 +392,12 @@ func TestVscodeContractWithoutChromeReadsDriftUntilTheNextSync(t *testing.T) {
 	h.on()
 	rel := ".local/state/pfm/theme/current.json"
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(h.read(rel)), &fields); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal([]byte(h.read(rel)), &fields))
 	if _, ok := fields["chrome"]; !ok {
 		t.Fatalf("current.json after on has no chrome field: %s", h.read(rel))
 	}
 	delete(fields, "chrome")
-	old, err := json.MarshalIndent(fields, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := try(json.MarshalIndent(fields, "", "  "))(t)
 	h.write(rel, string(old)+"\n")
 	wantVerdict(t, h.status(), "vscode", VerdictDrift, "current.json differs from the render")
 	h.sync(true)
@@ -578,10 +530,7 @@ func TestVscodeRemoteChromeSurvivesLocalPruning(t *testing.T) {
 	h := newHarness(t)
 	h.on()
 	h.write(".local/state/pfm/theme/vscode-chrome.json", `{"`+target+`":{"keys":{"window.activeBorder":{}}}}`)
-	off, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := try(Off(context.Background(), h.env))(t)
 	wantVerdict(
 		t,
 		off,
@@ -593,43 +542,16 @@ func TestVscodeRemoteChromeSurvivesLocalPruning(t *testing.T) {
 
 func TestShippedProfileFramesUseOnlyTheirDefinedColors(t *testing.T) {
 	t.Parallel() // read-only over the shipped themes; no process state
-	entries, err := os.ReadDir(shippedThemesDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := 0
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		count++
-		t.Run(entry.Name(), func(t *testing.T) {
-			content, err := ReadProfileDir(filepath.Join(shippedThemesDir, entry.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			profile, err := ParseProfile(content)
-			if err != nil {
-				t.Fatal(err)
-			}
+	for name, content := range shippedProfiles(t) {
+		t.Run(name, func(t *testing.T) {
+			profile := try(ParseProfile(content))(t)
 			tokens, side, _ := customPalette(profile.Base, profile.Overrides)
-			variant, err := deriveVariant(CustomValue(entry.Name()), tokens)
-			if err != nil {
-				t.Fatal(err)
-			}
-			pins, err := canonicalPins(profile.Surfaces)
-			if err != nil {
-				t.Fatal(err)
-			}
+			variant := try(deriveVariant(CustomValue(name), tokens))(t)
+			pins := try(canonicalPins(profile.Surfaces))(t)
 			contract := (Applied{Primary: variant, Side: side, Pins: pins}).vscodeContract(side, 1)
-			rendered, err := RenderVSCodeTheme(entry.Name(), content)
-			if err != nil {
-				t.Fatal(err)
-			}
+			rendered := try(RenderVSCodeTheme(name, content))(t)
 			var document vscodeThemeDocument
-			if err := json.Unmarshal(rendered.Content, &document); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, json.Unmarshal(rendered.Content, &document))
 			for key, hex := range contract.Chrome {
 				if !strings.Contains(strings.ToLower(string(content)), strings.ToLower(`"`+hex+`"`)) {
 					t.Errorf("%s=%s is not a colour this profile defines", key, hex)
@@ -641,15 +563,9 @@ func TestShippedProfileFramesUseOnlyTheirDefinedColors(t *testing.T) {
 			if len(contract.Chrome) != 36 {
 				t.Fatalf("frame has %d keys, want 36", len(contract.Chrome))
 			}
-			raw, err := json.Marshal(contract.Chrome)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("FRAME %s %s", entry.Name(), raw)
+			raw := try(json.Marshal(contract.Chrome))(t)
+			t.Logf("FRAME %s %s", name, raw)
 		})
-	}
-	if count == 0 {
-		t.Fatal("no shipped profiles were checked")
 	}
 }
 

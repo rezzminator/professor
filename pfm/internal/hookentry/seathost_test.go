@@ -3,19 +3,14 @@ package hookentry
 import (
 	"bytes"
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/creack/pty"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestSeatHostRejectsMissingSeat(t *testing.T) {
@@ -29,44 +24,6 @@ func TestSeatHostRejectsMissingSeat(t *testing.T) {
 		stderr.String() != "pfm internal seat-host: expected one seat id\n" {
 		t.Fatalf("SeatHost = %d, %q", rc, stderr.String())
 	}
-}
-
-func seatReloadFailure(t *testing.T, root, socket string) (reload.Request, reload.Options) {
-	t.Helper()
-	account := filepath.Join(root, "account")
-	if err := os.Mkdir(account, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	request := reload.Request{
-		Engine:       pfmengine.Claude,
-		SocketPath:   socket,
-		Pane:         "w6:p3",
-		CWD:          root,
-		Home:         root,
-		Account:      1,
-		AccountGiven: true,
-		AccountIDs:   []int{1},
-		CacheGiven:   true,
-		Machine: config.Config{
-			Claude: config.ClaudePrefs{
-				Binary:         filepath.Join(root, "missing-next-engine"),
-				PermissionMode: config.PermissionBypass,
-			},
-			Accounts: []config.Account{{ID: 1, ConfigDir: account}},
-		},
-	}
-	options := reload.Options{
-		Home:   root,
-		SIDDir: filepath.Join(root, "sid"),
-		Delay:  -1,
-		// Every wait here is for the real supervisor in the pty: each succeeds
-		// at the supervisor's pace, so only a hung run reaches its end.
-		Poll:           testwait.ProcessPace,
-		IdleTries:      testwait.ProcessTries,
-		ExitTries:      testwait.ProcessTries,
-		ExitGraceTries: 5,
-	}
-	return request, options
 }
 
 func TestSeatHostPreBindFailurePreservesLiveSeat(t *testing.T) {

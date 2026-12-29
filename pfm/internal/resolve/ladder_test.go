@@ -3,7 +3,6 @@ package resolve
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -74,13 +73,13 @@ func TestLadderOrderAndFailureKinds(t *testing.T) {
 		{
 			name: "roster ambiguity", target: "same", wantCode: CodeAmbiguous,
 			wantDetail: "thread id one, thread id two",
-			ladder: Ladder{Roster: RosterFunc(func(context.Context, string, string) (Seat, int, string, error) {
+			ladder: Ladder{Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 				return Seat{}, CodeAmbiguous, "thread id one, thread id two", nil
 			})},
 		},
 		{
 			name: "roster broke", target: "same", wantCode: CodeUndelivered, wantErr: true,
-			ladder: Ladder{Roster: RosterFunc(func(context.Context, string, string) (Seat, int, string, error) {
+			ladder: Ladder{Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 				return Seat{}, CodeUnknown, "", errors.New("scan broke")
 			})},
 		},
@@ -154,76 +153,37 @@ func TestSeatFromPartsNamesTheSocketEngine(t *testing.T) {
 	}
 }
 
-func TestLadderRosterMissFallsThroughAndEngineScopeNarrowsRaw(t *testing.T) {
+func TestLadderRosterMissFallsThroughToTheRawNamespaces(t *testing.T) {
 	raw := &ladderRaw{outcomes: map[Kind]Outcome{
 		CxWindow: {Code: 0, Stdout: "/tmp/cx-seat\t%9"},
 	}}
 	ladder := Ladder{
-		Roster: RosterFunc(func(_ context.Context, _, requiredEngine string) (Seat, int, string, error) {
-			if requiredEngine != string(pfmengine.Codex) {
-				t.Fatalf("required engine = %q", requiredEngine)
-			}
+		Roster: RosterFunc(func(context.Context, string) (Seat, int, string, error) {
 			return Seat{}, CodeUnknown, "", nil
 		}),
 		Raw: raw, Session: ladderSession("renamed-session"),
 	}
-	seat, code, _, err := ladder.Resolve(context.Background(), "fresh", LadderOptions{
-		RequiredEngine: string(pfmengine.Codex), Kinds: []Kind{Label},
-	})
+	seat, code, _, err := ladder.Resolve(context.Background(), "fresh", LadderOptions{Kinds: []Kind{CxWindow}})
 	if err != nil || code != 0 || seat.Pane != "%9" || seat.Engine != string(pfmengine.Codex) ||
 		seat.Session != "renamed-session" {
 		t.Fatalf("Resolve() = %+v code=%d err=%v", seat, code, err)
 	}
-	if got := strings.Trim(strings.Join([]string{string(raw.calls[0])}, ","), ","); got != "cxwin" {
-		t.Fatalf("raw calls = %v, want cxwin only", raw.calls)
-	}
 }
 
-func TestLadderRawPaneSocketScopeAndAmbientFallback(t *testing.T) {
-	requestSocket := "/tmp/cx-request"
+func TestLadderRawPaneUsesTheCallersSocket(t *testing.T) {
 	ambience := &paths.MapEnv{Values: map[string]string{
 		"CHAT_CALL_SOCKET": "/tmp/cx-inject",
 		"TMUX":             "/tmp/cx-tmux,12,0",
 	}}
 
-	t.Run("request socket wins without copying caller identity", func(t *testing.T) {
-		identity := Identity{
-			SocketPath: requestSocket, Pane: "%1", Session: "caller", ID: "thread-a",
-		}
-		seat, code, detail, err := (Ladder{
-			RequestIdentity: &identity,
-			Env:             ambience,
-		}).Resolve(context.Background(), "%2", LadderOptions{})
-		if err != nil || code != 0 || detail != "" || seat.SocketPath != requestSocket || seat.Pane != "%2" {
-			t.Fatalf("scoped raw pane = seat=%+v code=%d detail=%q err=%v", seat, code, detail, err)
-		}
-		if seat.ID != "" || seat.Session != "" {
-			t.Fatalf("raw destination inherited request caller identity: %+v", seat)
-		}
-	})
-
-	t.Run("missing request socket refuses ambient fallback", func(t *testing.T) {
-		identity := Identity{Pane: "%1", Session: "caller", ID: "thread-a"}
-		seat, code, detail, err := (Ladder{
-			RequestIdentity: &identity,
-			Env:             ambience,
-		}).Resolve(context.Background(), "%2", LadderOptions{})
-		if err != nil || code != CodeUnknown || detail != "raw pane target request identity has no socket" ||
-			seat != (Seat{}) {
-			t.Fatalf("missing scoped socket = seat=%+v code=%d detail=%q err=%v", seat, code, detail, err)
-		}
-	})
-
-	t.Run("ambient raw panes use caller identity", func(t *testing.T) {
-		seat, code, detail, err := (Ladder{Env: ambience, Self: ladderIdentity{identity: Identity{Backend: "tmux", SocketPath: "/tmp/cx-proven"}}}).Resolve(
-			context.Background(),
-			"%2",
-			LadderOptions{},
-		)
-		if err != nil || code != 0 || detail != "" || seat.SocketPath != "/tmp/cx-proven" {
-			t.Fatalf("raw pane: %+v %d %q %v", seat, code, detail, err)
-		}
-	})
+	seat, code, detail, err := (Ladder{Env: ambience, Self: ladderIdentity{identity: Identity{Backend: "tmux", SocketPath: "/tmp/cx-proven"}}}).Resolve(
+		context.Background(),
+		"%2",
+		LadderOptions{},
+	)
+	if err != nil || code != 0 || detail != "" || seat.SocketPath != "/tmp/cx-proven" {
+		t.Fatalf("raw pane: %+v %d %q %v", seat, code, detail, err)
+	}
 }
 
 func TestDurableSeatMissNeverFallsBackToRawName(t *testing.T) {

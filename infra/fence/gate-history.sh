@@ -54,7 +54,7 @@ if ! . "$(dirname -- "${BASH_SOURCE[0]}")/mkdir-lock.sh"; then
   exit 1
 fi
 
-. "${BASH_SOURCE[0]%/*}/shared.sh" || exit 1
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./shared.sh" || exit 1
 fence_config_values || exit 1
 
 TAB=$'\t'
@@ -400,20 +400,24 @@ ingest_run() { # ingest_run <run dir> <worktree> <load>: append the run's rows, 
   # Receipt first: a failed write must leave the run retryable; the ledger lock also
   # serializes this dedupe if the later ledger append needs a retry.
   local caps="${concs%/*}/caps.tsv" key value
-  if [[ ! -e "$caps" ]]; then
-    if ! printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\n' > "$caps"; then
+  if [[ ! -s "$caps" ]]; then
+    if ! printf 'worktree\trun\tprofile\tcpus\tmem\tcpuset\tgomaxprocs\tpids\n' > "$caps"; then
       printf 'gate-history: LEDGER-NOT-WRITTEN %s: caps header could not be written\n' "$caps" >&2; return 1
+    fi
+  elif [[ "$(head -n 1 "$caps" 2>/dev/null)" == *$'\tgomaxprocs' ]]; then # a sidecar older than the pids column
+    if ! { awk '{ $0 = $0 (NR == 1 ? "\tpids" : "\tNA"); print }' "$caps" > "$caps.tmp" && mv "$caps.tmp" "$caps"; }; then
+      printf 'gate-history: LEDGER-NOT-WRITTEN %s: caps header could not be updated\n' "$caps" >&2; return 1
     fi
   fi
   local -a cap_values=()
-  for key in profile cpus mem cpuset gomaxprocs; do
+  for key in profile cpus mem cpuset gomaxprocs pids; do
     value="$(meta_value "$run/gate.meta" "$key")"; cap_values+=("$value")
   done
   local existing
   if ! existing="$(awk -F '\t' -v wt="$wt" -v run="$name" '$1==wt && $2==run {found=1} END {print found+0}' "$caps")"; then
     printf 'gate-history: LEDGER-NOT-WRITTEN %s: caps receipt could not be read\n' "$caps" >&2; return 1
   fi
-  if [[ "$existing" == 0 ]] && ! printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$wt" "$name" "${cap_values[@]}" >> "$caps"; then
+  if [[ "$existing" == 0 ]] && ! printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$wt" "$name" "${cap_values[@]}" >> "$caps"; then
     printf 'gate-history: LEDGER-NOT-WRITTEN %s: caps append failed\n' "$caps" >&2; return 1
   fi
   if ! err=$({ cat >> "$ledger" <<< "$rows"; } 2>&1); then

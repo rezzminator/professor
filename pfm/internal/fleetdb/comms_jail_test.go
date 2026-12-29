@@ -17,17 +17,10 @@ import (
 func TestCommsVersionMovesWhenAnotherConnectionCommits(t *testing.T) {
 	t.Parallel()
 	reader, values := openFileTestStore(t)
-	writer := OpenSharedState(context.Background(), values)
-	if err := writer.Degraded(); err != nil {
-		t.Fatalf("open the writing connection: %v", err)
-	}
-	t.Cleanup(func() { _ = writer.Close() })
+	writer := openState(t, values.StateDB)
 	ctx := context.Background()
 
-	var mode string
-	if err := writer.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil || mode != "wal" {
-		t.Fatalf("journal_mode = %q (%v), want wal: the gate is only a contract for WAL commits", mode, err)
-	}
+	wantScalar(t, writer.db, "PRAGMA journal_mode", "wal") // the gate is only a contract for WAL commits
 	version := func() CommsStamp {
 		t.Helper()
 		got, err := reader.CommsVersion(ctx)

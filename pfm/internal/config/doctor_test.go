@@ -2,9 +2,6 @@ package config
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -12,45 +9,25 @@ import (
 func TestMarshalDoctorIgnoreWarningsRoundTrip(t *testing.T) {
 	home := t.TempDir()
 	machine := Defaults(home, nil)
-	want := []string{"vscode-link", "vscode-settings"}
-	machine.Doctor.IgnoreWarnings = want
+	machine.Doctor.IgnoreWarnings = []string{"vscode-link", "vscode-settings"}
 	content, err := Marshal(machine, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(home, FileName)
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(loaded.Doctor.IgnoreWarnings, want) {
-		t.Fatalf("Doctor.IgnoreWarnings = %#v, want %#v", loaded.Doctor.IgnoreWarnings, want)
-	}
+	must(t, err)
+	loaded := loadBody(t, home, string(content))
+	wantEqual(t, "Doctor.IgnoreWarnings", loaded.Doctor.IgnoreWarnings, []string{"vscode-link", "vscode-settings"})
 }
 
 func TestMarshalDoctorWithoutIgnoreWarnings(t *testing.T) {
-	machine := Defaults(t.TempDir(), nil)
-	content, err := Marshal(machine, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	content, err := Marshal(Defaults(t.TempDir(), nil), false)
+	must(t, err)
 	var value map[string]json.RawMessage
-	if err := json.Unmarshal(content, &value); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(content, &value))
 	if block, found := value["doctor"]; found {
 		t.Fatalf("doctor block = %s, want omitted with nil IgnoreWarnings", block)
 	}
 }
 
-// TestDoctorIgnoreWarningsLoadsAndValidatesAtLoad pins doctor.ignoreWarnings
-// at data entry: an absent or null key is today's behaviour (nothing
-// ignored, source default), and a list loads as written with source file —
-// a malformed id included, which doctor reports as unknown instead of the
-// whole machine config being refused.
+// A malformed id loads as written: doctor reports it as unknown instead of the whole
+// machine config being refused.
 func TestDoctorIgnoreWarningsLoadsAndValidatesAtLoad(t *testing.T) {
 	for _, test := range []struct {
 		name, body string
@@ -58,75 +35,47 @@ func TestDoctorIgnoreWarningsLoadsAndValidatesAtLoad(t *testing.T) {
 		source     Source
 		err        string
 	}{
-		{name: "absent", body: "", source: SourceDefault},
-		{name: "null", body: `, "doctor": {"ignoreWarnings": null}`, source: SourceDefault},
-		{name: "empty block", body: `, "doctor": {}`, source: SourceDefault},
-		{name: "empty list", body: `, "doctor": {"ignoreWarnings": []}`, want: []string{}, source: SourceFile},
+		{"absent", "", nil, SourceDefault, ""},
+		{"null", `{"ignoreWarnings": null}`, nil, SourceDefault, ""},
+		{"empty block", `{}`, nil, SourceDefault, ""},
+		{"empty list", `{"ignoreWarnings": []}`, []string{}, SourceFile, ""},
 		{
-			name:   "ids",
-			body:   `, "doctor": {"ignoreWarnings": ["vscode-link", "vscode-settings"]}`,
-			want:   []string{"vscode-link", "vscode-settings"},
-			source: SourceFile,
+			"ids", `{"ignoreWarnings": ["vscode-link", "vscode-settings"]}`,
+			[]string{"vscode-link", "vscode-settings"},
+			SourceFile, "",
 		},
-		{name: "empty id", body: `, "doctor": {"ignoreWarnings": [""]}`, want: []string{""}, source: SourceFile},
+		{"empty id", `{"ignoreWarnings": [""]}`, []string{""}, SourceFile, ""},
 		{
-			name:   "malformed ids",
-			body:   `, "doctor": {"ignoreWarnings": ["vscode-link", "vscode_link", "VSCode-link", " vscode-link"]}`,
-			want:   []string{"vscode-link", "vscode_link", "VSCode-link", " vscode-link"},
-			source: SourceFile,
+			"malformed ids", `{"ignoreWarnings": ["vscode-link", "vscode_link", "VSCode-link", " vscode-link"]}`,
+			[]string{"vscode-link", "vscode_link", "VSCode-link", " vscode-link"},
+			SourceFile, "",
 		},
-		{name: "not a string", body: `, "doctor": {"ignoreWarnings": [1]}`, err: "ignoreWarnings"},
-		{name: "unknown doctor key", body: `, "doctor": {"ignore": ["vscode-link"]}`, err: "ignore"},
+		{"not a string", `{"ignoreWarnings": [1]}`, nil, "", "ignoreWarnings"},
+		{"unknown doctor key", `{"ignore": ["vscode-link"]}`, nil, "", "ignore"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			got, err := loadTmuxConfig(t, test.body)
+			body := ""
+			if test.body != "" {
+				body = `, "doctor": ` + test.body
+			}
+			got, err := loadTmuxConfig(t, body)
 			if test.err != "" {
 				if err == nil || !strings.Contains(err.Error(), test.err) {
 					t.Fatalf("Load error = %v, want one containing %q", err, test.err)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(got.Doctor.IgnoreWarnings, test.want) {
-				t.Fatalf("Doctor.IgnoreWarnings = %#v, want %#v", got.Doctor.IgnoreWarnings, test.want)
-			}
-			if source := got.Source(keyDoctorIgnoreWarnings); source != test.source {
-				t.Fatalf("doctor.ignoreWarnings source = %q, want %q", source, test.source)
+			must(t, err)
+			wantEqual(t, "Doctor.IgnoreWarnings", got.Doctor.IgnoreWarnings, test.want)
+			wantEqual(t, "source", got.Source(keyDoctorIgnoreWarnings), test.source)
+			if test.source == SourceFile {
+				content, err := Marshal(got, false)
+				must(t, err)
+				reloaded := loadBody(t, t.TempDir(), string(content))
+				wantEqual(t, "reloaded", reloaded.Doctor.IgnoreWarnings, test.want)
+				wantEqual(t, "reloaded source", reloaded.Source(keyDoctorIgnoreWarnings), test.source)
 			}
 		})
-	}
-}
-
-func TestMarshalDoctorExplicitEmptyIgnoreWarnings(t *testing.T) {
-	home := t.TempDir()
-	path := filepath.Join(home, FileName)
-	if err := os.WriteFile(path, []byte(`{"version":2,"doctor":{"ignoreWarnings":[]}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	machine, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := Marshal(machine, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, body, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.Source(keyDoctorIgnoreWarnings) != SourceFile ||
-		!reflect.DeepEqual(loaded.Doctor.IgnoreWarnings, []string{}) {
-		t.Fatalf(
-			"empty warning list provenance=%q value=%#v",
-			loaded.Source(keyDoctorIgnoreWarnings),
-			loaded.Doctor.IgnoreWarnings,
-		)
 	}
 }
 
@@ -153,50 +102,34 @@ func TestDoctorAcceptedMCPLoadsValidatesAndRoundTrips(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			content, err := Marshal(machine, false)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var document struct {
 				Doctor struct {
 					Accepted []AcceptedMCP `json:"acceptedMCP"`
 				}
 			}
-			if err := json.Unmarshal(content, &document); err != nil {
-				t.Fatal(err)
-			}
-			if machine.Source(keyDoctorAcceptedMCP) != SourceFile {
-				t.Fatalf("accepted MCP source=%s", machine.Source(keyDoctorAcceptedMCP))
-			}
+			must(t, json.Unmarshal(content, &document))
+			wantEqual(t, "accepted MCP source", machine.Source(keyDoctorAcceptedMCP), SourceFile)
 			var want []AcceptedMCP
-			if err := json.Unmarshal([]byte("["+test.item+"]"), &want); err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(machine.Doctor.AcceptedMCP, want) ||
-				!reflect.DeepEqual(document.Doctor.Accepted, want) {
-				t.Fatalf(
-					"accepted MCP loaded=%+v encoded=%+v, want %+v",
-					machine.Doctor.AcceptedMCP,
-					document.Doctor.Accepted,
-					want,
-				)
-			}
-			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, content, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			reloaded, err := Load(path, t.TempDir(), nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !reflect.DeepEqual(reloaded.Doctor.AcceptedMCP, want) ||
-				!reflect.DeepEqual(reloaded.Doctor.IgnoreWarnings, []string{"vscode-link"}) ||
-				reloaded.Source(keyDoctorAcceptedMCP) != SourceFile {
-				t.Fatalf("doctor roundtrip=%+v source=%s", reloaded.Doctor, reloaded.Source(keyDoctorAcceptedMCP))
-			}
+			must(t, json.Unmarshal([]byte("["+test.item+"]"), &want))
+			wantEqual(t, "loaded", machine.Doctor.AcceptedMCP, want)
+			wantEqual(t, "encoded", document.Doctor.Accepted, want)
+			reloaded := loadBody(t, t.TempDir(), string(content))
+			wantEqual(t, "reloaded", reloaded.Doctor.AcceptedMCP, want)
+			wantEqual(t, "reloaded ignoreWarnings", reloaded.Doctor.IgnoreWarnings, []string{"vscode-link"})
+			wantEqual(t, "reloaded source", reloaded.Source(keyDoctorAcceptedMCP), SourceFile)
 		})
 	}
+}
+
+// An explicit empty list stays written through Marshal, never collapsing into the default.
+func TestMarshalDoctorExplicitEmptyIgnoreWarnings(t *testing.T) {
+	home := t.TempDir()
+	content, err := Marshal(loadBody(t, home, `{"version":2,"doctor":{"ignoreWarnings":[]}}`), false)
+	must(t, err)
+	loaded := loadBody(t, home, string(content))
+	wantEqual(t, "source", loaded.Source(keyDoctorIgnoreWarnings), SourceFile)
+	wantEqual(t, "Doctor.IgnoreWarnings", loaded.Doctor.IgnoreWarnings, []string{})
 }

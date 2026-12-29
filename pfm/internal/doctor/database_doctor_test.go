@@ -32,42 +32,24 @@ type doctorDatabaseFile struct {
 // build would migrate, above it one a newer pfm wrote.
 func stageDoctorDatabaseVersion(t *testing.T, path string, version int) {
 	t.Helper()
-	database, err := store.Open(store.WithWarningWriter(io.Discard))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sqlitedb.OpenReadWrite(path, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := mustValue(store.Open(store.WithWarningWriter(io.Discard)))(t)
+	must(t, database.Close())
+	db := mustValue(sqlitedb.OpenReadWrite(path, time.Second))(t)
 	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
 		t.Fatal(errors.Join(err, db.Close()))
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 }
 
 func readDoctorDatabaseFile(t *testing.T, path string) doctorDatabaseFile {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sqlitedb.OpenReadOnly(path, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := mustValue(os.ReadFile(path))(t)
+	db := mustValue(sqlitedb.OpenReadOnly(path, time.Second))(t)
 	var version int
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(errors.Join(err, db.Close()))
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 	return doctorDatabaseFile{sum: sha256.Sum256(raw), version: version}
 }
 
@@ -83,10 +65,7 @@ func assertDoctorLeftDatabase(t *testing.T, path string, before doctorDatabaseFi
 			path, before.version, after.version, after.sum != before.sum, output,
 		)
 	}
-	backups, err := filepath.Glob(path + ".bak-before-v*")
-	if err != nil {
-		t.Fatal(err)
-	}
+	backups := mustValue(filepath.Glob(path + ".bak-before-v*"))(t)
 	if len(backups) != 0 {
 		t.Fatalf("doctor wrote a migration backup %v\n%s", backups, output)
 	}
@@ -100,10 +79,7 @@ func assertDoctorLeftDatabase(t *testing.T, path string, before doctorDatabaseFi
 // refused every command. Doctor reads it, warns, and leaves it as found.
 func TestDoctorReadsAnOlderStateDatabaseWithoutMigratingIt(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
-	database, err := store.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := mustValue(store.Open())(t)
 	manager, err := kill.New(database, kill.Dependencies{})
 	if err != nil {
 		t.Fatal(errors.Join(err, database.Close()))
@@ -114,9 +90,7 @@ func TestDoctorReadsAnOlderStateDatabaseWithoutMigratingIt(t *testing.T) {
 			t.Fatal(errors.Join(err, database.Close()))
 		}
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 	path := runtime.Paths.StateDB
 	older := fleetdb.SchemaVersion - 1
 	stageDoctorDatabaseVersion(t, path, older)
@@ -373,14 +347,9 @@ func TestDoctorReadsPastADatabaseRowItCannotRead(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			runtime := buildCleanDoctorHome(t)
-			database, err := store.Open(store.WithWarningWriter(io.Discard))
-			if err != nil {
-				t.Fatal(err)
-			}
+			database := mustValue(store.Open(store.WithWarningWriter(io.Discard)))(t)
 			stageErr := testCase.stage(context.Background(), database, runtime.Paths.CacheDB)
-			if err := errors.Join(stageErr, database.Close()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, errors.Join(stageErr, database.Close()))
 
 			var stdout, stderr bytes.Buffer
 			code := runDoctor(nil, &stdout, &stderr, runtime)

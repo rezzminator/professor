@@ -2,9 +2,6 @@
   "*.async": {
     "italic": true
   },
-  "*.deprecated": {
-    "strikethrough": true
-  },
   "attribute": "#3cf29b",
   "boolean": {
     "bold": true,
@@ -12,7 +9,6 @@
   },
   "builtinAttribute": "#3cf29b",
   "builtinType": "#ffb347",
-  "class": "#ffe14a",
   "class.defaultLibrary": "#ffe14a",
   "clsParameter": {
     "foreground": "#ff7ad9",
@@ -27,7 +23,6 @@
     "italic": true
   },
   "decorator": "#3cf29b",
-  "enum": "#ffe14a",
   "enumMember": "#ffb347",
   "escapeSequence": "#a6f6ff",
   "event": "#3cf29b",
@@ -38,8 +33,6 @@
     "foreground": "#3ce8ff"
   },
   "function.defaultLibrary": "#5cf5dc",
-  "interface": "#ffe14a",
-  "keyword": "#fe66b7",
   "label": {
     "foreground": "#ff8a3d",
     "italic": true
@@ -83,19 +76,12 @@
     "italic": true
   },
   "string": "#c6ff4a",
-  "struct": "#ffe14a",
-  "type": "#ffe14a",
   "type.defaultLibrary": "#ffb347",
   "typeAlias": "#ffe14a",
-  "typeParameter": {
-    "foreground": "#ffe14a",
-    "italic": true
-  },
   "unresolvedReference": {
     "foreground": "#ff4040",
     "underline": true
   },
-  "variable": "#ffe3f5",
   "variable.constant": "#ffb347",
   "variable.defaultLibrary": "#5cf5dc",
   "variable.mutable": {

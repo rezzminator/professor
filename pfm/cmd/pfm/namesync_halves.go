@@ -50,7 +50,12 @@ func syncWindowNames(
 		return 1
 	}
 	// Only an explicit --apply lets the gather pass perform its planned renames.
-	live, err := fleet.Gather(ctx, database, environment, data, !apply, fleet.PrintWarn(stderr), stderr)
+	var live gather.Snapshot
+	if apply {
+		live, err = fleet.Gather(ctx, database, environment, data, false, fleet.PrintWarn(stderr), stderr)
+	} else {
+		live, err = fleet.PlanRenames(ctx, database, environment, data, fleet.PrintWarn(stderr))
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm name-sync: %v\n", err)
 		return 1

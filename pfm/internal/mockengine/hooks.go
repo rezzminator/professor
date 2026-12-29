@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 )
 
 // pfm registers hooks through internal/claudelaunch/hooks.go HookTemplates.
@@ -25,6 +26,8 @@ const (
 	hookPostToolUse      = "PostToolUse"
 	hookSessionEnd       = "SessionEnd"
 	hookStop             = "Stop"
+	// hookStopFailure fires in place of Stop for a turn the model server refused.
+	hookStopFailure = "StopFailure"
 	// hookPermissionRequest fires as Claude Code opens a tool's permission dialog.
 	hookPermissionRequest = "PermissionRequest"
 )
@@ -70,6 +73,9 @@ type hookPayload struct {
 	ToolUseID      string          `json:"tool_use_id,omitempty"`
 	ToolResponse   json.RawMessage `json:"tool_response,omitempty"`
 	DurationMS     *int64          `json:"duration_ms,omitempty"`
+	LastAnswer     string          `json:"last_assistant_message,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	StopHookActive *bool           `json:"stop_hook_active,omitempty"` // on Stop alone
 }
 
 func (session *claudeSession) payload(event string) hookPayload {
@@ -111,37 +117,11 @@ func (session *claudeSession) prompt(text string) (string, error) {
 			return "", err
 		}
 	}
-	return "", nil
-}
-
-func (session *claudeSession) stop() error {
-	if session.proc.script.Quiet || len(session.hooks[hookStop]) == 0 {
-		return nil
-	}
-	answers, fireErr := session.fire(hookStop, "", session.payload(hookStop))
-	type recordedAnswer struct {
-		ExitCode int        `json:"exit_code"`
-		Stderr   string     `json:"stderr,omitempty"`
-		Answer   hookAnswer `json:"answer"`
-	}
-	record := struct {
-		Answers []recordedAnswer `json:"answers"`
-		Error   string           `json:"error,omitempty"`
-	}{}
+	// Queued only once no handler refused the prompt: a refused prompt's context never reaches the model.
 	for index := range answers {
-		record.Answers = append(
-			record.Answers,
-			recordedAnswer{answers[index].exitCode, answers[index].stderr, answers[index]},
-		)
+		session.proc.queueMail(answers[index].Specific.AdditionalContext)
 	}
-	if fireErr != nil {
-		record.Error = fireErr.Error()
-	}
-	encoded, err := json.Marshal(record)
-	if err != nil {
-		return errors.Join(fireErr, fmt.Errorf("encode Stop hook answers: %w", err))
-	}
-	return errors.Join(fireErr, session.proc.recorder.write("hook-Stop.json", string(encoded)+"\n"))
+	return "", nil
 }
 
 // hookAnswer is what a handler said back: its exit code, stderr, and the JSON
@@ -165,10 +145,11 @@ type hookDocument struct {
 	Hooks map[string][]struct {
 		Matcher string `json:"matcher"`
 		Hooks   []struct {
-			Type    string  `json:"type"`
-			Command string  `json:"command"`
-			Timeout float64 `json:"timeout"`
-			Async   bool    `json:"async"`
+			Type    string   `json:"type"`
+			Command string   `json:"command"`
+			Args    []string `json:"args,omitempty"`
+			Timeout float64  `json:"timeout"`
+			Async   bool     `json:"async"`
 		} `json:"hooks"`
 	} `json:"hooks"`
 	StatusLine struct {
@@ -213,7 +194,14 @@ func decodeHookDocument(content []byte, source string) (hookSet, statusLineSetti
 				if handler.Type != "command" || handler.Command == "" {
 					continue
 				}
-				entry.handlers = append(entry.handlers, hookHandler{command: handler.Command, async: handler.Async})
+				command := handler.Command
+				if len(handler.Args) > 0 { // with args the command is a program, not a shell line
+					command = cmdparse.Quote(command)
+					for _, argument := range handler.Args {
+						command += " " + cmdparse.Quote(argument)
+					}
+				}
+				entry.handlers = append(entry.handlers, hookHandler{command: command, async: handler.Async})
 				if handler.Timeout > 0 {
 					entry.timeout = time.Duration(handler.Timeout * float64(time.Second))
 				}
@@ -325,17 +313,6 @@ func (set hookSet) fire(
 	return answers, failures
 }
 
-// blocks reports whether a UserPromptSubmit answer stops the prompt, and why.
-func (answer hookAnswer) blocks() (bool, string) {
-	if answer.Decision == "block" {
-		return true, answer.Reason
-	}
-	if answer.exitCode == 2 {
-		return true, answer.stderr
-	}
-	return false, ""
-}
-
 // denies reports whether a PreToolUse answer refuses the tool, and why.
 func (answer hookAnswer) denies() (bool, string) {
 	if answer.Specific.PermissionDecision == "deny" {
@@ -350,4 +327,21 @@ func (answer hookAnswer) denies() (bool, string) {
 // warn writes a non-fatal complaint to the engine's stderr.
 func warn(stderr io.Writer, format string, values ...any) {
 	fmt.Fprintf(stderr, "mock-engine: "+format+"\n", values...)
+}
+
+// mergePluginHooks adds the hooks/hooks.json of every plugin in roots.
+func (set hookSet) mergePluginHooks(roots []string) error {
+	for _, root := range roots {
+		path := filepath.Join(root, "hooks", "hooks.json")
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", path, err)
+		}
+		hooks, _, err := decodeHookDocument([]byte(strings.ReplaceAll(string(content), pluginRootToken, root)), path)
+		if err != nil {
+			return err
+		}
+		set.merge(hooks)
+	}
+	return nil
 }

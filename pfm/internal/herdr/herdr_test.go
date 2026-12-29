@@ -21,8 +21,7 @@ func TestHookCommandNamesTheEngineAndTheEvent(t *testing.T) {
 	}
 }
 
-// Herdr's resume_argv rules: a plain command word first, no apostrophe or
-// control character anywhere, at most 64 words and 8 KiB.
+// Herdr's resume_argv: plain command word first, no apostrophe or control char, at most 64 words and 8 KiB.
 func TestResumeArgvObeysHerdrsRules(t *testing.T) {
 	good, err := ResumeArgv("6b1a2c3d-0000-4000-8000-000000000001")
 	if err != nil || !slices.Equal(good, []string{"pfm", "chat", "open", "6b1a2c3d-0000-4000-8000-000000000001"}) {
@@ -48,9 +47,7 @@ func TestResumeArgvObeysHerdrsRules(t *testing.T) {
 	}
 }
 
-// A child that must never report as the parent's pane loses the Herdr names;
-// one that can fire a reporter hook also loses the tmux pane names, because the
-// reporter finds its pane through TMUX_PANE.
+// A child never reports as the parent's pane; one firing a hook also loses TMUX_PANE, the reporter's pane key.
 func TestStripPaneDropsTheHerdrNamesAndStripReporterAlsoTheTmuxPane(t *testing.T) {
 	environ := []string{
 		"KEEP=1",
@@ -80,8 +77,7 @@ func TestStripPaneDropsTheHerdrNamesAndStripReporterAlsoTheTmuxPane(t *testing.T
 	}
 }
 
-// An engine's kill timer leaves the reporter its whole deadline plus a margin
-// for its start-up, its payload read and its error log.
+// An engine's kill timer leaves the reporter its deadline plus start-up, payload read and error log.
 func TestEngineKillTimeoutOutlastsTheReportDeadline(t *testing.T) {
 	if EngineKillTimeout-ReportDeadline < time.Second {
 		t.Fatalf("EngineKillTimeout %v leaves under 1s past ReportDeadline %v", EngineKillTimeout, ReportDeadline)

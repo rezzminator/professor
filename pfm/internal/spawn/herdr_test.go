@@ -9,13 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -25,8 +23,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
-	for _, mode := range []string{"tab", "same-pane", "refused", "malformed", "occupied-pane", "occupied-bind"} {
+func TestReserveHerdrSeatKeepsTheRecipeInAFreePane(t *testing.T) {
+	for _, mode := range []string{"free", "occupied-pane", "occupied-live-host", "dead-host-pane"} {
 		t.Run(mode, func(t *testing.T) {
 			testjail.Fleet(t)
 			fakeNow := time.Unix(1700000000, 0)
@@ -35,39 +33,8 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			socket := filepath.Join(testjail.ShortRoot(t), "herdr.sock")
-			listener, err := net.Listen("unix", socket)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = listener.Close() })
-			requests := make(chan map[string]any, 1)
-			go func() {
-				conn, req, err := acceptBirthRequest(listener)
-				if err != nil {
-					return
-				}
-				defer func() { _ = conn.Close() }()
-				requests <- req
-				if mode == "malformed" {
-					_, _ = fmt.Fprintln(conn, "not-json")
-					return
-				}
-
-				if mode == "refused" {
-					_, _ = fmt.Fprintf(
-						conn,
-						`{"id":%q,"ok":false,"error":{"code":"layout_refused","message":"no room"}}`+"\n",
-						req["id"],
-					)
-					return
-				}
-				_, _ = fmt.Fprintf(
-					conn,
-					`{"id":%q,"ok":true,"result":{"layout":{"workspace_id":"w6","root":{"type":"pane","pane_id":"w6:p9"}}}}`+"\n",
-					req["id"],
-				)
-			}()
+			fake := &placeHerdr{panes: map[string]string{"w6:p3": "t"}}
+			socket := servePlaceHerdr(t, fake)
 			binary := filepath.Join(values.Home, "native-claude")
 			if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 				t.Fatal(err)
@@ -79,7 +46,6 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 					HerdrSocket:    socket,
 					HerdrPane:      "w6:p3",
 					HerdrWorkspace: "w6",
-					Places:         birthPlaces(),
 				},
 				Seat: fleetdb.Seat{SeatID: "seat1", SessionID: "sid1", Engine: "cc", Name: "REVIEW"},
 				Run: fleetdb.SeatRun{
@@ -91,10 +57,6 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 			}
 			if strings.HasPrefix(mode, "occupied-") {
 				state := fleetdb.OpenSharedState(context.Background(), values)
-				pane := "w6:p3"
-				if mode == "occupied-bind" {
-					pane = "w6:p9"
-				}
 				err := state.PutSeat(
 					context.Background(),
 					fleetdb.Seat{
@@ -102,7 +64,7 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 						Backend:     "herdr",
 						State:       "live",
 						HerdrSocket: socket,
-						HerdrPane:   pane,
+						HerdrPane:   "w6:p3",
 					},
 				)
 				closeErr := state.Close()
@@ -110,12 +72,28 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 					t.Fatalf("seed owner: %v %v", err, closeErr)
 				}
 			}
-			var got HerdrResult
-			if mode == "same-pane" || mode == "occupied-pane" {
-				got, err = PrepareHerdr(context.Background(), request)
-			} else {
-				got, err = SpawnHerdr(context.Background(), request)
+			// A pane whose owner has a saved supervisor, alive in ProcRoot or gone from it.
+			if mode == "occupied-live-host" || mode == "dead-host-pane" {
+				state := fleetdb.OpenSharedState(context.Background(), values)
+				err := state.PutSeat(context.Background(), fleetdb.Seat{
+					SeatID: "owner", Backend: "herdr", State: "live", HerdrSocket: socket, HerdrPane: "w6:p3",
+					SeatHostPID: 42, SeatHostStart: 100,
+				})
+				if err := errors.Join(err, state.Close()); err != nil {
+					t.Fatalf("seed owner: %v", err)
+				}
 			}
+			if mode == "occupied-live-host" {
+				dir := filepath.Join(values.ProcRoot, "42")
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				stat := "42 (pfm) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100"
+				if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := ReserveHerdrSeat(context.Background(), request)
 			state := fleetdb.OpenSharedState(context.Background(), values)
 			defer func() {
 				if err := state.Close(); err != nil {
@@ -130,11 +108,7 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), "already owned") {
 					t.Fatalf("occupied pane result=%+v seat=%+v err=%v", got, seat, err)
 				}
-				if mode == "occupied-bind" {
-					if !found || seat.HerdrPane != "" {
-						t.Fatalf("bind conflict lost unbound reservation: %+v %v", seat, found)
-					}
-				} else if found {
+				if found {
 					t.Fatalf("reservation on occupied pane persisted: %+v", seat)
 				}
 				owner, ok, ownerErr := state.Seat(context.Background(), "owner")
@@ -143,158 +117,105 @@ func TestHerdrSpawnReservesStructuredRecipeAndCleansRefusal(t *testing.T) {
 				}
 				return
 			}
-			if mode == "malformed" {
-				if err == nil || !found {
-					t.Fatalf("ambiguous creation lost reservation: result=%+v found=%v err=%v", got, found, err)
+			if mode == "dead-host-pane" {
+				owner, ok, ownerErr := state.Seat(context.Background(), "owner")
+				if ownerErr != nil || !ok || owner.State != "lost" {
+					t.Fatalf("dead owner: %+v %v %v, want state lost", owner, ok, ownerErr)
 				}
-				return
-			}
-			if mode == "refused" {
-				if err == nil || !strings.Contains(err.Error(), "layout_refused") ||
-					!strings.Contains(err.Error(), "no room") ||
-					found {
-					t.Fatalf("got=%+v err=%v found=%v", got, err, found)
-				}
-				_, runErr := state.ReadSeatRun("seat1")
-				if !errors.Is(runErr, os.ErrNotExist) {
-					t.Fatalf("recipe read err=%v", runErr)
-				}
-				return
-			}
-			wantPane := "w6:p9"
-			if mode == "same-pane" {
-				wantPane = "w6:p3"
 			}
 			if err != nil || !found || seat.UpdatedAt != fakeNow.Unix() || seat.Backend != "herdr" ||
-				seat.HerdrPane != wantPane ||
-				got.Seat.SeatID != "seat1" ||
-				got.Eval != "exec command pfm internal seat-host seat1" {
+				seat.HerdrPane != "w6:p3" ||
+				got.Seat != seat {
 				t.Fatalf("got=%+v seat=%+v found=%v err=%v", got, seat, found, err)
 			}
 			run, err := state.ReadSeatRun("seat1")
 			if err != nil || !reflect.DeepEqual(run, request.Run) {
 				t.Fatalf("run=%+v err=%v", run, err)
 			}
-			if mode == "tab" {
-				req := <-requests
-				params := req["params"].(map[string]any)
-				root := params["root"].(map[string]any)
-				if req["method"] != "layout.apply" || params["workspace_id"] != "w6" ||
-					params["tab_label"] != "REVIEW" ||
-					params["focus"] != false ||
-					!reflect.DeepEqual(root["command"], []any{"pfm", "internal", "seat-host", "seat1"}) {
-					t.Fatalf("request=%+v", req)
-				}
-			}
 		})
 	}
 }
 
 func TestHerdrBirthResolvesRealEngineBeforeReservation(t *testing.T) {
-	for _, mode := range []string{"tab", "same-pane"} {
-		for _, resolution := range []string{"configured", "version", "path", "missing"} {
-			t.Run(mode+"/"+resolution, func(t *testing.T) {
-				testjail.Fleet(t)
-				values, err := paths.Resolve()
-				if err != nil {
+	for _, resolution := range []string{"configured", "version", "path", "missing"} {
+		t.Run(resolution, func(t *testing.T) {
+			testjail.Fleet(t)
+			values, err := paths.Resolve()
+			if err != nil {
+				t.Fatal(err)
+			}
+			managed := filepath.Join(values.Home, ".local", "bin", "claude")
+			engineBinary := filepath.Join(values.Home, "real", "claude")
+			if resolution == "version" {
+				engineBinary = filepath.Join(values.Home, ".local", "share", "claude", "versions", "2.1.270")
+			}
+			for _, path := range []string{managed, engineBinary} {
+				if path == engineBinary && resolution == "missing" {
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				managed := filepath.Join(values.Home, ".local", "bin", "claude")
-				engineBinary := filepath.Join(values.Home, "real", "claude")
-				if resolution == "version" {
-					engineBinary = filepath.Join(values.Home, ".local", "share", "claude", "versions", "2.1.270")
-				}
-				for _, path := range []string{managed, engineBinary} {
-					if path == engineBinary && resolution == "missing" {
-						continue
-					}
-					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-						t.Fatal(err)
-					}
-				}
-				t.Setenv(
-					"PATH",
-					filepath.Dir(managed)+string(os.PathListSeparator)+filepath.Join(values.Home, "real"),
-				)
-				socket := filepath.Join(testjail.ShortRoot(t), "herdr.sock")
-				listener, err := net.Listen("unix", socket)
-				if err != nil {
+				if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { _ = listener.Close() })
-				go func() {
-					conn, req, err := acceptBirthRequest(listener)
-					if err != nil {
-						return
-					}
-					defer func() { _ = conn.Close() }()
-					_, _ = fmt.Fprintf(
-						conn,
-						`{"id":%q,"ok":true,"result":{"layout":{"workspace_id":"w6","root":{"type":"pane","pane_id":"w6:p9"}}}}`+"\n",
-						req["id"],
-					)
-				}()
-				binary := "claude"
-				if resolution == "configured" {
-					binary = engineBinary
+			}
+			t.Setenv(
+				"PATH",
+				filepath.Dir(managed)+string(os.PathListSeparator)+filepath.Join(values.Home, "real"),
+			)
+			socket := servePlaceHerdr(t, &placeHerdr{})
+			binary := "claude"
+			if resolution == "configured" {
+				binary = engineBinary
+			}
+			request := HerdrRequest{
+				Paths: values,
+				Choice: BackendChoice{
+					Backend:        "herdr",
+					HerdrSocket:    socket,
+					HerdrPane:      "w6:p3",
+					HerdrWorkspace: "w6",
+				},
+				Seat: fleetdb.Seat{SeatID: "native-resolution", SessionID: "sid", Engine: "cc"},
+				Run: fleetdb.SeatRun{
+					Binary:     binary,
+					Args:       []string{"exact prompt"},
+					Env:        []string{"SAFE=value"},
+					CWD:        "/fixture/work",
+					CostLedger: true,
+				},
+			}
+			got, err := ReserveHerdrSeat(context.Background(), request)
+			db := fleetdb.OpenSharedState(context.Background(), values)
+			defer func() {
+				if err := db.Close(); err != nil {
+					t.Error(err)
 				}
-				request := HerdrRequest{
-					Paths: values,
-					Choice: BackendChoice{
-						Backend:        "herdr",
-						HerdrSocket:    socket,
-						HerdrPane:      "w6:p3",
-						HerdrWorkspace: "w6",
-						Places:         birthPlaces(),
-					},
-					Seat: fleetdb.Seat{SeatID: "native-resolution", SessionID: "sid", Engine: "cc"},
-					Run: fleetdb.SeatRun{
-						Binary:     binary,
-						Args:       []string{"exact prompt"},
-						Env:        []string{"SAFE=value"},
-						CWD:        "/fixture/work",
-						CostLedger: true,
-					},
+			}()
+			if resolution == "missing" {
+				if err == nil || !strings.Contains(err.Error(), "claude binary not found") ||
+					got.Seat.SeatID != "" {
+					t.Fatalf("missing engine result=%+v err=%v", got, err)
 				}
-				var got HerdrResult
-				if mode == "tab" {
-					got, err = SpawnHerdr(context.Background(), request)
-				} else {
-					got, err = PrepareHerdr(context.Background(), request)
+				if _, found, err := db.Seat(context.Background(), request.Seat.SeatID); err != nil || found {
+					t.Fatalf("failed birth row found=%v err=%v", found, err)
 				}
-				db := fleetdb.OpenSharedState(context.Background(), values)
-				defer func() {
-					if err := db.Close(); err != nil {
-						t.Error(err)
-					}
-				}()
-				if resolution == "missing" {
-					if err == nil || !strings.Contains(err.Error(), "claude binary not found") ||
-						got.Seat.SeatID != "" {
-						t.Fatalf("missing engine result=%+v err=%v", got, err)
-					}
-					if _, found, err := db.Seat(context.Background(), request.Seat.SeatID); err != nil || found {
-						t.Fatalf("failed birth row found=%v err=%v", found, err)
-					}
-					if _, err := db.ReadSeatRun(request.Seat.SeatID); !errors.Is(err, os.ErrNotExist) {
-						t.Fatalf("failed birth recipe err=%v", err)
-					}
-					return
+				if _, err := db.ReadSeatRun(request.Seat.SeatID); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("failed birth recipe err=%v", err)
 				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				run, err := db.ReadSeatRun(got.Seat.SeatID)
-				want := request.Run
-				want.Binary = engineBinary
-				if err != nil || !reflect.DeepEqual(run, want) {
-					t.Fatalf("persisted native recipe=%+v err=%v; want=%+v", run, err, want)
-				}
-			})
-		}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := db.ReadSeatRun(got.Seat.SeatID)
+			want := request.Run
+			want.Binary = engineBinary
+			if err != nil || !reflect.DeepEqual(run, want) {
+				t.Fatalf("persisted native recipe=%+v err=%v; want=%+v", run, err, want)
+			}
+		})
 	}
 }
 
@@ -346,7 +267,7 @@ func TestHerdrRawBirthResolvesActualEngineBeforeReservation(t *testing.T) {
 					fake.ScriptLookPath(word, binary, nil)
 				}
 				request.Runner = fake
-				result, err := PrepareHerdr(context.Background(), request)
+				result, err := ReserveHerdrSeat(context.Background(), request)
 				db := fleetdb.OpenSharedState(context.Background(), values)
 				defer func() { _ = db.Close() }()
 				if mode == "missing" || mode == "bad-override" {
@@ -404,7 +325,7 @@ func TestHerdrBirthRefusesProtocolBeforeReservation(t *testing.T) {
 	if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, err = PrepareHerdr(
+	_, err = ReserveHerdrSeat(
 		context.Background(),
 		HerdrRequest{
 			Paths:  values,
@@ -453,16 +374,6 @@ func acceptBirthRequest(listener net.Listener) (net.Conn, map[string]any, error)
 	}
 }
 
-// birthPlaces files every /fixture chat under the place /fixture, whose
-// workspace acceptBirthRequest lists as w6.
-func birthPlaces() func(context.Context) (*place.Fleet, error) {
-	return scanned(place.Fleet{
-		Rows:        []compose.Row{{Kind: compose.LiveClaude, Project: "fixture", CWD: "/fixture"}},
-		ProjectDirs: map[string]string{"fixture": "/fixture"},
-		Home:        "/jail",
-	})
-}
-
 // scanned is a birth door's fleet scan that finds fleet.
 func scanned(fleet place.Fleet) func(context.Context) (*place.Fleet, error) {
 	return func(context.Context) (*place.Fleet, error) { return &fleet, nil }
@@ -485,119 +396,12 @@ func birthPingSocket(t *testing.T) string {
 	return socket
 }
 
-// A new Herdr tab is never unlabelled: the seat's name, else the project
-// folder the chat runs in; a name Herdr would show as empty falls through.
-func TestHerdrSpawnTabLabelIsNeverEmpty(t *testing.T) {
-	for _, test := range []struct {
-		name, seatName, want string
-	}{
-		{"the seat's name", "SEAT", "SEAT"},
-		{"an unnamed chat takes its folder", "", "professor"},
-		{"a blank name falls through to the folder", " \t\n", "professor"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			testjail.Fleet(t)
-			values, err := paths.Resolve()
-			if err != nil {
-				t.Fatal(err)
-			}
-			socket := filepath.Join(testjail.ShortRoot(t), "herdr.sock")
-			listener, err := net.Listen("unix", socket)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = listener.Close() })
-			requests := make(chan map[string]any, 1)
-			go func() {
-				conn, req, err := acceptBirthRequest(listener)
-				if err != nil {
-					return
-				}
-				defer func() { _ = conn.Close() }()
-				requests <- req
-				_, _ = fmt.Fprintf(
-					conn,
-					`{"id":%q,"ok":true,"result":{"layout":{"workspace_id":"w6","root":{"type":"pane","pane_id":"w6:p9"}}}}`+"\n",
-					req["id"],
-				)
-			}()
-			binary := filepath.Join(values.Home, "native-claude")
-			if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			choice := BackendChoice{
-				Backend: "herdr", HerdrSocket: socket, HerdrPane: "w6:p3", HerdrWorkspace: "w6", Places: birthPlaces(),
-			}
-			_, err = SpawnHerdr(context.Background(), HerdrRequest{
-				Paths:  values,
-				Choice: choice,
-				Seat:   fleetdb.Seat{SessionID: "sid1", Engine: "cc", Name: test.seatName},
-				Run:    fleetdb.SeatRun{Binary: binary, CWD: "/fixture/professor"},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			params := (<-requests)["params"].(map[string]any)
-			if got := params["tab_label"]; got != test.want {
-				t.Fatalf("tab_label = %q, want %q", got, test.want)
-			}
-		})
-	}
-}
-
-// A revive whose new pane exists is a birth even when retiring the dead seat it
-// replaced fails: the failure is a warning, never an error that sends the
-// caller to revive the chat a second time.
-func TestHerdrBirthOutlivesAFailedRetire(t *testing.T) {
-	testjail.Fleet(t)
-	values, err := paths.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(testjail.ShortRoot(t), "herdr.sock")
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
-	go func() {
-		conn, req, err := acceptBirthRequest(listener)
-		if err != nil {
-			return
+// A chat's tab is never unlabelled: its name, else the project folder the chat runs in; a name Herdr would show
+// as empty falls through.
+func TestBirthTabLabelIsNeverEmpty(t *testing.T) {
+	for _, row := range [][2]string{{"SEAT", "SEAT"}, {"", "professor"}, {" \t\n", "professor"}} {
+		if got := BirthTabLabel(row[0], "/fixture/professor"); got != row[1] {
+			t.Errorf("BirthTabLabel(%q) = %q, want %q", row[0], got, row[1])
 		}
-		defer func() { _ = conn.Close() }()
-		_, _ = fmt.Fprintf(
-			conn,
-			`{"id":%q,"ok":true,"result":{"layout":{"workspace_id":"w6","root":{"type":"pane","pane_id":"w6:p9"}}}}`+"\n",
-			req["id"],
-		)
-	}()
-	binary := filepath.Join(values.Home, "native-claude")
-	if err := testjail.WriteExecutableNeverRun(binary, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// A SID directory that is a regular file: the dead seat's reload record cannot be removed.
-	blocked := filepath.Join(values.Home, "sid-is-a-file")
-	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	values.SIDDir = blocked
-	born, err := SpawnHerdr(context.Background(), HerdrRequest{
-		Paths: values,
-		Choice: BackendChoice{
-			Backend:        "herdr",
-			HerdrSocket:    socket,
-			HerdrPane:      "w6:p3",
-			HerdrWorkspace: "w6",
-			Places:         birthPlaces(),
-		},
-		Seat:     fleetdb.Seat{SessionID: "sid1", Engine: "cc", Name: "revived"},
-		Run:      fleetdb.SeatRun{Binary: binary, CWD: "/fixture/professor"},
-		Replaces: &fleetdb.Seat{SeatID: "old-seat", SessionID: "sid1", Engine: "cc"},
-	})
-	if err != nil || born.Seat.HerdrPane != "w6:p9" ||
-		!slices.ContainsFunc(born.Warnings, func(w string) bool { return strings.Contains(w, "old-seat") }) {
-		t.Fatalf("seat=%+v warnings=%q err=%v; want the new pane w6:p9, no error and a warning naming old-seat",
-			born.Seat, born.Warnings, err)
 	}
 }

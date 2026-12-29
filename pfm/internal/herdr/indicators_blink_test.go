@@ -16,8 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// countPaneLists wraps the painter's call to count the pane.list requests it
-// sends: one per sidebar paint.
+// countPaneLists counts the painter's pane.list requests: one per sidebar paint.
 func countPaneLists(painter *indicatorPainter) *int {
 	lists := 0
 	call := painter.call
@@ -32,11 +31,7 @@ func countPaneLists(painter *indicatorPainter) *int {
 	return &lists
 }
 
-// TestIdleTabBlinkerRereadsTheFleetOnlyWhenNudgedOrDue pins the idle cadence:
-// with every tab decorated but nothing blocked, done or animated, a tick does
-// no list and no fleet scan; a hook-fired painter's nudge makes the next tick
-// re-read, and idleRefresh after the last read one tick re-reads unprompted;
-// each of those reads is fresh.
+// A settled idle tick scans nothing; a nudge or idleRefresh since the last read re-reads, freshly.
 func TestIdleTabBlinkerRereadsTheFleetOnlyWhenNudgedOrDue(t *testing.T) {
 	f := newTabStatusFixture()
 	painter, stepping := tabPainterFixture(t, f)
@@ -60,11 +55,8 @@ func TestIdleTabBlinkerRereadsTheFleetOnlyWhenNudgedOrDue(t *testing.T) {
 		}
 		return nil
 	}
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
-	// The first sleep is 400 ms (phaseOn), so tick k ends at 400+(k-1)*500 ms:
-	// the nudge is read at tick 3 (1.4 s), and idleRefresh (60 s) after it lands on tick 123.
+	must(t, painter.run(context.Background()), "run")
+	// First sleep is 400 ms (phaseOn), tick k ends at 400+(k-1)*500 ms: nudge read tick 3, refresh tick 123.
 	if scans != 3 || *lists != 3 || !slices.Equal(fresh, []bool{true, true, true}) {
 		t.Fatalf(
 			"scans %d, lists %d, fresh %v over %d ticks; want 3 fresh reads: the first paint, the nudged tick, the due tick",
@@ -82,8 +74,7 @@ func TestIdleTabBlinkerRereadsTheFleetOnlyWhenNudgedOrDue(t *testing.T) {
 	}
 }
 
-// TestBlockedTabAnimatesFromTheObservationsAlreadyRead pins that an animated
-// tab advances a frame every tick without a fleet scan per tick.
+// An animated tab advances a frame every tick without a fleet scan per tick.
 func TestBlockedTabAnimatesFromTheObservationsAlreadyRead(t *testing.T) {
 	f := newTabStatusFixture()
 	painter, stepping := tabPainterFixture(t, f)
@@ -100,22 +91,16 @@ func TestBlockedTabAnimatesFromTheObservationsAlreadyRead(t *testing.T) {
 		}
 		return nil
 	}
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
+	must(t, painter.run(context.Background()), "run")
 	want := []string{"🔴 Chat", "⭕ Chat", "🔴 Chat", "⭕ Chat", "🔴 Chat"}
 	if !slices.Equal(f.renames, want) || scans != 1 {
 		t.Fatalf("renames %q, scans %d; want a frame per tick %q from the one scan", f.renames, scans, want)
 	}
 }
 
-// TestBlinkerStopsWhenItsHerdrServerIsGone pins the owner check: a blinker
-// whose socket vanished, or was taken by a newly started Herdr server, stops
-// at that tick without further writes or a failure; one whose server refuses
-// connections stops at the first refused repaint.
+// A blinker whose socket vanished, was retaken or refuses connections stops at that tick without failing.
 func TestBlinkerStopsWhenItsHerdrServerIsGone(t *testing.T) {
-	// The dial of a paint whose Herdr server ended and removed its socket, as the
-	// tab scan wraps it: what `herdr session stop` leaves an in-flight hook.
+	// A paint's dial after `herdr session stop` removed the socket, as the tab scan wraps it.
 	goneSocketErr := fmt.Errorf("herdr tab status: locate tab views of : list Herdr tab panes: %w",
 		Send(context.Background(), filepath.Join(t.TempDir(), "herdr.sock"), []byte("x")))
 	for _, tc := range []struct {
@@ -194,9 +179,7 @@ func TestBlinkerStopsWhenItsHerdrServerIsGone(t *testing.T) {
 					return context.Canceled
 				}
 				if tc.stop && len(stepping.sleeps) == 2 {
-					if err := os.WriteFile(painter.stopPath(), nil, 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(painter.stopPath(), nil, 0o600))
 				}
 				return nil
 			}
@@ -220,9 +203,105 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// TestCancelledTabPainterRestoresWithinItsBudget pins that a signal's
-// cancellation never waits on an unbounded restore: a tab whose owner check
-// hangs is given up at the restore budget, named in the returned error.
+// A replaced painter leaves tabs to its successor (no owner check, no log); any other restores, naming failures.
+func TestCancelledTabPainterHandsItsTabsToASuccessor(t *testing.T) {
+	const decorated, restored = "🔴 Chat", "Chat"
+	for _, tc := range []struct {
+		name string
+		// marked is the pid the hand-over mark names, 0 for no mark.
+		marked                             int
+		themeOff, firstPaint, ownerTimeout bool
+		// leftover: a mark of this pid from before the start; paintFails/markerUnreadable: break paint / theme check.
+		leftover, paintFails, markerUnreadable bool
+		label                                  string
+		failed                                 bool
+		// log is what the error log must name; "" means it stays empty.
+		log string
+	}{
+		{name: "successor", marked: os.Getpid(), ownerTimeout: true, label: decorated},
+		{name: "successor, stopped in the first paint", marked: os.Getpid(), firstPaint: true},
+		{name: "stopped for good", label: restored},
+		{name: "another painter replaced", marked: os.Getpid() + 1, label: restored},
+		{name: "theme off meets the replacement", marked: os.Getpid(), themeOff: true, label: restored},
+		{
+			name: "stopped for good, owner check out of time", ownerTimeout: true, label: decorated,
+			failed: true, log: "tab ownership unproved",
+		},
+		{name: "a leftover mark names this pid", leftover: true, label: restored},
+		{
+			name: "marked, a paint fails with no stop", marked: os.Getpid(), paintFails: true,
+			failed: true, log: "scan broke",
+		},
+		{
+			name: "marked, the theme check fails", marked: os.Getpid(), markerUnreadable: true,
+			label: restored, log: ".stop",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTabStatusFixture()
+			painter, stepping := tabPainterFixture(t, f)
+			ctx, cancel := context.WithCancel(testwait.Context(t))
+			defer cancel()
+			if tc.leftover {
+				must(t, last2(HandOverIndicators(painter.lockDir, painter.socket, os.Getpid())))
+			}
+			mark := func() {
+				if tc.marked != 0 {
+					must(t, last2(HandOverIndicators(painter.lockDir, painter.socket, tc.marked)))
+				}
+				if tc.themeOff {
+					must(t, os.WriteFile(painter.stopPath(), nil, 0o600))
+				}
+				if tc.markerUnreadable {
+					must(t, os.Mkdir(painter.stopPath(), 0o700))
+				}
+			}
+			stop := func() {
+				mark()
+				cancel()
+			}
+			painter.tabs = func(context.Context, string, bool) ([]TabDecoration, error) {
+				if tc.paintFails {
+					mark()
+					return nil, errors.New("scan broke")
+				}
+				if tc.firstPaint {
+					stop()
+					return nil, fmt.Errorf("scan the fleet: %w", ctx.Err())
+				}
+				d := tabObservation("blocked")
+				d.Validate = func(context.Context) (bool, error) {
+					if ctx.Err() != nil && tc.ownerTimeout {
+						return false, context.DeadlineExceeded
+					}
+					return true, nil
+				}
+				return []TabDecoration{d}, nil
+			}
+			stepping.onSleep = func(sleepCtx context.Context) error {
+				stop()
+				return sleepCtx.Err()
+			}
+			err := painter.run(ctx)
+			if (err != nil) != tc.failed || tc.ownerTimeout && tc.failed && !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("run = %v, want a failure: %v", err, tc.failed)
+			}
+			if !tc.firstPaint && !tc.paintFails && f.label != tc.label {
+				t.Fatalf("label = %q, want %q", f.label, tc.label)
+			}
+			path := filepath.Join(painter.lockDir, "indicators"+ErrorLogSuffix)
+			log, readErr := os.ReadFile(path)
+			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+				t.Fatal(readErr)
+			}
+			if tc.log == "" && len(log) != 0 || !strings.Contains(string(log), tc.log) {
+				t.Fatalf("%s = %q, want it to name %q (empty: nothing logged)", path, log, tc.log)
+			}
+		})
+	}
+}
+
+// A signal's restore is bounded: a hanging owner check is given up at the budget and named.
 func TestCancelledTabPainterRestoresWithinItsBudget(t *testing.T) {
 	f := newTabStatusFixture()
 	painter, stepping := tabPainterFixture(t, f)
@@ -262,10 +341,7 @@ func TestCancelledTabPainterRestoresWithinItsBudget(t *testing.T) {
 	}
 }
 
-// TestIdleTabBlinkerRereadsWhenItsProbeSeesAChange pins the third reason an
-// idle tick re-reads the tabs: the provider's probe reports a change no hook
-// announced (a transcript-only failed turn, a dead engine). A probe that
-// fails reads as a change and is named once while it lasts.
+// A probe's change (failed turn, dead engine) re-reads; a failing probe reads as change, named once.
 func TestIdleTabBlinkerRereadsWhenItsProbeSeesAChange(t *testing.T) {
 	f := newTabStatusFixture()
 	painter, stepping := tabPainterFixture(t, f)
@@ -302,9 +378,7 @@ func TestIdleTabBlinkerRereadsWhenItsProbeSeesAChange(t *testing.T) {
 		}
 		return nil
 	}
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
+	must(t, painter.run(context.Background()), "run")
 	// scansAt[k] is the count before sleep k+1, so after tick k.
 	if want := []int{1, 1, 1, 1, 2, 2, 3, 4, 4, 4}; !slices.Equal(scansAt, want) {
 		t.Fatalf(
@@ -321,19 +395,14 @@ func TestIdleTabBlinkerRereadsWhenItsProbeSeesAChange(t *testing.T) {
 	if validates != 2 || !slices.Equal(f.renames, []string{"⚪ Chat", "⚪ Renamed"}) {
 		t.Fatalf("validates %d, renames %q; want 2: the fresh read and the changed observation", validates, f.renames)
 	}
-	if probes != ticks {
-		t.Fatalf("probes = %d over %d ticks, want one per tick", probes, ticks)
-	}
+	eq(t, probes, ticks, "probes, ticks, want one per tick")
 	if got := strings.Count(stderr.String(), "probe the tabs of socket"); got != 1 ||
 		!strings.Contains(stderr.String(), "pane.list refused") {
 		t.Fatalf("stderr %q: want the failing probe named once with its cause", stderr)
 	}
 }
 
-// A blocked tab keeps playing every frame on the ticks that reuse the last
-// tab read, while its pane's revision moves under the same agent: the
-// painter's own sidebar reports bump it each tick, so a tab write gated on the
-// revision read at the scan drew only the scanned tick's frame.
+// Every frame plays on reused reads: own reports bump the revision, so a write gated on the scan's would stall.
 func TestTabPainterAnimatesBlockedWhileItsPaneRevisionMoves(t *testing.T) {
 	f := newTabStatusFixture()
 	painter, stepping := tabPainterFixture(t, f)
@@ -349,11 +418,7 @@ func TestTabPainterAnimatesBlockedWhileItsPaneRevisionMoves(t *testing.T) {
 		f.revision++ // a sidebar report between the ticks
 		return nil
 	}
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
+	must(t, painter.run(context.Background()), "run")
 	want := []string{"🔴 Chat", "⭕ Chat", "🔴 Chat", "⭕ Chat", "🔴 Chat"}
-	if !slices.Equal(f.renames, want) {
-		t.Fatalf("renames = %q, want a frame per tick %q", f.renames, want)
-	}
+	eqSlice(t, f.renames, want, "renames")
 }

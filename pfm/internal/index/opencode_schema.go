@@ -10,6 +10,7 @@ import (
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // openCodeSchema is one OpenCode store layout: the tables it holds and the
@@ -69,34 +70,31 @@ func (schema *openCodeSchema) statement(body string) string {
 // but no schema's every table is not ready either: its error is an
 // *openCodeStorePartialError, which the listing warns of and reads no sessions past
 // and doctor reports as an unhealthy store.
-func openCodeSchemaRead(ctx context.Context, db *sql.DB) (schema *openCodeSchema, returnErr error) {
+func openCodeSchemaRead(ctx context.Context, db *sql.DB) (*openCodeSchema, error) {
 	read := obs.SQL(ctx, pfmengine.MustLookup(pfmengine.OpenCode).LongName, openCodeTablesQuery)
 	rows, err := db.QueryContext(ctx, openCodeTablesQuery)
 	read.End(-1, err)
 	if err != nil {
 		return nil, fmt.Errorf("read opencode store tables: %w", err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close opencode table rows: %w", closeErr))
-		}
-	}()
 	var held []string
-	for rows.Next() {
+	err = sqlitedb.Each(rows, "read opencode store tables", "close opencode table rows", func(rows *sql.Rows) error {
 		var name string
 		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("scan opencode store table: %w", err)
+			return fmt.Errorf("scan opencode store table: %w", err)
 		}
 		held = append(held, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read opencode store tables: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(held) == 0 {
 		return nil, nil
 	}
 	// The newest schema wins: a store an upgrade migrated may still hold the older
 	// schema's tables, frozen, beside the ones the engine now writes.
+	var schema *openCodeSchema
 	partial := &openCodeStorePartialError{held: held}
 	for index := range openCodeSchemas {
 		missing := slices.DeleteFunc(
@@ -178,20 +176,7 @@ func queryOpenCodeStore(
 	if err != nil {
 		return fmt.Errorf("query opencode store %s: %w", OpenCodeStorePath(root), err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close opencode rows: %w", closeErr))
-		}
-	}()
-	for rows.Next() {
-		if err := scan(rows); err != nil {
-			return err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate opencode store %s: %w", OpenCodeStorePath(root), err)
-	}
-	return nil
+	return sqlitedb.Each(rows, "iterate opencode store "+OpenCodeStorePath(root), "close opencode rows", scan)
 }
 
 // ProbeOpenCodeStore runs the production reader and discards its rows. Doctor

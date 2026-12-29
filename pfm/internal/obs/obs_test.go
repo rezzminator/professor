@@ -15,22 +15,13 @@ func TestWithScopesAChatSeatEngineAndSocketOntoEveryRecord(t *testing.T) {
 	// global mutation.
 	Logger(ctx).Info("unscoped")
 
-	records := recorder.Records()
-	if len(records) != 2 {
-		t.Fatalf("records = %d, want 2: %s", len(records), recorder.Raw())
-	}
-	for _, field := range []struct {
-		key  string
-		want any
-	}{{FieldChat, "cc-3"}, {FieldSeat, float64(2)}, {FieldEngine, "claude"}, {FieldSock, "cc-3.sock"}} {
-		got, found := records[0].Field(field.key)
-		if !found || got != field.want {
-			t.Fatalf("scoped record %s = %v (found %t), want %v", field.key, got, found, field.want)
-		}
-	}
-	if _, found := records[1].Field(FieldChat); found {
-		t.Fatalf("the unscoped record inherited a chat: %s", recorder.Raw())
-	}
+	held := records(t, recorder, 2)
+	wantFields(
+		t,
+		held[0],
+		fields{FieldChat: "cc-3", FieldSeat: float64(2), FieldEngine: "claude", FieldSock: "cc-3.sock"},
+	)
+	wantFields(t, held[1], fields{FieldChat: nil})
 	if With(ctx) != ctx {
 		t.Fatal("With(ctx) with no pairs returned a different context")
 	}
@@ -43,30 +34,16 @@ func TestSpanLogsEntryExitDurationAndError(t *testing.T) {
 	failing := Span(ctx, "reload.call")
 	failing(errors.New("socket refused"))
 
-	records := recorder.Records()
-	if len(records) != 4 {
-		t.Fatalf("records = %d, want 4 (start/end per span): %s", len(records), recorder.Raw())
-	}
-	wantMessages := []string{
-		"reload.waitIdle.start",
-		"reload.waitIdle.end",
-		"reload.call.start",
-		"reload.call.end",
-	}
-	for index, want := range wantMessages {
-		if records[index].Message != want {
-			t.Fatalf("record %d message = %q, want %q", index, records[index].Message, want)
+	held := records(t, recorder, 4)
+	for index, want := range []string{
+		"reload.waitIdle.start", "reload.waitIdle.end", "reload.call.start", "reload.call.end",
+	} {
+		if held[index].Message != want {
+			t.Fatalf("record %d message = %q, want %q", index, held[index].Message, want)
 		}
 	}
-	if _, found := records[1].Field(FieldDur); !found {
-		t.Fatalf("a span's end record carries no %s: %s", FieldDur, recorder.Raw())
-	}
-	if records[3].Level != slog.LevelError.String() {
-		t.Fatalf("a failed span ended at %s, want ERROR", records[3].Level)
-	}
-	if got, _ := records[3].Field(FieldErr); got != "socket refused" {
-		t.Fatalf("failed span err = %v, want the error text", got)
-	}
+	wantFields(t, held[1], fields{FieldDur: logged})
+	wantRecord(t, held[3], "reload.call.end", slog.LevelError, fields{FieldErr: "socket refused"})
 }
 
 func TestLoggerWithoutAnOpenLogDiscardsInsteadOfPanicking(t *testing.T) {

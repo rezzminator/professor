@@ -30,18 +30,11 @@ func TestInstallConfig(t *testing.T) {
 			}
 			example := filepath.Join(clone, "example.pfm.config.json")
 			content := []byte(`{"version":2,"theme":"seeded"}`)
-			if err := os.WriteFile(example, content, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(example, content, 0o600))
 			wantTheme, wantSeed, wantPath := "original", "", target
 			switch scenario {
 			case "existing":
-				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(target, []byte(`{"version":2,"theme":"existing"}`), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, target, `{"version":2,"theme":"existing"}`)
 				wantTheme = "existing"
 			case "empty target":
 				runtime.Config.Path = ""
@@ -53,15 +46,11 @@ func TestInstallConfig(t *testing.T) {
 			case "no clone":
 				clone = ""
 			case "no example":
-				if err := os.Remove(example); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(example))
 			case "plan seed":
 				wantTheme, wantSeed = "seeded", example
 			case "marker wins":
-				if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-					t.Fatal(err)
-				}
+				must(t, paths.WriteSourceRepoMarker(home, clone))
 				clone = t.TempDir()
 				wantTheme, wantSeed = "seeded", example
 			}
@@ -94,44 +83,25 @@ func TestInstallConfigErrors(t *testing.T) {
 			home, clone := t.TempDir(), t.TempDir()
 			target := filepath.Join(home, "config", pfmconfig.FileName)
 			example := filepath.Join(clone, "example.pfm.config.json")
-			if err := os.WriteFile(example, []byte(`{"version":2}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFixture(t, example, `{"version":2}`)
 			switch scenario {
 			case "inspect target":
-				if err := os.WriteFile(filepath.Dir(target), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Dir(target), nil, 0o600))
 			case "load existing":
-				if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(target, []byte("invalid"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, target, "invalid")
 			case "marker":
-				if err := os.MkdirAll(paths.SourceRepoPath(home), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, paths.SourceRepoPath(home))
 			case "read example":
-				if err := os.Remove(example); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(example, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(example))
+				must(t, os.Mkdir(example, 0o700))
 			case "preview load":
-				if err := os.WriteFile(example, []byte("invalid"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFixture(t, example, "invalid")
 			case "file clone":
 				clone = example
 			case "resolve clone":
 				cwd := t.TempDir()
 				t.Chdir(cwd)
-				if err := os.Remove(cwd); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(cwd))
 				clone = "relative"
 			}
 			runtime := pfmconfig.Runtime{Config: pfmconfig.Config{Path: target}, Paths: paths.Values{Home: home}}
@@ -163,9 +133,7 @@ func TestSeedConfig(t *testing.T) {
 				installer.options.ConfigSeed = ""
 			}
 			if scenario == "write fails" {
-				if err := os.Symlink(filepath.Join(home, "absent"), filepath.Dir(target)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(filepath.Join(home, "absent"), filepath.Dir(target)))
 			}
 			err := installer.seedConfig()
 			if scenario == "write fails" {
@@ -207,9 +175,7 @@ func TestSeedConfigPreservesValidatedBytesAndConcurrentTarget(t *testing.T) {
 			content := []byte(`{"version":2,"theme":"validated"}`)
 			writeFixture(t, example, string(content))
 			config, err := pfmconfig.LoadSeed(example, target, home, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var output bytes.Buffer
 			e := logDefaultEngine(t, target, true, &output)
 			e.options.ConfigSeed = example
@@ -225,9 +191,7 @@ func TestSeedConfigPreservesValidatedBytesAndConcurrentTarget(t *testing.T) {
 				}
 				assertContent(t, target, "operator bytes")
 			} else {
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 				assertContent(t, target, string(content))
 			}
 		})
@@ -241,9 +205,7 @@ func installSeedClaude(t *testing.T, example []byte) (document, claude map[strin
 	t.Helper()
 	home, clone := t.TempDir(), t.TempDir()
 	target := filepath.Join(home, "config", pfmconfig.FileName)
-	if err := os.WriteFile(filepath.Join(clone, "example.pfm.config.json"), example, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(clone, "example.pfm.config.json"), example, 0o600))
 	runtimeConfig := pfmconfig.Runtime{
 		Config: pfmconfig.Config{Path: target},
 		Paths: paths.Values{

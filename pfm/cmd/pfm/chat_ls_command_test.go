@@ -6,12 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -38,10 +41,13 @@ func useLinks(t *testing.T, body string, answer func(host, command string) deps.
 	}
 	t.Setenv(paths.EnvConfig, path)
 	commands := &[]string{}
+	var recording sync.Mutex // links are asked side by side
 	fake := &deps.FakeRunner{}
 	fake.Handle([]string{"ssh"}, func(_ context.Context, call deps.RunCall) (deps.RunResult, error) {
 		host, command := call.Argv[len(call.Argv)-2], call.Argv[len(call.Argv)-1]
+		recording.Lock()
 		*commands = append(*commands, host+" "+command)
+		recording.Unlock()
 		return answer(host, command), nil
 	})
 	previous := commandRunner
@@ -69,6 +75,9 @@ func TestChatLSAddsEachLinksChats(t *testing.T) {
 	jailTest(t)
 	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
 	commands := useLinks(t, twoLinks, devboxUpPiDown)
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": []any{}}}
+	})
 	repo := filepath.Join(t.TempDir(), ".professor")
 	if err := os.Mkdir(repo, 0o700); err != nil {
 		t.Fatal(err)
@@ -121,5 +130,80 @@ func TestChatLSAddsEachLinksChats(t *testing.T) {
 			t.Errorf("pfm %q = %d\nstdout %q\nstderr %q\nssh %q\nwant 1\nstdout %q\nssh %q",
 				test.args, code, stdout.String(), stderr.String(), got, test.wantStdout, test.wantCommands)
 		}
+	}
+}
+
+// lineSignal is a stdout that closes seen once it holds lines lines.
+type lineSignal struct {
+	mu    sync.Mutex
+	text  strings.Builder
+	lines int
+	seen  chan struct{}
+	once  sync.Once
+}
+
+func (out *lineSignal) Write(data []byte) (int, error) {
+	out.mu.Lock()
+	defer out.mu.Unlock()
+	out.text.Write(data)
+	if strings.Count(out.text.String(), "\n") >= out.lines {
+		out.release()
+	}
+	return len(data), nil
+}
+
+func (out *lineSignal) release() { out.once.Do(func() { close(out.seen) }) }
+
+func (out *lineSignal) String() string {
+	out.mu.Lock()
+	defer out.mu.Unlock()
+	return out.text.String()
+}
+
+// This machine's rows are printed while every link is still to answer, in the machine column the slowest
+// link's name sets.
+func TestChatLSPrintsLocalRowsBeforeAnyLinkAnswers(t *testing.T) {
+	jailTest(t)
+	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
+	// The row's presence reads "—" on a machine with no Herdr, which this one plays whatever it has installed.
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv(herdr.EnvBin, "")
+	local := "  mac    here                                                  idle    —    \n"
+	first := "live chats everywhere (machine · name · session · state · herdr · dir · last activity):\n" + local
+	stdout := &lineSignal{lines: 2, seen: make(chan struct{})}
+	links := make(chan struct{})
+	useLinks(t, twoLinks, func(host, command string) deps.RunResult {
+		<-links
+		return devboxUpPiDown(host, command)
+	})
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{
+			JSON: map[string]any{"chats": []any{map[string]any{"name": "here", "state": "idle"}}},
+		}
+	})
+	code := make(chan int, 1)
+	var stderr bytes.Buffer
+	go func() {
+		code <- run([]string{"chat", "ls", "--all"}, stdout, &stderr)
+		stdout.release() // an early end prints no further line
+	}()
+	testwait.Receive(t, "the local row printed while the links are held", stdout.seen)
+	if printed := stdout.String(); printed != first {
+		close(links)
+		t.Fatalf("stdout while the links are held %q, stderr %q; want %q", printed, stderr.String(), first)
+	}
+	close(links)
+	got, _ := testwait.Receive(t, "chat ls ended", code)
+	want := first +
+		"  devbox builder                      builder                  idle    w1:p2 .professor idle  ~/.professor  ship it\n" +
+		"pi: unreachable (ssh: connect to host pi.lan port 22: Connection refused)\n"
+	if got != 1 || stdout.String() != want {
+		t.Fatalf(
+			"chat ls --all = %d\nstdout %q\nstderr %q\nwant 1\nstdout %q",
+			got,
+			stdout.String(),
+			stderr.String(),
+			want,
+		)
 	}
 }

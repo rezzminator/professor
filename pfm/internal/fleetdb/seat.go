@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
@@ -27,7 +27,6 @@ type Seat struct {
 	HerdrWorkspace  string
 	Name            string
 	State           string
-	ReloadPending   bool
 	LostNote        string
 	HerdrTerminalID string
 	SeatHostPID     int
@@ -46,7 +45,7 @@ func ConversationIdentity(sessionID, seatID string) string {
 	return seatID
 }
 
-const seatColumns = `seat_id,session_id,engine,backend,tmux_socket,tmux_pane,herdr_socket,herdr_pane,herdr_workspace,name,state,reload_pending,lost_note,updated_at,herdr_terminal_id,seat_host_pid,seat_host_start,seat_host_birth,end_pending`
+const seatColumns = `seat_id,session_id,engine,backend,tmux_socket,tmux_pane,herdr_socket,herdr_pane,herdr_workspace,name,state,lost_note,updated_at,herdr_terminal_id,seat_host_pid,seat_host_start,seat_host_birth,end_pending`
 
 const (
 	seatHerdrTerminalIDColumn = "herdr_terminal_id"
@@ -75,17 +74,16 @@ func (s *Store) PutSeat(ctx context.Context, seat Seat) (returnErr error) {
 	}()
 	args := append(seatValues(seat), seat.Backend, seat.State, seat.HerdrSocket, seat.HerdrPane,
 		seat.HerdrSocket, seat.HerdrPane, seat.SeatID)
-	insertSQL := `INSERT INTO seat (` + seatColumns + `) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+	insertSQL := `INSERT INTO seat (` + seatColumns + `) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
  WHERE ?!='herdr' OR ?!='live' OR ?='' OR ?='' OR NOT EXISTS (
  SELECT 1 FROM seat WHERE backend='herdr' AND state='live' AND herdr_socket=? AND herdr_pane=? AND seat_id<>?)
  ON CONFLICT(seat_id) DO UPDATE SET session_id=excluded.session_id,engine=excluded.engine,backend=excluded.backend,
  tmux_socket=excluded.tmux_socket,tmux_pane=excluded.tmux_pane,herdr_socket=excluded.herdr_socket,
  herdr_pane=excluded.herdr_pane,herdr_workspace=excluded.herdr_workspace,name=excluded.name,state=excluded.state,
- reload_pending=excluded.reload_pending,lost_note=excluded.lost_note,updated_at=excluded.updated_at,herdr_terminal_id=excluded.herdr_terminal_id,
+ lost_note=excluded.lost_note,updated_at=excluded.updated_at,herdr_terminal_id=excluded.herdr_terminal_id,
 	seat_host_pid=excluded.seat_host_pid,seat_host_start=excluded.seat_host_start,seat_host_birth=excluded.seat_host_birth,end_pending=excluded.end_pending`
-	op := obs.SQL(ctx, kind, insertSQL)
-	result, err := tx.ExecContext(ctx, insertSQL, args...)
-	op.End(rowsAffected(result, err), err)
+	logged := sqlitedb.Logged{DB: tx, Kind: kind}
+	result, err := logged.ExecContext(ctx, insertSQL, args...)
 	if err != nil {
 		return fmt.Errorf("write seat %q: %w", seat.SeatID, err)
 	}
@@ -98,10 +96,7 @@ func (s *Store) PutSeat(ctx context.Context, seat Seat) (returnErr error) {
 	}
 	if seat.State == "live" && seat.SessionID != "" {
 		const retireSQL = `DELETE FROM seat WHERE backend='tmux' AND session_id=? AND seat_id<>?`
-		op := obs.SQL(ctx, kind, retireSQL)
-		result, err := tx.ExecContext(ctx, retireSQL, seat.SessionID, seat.SeatID)
-		op.End(rowsAffected(result, err), err)
-		if err != nil {
+		if _, err := logged.ExecContext(ctx, retireSQL, seat.SessionID, seat.SeatID); err != nil {
 			return fmt.Errorf("retire moved tmux seats for %q: %w", seat.SessionID, err)
 		}
 	}
@@ -162,10 +157,9 @@ func (s *Store) UpdateSeat(ctx context.Context, before, after Seat) error {
 			args = append(args, old[i])
 		}
 	}
-	// Failure/startup publication runs while reload holds conversation exclusion.
-	// Its lifecycle CAS must reject a concurrent bind or end, not just changed metadata.
+	// A lifecycle CAS must reject a concurrent bind or end, not just changed metadata.
 	guardOwnership := before.State != after.State || before.LostNote != after.LostNote ||
-		before.ReloadPending != after.ReloadPending || before.SessionID != after.SessionID || before.Engine != after.Engine ||
+		before.SessionID != after.SessionID || before.Engine != after.Engine ||
 		before.Backend != after.Backend || before.HerdrSocket != after.HerdrSocket ||
 		before.HerdrPane != after.HerdrPane ||
 		before.HerdrTerminalID != after.HerdrTerminalID ||
@@ -224,7 +218,6 @@ func seatValues(seat Seat) []any {
 		seat.HerdrWorkspace,
 		seat.Name,
 		seat.State,
-		seat.ReloadPending,
 		seat.LostNote,
 		seat.UpdatedAt,
 		seat.HerdrTerminalID,
@@ -250,7 +243,7 @@ func (s *Store) SeatBySession(ctx context.Context, id string) (Seat, bool, error
 
 // SeatByPane locates an address candidate, never ownership. Callers must prove
 // the terminal and supervisor before using the candidate to authorize a mutation.
-func (s *Store) SeatByPane(ctx context.Context, socket, pane string) (seat Seat, found bool, returnErr error) {
+func (s *Store) SeatByPane(ctx context.Context, socket, pane string) (Seat, bool, error) {
 	if socket == "" || pane == "" {
 		return Seat{}, false, nil
 	}
@@ -270,23 +263,21 @@ func (s *Store) SeatByPane(ctx context.Context, socket, pane string) (seat Seat,
 	if err != nil {
 		return Seat{}, false, fmt.Errorf("read pane owner: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close pane owners: %w", err))
-		}
-	}()
-	for rows.Next() {
+	var seat Seat
+	found := false
+	err = sqlitedb.Each(rows, "enumerate pane owners", "close pane owners", func(rows *sql.Rows) error {
 		if found {
-			return Seat{}, false, fmt.Errorf("herdr pane %s at %s has multiple live seats", pane, socket)
+			return fmt.Errorf("herdr pane %s at %s has multiple live seats", pane, socket)
 		}
-		seat, err = scanSeat(rows)
-		if err != nil {
-			return Seat{}, false, fmt.Errorf("read pane owner: %w", err)
+		var err error
+		if seat, err = scanSeat(rows); err != nil {
+			return fmt.Errorf("read pane owner: %w", err)
 		}
 		found = true
-	}
-	if err := rows.Err(); err != nil {
-		return Seat{}, false, fmt.Errorf("enumerate pane owners: %w", err)
+		return nil
+	})
+	if err != nil {
+		return Seat{}, false, err
 	}
 	return seat, found, nil
 }
@@ -323,7 +314,7 @@ func (s *Store) Seats(ctx context.Context) ([]Seat, error) {
 	return s.enumerateSeats(ctx, columns)
 }
 
-func (s *Store) enumerateSeats(ctx context.Context, columns string) (seats []Seat, returnErr error) {
+func (s *Store) enumerateSeats(ctx context.Context, columns string) ([]Seat, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("list seats: %w", s.degraded)
 	}
@@ -331,21 +322,18 @@ func (s *Store) enumerateSeats(ctx context.Context, columns string) (seats []Sea
 	if err != nil {
 		return nil, fmt.Errorf("list seats: %w", err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close seats: %w", err))
-		}
-	}()
-	for rows.Next() {
+	var seats []Seat
+	err = sqlitedb.Each(rows, "enumerate seats", "close seats", func(rows *sql.Rows) error {
 		seat, err := scanSeat(rows)
 		if err != nil {
 			skipRow(ctx, "seat", fmt.Errorf("read seat row: %w", err))
-			continue
+			return nil
 		}
 		seats = append(seats, seat)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("enumerate seats: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return seats, nil
 }
@@ -379,7 +367,6 @@ func scanSeat(row interface{ Scan(...any) error }) (Seat, error) {
 		&seat.HerdrWorkspace,
 		&seat.Name,
 		&seat.State,
-		&seat.ReloadPending,
 		&seat.LostNote,
 		&seat.UpdatedAt,
 		&seat.HerdrTerminalID, &seat.SeatHostPID, &seat.SeatHostStart, &seat.SeatHostBirth, &seat.EndPending,
@@ -420,24 +407,30 @@ func (s *Store) seatReadColumns(ctx context.Context) (string, error) {
 	if s.db == nil {
 		return "", fmt.Errorf("inspect seat columns: %w", s.degraded)
 	}
+	if s.seatColumnsWhole.Load() {
+		return seatColumns, nil
+	}
 	rows, err := s.db.QueryContext(ctx, "SELECT name FROM pragma_table_info('seat')")
 	if err != nil {
 		return "", fmt.Errorf("inspect durable seat columns: %w", err)
 	}
 	present := make(map[string]bool)
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return "", errors.Join(fmt.Errorf("read durable seat column: %w", err), rows.Close())
-		}
-		present[name] = true
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return "", fmt.Errorf("enumerate durable seat columns: %w", err)
+	err = sqlitedb.Each(rows, "enumerate durable seat columns", "enumerate durable seat columns",
+		func(rows *sql.Rows) error {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return fmt.Errorf("read durable seat column: %w", err)
+			}
+			present[name] = true
+			return nil
+		})
+	if err != nil {
+		return "", err
 	}
 	// Only additive ownership fields have legacy defaults. A damaged base schema
 	// still fails its SELECT rather than looking like an empty fleet.
 	columns := strings.Split(seatColumns, ",")
+	s.seatColumnsWhole.Store(!slices.ContainsFunc(columns, func(column string) bool { return !present[column] }))
 	for i, column := range columns {
 		if present[column] {
 			continue

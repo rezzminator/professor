@@ -71,8 +71,8 @@ func jobOneChat(c *harness.Ctx, s State) State {
 // chat onto its new session.
 func jobScheduleFollows(c *harness.Ctx, s State) State {
 	c.Poll("schedule "+s.Schedule+" on "+s.Chat.Session, func() (bool, string) {
-		read(c, "pfm", "ls", "--tsv")
-		got := strings.TrimSpace(stateSQL(c, "select session_id from schedules where id = "+s.Schedule))
+		got := crosschatSQL(c, s, "select chat.session_id from schedule join chat on chat_id = to_chat "+
+			"where schedule_id = "+s.Schedule)
 		return got == s.Chat.Session, "session_id " + got
 	})
 	if r := c.Read("pfm", "chat", "schedule", "rm", s.Schedule); r.Code != 0 {
@@ -88,17 +88,16 @@ func jobOpenFindsSeat(c *harness.Ctx, s State) State {
 	cli := c.Terminal(s.Term + "-cli")
 	cli.WaitFor(prompt)
 	cli.Type("pfm chat open " + s.Chat.Session + "\r")
-	want, attach := "herdr agent attach "+s.Pane, 0
+	want, attach := "herdr terminal attach "+herdrTerminal(c, s), 0
 	c.Poll("pfm chat open "+s.Chat.Session+" running `"+want+"`", func() (bool, string) {
-		table := processes(c)
-		for _, p := range table {
-			if strings.HasSuffix(p.Args, want) &&
-				strings.HasSuffix(table[p.Ppid].Args, "pfm chat open "+s.Chat.Session) {
+		// The open becomes the attach in place, so the owner's shell is its parent.
+		for _, p := range processes(c) {
+			if strings.HasSuffix(p.Args, want) {
 				attach = p.Pid
 				return true, ""
 			}
 		}
-		return false, fmt.Sprintf("no %q beneath the open", want)
+		return false, fmt.Sprintf("no %q runs", want)
 	})
 	if after := chatEngines(c, s); !maps.Equal(after, before) {
 		c.Failf("the chat's claude processes after pfm chat open %s:\n%s\nwant the ones before it:\n%s",
@@ -160,4 +159,27 @@ func engineList(engines map[int]process) string {
 			pid, strings.Join(words[:min(2, len(words))], " "), engines[pid].Session))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// herdrTerminal is the id Herdr gives the terminal of the chat's pane.
+func herdrTerminal(c *harness.Ctx, s State) string {
+	var list struct {
+		Result struct {
+			Panes []struct {
+				PaneID     string `json:"pane_id"`
+				TerminalID string `json:"terminal_id"`
+			} `json:"panes"`
+		} `json:"result"`
+	}
+	out := read(c, herdrCLI(s, "pane", "list")...)
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		c.Failf("herdr pane list: %v:\n%s", err, out)
+	}
+	for _, p := range list.Result.Panes {
+		if p.PaneID == s.Pane && p.TerminalID != "" {
+			return p.TerminalID
+		}
+	}
+	c.Failf("herdr pane list names no terminal of pane %s:\n%s", s.Pane, out)
+	return ""
 }

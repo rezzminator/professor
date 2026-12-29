@@ -47,13 +47,9 @@ func flattenExample(prefix string, value any, leaves map[string]any) {
 
 func TestExampleConfigMatchesKeys(t *testing.T) {
 	content, err := os.ReadFile(examplePath(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var object map[string]any
-	if err := json.Unmarshal(content, &object); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(content, &object))
 	actual := map[string]any{}
 	flattenExample("", object, actual)
 	want := map[string]any{}
@@ -63,13 +59,9 @@ func TestExampleConfigMatchesKeys(t *testing.T) {
 			continue
 		}
 		encoded, err := json.Marshal(entry.Default)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		var decoded any
-		if err := json.Unmarshal(encoded, &decoded); err != nil {
-			t.Fatal(err)
-		}
+		must(t, json.Unmarshal(encoded, &decoded))
 		want[entry.Key] = decoded
 	}
 	var missing, extra, wrong []string
@@ -122,9 +114,7 @@ func TestLoadInstallPingSwitch(t *testing.T) {
 		{`{"version":2,"installPing":true}`, true, SourceFile, `  "installPing": true,`},
 		{`{"version":2,"installPing":false}`, false, SourceFile, `  "installPing": false,`},
 	} {
-		if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(path, []byte(tc.content), 0o600))
 		loaded, err := Load(path, home, nil)
 		if err != nil || loaded.InstallPing != tc.want || loaded.Source(KeyInstallPing) != tc.wantSource {
 			t.Fatalf("%s installPing=%v source=%q err=%v, want %v %q",

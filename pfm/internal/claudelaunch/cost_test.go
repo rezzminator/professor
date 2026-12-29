@@ -48,7 +48,7 @@ func TestCostEnvIsTheNineKnobsAndTheMarkerAndNeverTheContentFlags(t *testing.T) 
 
 func TestKnobsNameTheCostLedgerRows(t *testing.T) {
 	rows := map[string]Knob{}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		rows[knob.Name] = knob
 	}
 	row, ok := rows["costLedger"]

@@ -165,24 +165,6 @@ func (proc *DarwinProcFS) RSSKB(pid int) (int64, error) {
 	return int64(row.counter.RSSBytes / 1024), nil
 }
 
-// Terminals maps pids to their controlling terminal from the table's one ps
-// snapshot, which prints the short form ("ttys001"); a process without one has
-// no entry. A snapshot that could not run is an error, never a table of no
-// terminals.
-func (proc *DarwinProcFS) Terminals() (map[int]string, error) {
-	rows, err := proc.rows()
-	if err != nil {
-		return nil, fmt.Errorf("map controlling terminals: %w", err)
-	}
-	terminals := make(map[int]string)
-	for pid, row := range rows {
-		if row.tty != "" {
-			terminals[pid] = row.tty
-		}
-	}
-	return terminals, nil
-}
-
 // rows is the table's one ps snapshot, taken on first use.
 func (proc *DarwinProcFS) rows() (map[int]psRow, error) {
 	proc.snapshotOnce.Do(func() {

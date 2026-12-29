@@ -10,18 +10,17 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 )
 
-// runVSCodeExtensionDriver runs the embedded extension.js under Node through
-// vscodeExtensionDriverJS in the given mode and returns its stdout.
+// runVSCodeExtensionDriver runs the embedded extension.js under Node through vscodeExtensionDriverJS in the given
+// mode and returns its stdout.
 func runVSCodeExtensionDriver(t *testing.T, mode string) []byte {
 	t.Helper()
 	return runVSCodeExtensionDriverAt(t, mode, t.TempDir(), nil)
 }
 
-// TestVSCodeExtensionTerminalProfileStripsChatIdentityEnv runs the embedded
-// extension.js under Node with a stubbed 'vscode' module and asserts
-// nextTerminal's env carries PFM_AUTO_OPEN, a PROFESSOR_TERMINAL marker, and
-// a JSON null for every chat-identity variable a launcher app could have
-// inherited (see the comment beside nextTerminal's env in extension.js).
+// TestVSCodeExtensionTerminalProfileStripsChatIdentityEnv runs the embedded extension.js under Node with a stubbed
+// 'vscode' module and asserts nextTerminal's env carries PFM_AUTO_OPEN, a PROFESSOR_TERMINAL marker, and a JSON null
+// for every chat-identity variable a launcher app could have inherited (see the comment beside nextTerminal's env in
+// extension.js).
 func TestVSCodeExtensionTerminalProfileStripsChatIdentityEnv(t *testing.T) {
 	t.Parallel()
 	output := runVSCodeExtensionDriver(t, "profile")
@@ -65,13 +64,8 @@ func TestVSCodeExtensionTerminalProfileStripsChatIdentityEnv(t *testing.T) {
 	}
 }
 
-// TestVSCodeExtensionNewTerminalCommandsOpenTheProfessorProfile drives, under
-// Node, the handlers the extension registers for professor.newChatTerminal and
-// for VS Code's own workbench.action.terminal.new — the command the terminal
-// view's + button and Ctrl+Shift+` run. Both must open the Professor
-// contributed profile through newWithProfile, the route provideTerminalProfile
-// serves, so every default-route terminal takes the next icon/colour pair off
-// the one shared counter. A caller that passes its own config keeps it.
+// TestVSCodeExtensionNewTerminalCommandsOpenTheProfessorProfile drives, under Node, the handlers the extension
+// registers for professor.newChatTerminal and for VS Code's own workbench.action.terminal.new.
 func TestVSCodeExtensionNewTerminalCommandsOpenTheProfessorProfile(t *testing.T) {
 	t.Parallel()
 	output := runVSCodeExtensionDriver(t, "route")

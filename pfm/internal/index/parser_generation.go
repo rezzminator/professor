@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
@@ -86,9 +87,9 @@ func (parser parserGeneration) begin(ctx context.Context, database *store.Store)
 	if err != nil {
 		return parserPass{}, fmt.Errorf("open reparse lock: %w", err)
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(lock); err != nil {
 		closeErr := lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, filelock.ErrHeld) {
 			return parserPass{older: true}, closeErr
 		}
 		return parserPass{}, errors.Join(fmt.Errorf("lock %s: %w", path, err), closeErr)

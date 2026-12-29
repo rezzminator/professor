@@ -14,694 +14,386 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 )
 
-// U1: TestChronoscopeScrubCutsThePastFromTheSameEvents pins the chronoscope's
-// core cut: scrubbing the playhead back builds a graph from a PREFIX of the
-// same sampled timeline, never touching the live graph model.cosmos keeps.
-func TestChronoscopeScrubCutsThePastFromTheSameEvents(t *testing.T) {
-	model := cosmosGoldenModel(120)
-	model.cosmosEvents = cosmosGoldenEvents(model.cosmosNowNS, model.rows)
-	model.rebuildCosmosTimeline()
-
-	liveNodes, liveEdges := len(model.cosmos.Nodes), len(model.cosmos.Edges)
-	if liveNodes != 3 || liveEdges != 2 {
-		t.Fatalf("setup: live graph = %d nodes, %d edges, want 3 and 2", liveNodes, liveEdges)
-	}
-
-	past, _ := applyKey(t, model, printableKey('['))
-	if past.cosmosPast == nil {
-		t.Fatal("[ did not enter replay: cosmosPast is nil")
-	}
-	cut := past.viewGraph()
-	if len(cut.Nodes) != 2 || len(cut.Edges) != 1 {
-		t.Fatalf(
-			"5-minute-back cut = %d nodes, %d edges, want 2 and 1 (the 10m-old spawn present, the 300ms-old inject absent)\n%#v",
-			len(cut.Nodes),
-			len(cut.Edges),
-			cut,
-		)
-	}
-	// The live graph model.cosmos must never be mutated by a scrub — only
-	// model.cosmosPast is a new graph.
-	if len(past.cosmos.Nodes) != liveNodes || len(past.cosmos.Edges) != liveEdges {
-		t.Fatalf(
-			"scrub mutated the LIVE graph: nodes=%d edges=%d, want %d and %d",
-			len(past.cosmos.Nodes),
-			len(past.cosmos.Edges),
-			liveNodes,
-			liveEdges,
-		)
-	}
-
-	live, _ := applyKey(t, past, printableKey(']'))
-	if live.cosmosPast != nil {
-		t.Fatalf("] landing on now did not return to live: cosmosPast=%#v", live.cosmosPast)
-	}
-	if live.cosmosViewNS != live.cosmosNowNS {
-		t.Fatalf("cosmosViewNS = %d, want cosmosNowNS %d after returning to live", live.cosmosViewNS, live.cosmosNowNS)
-	}
-	restored := live.viewGraph()
-	if len(restored.Nodes) != 3 || len(restored.Edges) != 2 {
-		t.Fatalf("live graph after return = %d nodes, %d edges, want 3 and 2", len(restored.Nodes), len(restored.Edges))
+// say is one ledger event, ago before fixtureNowNS, from one fixture row to another.
+func say(kind string, ago time.Duration, from, to compose.Row, message string) fleetdb.CommsEvent {
+	return fleetdb.CommsEvent{
+		AtNS: fixtureNowNS - int64(ago), Kind: kind,
+		SenderUUID: from.ID, Target: to.Name, ReceiverSocket: to.Socket, Message: message,
 	}
 }
 
-// U2: TestChronoscopeRefusesByNameBeforeTheFirstSample pins the refusal
-// contract: a scrub key pressed before the ledger has ever been sampled
-// names the reason rather than doing nothing, and the query row shows it.
-func TestChronoscopeRefusesByNameBeforeTheFirstSample(t *testing.T) {
-	model := cosmosGoldenModel(80)
-	if model.cosmosTimeline != nil {
-		t.Fatalf("setup: a fresh model already has a timeline: %#v", model.cosmosTimeline)
-	}
-	pressed, _ := applyKey(t, model, printableKey('['))
-	if pressed.cosmosPast != nil {
-		t.Fatalf("scrub before the first sample entered replay anyway: %#v", pressed.cosmosPast)
-	}
-	if pressed.cosmosStatus != "the ledger has not been sampled yet — the first sample lands within 2s of focusing" {
-		t.Fatalf("cosmosStatus = %q, want it to name the unsampled ledger", pressed.cosmosStatus)
-	}
-	query := ansi.Strip(pressed.renderQuery(80))
-	if query != " cosmos  the ledger has not been sampled yet — the first sample lands within 2s…" {
-		t.Fatalf("query row = %q, does not carry the refusal", query)
-	}
-}
-
-// U3: TestChronoscopeClampsAtTheWindowFloor pins the 24h ledger boundary: no
-// amount of scrubbing back can pass CosmosWindow, and the floor names itself.
-func TestChronoscopeClampsAtTheWindowFloor(t *testing.T) {
-	model := cosmosGoldenModel(80)
-	model.cosmosEvents = cosmosGoldenEvents(model.cosmosNowNS, model.rows)
-	model.rebuildCosmosTimeline()
-
-	for i := 0; i < 30; i++ {
-		model, _ = applyKey(t, model, printableKey('{'))
-	}
-	floor := model.cosmosNowNS - int64(compose.CosmosWindow)
-	if model.cosmosViewNS != floor {
-		t.Fatalf("cosmosViewNS = %d, want the window floor %d after 30 coarse scrubs", model.cosmosViewNS, floor)
-	}
-	if !strings.Contains(model.cosmosStatus, "24h") {
-		t.Fatalf("cosmosStatus = %q, want it to name the 24h floor", model.cosmosStatus)
-	}
-}
-
-// U4: TestChronoscopePlayAdvancesAtSixtyTimesAndSnapsToLive pins playback:
-// one real second of tick advances the playhead sixty ledger-seconds, and
-// reaching now snaps cleanly back to live. --no-sky refuses play by name.
-func TestChronoscopePlayAdvancesAtSixtyTimesAndSnapsToLive(t *testing.T) {
-	model := cosmosSkyGoldenModel(80)
-	model.cosmosEvents = cosmosGoldenEvents(model.cosmosNowNS, model.rows)
-	model.rebuildCosmosTimeline()
-
-	playing, _ := applyKey(t, model, printableKey(' '))
-	if playing.cosmosPast == nil || !playing.cosmosPlaying {
-		t.Fatalf("space did not start playback: past=%#v playing=%v", playing.cosmosPast, playing.cosmosPlaying)
-	}
-	wantStart := playing.cosmosNowNS - int64(time.Hour)
-	if playing.cosmosViewNS != wantStart {
-		t.Fatalf("space did not seat the playhead an hour back: got %d, want %d", playing.cosmosViewNS, wantStart)
-	}
-
-	before := playing.cosmosViewNS
-	updated, cmd := playing.Update(cosmosTickMsg{
-		generation: playing.cosmosTickGeneration,
-		nowNS:      playing.cosmosNowNS + int64(time.Second),
-	})
-	if cmd == nil {
-		t.Fatal("a live cosmos tick returned no follow-up command")
-	}
-	ticked := updated.(Model)
-	advanced := ticked.cosmosViewNS - before
-	if math.Abs(float64(advanced)-float64(60*time.Second)) > float64(2*time.Millisecond) {
-		t.Fatalf("one real second advanced the playhead by %s, want ~60s", time.Duration(advanced))
-	}
-
-	// Keep ticking, real time advancing 1s each frame, until the playhead
-	// (advancing 60 ledger-seconds per tick) must have crossed "now".
-	now := ticked.cosmosNowNS
-	model = ticked
-	for i := 0; i < 65; i++ {
-		now += int64(time.Second)
-		updated, _ := model.Update(cosmosTickMsg{generation: model.cosmosTickGeneration, nowNS: now})
-		model = updated.(Model)
-	}
-	if model.cosmosPast != nil || model.cosmosPlaying {
-		t.Fatalf(
-			"playback did not snap back to live after crossing now: past=%#v playing=%v",
-			model.cosmosPast,
-			model.cosmosPlaying,
-		)
-	}
-
-	noSky := cosmosGoldenModel(80) // NoSky (skyEnabled=false)
-	noSky.cosmosEvents = cosmosGoldenEvents(noSky.cosmosNowNS, noSky.rows)
-	noSky.rebuildCosmosTimeline()
-	refused, _ := applyKey(t, noSky, printableKey(' '))
-	if refused.cosmosPast != nil || refused.cosmosPlaying {
-		t.Fatalf("--no-sky started playback anyway: past=%#v playing=%v", refused.cosmosPast, refused.cosmosPlaying)
-	}
-	if !strings.Contains(refused.cosmosStatus, "--no-sky") {
-		t.Fatalf("cosmosStatus = %q, want it to name --no-sky", refused.cosmosStatus)
-	}
-}
-
-// U5: TestChronoscopeReplayRendersADeadChatAsAGhostNotAnAlarm pins replay
-// death honesty (cosmos.go's drawCosmosUniverse Dead branch, and
-// compose.BuildCosmos's own live-drop doc comment): a row Killed right now,
-// with ledger activity in the past, is dropped from the LIVE graph by
-// BuildCosmos(live=true) itself — the exact shape every real caller builds
-// model.cosmos from (cmd/pfm/ls_pipeline.go, ui/model.go's own refresh) — but
-// still renders — dim and static, never the removed alarm blink — when the
-// chronoscope is scrubbed back to when it was talking, cut with live=false.
-func TestChronoscopeReplayRendersADeadChatAsAGhostNotAnAlarm(t *testing.T) {
-	snapshot := fixtureSnapshot(120)
-	snapshot.NoSky = false // the sky must be ON: the ghost rule must hold even then
-	rows := append([]compose.Row(nil), snapshot.Rows...)
-	rows[0].Killed = true
-	rows[0].Name = "Ghosty"
-	snapshot.Rows = rows
-
-	oldEvent := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS - int64(10*time.Minute), Kind: fleetdb.KindCall,
-		SenderUUID: rows[0].ID, Target: rows[1].Name, ReceiverSocket: rows[1].Socket,
-		Message: "dying words",
-	}
-	snapshot.Cosmos = compose.BuildCosmos(snapshot.Rows, []fleetdb.CommsEvent{oldEvent}, fixtureNowNS, true)
-
+// cosmosTab opens the cosmos tab on snapshot with the graph its rows and events build.
+func cosmosTab(snapshot Snapshot, live bool, events ...fleetdb.CommsEvent) Model {
+	snapshot.Cosmos = compose.BuildCosmos(snapshot.Rows, events, fixtureNowNS, live)
 	model := NewModel(snapshot)
 	model.tab = TabCosmos
-	deadKey := "chat:id:" + rows[0].ID
+	return model
+}
 
-	for _, node := range model.cosmos.Nodes {
-		if node.Key == deadKey {
-			t.Fatalf(
-				"the live graph kept the killed row's node — BuildCosmos(live=true) should have dropped it: %#v",
-				node,
-			)
-		}
-	}
-
-	model.cosmosEvents = []fleetdb.CommsEvent{oldEvent}
+// sampled seeds the replay timeline the way a sample does.
+func sampled(model Model, events []fleetdb.CommsEvent) Model {
+	model.cosmosEvents = events
 	model.rebuildCosmosTimeline()
-	replay, _ := applyKey(t, model, printableKey('['))
-	if replay.cosmosPast == nil {
-		t.Fatal("[ did not enter replay")
+	return model
+}
+
+func ledger(model Model) Model {
+	return sampled(model, cosmosGoldenEvents(model.cosmosNowNS, model.rows))
+}
+
+func named(name, home string) compose.CosmosNode {
+	return compose.CosmosNode{Key: "chat:name:" + name, Label: resolve.Named(name), Home: home}
+}
+
+func talk(from, to string) compose.CosmosEdge {
+	return compose.CosmosEdge{From: from, To: to, Kind: fleetdb.KindCall, Count: 1, LastNS: fixtureNowNS}
+}
+
+func layoutOf(model Model, canvas *Canvas, graph compose.CosmosGraph, now time.Time) cosmosFrame {
+	return cosmosLayout(canvas, model.cosmosSeats, cosmosNodeMap(graph.Nodes), graph.Edges, now,
+		model.skyEnabled, model.classicSky, model.cosmosFocus)
+}
+
+func drawn(model Model, graph compose.CosmosGraph, now time.Time) *Canvas {
+	canvas := NewCanvas(114, 22)
+	model.drawCosmosUniverse(canvas, graph, now, now)
+	return canvas
+}
+
+// The scrub builds the past from a prefix of the sampled events and never touches the live graph.
+func TestChronoscopeScrubCutsThePastFromTheSameEvents(t *testing.T) {
+	sizes := func(what string, graph compose.CosmosGraph, nodes, edges int) {
+		t.Helper()
+		check(t, len(graph.Nodes) == nodes && len(graph.Edges) == edges,
+			"%s = %d nodes, %d edges, want %d and %d", what, len(graph.Nodes), len(graph.Edges), nodes, edges)
 	}
-	// The live graph had only RR seated (Ghosty was dropped by BuildCosmos
-	// itself); entering replay adds Ghosty as a brand-new seat at its own
-	// target while RR's pre-existing seat only starts EASING toward its own
-	// new target — by design, seats never teleport. Settle both here so the
-	// render below checks the settled picture a viewer actually sees, not
-	// the one coincidental transient frame where an old and a new seat
-	// overlap.
+	model := ledger(cosmosGoldenModel(120))
+	sizes("setup: live graph", model.cosmos, 3, 2)
+
+	past := press(t, model, printableKey('['))
+	check(t, past.cosmosPast != nil, "[ did not enter replay")
+	sizes("5-minute-back cut", past.viewGraph(), 2, 1)
+	sizes("live graph after the scrub", past.cosmos, 3, 2)
+
+	live := press(t, past, printableKey(']'))
+	check(t, live.cosmosPast == nil, "] landing on now did not return to live: %#v", live.cosmosPast)
+	same(t, "cosmosViewNS back on live", live.cosmosViewNS, live.cosmosNowNS)
+	sizes("live graph after return", live.viewGraph(), 3, 2)
+}
+
+func TestChronoscopeRefusesByNameBeforeTheFirstSample(t *testing.T) {
+	model := cosmosGoldenModel(80)
+	check(t, model.cosmosTimeline == nil, "setup: a fresh model already has a timeline")
+	pressed := press(t, model, printableKey('['))
+	check(t, pressed.cosmosPast == nil, "scrub before the first sample entered replay anyway")
+	same(t, "cosmosStatus", pressed.cosmosStatus,
+		"the ledger has not been sampled yet — the first sample lands within 2s of focusing")
+	same(t, "query row", ansi.Strip(pressed.renderQuery(80)),
+		" cosmos  the ledger has not been sampled yet — the first sample lands within 2s…")
+}
+
+// No amount of scrubbing passes the 24h CosmosWindow, and the floor names itself.
+func TestChronoscopeClampsAtTheWindowFloor(t *testing.T) {
+	model := ledger(cosmosGoldenModel(80))
+	for range 30 {
+		model = press(t, model, printableKey('{'))
+	}
+	same(t, "cosmosViewNS", model.cosmosViewNS, model.cosmosNowNS-int64(compose.CosmosWindow))
+	has(t, model.cosmosStatus, "24h")
+}
+
+func TestChronoscopePlayAdvancesAtSixtyTimesAndSnapsToLive(t *testing.T) {
+	playing := press(t, ledger(cosmosSkyGoldenModel(80)), printableKey(' '))
+	check(t, playing.cosmosPast != nil && playing.cosmosPlaying,
+		"space did not start playback: past=%#v playing=%v", playing.cosmosPast, playing.cosmosPlaying)
+	before := playing.cosmosViewNS
+	same(t, "playhead after space", before, playing.cosmosNowNS-int64(time.Hour))
+
+	now := playing.cosmosNowNS + int64(time.Second)
+	updated, cmd := playing.Update(cosmosTickMsg{generation: playing.cosmosTickGeneration, nowNS: now})
+	check(t, cmd != nil, "a live cosmos tick returned no follow-up command")
+	model := updated.(Model)
+	advanced := model.cosmosViewNS - before
+	check(t, math.Abs(float64(advanced)-float64(60*time.Second)) <= float64(2*time.Millisecond),
+		"one real second advanced the playhead by %s, want ~60s", time.Duration(advanced))
+
+	now = model.cosmosNowNS
+	for range 65 { // 60 ledger-seconds per tick crosses "now"
+		now += int64(time.Second)
+		model = send(model, cosmosTickMsg{generation: model.cosmosTickGeneration, nowNS: now})
+	}
+	check(t, model.cosmosPast == nil && !model.cosmosPlaying,
+		"playback did not snap back to live: past=%#v playing=%v", model.cosmosPast, model.cosmosPlaying)
+
+	refused := press(t, ledger(cosmosGoldenModel(80)), printableKey(' ')) // --no-sky
+	check(t, refused.cosmosPast == nil && !refused.cosmosPlaying,
+		"--no-sky started playback anyway: past=%#v playing=%v", refused.cosmosPast, refused.cosmosPlaying)
+	has(t, refused.cosmosStatus, "--no-sky")
+}
+
+// A row killed now is dropped from the live graph, yet replay draws it as a dim static ghost.
+func TestChronoscopeReplayRendersADeadChatAsAGhostNotAnAlarm(t *testing.T) {
+	snapshot := fixtureSnapshot(120)
+	snapshot.NoSky = false // the ghost rule must hold with the sky on
+	rows := snapshot.Rows
+	rows[0].Killed = true
+	rows[0].Name = "Ghosty"
+	oldEvent := say(fleetdb.KindCall, 10*time.Minute, rows[0], rows[1], "dying words")
+	model := cosmosTab(snapshot, true, oldEvent)
+	deadKey := "chat:id:" + rows[0].ID
+	_, kept := cosmosNodeByKey(model.cosmos, deadKey)
+	check(t, !kept, "the live graph kept the killed row's node: %#v", model.cosmos.Nodes)
+
+	replay := press(t, sampled(model, []fleetdb.CommsEvent{oldEvent}), printableKey('['))
+	check(t, replay.cosmosPast != nil, "[ did not enter replay")
+	// Seats ease toward their targets; settle them so the frame is not a transient overlap.
 	for _, seat := range replay.cosmosSeats {
-		seat.Angle = seat.Target
-		seat.Ring = seat.RingTarget
+		seat.Angle, seat.Ring = seat.Target, seat.RingTarget
 	}
 	deadNode, found := cosmosNodeByKey(replay.viewGraph(), deadKey)
-	if !found {
-		t.Fatalf("the replayed past dropped the node entirely: %#v", replay.viewGraph().Nodes)
-	}
-	if !deadNode.Dead {
-		t.Fatalf("replayed node should be Dead (its row is Killed right now): %#v", deadNode)
-	}
-
-	if !strings.Contains(ansi.Strip(replay.View().Content), "Ghosty") {
-		t.Fatal("the ghost's label never reached the rendered frame")
-	}
+	check(t, found, "the replayed past dropped the node entirely: %#v", replay.viewGraph().Nodes)
+	check(t, deadNode.Dead, "replayed node should be Dead: %#v", deadNode)
+	has(t, ansi.Strip(replay.View().Content), "Ghosty")
 
 	canvas := NewCanvas(114, 22)
 	now := time.Unix(0, replay.cosmosNowNS)
-	view := time.Unix(0, replay.cosmosViewNS)
 	graph := replay.viewGraph()
-	replay.drawCosmosUniverse(canvas, graph, now, view)
-	nodes := cosmosNodeMap(graph.Nodes)
-	frame := cosmosLayout(
-		canvas,
-		replay.cosmosSeats,
-		nodes,
-		graph.Edges,
-		now,
-		replay.skyEnabled,
-		replay.classicSky,
-		replay.cosmosFocus,
-	)
-	point, ok := frame.points[deadKey]
-	if !ok {
-		t.Fatal("the layout seated no point for the dead node")
-	}
+	replay.drawCosmosUniverse(canvas, graph, now, time.Unix(0, replay.cosmosViewNS))
+	point, ok := layoutOf(replay, canvas, graph, now).points[deadKey]
+	check(t, ok, "the layout seated no point for the dead node")
 	colX, colY := int(point.x)/2, int(point.y)/4
-	if colX < 0 || colX >= canvas.Cols || colY < 0 || colY >= canvas.Rows {
-		t.Fatalf("the ghost's glyph landed off-canvas at (%d,%d)", colX, colY)
-	}
-	got := canvas.cells[colY*canvas.Cols+colX].fg
-	want := scaleRGB(cosmosNodeColor(deadNode), 0.35)
-	if got != want {
-		t.Fatalf("replayed dead glyph color = %#v, want the static ghost color %#v (not the alarm blink)", got, want)
-	}
+	check(t, colX >= 0 && colX < canvas.Cols && colY >= 0 && colY < canvas.Rows,
+		"the ghost's glyph landed off-canvas at (%d,%d)", colX, colY)
+	same(t, "replayed dead glyph color", canvas.cells[colY*canvas.Cols+colX].fg,
+		scaleRGB(cosmosNodeColor(deadNode), 0.35))
 }
 
-// U6: TestChronoscopeEmptyPastNamesTheMomentNotTheLedger pins the three
-// distinct broken/empty states a replay can be in, so an operator never
-// mistakes one for another.
 func TestChronoscopeEmptyPastNamesTheMomentNotTheLedger(t *testing.T) {
 	t.Run("an empty past names the moment; ledger health rides over the replay", func(t *testing.T) {
 		utcClock(t)
-		model := cosmosGoldenModel(80)
-		model.cosmosEvents = []fleetdb.CommsEvent{}
-		model.rebuildCosmosTimeline()
-		pressed, _ := applyKey(t, model, printableKey('['))
+		pressed := press(t, sampled(cosmosGoldenModel(80), []fleetdb.CommsEvent{}), printableKey('['))
 		empty := ansi.Strip(pressed.renderCosmosPanel(80, 9))
 		pressed.cosmos.Err = "sqlite: database is locked"
 		golden(t, "ui_cosmos_replay_empty.txt", empty+"\n"+ansi.Strip(pressed.renderCosmosPanel(80, 9)))
 	})
-
 	t.Run("a truncation warning survives the cut into the replay graph", func(t *testing.T) {
-		model := cosmosGoldenModel(80)
-		model.cosmosEvents = cosmosGoldenEvents(model.cosmosNowNS, model.rows)
-		model.rebuildCosmosTimeline()
+		model := ledger(cosmosGoldenModel(80))
 		model.cosmos.Warnings = append(model.cosmos.Warnings, compose.CosmosTruncationWarning)
-		pressed, _ := applyKey(t, model, printableKey('['))
-		if pressed.cosmosPast == nil {
-			t.Fatal("[ did not enter replay")
-		}
-		found := false
-		for _, warning := range pressed.cosmosPast.Warnings {
-			if warning == compose.CosmosTruncationWarning {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("replay graph did not inherit the live truncation warning: %#v", pressed.cosmosPast.Warnings)
-		}
+		pressed := press(t, model, printableKey('['))
+		check(t, pressed.cosmosPast != nil, "[ did not enter replay")
+		has(t, strings.Join(pressed.cosmosPast.Warnings, "\n"), compose.CosmosTruncationWarning)
 	})
 }
 
-// U7: TestNavigatorSelectionCyclesAndReconciles pins ↑/↓ selection order,
-// wraparound, the reticle's HUD card, and the reconcile-not-retarget rule:
-// a refresh that drops the selected node clears the reticle instead of
-// jumping it to whatever remains.
+// ↑/↓ cycle and wrap; a refresh that drops the selected node clears the reticle, never retargets it.
 func TestNavigatorSelectionCyclesAndReconciles(t *testing.T) {
 	model := cosmosTestModel(120, true)
 	model.tab = TabCosmos
 	nodes := model.viewGraph().Nodes
-	if len(nodes) != 2 {
-		t.Fatalf("setup: want exactly 2 nodes, got %d: %#v", len(nodes), nodes)
-	}
+	check(t, len(nodes) == 2, "setup: want exactly 2 nodes, got %#v", nodes)
 
-	down1, _ := applyKey(t, model, specialKey(tea.KeyDown))
-	if down1.cosmosSelected != nodes[0].Key {
-		t.Fatalf("first ↓ selected %q, want the first visible node %q", down1.cosmosSelected, nodes[0].Key)
-	}
-	down2, _ := applyKey(t, down1, specialKey(tea.KeyDown))
-	if down2.cosmosSelected != nodes[1].Key {
-		t.Fatalf("second ↓ selected %q, want the second node %q", down2.cosmosSelected, nodes[1].Key)
-	}
-	down3, _ := applyKey(t, down2, specialKey(tea.KeyDown))
-	if down3.cosmosSelected != nodes[0].Key {
-		t.Fatalf("third ↓ did not wrap: got %q, want %q", down3.cosmosSelected, nodes[0].Key)
-	}
-
+	down, up := specialKey(tea.KeyDown), specialKey(tea.KeyUp)
+	down1 := press(t, model, down)
+	same(t, "first ↓", down1.cosmosSelected, nodes[0].Key)
+	down2 := press(t, down1, down)
+	same(t, "second ↓", down2.cosmosSelected, nodes[1].Key)
+	same(t, "third ↓ wraps", press(t, down2, down).cosmosSelected, nodes[0].Key)
 	fresh := cosmosTestModel(120, true)
 	fresh.tab = TabCosmos
-	up, _ := applyKey(t, fresh, specialKey(tea.KeyUp))
-	if up.cosmosSelected != nodes[len(nodes)-1].Key {
-		t.Fatalf("↑ from no selection = %q, want the last node %q", up.cosmosSelected, nodes[len(nodes)-1].Key)
-	}
+	same(t, "↑ from no selection", press(t, fresh, up).cosmosSelected, nodes[1].Key)
+	has(t, down2.cosmosSelectionHUD(), "RR", "codex", "alpha", "in 1", "out 0")
 
-	hud := down2.cosmosSelectionHUD()
-	if !strings.Contains(hud, "RR") || !strings.Contains(hud, "codex") || !strings.Contains(hud, "alpha") ||
-		!strings.Contains(hud, "in 1") || !strings.Contains(hud, "out 0") {
-		t.Fatalf("cosmosSelectionHUD() = %q, missing one of label, engine, home, in, out", hud)
-	}
-
-	newSnapshot := fixtureSnapshot(120)
-	newSnapshot.Cosmos = compose.BuildCosmos(newSnapshot.Rows, []fleetdb.CommsEvent{{
-		AtNS: fixtureNowNS, Kind: fleetdb.KindCall,
-		SenderUUID: newSnapshot.Rows[1].ID, Target: newSnapshot.Rows[4].Name, ReceiverSocket: "",
-		Message: "unrelated traffic",
-	}}, fixtureNowNS, false)
-	updated, _ := down1.Update(RefreshMsg{Snapshot: newSnapshot})
-	refreshed := updated.(Model)
-	if refreshed.cosmosSelected != "" {
-		t.Fatalf(
-			"a refresh that dropped the selected node left cosmosSelected = %q, want it cleared",
-			refreshed.cosmosSelected,
-		)
-	}
-	stillThere := false
-	for _, node := range refreshed.cosmos.Nodes {
-		if node.Key == nodes[1].Key {
-			stillThere = true
-		}
-	}
-	if !stillThere {
-		t.Fatal("setup: the OTHER node should have survived the refresh, proving this was a reconcile, not a wipe")
-	}
+	next := fixtureSnapshot(120)
+	next.Cosmos = compose.BuildCosmos(next.Rows, []fleetdb.CommsEvent{
+		{
+			AtNS:       fixtureNowNS,
+			Kind:       fleetdb.KindCall,
+			SenderUUID: next.Rows[1].ID,
+			Target:     next.Rows[4].Name,
+			Message:    "unrelated traffic",
+		},
+	}, fixtureNowNS, false)
+	refreshed := send(down1, RefreshMsg{Snapshot: next})
+	same(t, "selection after its node was dropped", refreshed.cosmosSelected, "")
+	_, there := cosmosNodeByKey(refreshed.cosmos, nodes[1].Key)
+	check(t, there, "setup: the other node should survive: a reconcile, not a wipe")
 }
 
-// U8: TestNavigatorEnterOpensTheSelectedRow pins `enter` as the Chats tab's
-// own door reached from the sky: it opens a live row, refuses a ghost and a
-// row the fleet no longer lists by name, and refuses silence when nothing
-// is selected at all.
+// enter opens the selected live row; a ghost, a vanished chat and no selection are refused by name.
 func TestNavigatorEnterOpensTheSelectedRow(t *testing.T) {
-	model := cosmosTestModel(120, true)
-	model.tab = TabCosmos
-	var rrKey, rrRowKey string
+	cosmos := func() Model {
+		model := cosmosTestModel(120, true)
+		model.tab = TabCosmos
+		return model
+	}
+	model := cosmos()
+	var rowKey string
 	for _, node := range model.viewGraph().Nodes {
 		if node.RowKey != "" {
-			rrKey, rrRowKey = node.Key, node.RowKey
+			model.cosmosSelected, rowKey = node.Key, node.RowKey
 		}
 	}
-	if rrKey == "" {
-		t.Fatal("setup: no node in the fixture graph carries a RowKey")
-	}
-	model.cosmosSelected = rrKey
-
+	check(t, rowKey != "", "setup: no node in the fixture graph carries a RowKey")
 	opened, cmd := applyKey(t, model, specialKey(tea.KeyEnter))
-	if cmd == nil {
-		t.Fatal("enter on a live node returned no command")
-	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatalf("enter on a live node did not quit: cmd() = %#v", cmd())
-	}
+	check(t, cmd != nil, "enter on a live node returned no command")
+	_, quit := cmd().(tea.QuitMsg)
+	check(t, quit, "enter on a live node did not quit: %#v", cmd())
 	result := opened.Result()
-	if result.Kind != OutcomeSelected || result.Row.ID != rrRowKey {
-		t.Fatalf("Result() = %#v, want OutcomeSelected with Row.ID %q", result, rrRowKey)
-	}
+	check(t, result.Kind == OutcomeSelected && result.Row.ID == rowKey,
+		"Result() = %#v, want OutcomeSelected with Row.ID %q", result, rowKey)
 
-	ghostModel := cosmosTestModel(120, true)
-	ghostModel.tab = TabCosmos
-	ghostModel.cosmos.Nodes = append(ghostModel.cosmos.Nodes, compose.CosmosNode{
-		Key: "chat:name:ghost", Label: resolve.Named("ghost"),
-	})
-	ghostModel.cosmosSelected = "chat:name:ghost"
-	refusedGhost, ghostCmd := applyKey(t, ghostModel, specialKey(tea.KeyEnter))
-	if ghostCmd != nil {
-		t.Fatal("enter on a ghost node returned a quit command")
-	}
-	if !strings.Contains(refusedGhost.cosmosStatus, "ghost") {
-		t.Fatalf("cosmosStatus = %q, want it to name the ghost", refusedGhost.cosmosStatus)
-	}
-	if refusedGhost.outcome == OutcomeSelected {
-		t.Fatal("enter on a ghost set OutcomeSelected anyway")
-	}
+	ghost := cosmos()
+	ghost.cosmos.Nodes = append(ghost.cosmos.Nodes, named("ghost", ""))
+	ghost.cosmosSelected = "chat:name:ghost"
+	refused, cmd := applyKey(t, ghost, specialKey(tea.KeyEnter))
+	check(t, cmd == nil && refused.outcome != OutcomeSelected, "enter on a ghost opened it: %v", refused.outcome)
+	has(t, refused.cosmosStatus, "ghost")
 
-	noneModel := cosmosTestModel(120, true)
-	noneModel.tab = TabCosmos
-	refusedNone, noneCmd := applyKey(t, noneModel, specialKey(tea.KeyEnter))
-	if noneCmd != nil {
-		t.Fatal("enter with nothing selected returned a quit command")
-	}
-	if !strings.Contains(refusedNone.cosmosStatus, "nothing selected") {
-		t.Fatalf("cosmosStatus = %q, want it to name that nothing is selected", refusedNone.cosmosStatus)
-	}
+	refused, cmd = applyKey(t, cosmos(), specialKey(tea.KeyEnter))
+	check(t, cmd == nil, "enter with nothing selected returned a quit command")
+	has(t, refused.cosmosStatus, "nothing selected")
+
+	gone := cosmos()
+	vanished := named("Vanished", "")
+	vanished.Key, vanished.Dead = "chat:name:vanished", true
+	gone.cosmosPast = &compose.CosmosGraph{Nodes: []compose.CosmosNode{vanished}}
+	gone.cosmosSelected = vanished.Key
+	refused, cmd = applyKey(t, gone, specialKey(tea.KeyEnter))
+	check(t, cmd == nil, "enter on a replay ghost with no RowKey returned a quit command")
+	same(t, "cosmosStatus", refused.cosmosStatus,
+		"enter needs a live chat — Vanished is gone; only the ledger remembers it")
 }
 
-// TestOpenCosmosSelectionNamesTheGoneChatExactly pins openCosmosSelection's
-// literal refusal text for a replay node with no RowKey — the ghost of a
-// chat the fleet no longer lists at all, distinct from the row-since-closed
-// refusal a few lines below it in chronoscope.go. This is the exact string
-// an operator reads on the query row; a paraphrase drifting from it (e.g.
-// the retired "is a ghost only the ledger remembers") would pass every
-// substring check above without this one.
-func TestOpenCosmosSelectionNamesTheGoneChatExactly(t *testing.T) {
-	model := cosmosTestModel(120, true)
-	model.tab = TabCosmos
-	model.cosmosPast = &compose.CosmosGraph{Nodes: []compose.CosmosNode{
-		{Key: "chat:name:vanished", Label: resolve.Named("Vanished"), Dead: true},
-	}}
-	model.cosmosSelected = "chat:name:vanished"
-
-	refused, cmd := applyKey(t, model, specialKey(tea.KeyEnter))
-	if cmd != nil {
-		t.Fatal("enter on a replay ghost with no RowKey returned a quit command")
-	}
-	want := "enter needs a live chat — Vanished is gone; only the ledger remembers it"
-	if refused.cosmosStatus != want {
-		t.Fatalf("cosmosStatus = %q, want exactly %q", refused.cosmosStatus, want)
-	}
-}
-
-// U9: TestNavigatorSpotlightDimsEveryOtherEdge pins the reticle's spotlight:
-// selecting a node keeps ITS edges at full strength and dims every other
-// edge to 0.45×, and draws a halo of light around the selected body.
+// The reticle keeps the selected node's edges at full light, dims the others and halos the node.
 func TestNavigatorSpotlightDimsEveryOtherEdge(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	snapshot.NoSky = true // isolate the plain rail Bezier from comet/wind/twinkle noise
+	snapshot.NoSky = true // the plain rail, no comet, wind or twinkle
 	rows := snapshot.Rows
-	touching := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS - int64(time.Minute), Kind: fleetdb.KindCall,
-		SenderUUID: rows[0].ID, Target: rows[1].Name, ReceiverSocket: rows[1].Socket,
-		Message: "touches the selection",
-	}
-	unrelated := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS - int64(time.Minute), Kind: fleetdb.KindCall,
-		SenderUUID: rows[4].ID, Target: rows[5].Name,
-		Message: "does not touch the selection",
-	}
-	snapshot.Cosmos = compose.BuildCosmos(rows, []fleetdb.CommsEvent{touching, unrelated}, fixtureNowNS, false)
-	model := NewModel(snapshot)
-	model.tab = TabCosmos
+	model := cosmosTab(snapshot, false,
+		say(fleetdb.KindCall, time.Minute, rows[0], rows[1], "touches the selection"),
+		say(fleetdb.KindCall, time.Minute, rows[4], rows[5], "does not touch the selection"))
 	selectedKey := "chat:id:" + rows[0].ID
-
 	graph := model.cosmos
-	nodes := cosmosNodeMap(graph.Nodes)
 	now := time.Unix(0, model.cosmosNowNS)
-	frame := cosmosLayout(NewCanvas(114, 22), model.cosmosSeats, nodes, graph.Edges, now, false, false, "")
+	frame := layoutOf(model, NewCanvas(114, 22), graph, now)
 
-	var touchingEdge, unrelatedEdge compose.CosmosEdge
+	midpoints := map[bool]int{}
 	for _, edge := range graph.Edges {
-		if edge.From == selectedKey || edge.To == selectedKey {
-			touchingEdge = edge
-		} else {
-			unrelatedEdge = edge
-		}
+		rail := cosmosEdgeRail(frame.points[edge.From], frame.points[edge.To], frame.cx, frame.cy)
+		x, y := BezierPoint(rail.x0, rail.y0, rail.cpx, rail.cpy, rail.x1, rail.y1, 0.5)
+		midpoints[edge.From == selectedKey || edge.To == selectedKey] = (int(y)/4)*114 + int(x)/2
 	}
-	if touchingEdge.Kind == "" || unrelatedEdge.Kind == "" {
-		t.Fatalf("setup: expected one touching and one unrelated edge: %#v", graph.Edges)
-	}
+	check(t, len(midpoints) == 2, "setup: want one touching and one unrelated edge: %#v", graph.Edges)
 
-	midpoint := func(edge compose.CosmosEdge) (int, int) {
-		fp, tp := frame.points[edge.From], frame.points[edge.To]
-		rail := cosmosEdgeRail(fp, tp, frame.cx, frame.cy)
-		x0, y0, cpx, cpy, x1, y1 := rail.x0, rail.y0, rail.cpx, rail.cpy, rail.x1, rail.y1
-		mx, my := BezierPoint(x0, y0, cpx, cpy, x1, y1, 0.5)
-		return int(mx), int(my)
-	}
-	touchIdx := func() int { x, y := midpoint(touchingEdge); return (y/4)*114 + x/2 }()
-	unrelatedIdx := func() int { x, y := midpoint(unrelatedEdge); return (y/4)*114 + x/2 }()
-
-	baseline := NewCanvas(114, 22)
-	model.drawCosmosUniverse(baseline, graph, now, now)
-
+	baseline := drawn(model, graph, now)
 	selected := model
 	selected.cosmosSelected = selectedKey
-	spotlighted := NewCanvas(114, 22)
-	selected.drawCosmosUniverse(spotlighted, graph, now, now)
-
-	if spotlighted.dotLuma[touchIdx] != baseline.dotLuma[touchIdx] {
-		t.Fatalf("the selected node's OWN edge changed brightness when selected: before=%v after=%v",
-			baseline.dotLuma[touchIdx], spotlighted.dotLuma[touchIdx])
-	}
-	if spotlighted.dotLuma[unrelatedIdx] >= baseline.dotLuma[unrelatedIdx] {
-		t.Fatalf("an edge NOT touching the selection was not dimmed: before=%v after=%v",
-			baseline.dotLuma[unrelatedIdx], spotlighted.dotLuma[unrelatedIdx])
-	}
+	spotlighted := drawn(selected, graph, now)
+	same(t, "the selected node's own edge", spotlighted.dotLuma[midpoints[true]], baseline.dotLuma[midpoints[true]])
+	before, after := baseline.dotLuma[midpoints[false]], spotlighted.dotLuma[midpoints[false]]
+	check(t, after < before, "an edge not touching the selection was not dimmed: before=%v after=%v", before, after)
 
 	point := frame.points[selectedKey]
 	haloHits := 0
-	for index := 0; index < 12; index++ {
+	for index := range 12 {
 		angle := 2 * math.Pi * float64(index) / 12
 		px := int(point.x + 2.2*math.Cos(angle)*1.6)
 		py := int(point.y + 2.2*math.Sin(angle))
 		if px < 0 || py < 0 || px >= spotlighted.PW() || py >= spotlighted.PH() {
 			continue
 		}
-		idx := (py/4)*spotlighted.Cols + px/2
-		if spotlighted.dots[idx] != 0 {
+		if spotlighted.dots[(py/4)*spotlighted.Cols+px/2] != 0 {
 			haloHits++
 		}
 	}
-	if haloHits < 6 {
-		t.Fatalf("halo dots around the selected node = %d/12 hit, want most of the ring lit", haloHits)
-	}
+	check(t, haloHits >= 6, "halo dots around the selected node = %d/12, want most of the ring", haloHits)
 }
 
-// U10: TestSystemFocusCyclesAndPushesOtherStarsOffFrame pins `s`: the
-// focused star takes the galactic centre, every OTHER system's chats move
-// off-canvas (never simply vanish), and the subheader counts what is drawn.
+// s centres one system, pushes every other system's chats off the frame and counts what is drawn.
 func TestSystemFocusCyclesAndPushesOtherStarsOffFrame(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
 	rows := snapshot.Rows
-	intraAlpha := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS, Kind: fleetdb.KindCall,
-		SenderUUID: rows[0].ID, Target: rows[1].Name, ReceiverSocket: rows[1].Socket,
-		Message: "inside alpha",
-	}
-	crossToBeta := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS, Kind: fleetdb.KindSpawn,
-		SenderUUID: rows[0].ID, Target: rows[4].Name,
-		Message: "leaves for beta",
-	}
-	snapshot.Cosmos = compose.BuildCosmos(rows, []fleetdb.CommsEvent{intraAlpha, crossToBeta}, fixtureNowNS, false)
-	model := NewModel(snapshot)
-	model.tab = TabCosmos
-
-	focused, _ := applyKey(t, model, printableKey('s'))
-	if focused.cosmosFocus != "alpha" {
-		t.Fatalf("first s focused %q, want the first sorted home %q", focused.cosmosFocus, "alpha")
-	}
+	model := cosmosTab(snapshot, false,
+		say(fleetdb.KindCall, 0, rows[0], rows[1], "inside alpha"),
+		say(fleetdb.KindSpawn, 0, rows[0], rows[4], "leaves for beta"))
+	s := printableKey('s')
+	focused := press(t, model, s)
+	same(t, "first s", focused.cosmosFocus, "alpha")
 
 	canvas := NewCanvas(114, 22)
-	now := time.Unix(0, focused.cosmosNowNS)
 	graph := focused.viewGraph()
-	nodes := cosmosNodeMap(graph.Nodes)
-	frame := cosmosLayout(
-		canvas,
-		focused.cosmosSeats,
-		nodes,
-		graph.Edges,
-		now,
-		focused.skyEnabled,
-		focused.classicSky,
-		focused.cosmosFocus,
-	)
-	if frame.starPoints["alpha"] != (cosmosPoint{x: frame.cx, y: frame.cy}) {
-		t.Fatalf("focused star = %#v, want the galactic centre (%v,%v)", frame.starPoints["alpha"], frame.cx, frame.cy)
-	}
+	frame := layoutOf(focused, canvas, graph, time.Unix(0, focused.cosmosNowNS))
+	same(t, "focused star", frame.starPoints["alpha"], cosmosPoint{x: frame.cx, y: frame.cy})
 	for _, node := range graph.Nodes {
 		if node.Home != "beta" {
 			continue
 		}
-		if !frame.hidden[node.Key] {
-			t.Fatalf("node %q of the unfocused system beta was not marked hidden", node.Key)
-		}
-		point := frame.points[node.Key]
-		if point.x >= 0 && point.x < float64(canvas.PW()) && point.y >= 0 && point.y < float64(canvas.PH()) {
-			t.Fatalf("hidden node %q still landed inside the frame: %#v", node.Key, point)
-		}
+		check(t, frame.hidden[node.Key], "node %q of the unfocused system was not marked hidden", node.Key)
+		p := frame.points[node.Key]
+		check(t, p.x < 0 || p.x >= float64(canvas.PW()) || p.y < 0 || p.y >= float64(canvas.PH()),
+			"hidden node %q still landed inside the frame: %#v", node.Key, p)
 	}
-
-	want := " cosmos · ⌖ alpha · 2 chats · 1 edges · 1 leave the system · last 24h"
-	if got := focused.renderCosmosSubheader(); got != want {
-		t.Fatalf("subheader = %q, want %q", got, want)
-	}
-
-	toBeta, _ := applyKey(t, focused, printableKey('s'))
-	if toBeta.cosmosFocus != "beta" {
-		t.Fatalf("second s = %q, want the next sorted home %q", toBeta.cosmosFocus, "beta")
-	}
-	toWhole, _ := applyKey(t, toBeta, printableKey('s'))
-	if toWhole.cosmosFocus != "" {
-		t.Fatalf("s past the last home = %q, want the whole sky \"\"", toWhole.cosmosFocus)
-	}
+	same(t, "subheader", focused.renderCosmosSubheader(),
+		" cosmos · ⌖ alpha · 2 chats · 1 edges · 1 leave the system · last 24h")
+	beta := press(t, focused, s)
+	same(t, "second s", beta.cosmosFocus, "beta")
+	same(t, "s past the last home", press(t, beta, s).cosmosFocus, "")
 }
 
-// U11: TestKeplerRingsSplitACrowdedSystemByActivity pins the ring split: a
-// system past cosmosRingCap planets splits by activity, the busiest six
-// take the inner track, physics slows the outer ring, a ring CHANGE eases
-// rather than teleports, and the inner ring's revolution accumulates faster.
+// Past cosmosRingCap the busiest six take the faster inner ring; a ring change eases, never teleports.
 func TestKeplerRingsSplitACrowdedSystemByActivity(t *testing.T) {
 	model := cosmosTestModel(120, true)
 	nodes := make([]compose.CosmosNode, 9)
 	for i := range nodes {
-		name := "crowd" + string(rune('0'+i))
-		nodes[i] = compose.CosmosNode{
-			Key:    "chat:name:" + name,
-			Label:  resolve.Named(name),
-			Home:   "crowded",
-			LastNS: int64(8 - i), // crowd0 newest ... crowd8 oldest
-		}
+		nodes[i] = named("crowd"+string(rune('0'+i)), "crowded")
+		nodes[i].LastNS = int64(8 - i) // crowd0 newest
 	}
-	model.cosmos.Nodes = nodes
-	model.cosmos.Edges = nil
+	model.cosmos.Nodes, model.cosmos.Edges = nodes, nil
 	model.mergeCosmosSeats()
 
-	innerFactor := cosmosRingFactor(0, 2)
-	outerFactor := cosmosRingFactor(1, 2)
+	innerFactor, outerFactor := cosmosRingFactor(0, 2), cosmosRingFactor(1, 2)
 	for i, node := range nodes {
 		seat := model.cosmosSeats[node.Key]
-		if seat == nil {
-			t.Fatalf("no seat for %q", node.Key)
-		}
+		check(t, seat != nil, "no seat for %q", node.Key)
 		want := innerFactor
 		if i >= 6 {
 			want = outerFactor
 		}
-		if seat.RingTarget != want {
-			t.Fatalf("node %d (LastNS=%d) RingTarget = %v, want %v", i, node.LastNS, seat.RingTarget, want)
-		}
+		same(t, node.Key+" RingTarget", seat.RingTarget, want)
 	}
-	if cosmosRingSpeed(innerFactor) <= cosmosRingSpeed(outerFactor) {
-		t.Fatalf(
-			"inner ring speed %v should exceed outer ring speed %v (Kepler III)",
-			cosmosRingSpeed(innerFactor),
-			cosmosRingSpeed(outerFactor),
-		)
-	}
-
+	check(t, cosmosRingSpeed(innerFactor) > cosmosRingSpeed(outerFactor),
+		"inner ring speed %v should exceed outer %v", cosmosRingSpeed(innerFactor), cosmosRingSpeed(outerFactor))
 	canvas := NewCanvas(114, 22)
 	now := time.Unix(0, model.cosmosNowNS)
-	frame := cosmosLayout(canvas, model.cosmosSeats, cosmosNodeMap(nodes), nil, now, false, false, "")
-	rings := frame.rings["crowded"]
-	if len(rings) != 2 || rings[0] != innerFactor || rings[1] != outerFactor {
-		t.Fatalf("rings[\"crowded\"] = %v, want [%v %v] sorted ascending", rings, innerFactor, outerFactor)
-	}
+	rings := cosmosLayout(canvas, model.cosmosSeats, cosmosNodeMap(nodes), nil, now, false, false, "").rings["crowded"]
+	check(t, len(rings) == 2 && rings[0] == innerFactor && rings[1] == outerFactor,
+		"rings = %v, want [%v %v] ascending", rings, innerFactor, outerFactor)
 
-	// Orbit accumulates faster on the inner ring: advance both an inner and
-	// an outer seat by the same dt and compare how far each revolved.
 	inner, outer := model.cosmosSeats[nodes[0].Key], model.cosmosSeats[nodes[8].Key]
 	innerBefore, outerBefore := inner.Orbit, outer.Orbit
 	model.advanceCosmos(model.cosmosNowNS + int64(time.Second))
-	if delta := inner.Orbit - innerBefore; delta <= outer.Orbit-outerBefore {
-		t.Fatalf("inner ring orbit delta %v did not exceed outer ring orbit delta %v", delta, outer.Orbit-outerBefore)
-	}
+	check(t, inner.Orbit-innerBefore > outer.Orbit-outerBefore,
+		"inner orbit delta %v did not exceed outer %v", inner.Orbit-innerBefore, outer.Orbit-outerBefore)
 
-	// A promotion to a new ring eases (Ring moves toward RingTarget) instead
-	// of teleporting: demote the hottest ring back to the outer track and
-	// re-merge, then check the physical Ring lags RingTarget right after.
-	hotKey := nodes[0].Key
-	promoted := model.cosmosSeats[hotKey]
-	if promoted.Ring != promoted.RingTarget {
-		t.Fatalf("setup: a freshly created seat should start settled: %#v", promoted)
-	}
-	nodes[0].LastNS = -100 // now the quietest: demoted to the outer ring
+	hot := model.cosmosSeats[nodes[0].Key]
+	check(t, hot.Ring == hot.RingTarget, "setup: a fresh seat should start settled: %#v", hot)
+	nodes[0].LastNS = -100 // now the quietest: demoted
 	model.cosmos.Nodes = nodes
 	model.mergeCosmosSeats()
-	reseated := model.cosmosSeats[hotKey]
-	if reseated.RingTarget != outerFactor {
-		t.Fatalf("setup: demoted node RingTarget = %v, want %v", reseated.RingTarget, outerFactor)
-	}
-	if reseated.Ring == reseated.RingTarget {
-		t.Fatalf(
-			"a ring change snapped instantly instead of easing: Ring already equals RingTarget (%v)",
-			reseated.Ring,
-		)
-	}
+	reseated := model.cosmosSeats[nodes[0].Key]
+	same(t, "demoted RingTarget", reseated.RingTarget, outerFactor)
+	check(t, reseated.Ring != reseated.RingTarget, "a ring change snapped instantly: Ring = %v", reseated.Ring)
 	model.advanceCosmos(model.cosmosNowNS + int64(200*time.Millisecond))
-	if reseated.Ring == innerFactor || reseated.Ring == outerFactor {
-		t.Fatalf(
-			"after a small tick the seat already reached an endpoint (%v) instead of easing partway between %v and %v",
-			reseated.Ring,
-			innerFactor,
-			outerFactor,
-		)
-	}
+	check(t, reseated.Ring != innerFactor && reseated.Ring != outerFactor,
+		"after a small tick the seat reached an endpoint (%v), want it between", reseated.Ring)
 }
 
-// U12: TestLabelNudgeStepsAroundTextAndNeverLeavesTheCanvas pins
-// Canvas.TextFree's collision table and the label nudge it drives: a
-// colliding label steps to another row, and a label pinned at row 0 can
-// never nudge to the nonexistent row -1 — it accepts the overlap instead of
-// vanishing.
 func TestLabelNudgeStepsAroundTextAndNeverLeavesTheCanvas(t *testing.T) {
 	t.Run("TextFree table", func(t *testing.T) {
 		canvas := NewCanvas(10, 5)
 		canvas.Text(2, 2, "AB", RGB{1, 1, 1}, false)
 		canvas.Dot(0, 0, RGB{1, 1, 1}) // braille-only cell in row 0
-
-		tests := []struct {
+		for _, test := range []struct {
 			name    string
 			x, y, n int
 			want    bool
@@ -711,36 +403,32 @@ func TestLabelNudgeStepsAroundTextAndNeverLeavesTheCanvas(t *testing.T) {
 			{"a braille-only cell counts as free", 0, 0, 1, true},
 			{"a row below the canvas counts as free", 0, 99, 1, true},
 			{"a row above the canvas counts as free", 0, -1, 1, true},
-		}
-		for _, test := range tests {
-			t.Run(test.name, func(t *testing.T) {
-				if got := canvas.TextFree(test.x, test.y, test.n); got != test.want {
-					t.Fatalf("TextFree(%d,%d,%d) = %v, want %v", test.x, test.y, test.n, got, test.want)
-				}
-			})
+		} {
+			same(t, test.name, canvas.TextFree(test.x, test.y, test.n), test.want)
 		}
 	})
 
-	t.Run("colliding labels land on different rows", func(t *testing.T) {
+	// stacked puts the named nodes on the exact same point of a classic sky and draws it.
+	stacked := func(_ *testing.T, angle float64, rows int, names ...string) (Model, *Canvas, string) {
 		model := cosmosTestModel(60, true)
 		model.classicSky = true
-		model.cosmos.Nodes = []compose.CosmosNode{
-			{Key: "chat:name:AAAAAAAAAAAAAA", Label: resolve.Named("AAAAAAAAAAAAAA")},
-			{Key: "chat:name:BBBBBBBBBBBBBB", Label: resolve.Named("BBBBBBBBBBBBBB")},
+		model.cosmos = compose.CosmosGraph{}
+		for _, name := range names {
+			model.cosmos.Nodes = append(model.cosmos.Nodes, named(name, ""))
 		}
-		model.cosmos.Edges = nil
 		model.mergeCosmosSeats()
 		for _, seat := range model.cosmosSeats {
-			seat.Angle, seat.Target = 0, 0 // force both nodes onto the exact same point
+			seat.Angle, seat.Target = angle, angle
 		}
-
-		canvas := NewCanvas(60, 20)
+		canvas := NewCanvas(60, rows)
 		now := time.Unix(0, model.cosmosNowNS)
 		model.drawCosmosUniverse(canvas, model.cosmos, now, now)
-		lines := strings.Split(ansi.Strip(canvas.render()), "\n")
-
+		return model, canvas, ansi.Strip(canvas.render())
+	}
+	t.Run("colliding labels land on different rows", func(t *testing.T) {
+		_, _, text := stacked(t, 0, 20, "AAAAAAAAAAAAAA", "BBBBBBBBBBBBBB")
 		lineOf := func(needle string) int {
-			for index, line := range lines {
+			for index, line := range strings.Split(text, "\n") {
 				if strings.Contains(line, needle) {
 					return index
 				}
@@ -748,58 +436,16 @@ func TestLabelNudgeStepsAroundTextAndNeverLeavesTheCanvas(t *testing.T) {
 			return -1
 		}
 		rowA, rowB := lineOf("AAAA"), lineOf("BBBB")
-		if rowA < 0 || rowB < 0 {
-			t.Fatalf(
-				"one of the colliding labels never rendered at all: rowA=%d rowB=%d\n%s",
-				rowA,
-				rowB,
-				strings.Join(lines, "\n"),
-			)
-		}
-		if rowA == rowB {
-			t.Fatalf("colliding labels landed on the SAME row %d instead of nudging apart", rowA)
-		}
+		check(t, rowA >= 0 && rowB >= 0 && rowA != rowB,
+			"labels on rows %d and %d, want two different rows\n%s", rowA, rowB, text)
 	})
-
 	t.Run("a label pinned at row 0 accepts the overlap instead of vanishing", func(t *testing.T) {
-		model := cosmosTestModel(60, true)
-		model.classicSky = true
-		model.cosmos.Nodes = []compose.CosmosNode{
-			{Key: "chat:name:AAAA", Label: resolve.Named("AAAA")},
-			{Key: "chat:name:BBBB", Label: resolve.Named("BBBB")},
-			{Key: "chat:name:CCCC", Label: resolve.Named("CCCC")},
-		}
-		model.cosmos.Edges = nil
-		model.mergeCosmosSeats()
-		for _, seat := range model.cosmosSeats {
-			seat.Angle, seat.Target = -math.Pi/2, -math.Pi/2 // top of the ellipse
-		}
-
-		canvas := NewCanvas(60, 7) // short enough that the top seat lands on row 0
+		// Angle -π/2 is the top of the ellipse; 7 rows puts that seat on row 0.
+		model, canvas, text := stacked(t, -math.Pi/2, 7, "AAAA", "BBBB", "CCCC")
 		now := time.Unix(0, model.cosmosNowNS)
-		model.drawCosmosUniverse(canvas, model.cosmos, now, now)
 		frame := cosmosLayout(canvas, model.cosmosSeats, cosmosNodeMap(model.cosmos.Nodes), nil, now, false, true, "")
-		point := frame.points["chat:name:AAAA"]
-		colY := int(point.y) / 4
-		if colY != 0 {
-			t.Skipf(
-				"setup: forced point landed on row %d, not row 0 — geometry drifted, adjust the canvas height",
-				colY,
-			)
-		}
-		lines := strings.Split(ansi.Strip(canvas.render()), "\n")
-		found := false
-		for _, line := range lines {
-			if strings.Contains(line, "CCCC") {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf(
-				"the third colliding label at row 0 vanished instead of accepting the overlap:\n%s",
-				strings.Join(lines, "\n"),
-			)
-		}
+		same(t, "setup: seated row", int(frame.points["chat:name:AAAA"].y)/4, 0)
+		has(t, text, "CCCC")
 	})
 }
 
@@ -809,586 +455,259 @@ func TestCosmosLegendNamesOnlyWhatTheSkyDraws(t *testing.T) {
 		ansi.Strip(cosmosGoldenModel(80).renderCosmosPanel(60, 9)))
 }
 
-// U14: TestCosmosKeysNeverGoSilent pins the no-silent-keystroke contract for
-// the cosmos tab's own keys: on an empty sky, every refusal names itself on
-// cosmosStatus, and the two unconditional keys (o, n) still change state.
+// No cosmos key is silent on an empty sky: a refusal names itself; o and n still act.
 func TestCosmosKeysNeverGoSilent(t *testing.T) {
-	refusals := []string{"up", "down", "enter", "s", "[", "]", "{", "}", "space"}
-	for _, key := range refusals {
-		t.Run(key, func(t *testing.T) {
-			model := NewModel(fixtureSnapshot(80))
-			model.tab = TabCosmos
-			pressed, _ := applyKey(t, model, specialOrPrintable(key))
-			if pressed.cosmosStatus == "" {
-				t.Fatalf("key %q on an empty sky went silent: no cosmosStatus set", key)
-			}
+	empty := func() Model {
+		model := NewModel(fixtureSnapshot(80))
+		model.tab = TabCosmos
+		return model
+	}
+	for _, key := range []tea.KeyPressMsg{
+		specialKey(tea.KeyUp), specialKey(tea.KeyDown), specialKey(tea.KeyEnter), printableKey(' '),
+		printableKey('s'), printableKey('['), printableKey(']'), printableKey('{'), printableKey('}'),
+	} {
+		t.Run(key.String(), func(t *testing.T) {
+			check(t, press(t, empty(), key).cosmosStatus != "", "key %q on an empty sky went silent", key.String())
 		})
 	}
-
-	t.Run("o", func(t *testing.T) {
-		model := NewModel(fixtureSnapshot(80))
-		model.tab = TabCosmos
-		pressed, _ := applyKey(t, model, printableKey('o'))
-		if pressed.classicSky == model.classicSky {
-			t.Fatal("o on an empty sky did not toggle classicSky")
-		}
-	})
-
-	t.Run("n", func(t *testing.T) {
-		model := NewModel(fixtureSnapshot(80))
-		model.tab = TabCosmos
-		model.cosmosPast = &compose.CosmosGraph{}
-		model.cosmosViewNS = model.cosmosNowNS - int64(5*time.Minute)
-		pressed, _ := applyKey(t, model, printableKey('n'))
-		if pressed.cosmosPast != nil {
-			t.Fatal("n on a scrubbed empty sky did not return to live")
-		}
-	})
+	before := empty().classicSky
+	check(t, press(t, empty(), printableKey('o')).classicSky != before, "o on an empty sky did not toggle classicSky")
+	scrubbed := empty()
+	scrubbed.cosmosPast = &compose.CosmosGraph{}
+	scrubbed.cosmosViewNS = scrubbed.cosmosNowNS - int64(5*time.Minute)
+	check(
+		t,
+		press(t, scrubbed, printableKey('n')).cosmosPast == nil,
+		"n on a scrubbed empty sky did not return to live",
+	)
 }
 
-// specialOrPrintable builds the right tea.KeyMsg for a cosmos key string,
-// matching how the model itself would receive it from a real keyboard.
-func specialOrPrintable(key string) tea.KeyPressMsg {
-	switch key {
-	case "up":
-		return specialKey(tea.KeyUp)
-	case "down":
-		return specialKey(tea.KeyDown)
-	case "enter":
-		return specialKey(tea.KeyEnter)
-	case "space":
-		return printableKey(' ')
-	default:
-		return printableKey(rune(key[0]))
-	}
-}
-
-// TestNavigatorEnterOpensALiveSplitRowWithNoPaneID is F1's ui-side
-// regression: a live, running LiveSplit row (fixtureSnapshot's row 2 — a
-// real multi-pane tmux session, Socket set, ID always empty) must resolve
-// to a node whose RowKey joins back to that exact row, must open on enter,
-// and its HUD preview must never carry the ghost suffix.
+// A live split row (socket, no ID) joins its node back to the row, opens on enter and is no ghost.
 func TestNavigatorEnterOpensALiveSplitRowWithNoPaneID(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	rows := snapshot.Rows
-	splitRow := rows[2]
-	if splitRow.Kind != compose.LiveSplit || splitRow.ID != "" || splitRow.Socket == "" {
-		t.Fatalf("setup: fixture row 2 must be a LiveSplit row with a socket and no pane ID: %#v", splitRow)
-	}
-	touching := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS, Kind: fleetdb.KindCall,
-		SenderUUID: rows[0].ID, Target: splitRow.Name, ReceiverSocket: splitRow.Socket,
-		Message: "hello split",
-	}
-	snapshot.Cosmos = compose.BuildCosmos(rows, []fleetdb.CommsEvent{touching}, fixtureNowNS, false)
-	model := NewModel(snapshot)
-	model.tab = TabCosmos
+	split := snapshot.Rows[2]
+	check(t, split.Kind == compose.LiveSplit && split.ID == "" && split.Socket != "",
+		"setup: fixture row 2 must be a LiveSplit with a socket and no ID: %#v", split)
+	model := cosmosTab(snapshot, false, say(fleetdb.KindCall, 0, snapshot.Rows[0], split, "hello split"))
+	node, found := cosmosNodeByKey(model.cosmos, "chat:pane:"+split.Socket+"\t")
+	check(t, found, "setup: the split row never resolved into a node: %#v", model.cosmos.Nodes)
+	wantRowKey := compose.RowKey(split)
+	check(t, node.RowKey != "" && node.RowKey == wantRowKey, "split node RowKey = %q, want %q", node.RowKey, wantRowKey)
 
-	splitNode, found := cosmosNodeByKey(model.cosmos, "chat:pane:"+splitRow.Socket+"\t")
-	if !found {
-		t.Fatalf("setup: the split row never resolved into a node: %#v", model.cosmos.Nodes)
-	}
-	wantRowKey := compose.RowKey(splitRow)
-	if splitNode.RowKey == "" || splitNode.RowKey != wantRowKey {
-		t.Fatalf(
-			"split node RowKey = %q, want the row's own join key %q — a live row must never carry an empty RowKey",
-			splitNode.RowKey,
-			wantRowKey,
-		)
-	}
-
-	model.cosmosSelected = splitNode.Key
+	model.cosmosSelected = node.Key
 	opened, cmd := applyKey(t, model, specialKey(tea.KeyEnter))
-	if cmd == nil {
-		t.Fatal("enter on a live split row returned no command")
-	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatalf("enter on a live split row did not quit: cmd() = %#v", cmd())
-	}
+	check(t, cmd != nil, "enter on a live split row returned no command")
+	_, quit := cmd().(tea.QuitMsg)
+	check(t, quit, "enter on a live split row did not quit: %#v", cmd())
 	result := opened.Result()
-	if result.Kind != OutcomeSelected || compose.RowKey(result.Row) != wantRowKey {
-		t.Fatalf("Result() = %#v, want OutcomeSelected with the split row (join key %q)", result, wantRowKey)
-	}
-
+	check(t, result.Kind == OutcomeSelected && compose.RowKey(result.Row) == wantRowKey,
+		"Result() = %#v, want OutcomeSelected with %q", result, wantRowKey)
 	hud := model.cosmosSelectionHUD()
-	if strings.Contains(hud, "ghost") {
-		t.Fatalf("a live, running split row's HUD read as a ghost: %q", hud)
-	}
+	check(t, !strings.Contains(hud, "ghost"), "a live split row's HUD read as a ghost: %q", hud)
 }
 
-// TestCosmosSelectionHUDNamesAllFourLifecycleStates pins F2: the HUD's
-// switch keys the "not running" suffix off !node.Live (or node.Dead), never
-// node.Dead alone — a resolved, non-killed chat with no active socket (an
-// idle/resumable session) is neither a ghost nor Dead, and before the fix it
-// fell through both switch arms and rendered indistinguishably from a chat
-// actively running right now.
+// The HUD's suffix follows !Live or Dead: an idle resumable chat is not shown as running.
 func TestCosmosSelectionHUDNamesAllFourLifecycleStates(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
 	rows := snapshot.Rows
-	events := []fleetdb.CommsEvent{
-		{
-			AtNS:           fixtureNowNS,
-			Kind:           fleetdb.KindCall,
-			SenderUUID:     rows[0].ID,
-			Target:         rows[1].Name,
-			ReceiverSocket: rows[1].Socket,
-			Message:        "live and running",
-		},
-		{
-			AtNS:       fixtureNowNS,
-			Kind:       fleetdb.KindCall,
-			SenderUUID: rows[4].ID,
-			Target:     "resumable reply",
-			Message:    "from a resumable row",
-		},
-	}
-	snapshot.Cosmos = compose.BuildCosmos(rows, events, fixtureNowNS, false)
-	model := NewModel(snapshot)
-	model.tab = TabCosmos
-	// The ghost and killed cases are appended by hand rather than routed
-	// through a fresh model's own applyCosmosGraph: a Dead node never
-	// witnessed alive is correctly DROPPED on first sight (see
-	// TestApplyCosmosGraphDropsAnUnwitnessedDeadNodeOnFirstSight) — a
-	// separate, already-covered rule this test is not re-proving. What this
-	// test pins is cosmosSelectionHUD's own switch, given the exact node
-	// shapes chatNode produces for each of the four lifecycle states.
-	if !rows[3].Killed {
-		t.Fatal("setup: fixture row 3 must be Killed for the killed-state case")
-	}
-	if rows[4].Socket != "" {
-		t.Fatal("setup: fixture row 4 (ResumeClaude) must carry no socket for the not-running case")
-	}
-	model.cosmos.Nodes = append(model.cosmos.Nodes,
-		compose.CosmosNode{Key: "chat:name:ghost", Label: resolve.Named("ghost")},
-		compose.CosmosNode{
-			Key: "chat:id:" + rows[3].ID, Label: resolve.Named(rows[3].Name),
-			RowKey: compose.RowKey(rows[3]), Killed: true, Dead: true, Live: rows[3].Socket != "",
-		},
-	)
-
-	tests := []struct{ name, key, want string }{
+	model := cosmosTab(snapshot, false,
+		say(fleetdb.KindCall, 0, rows[0], rows[1], "live and running"),
+		say(fleetdb.KindCall, 0, rows[4], compose.Row{Name: "resumable reply"}, "from a resumable row"))
+	check(t, rows[3].Killed, "setup: fixture row 3 must be Killed")
+	check(t, rows[4].Socket == "", "setup: fixture row 4 must carry no socket")
+	// Ghost and killed nodes are appended by hand: a Dead node never seen alive is dropped on first sight.
+	model.cosmos.Nodes = append(model.cosmos.Nodes, named("ghost", ""), compose.CosmosNode{
+		Key: "chat:id:" + rows[3].ID, Label: resolve.Named(rows[3].Name),
+		RowKey: compose.RowKey(rows[3]), Killed: true, Dead: true, Live: rows[3].Socket != "",
+	})
+	for _, test := range []struct{ name, key, want string }{
 		{"ghost", "chat:name:ghost", "▸ ghost · unknown engine · ⋆ unknown · in 0 · out 0 · ghost"},
-		{
-			"killed",
-			"chat:id:" + rows[3].ID,
-			"▸ Agent 界面 needle 列对齐测试名字 · unknown engine · ⋆ unknown · in 0 · out 0 · killed",
-		},
-		{
-			"not running: resolved, not killed, no live socket",
-			"chat:id:" + rows[4].ID,
-			"▸ Resume Claude · claude · ⋆ beta · in 0 · out 1 · 08:00:00 \"from a resumable row\" · not running",
-		},
-		{
-			"live and running: no suffix at all",
-			"chat:id:" + rows[1].ID,
-			"▸ RR · codex · ⋆ alpha · in 1 · out 0 · 08:00:00 \"live and running\"",
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			m := model
-			m.cosmosSelected = test.key
-			if hud := m.cosmosSelectionHUD(); hud != test.want {
-				t.Fatalf("cosmosSelectionHUD() = %q, want %q", hud, test.want)
-			}
-		})
+		{"killed", "chat:id:" + rows[3].ID, "▸ Agent 界面 needle 列对齐测试名字 · unknown engine · ⋆ unknown · in 0 · out 0 · killed"},
+		{"resolved, not killed, no socket", "chat:id:" + rows[4].ID, "▸ Resume Claude · claude · ⋆ beta · in 0 · out 1 · 08:00:00 \"from a resumable row\" · not running"},
+		{"live and running: no suffix", "chat:id:" + rows[1].ID, "▸ RR · codex · ⋆ alpha · in 1 · out 0 · 08:00:00 \"live and running\""},
+	} {
+		selected := model
+		selected.cosmosSelected = test.key
+		same(t, test.name, selected.cosmosSelectionHUD(), test.want)
 	}
 }
 
-// TestNoSkyChronoscopeClockTracksTheRefreshSnapshot pins F3: under --no-sky
-// no animation tick ever runs, so model.cosmosNowNS must adopt the refresh
-// stream's own snapshot clock (adoptCosmosClock, wired from applyRefresh) or
-// the chronoscope's idea of "now" freezes at launch — a scrub then measures
-// its window against a stale mark and a replay can never reach real history
-// the sampler already holds.
+// Under --no-sky no tick runs, so cosmosNowNS must adopt the refresh snapshot's clock.
 func TestNoSkyChronoscopeClockTracksTheRefreshSnapshot(t *testing.T) {
-	model := cosmosGoldenModel(80) // NoSky: skyEnabled is false, no tick ever fires
-	if model.skyEnabled {
-		t.Fatal("setup: cosmosGoldenModel is expected to be --no-sky")
-	}
-	model.cosmosEvents = cosmosGoldenEvents(model.cosmosNowNS, model.rows)
-	model.rebuildCosmosTimeline()
-	launchNowNS := model.cosmosNowNS
-
-	refreshAt := func(nowNS int64) Snapshot {
+	model := ledger(cosmosGoldenModel(80))
+	check(t, !model.skyEnabled, "setup: cosmosGoldenModel is expected to be --no-sky")
+	refresh := func(model Model, nowNS int64) Model {
 		snapshot := cosmosGoldenSnapshot(80, true)
 		snapshot.NowNS = nowNS
 		snapshot.Cosmos = compose.BuildCosmos(snapshot.Rows, cosmosGoldenEvents(nowNS, snapshot.Rows), nowNS, false)
-		return snapshot
+		return send(model, RefreshMsg{Snapshot: snapshot})
 	}
+	later := model.cosmosNowNS + int64(20*time.Minute)
 
-	t.Run("a live refresh advances both now and the live playhead", func(t *testing.T) {
-		newNowNS := launchNowNS + int64(20*time.Minute)
-		updated, _ := model.Update(RefreshMsg{Snapshot: refreshAt(newNowNS)})
-		refreshed := updated.(Model)
-		if refreshed.cosmosNowNS != newNowNS {
-			t.Fatalf("cosmosNowNS = %d, want the fresher snapshot clock %d", refreshed.cosmosNowNS, newNowNS)
-		}
-		if refreshed.cosmosViewNS != newNowNS {
-			t.Fatalf("cosmosViewNS = %d, want it to follow the live clock to %d", refreshed.cosmosViewNS, newNowNS)
-		}
+	refreshed := refresh(model, later)
+	same(t, "cosmosNowNS after a live refresh", refreshed.cosmosNowNS, later)
+	same(t, "cosmosViewNS after a live refresh", refreshed.cosmosViewNS, later)
+	same(t, "cosmosViewNS after [", press(t, refreshed, printableKey('[')).cosmosViewNS, later-int64(cosmosScrubFine))
+	same(t, "cosmosNowNS after an older snapshot", refresh(refreshed, later-int64(5*time.Minute)).cosmosNowNS, later)
 
-		scrubbed, _ := applyKey(t, refreshed, printableKey('['))
-		want := newNowNS - int64(cosmosScrubFine)
-		if scrubbed.cosmosViewNS != want {
-			t.Fatalf(
-				"cosmosViewNS after [ = %d, want %d (5m back from the FRESH now, not the launch-time now)",
-				scrubbed.cosmosViewNS,
-				want,
-			)
-		}
-	})
-
-	t.Run("an older snapshot clock never rewinds it", func(t *testing.T) {
-		advanced := launchNowNS + int64(20*time.Minute)
-		updated, _ := model.Update(RefreshMsg{Snapshot: refreshAt(advanced)})
-		refreshed := updated.(Model)
-
-		older := advanced - int64(5*time.Minute)
-		rewound, _ := refreshed.Update(RefreshMsg{Snapshot: refreshAt(older)})
-		result := rewound.(Model)
-		if result.cosmosNowNS != advanced {
-			t.Fatalf(
-				"cosmosNowNS = %d, an OLDER snapshot clock (%d) rewound it from %d",
-				result.cosmosNowNS,
-				older,
-				advanced,
-			)
-		}
-	})
-
-	t.Run("while replaying, a refresh advances now but leaves the playhead alone", func(t *testing.T) {
-		replaying, _ := applyKey(t, model, printableKey('['))
-		if replaying.cosmosPast == nil {
-			t.Fatal("setup: [ did not enter replay")
-		}
-		viewBefore := replaying.cosmosViewNS
-
-		newNowNS := launchNowNS + int64(20*time.Minute)
-		updated, _ := replaying.Update(RefreshMsg{Snapshot: refreshAt(newNowNS)})
-		refreshed := updated.(Model)
-		if refreshed.cosmosNowNS != newNowNS {
-			t.Fatalf(
-				"cosmosNowNS = %d, want the fresher snapshot clock %d even while replaying",
-				refreshed.cosmosNowNS,
-				newNowNS,
-			)
-		}
-		if refreshed.cosmosViewNS != viewBefore {
-			t.Fatalf(
-				"cosmosViewNS = %d, a refresh mid-replay must leave the playhead exactly where it was (%d)",
-				refreshed.cosmosViewNS,
-				viewBefore,
-			)
-		}
-	})
+	replaying := press(t, model, printableKey('['))
+	check(t, replaying.cosmosPast != nil, "setup: [ did not enter replay")
+	during := refresh(replaying, later)
+	same(t, "cosmosNowNS while replaying", during.cosmosNowNS, later)
+	same(t, "playhead while replaying", during.cosmosViewNS, replaying.cosmosViewNS)
 }
 
-// TestRenderCompactCosmosFocusFiltersEdgesToTheSystem pins F4: the compact
-// fallback (used whenever width < 20 || height < 8) must narrow through the
-// same focus-filtered node set the full-size panel and subheader already
-// use — before the fix it read graph.Edges unfiltered, so a focused system's
-// compact panel could list a conversation belonging entirely to another
-// system.
+// The compact fallback narrows to the focused system, as the full panel does.
 func TestRenderCompactCosmosFocusFiltersEdgesToTheSystem(t *testing.T) {
 	model := cosmosTestModel(19, true)
+	alpha, beta := talk("chat:name:Aone", "chat:name:Atwo"), talk("chat:name:Bone", "chat:name:Btwo")
+	alpha.LastMessage, beta.LastMessage = "alpha chatter", "beta chatter"
 	model.cosmos = compose.CosmosGraph{
 		Nodes: []compose.CosmosNode{
-			{Key: "chat:name:Aone", Label: resolve.Named("Aone"), Home: "alpha"},
-			{Key: "chat:name:Atwo", Label: resolve.Named("Atwo"), Home: "alpha"},
-			{Key: "chat:name:Bone", Label: resolve.Named("Bone"), Home: "beta"},
-			{Key: "chat:name:Btwo", Label: resolve.Named("Btwo"), Home: "beta"},
+			named("Aone", "alpha"),
+			named("Atwo", "alpha"),
+			named("Bone", "beta"),
+			named("Btwo", "beta"),
 		},
-		Edges: []compose.CosmosEdge{
-			{
-				From:        "chat:name:Aone",
-				To:          "chat:name:Atwo",
-				Kind:        fleetdb.KindCall,
-				Count:       1,
-				LastNS:      fixtureNowNS,
-				LastMessage: "alpha chatter",
-			},
-			{
-				From:        "chat:name:Bone",
-				To:          "chat:name:Btwo",
-				Kind:        fleetdb.KindCall,
-				Count:       1,
-				LastNS:      fixtureNowNS,
-				LastMessage: "beta chatter",
-			},
-		},
+		Edges: []compose.CosmosEdge{alpha, beta},
 	}
 	model.cosmosFocus = "alpha"
-
-	panel := ansi.Strip(model.renderCosmosPanel(19, 7))
-	if panel != "╭─ cosmos ────────╮\n│⌖ alpha          │\n│Aone → Atwo      │\n│alpha chatter    │\n│                 │\n│                 │\n╰─────────────────╯" {
-		t.Fatalf("compact panel dropped the focused system's own edge:\n%s", panel)
-	}
+	same(
+		t,
+		"compact panel",
+		ansi.Strip(model.renderCosmosPanel(19, 7)),
+		"╭─ cosmos ────────╮\n│⌖ alpha          │\n│Aone → Atwo      │\n│alpha chatter    │\n│                 │\n│                 │\n╰─────────────────╯",
+	)
 }
 
-// TestNavigatorSpotlightDimsTheCometBurstAndShockwaveRing extends U9
-// (TestNavigatorSpotlightDimsEveryOtherEdge, which deliberately runs
-// --no-sky to isolate the plain rail) into the two sky-only draw passes that
-// rail-only test cannot reach: F5's fix routes the comet's head-burst dots
-// and the arrival/departure shockwave ring through the SAME spotlight()
-// closure the rail and ambient-wind passes already used, so an edge the
-// reticle does not touch dims there too, not just on its rail.
+// The spotlight also dims the sky-only passes: the comet's head burst and the arrival shockwave.
 func TestNavigatorSpotlightDimsTheCometBurstAndShockwaveRing(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	snapshot.NoSky = false // sky ON: the burst and shockwave passes are sky-only
+	snapshot.NoSky = false
 	rows := snapshot.Rows
-	givesSelectionItsOwnNode := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS - int64(10*time.Minute), Kind: fleetdb.KindCall,
-		SenderUUID: rows[0].ID, Target: rows[1].Name, ReceiverSocket: rows[1].Socket,
-		Message: "old, not mid-comet, gives the selection its own node",
-	}
-	unrelated := fleetdb.CommsEvent{
-		AtNS: fixtureNowNS - int64(300*time.Millisecond), Kind: fleetdb.KindCall,
-		SenderUUID: rows[4].ID, Target: rows[5].Name,
-		Message: "mid-comet, does not touch the selection",
-	}
-	snapshot.Cosmos = compose.BuildCosmos(
-		rows,
-		[]fleetdb.CommsEvent{givesSelectionItsOwnNode, unrelated},
-		fixtureNowNS,
-		false,
-	)
-	model := NewModel(snapshot)
-	model.tab = TabCosmos
+	model := cosmosTab(snapshot, false,
+		say(fleetdb.KindCall, 10*time.Minute, rows[0], rows[1], "old: gives the selection its own node"),
+		say(fleetdb.KindCall, 300*time.Millisecond, rows[4], rows[5], "mid-comet, not the selection's"))
 	selectedKey := "chat:id:" + rows[0].ID
-
 	graph := model.cosmos
-	nodes := cosmosNodeMap(graph.Nodes)
 	now := time.Unix(0, model.cosmosNowNS)
-	frame := cosmosLayout(NewCanvas(114, 22), model.cosmosSeats, nodes, graph.Edges, now, true, false, "")
-
+	frame := layoutOf(model, NewCanvas(114, 22), graph, now)
 	var edge compose.CosmosEdge
 	found := false
 	for _, candidate := range graph.Edges {
-		if candidate.From == selectedKey || candidate.To == selectedKey {
-			continue
+		if candidate.From != selectedKey && candidate.To != selectedKey {
+			edge, found = candidate, true
 		}
-		edge = candidate
-		found = true
 	}
-	if !found {
-		t.Fatalf("setup: expected an edge that does not touch the selection: %#v", graph.Edges)
-	}
+	check(t, found, "setup: expected an edge that does not touch the selection: %#v", graph.Edges)
 
-	sumLuma := func(canvas *Canvas, colCenter, rowCenter, radius int) float64 {
-		total := 0.0
-		for dy := -radius; dy <= radius; dy++ {
-			for dx := -radius; dx <= radius; dx++ {
-				x, y := colCenter+dx, rowCenter+dy
-				if x < 0 || y < 0 || x >= canvas.Cols || y >= canvas.Rows {
-					continue
-				}
-				total += canvas.dotLuma[y*canvas.Cols+x]
-			}
-		}
-		return total
-	}
-
-	baseline := NewCanvas(114, 22)
-	model.drawCosmosUniverse(baseline, graph, now, now)
+	baseline := drawn(model, graph, now)
 	selected := model
 	selected.cosmosSelected = selectedKey
-	spotlighted := NewCanvas(114, 22)
-	selected.drawCosmosUniverse(spotlighted, graph, now, now)
+	spotlighted := drawn(selected, graph, now)
+	dims := func(name string, col, row, radius int) {
+		t.Helper()
+		sum := func(canvas *Canvas) float64 {
+			total := 0.0
+			for dy := -radius; dy <= radius; dy++ {
+				for dx := -radius; dx <= radius; dx++ {
+					x, y := col+dx, row+dy
+					if x >= 0 && y >= 0 && x < canvas.Cols && y < canvas.Rows {
+						total += canvas.dotLuma[y*canvas.Cols+x]
+					}
+				}
+			}
+			return total
+		}
+		before, after := sum(baseline), sum(spotlighted)
+		check(t, before > 0, "setup: no light near the %s at col=%d row=%d", name, col, row)
+		check(t, after < before, "%s was not dimmed: baseline=%v spotlighted=%v", name, before, after)
+	}
 
-	t.Run("comet head burst", func(t *testing.T) {
-		duration := cosmosCometDuration(edge.Kind)
-		age := now.Sub(time.Unix(0, edge.LastNS))
-		tt := ease(float64(age) / float64(duration))
-		fp, tp := frame.points[edge.From], frame.points[edge.To]
-		rail := cosmosEdgeRail(fp, tp, frame.cx, frame.cy)
-		x0, y0, cpx, cpy, x1, y1 := rail.x0, rail.y0, rail.cpx, rail.cpy, rail.x1, rail.y1
-		hx, hy := BezierPoint(x0, y0, cpx, cpy, x1, y1, tt)
-		col, row := int(hx)/2, int(hy)/4
-
-		baseSum := sumLuma(baseline, col, row, 1)
-		spotSum := sumLuma(spotlighted, col, row, 1)
-		if baseSum <= 0 {
-			t.Fatalf("setup: no light landed near the comet head at col=%d row=%d: baseline sum=%v", col, row, baseSum)
-		}
-		if spotSum >= baseSum {
-			t.Fatalf("comet head burst was not dimmed by the spotlight: baseline=%v spotlighted=%v", baseSum, spotSum)
-		}
-	})
-
-	t.Run("arrival shockwave ring", func(t *testing.T) {
-		point, ok := frame.points[edge.To]
-		if !ok {
-			t.Fatal("setup: no seated point for the comet's receiver")
-		}
-		col, row := int(point.x)/2, int(point.y)/4
-
-		baseSum := sumLuma(baseline, col, row, 3)
-		spotSum := sumLuma(spotlighted, col, row, 3)
-		if baseSum <= 0 {
-			t.Fatalf(
-				"setup: no light landed near the shockwave ring at col=%d row=%d: baseline sum=%v",
-				col,
-				row,
-				baseSum,
-			)
-		}
-		if spotSum >= baseSum {
-			t.Fatalf(
-				"the arrival shockwave ring was not dimmed by the spotlight: baseline=%v spotlighted=%v",
-				baseSum,
-				spotSum,
-			)
-		}
-	})
+	progress := ease(float64(now.Sub(time.Unix(0, edge.LastNS))) / float64(cosmosCometDuration(edge.Kind)))
+	rail := cosmosEdgeRail(frame.points[edge.From], frame.points[edge.To], frame.cx, frame.cy)
+	hx, hy := BezierPoint(rail.x0, rail.y0, rail.cpx, rail.cpy, rail.x1, rail.y1, progress)
+	dims("comet head burst", int(hx)/2, int(hy)/4, 1)
+	point, ok := frame.points[edge.To]
+	check(t, ok, "setup: no seated point for the comet's receiver")
+	dims("arrival shockwave ring", int(point.x)/2, int(point.y)/4, 3)
 }
 
-// TestRenderCompactCosmosEmptyStatesAndHeightBound pins F6: the compact
-// fallback shares cosmosEmptyState with the full panel, so a replay before
-// the first event names the MOMENT ("recorded before HH:MM:SS"), never the
-// "recorded yet" wording reserved for a ledger that has truly never talked;
-// a focused-but-empty system names itself too; and the panel it returns
-// never exceeds the requested innerHeight, however many edges compete for
-// the space.
+// The compact panel names its empty state as the full one does and stays within its height.
 func TestRenderCompactCosmosEmptyStatesAndHeightBound(t *testing.T) {
 	t.Run("replay before the first event names the moment, not \"yet\"", func(t *testing.T) {
-		model := cosmosGoldenModel(80)
-		model.cosmosEvents = []fleetdb.CommsEvent{}
-		model.rebuildCosmosTimeline()
-		pressed, _ := applyKey(t, model, printableKey('['))
-		// width 80 keeps the message unabbreviated; height 7 (<8) is what
-		// forces the compact fallback rather than the full-size panel.
-		text := ansi.Strip(pressed.renderCosmosPanel(80, 7))
-		at := time.Unix(0, pressed.cosmosViewNS).Format("15:04:05")
-		if !strings.Contains(text, "no chat traffic recorded before "+at) {
-			t.Fatalf("compact panel = %q, want it to name the moment %q", text, at)
-		}
-		if strings.Contains(text, "recorded yet") {
-			t.Fatal("compact replay read as the never-sampled-ledger message")
-		}
+		pressed := press(t, sampled(cosmosGoldenModel(80), []fleetdb.CommsEvent{}), printableKey('['))
+		text := ansi.Strip(pressed.renderCosmosPanel(80, 7)) // height < 8 forces the compact panel
+		has(t, text, "no chat traffic recorded before "+time.Unix(0, pressed.cosmosViewNS).Format("15:04:05"))
+		check(t, !strings.Contains(text, "recorded yet"), "compact replay read as a never-sampled ledger: %q", text)
 	})
-
 	t.Run("a focused system with no chats at this moment names itself", func(t *testing.T) {
 		model := cosmosTestModel(19, true)
-		model.cosmos.Nodes = []compose.CosmosNode{
-			{Key: "chat:name:Bone", Label: resolve.Named("Bone"), Home: "beta"},
-		}
-		model.cosmos.Edges = nil
-		model.cosmosFocus = "alpha" // no node lives here; beta does
-		text := ansi.Strip(model.renderCosmosPanel(80, 7))
-		if text != "╭─ cosmos ─────────────────────────────────────────────────────────────────────╮\n│⌖ alpha                                                                       │\n│⌖ alpha has no chats at this moment                                           │\n│s cycles systems · n returns to now                                           │\n│                                                                              │\n│                                                                              │\n╰──────────────────────────────────────────────────────────────────────────────╯" {
-			t.Fatalf("compact panel = %q, want the focused-empty message", text)
-		}
+		model.cosmos = compose.CosmosGraph{Nodes: []compose.CosmosNode{named("Bone", "beta")}}
+		model.cosmosFocus = "alpha"
+		same(
+			t,
+			"compact panel",
+			ansi.Strip(model.renderCosmosPanel(80, 7)),
+			"╭─ cosmos ─────────────────────────────────────────────────────────────────────╮\n│⌖ alpha                                                                       │\n│⌖ alpha has no chats at this moment                                           │\n│s cycles systems · n returns to now                                           │\n│                                                                              │\n│                                                                              │\n╰──────────────────────────────────────────────────────────────────────────────╯",
+		)
 	})
-
 	t.Run("never exceeds innerHeight lines", func(t *testing.T) {
 		model := cosmosTestModel(19, true)
-		nodes := make([]compose.CosmosNode, 0, 20)
-		edges := make([]compose.CosmosEdge, 0, 10)
-		for i := 0; i < 10; i++ {
-			suffix := string(rune('a' + i))
-			from, to := "chat:name:from-"+suffix, "chat:name:to-"+suffix
-			nodes = append(nodes,
-				compose.CosmosNode{Key: from, Label: resolve.Named("from-" + suffix), Home: "alpha"},
-				compose.CosmosNode{Key: to, Label: resolve.Named("to-" + suffix), Home: "alpha"},
-			)
-			edges = append(edges, compose.CosmosEdge{
-				From: from, To: to, Kind: fleetdb.KindCall, Count: 1,
-				LastNS: fixtureNowNS - int64(i)*int64(time.Second), LastMessage: "message",
-			})
+		model.cosmos = compose.CosmosGraph{}
+		for i := range 10 {
+			from, to := named("from-"+string(rune('a'+i)), "alpha"), named("to-"+string(rune('a'+i)), "alpha")
+			edge := talk(from.Key, to.Key)
+			edge.LastNS -= int64(i) * int64(time.Second)
+			edge.LastMessage = "message"
+			model.cosmos.Nodes = append(model.cosmos.Nodes, from, to)
+			model.cosmos.Edges = append(model.cosmos.Edges, edge)
 		}
-		model.cosmos = compose.CosmosGraph{Nodes: nodes, Edges: edges}
-		text := model.renderCosmosPanel(19, 7)
-		lines := strings.Split(text, "\n")
-		if len(lines) != 7 { // top border + 5 body lines + bottom border
-			t.Fatalf(
-				"panel produced %d lines for a height-7 request, want exactly 7 (frame + innerHeight): %#v",
-				len(lines),
-				lines,
-			)
-		}
+		lines := strings.Split(model.renderCosmosPanel(19, 7), "\n")
+		check(t, len(lines) == 7, "panel = %d lines for height 7, want 7: %#v", len(lines), lines)
 	})
 }
 
-// TestCosmosMoonOfMoonSeedsFromParentRegardlessOfNodeOrder pins F7: a
-// same-home nested spawn chain (A -> B -> C, B a moon of A, C a moon of B)
-// must seat C at B's own chain position even when graph.Nodes lists C
-// BEFORE B — mergeCosmosSeats resolves moons in parent-depth order, not
-// node order, so a parent's freshly written seat always exists before its
-// child's is read.
+// A moon of a moon takes its parent's seat whatever order the graph lists them in.
 func TestCosmosMoonOfMoonSeedsFromParentRegardlessOfNodeOrder(t *testing.T) {
 	model := cosmosTestModel(120, true)
 	parent := "chat:id:11111111-1111-4111-8111-111111111111"
-	parentHome := ""
-	for _, node := range model.cosmos.Nodes {
-		if node.Key == parent {
-			parentHome = node.Home
-		}
+	node, _ := cosmosNodeByKey(model.cosmos, parent)
+	moonB, moonC := named("moon-b", node.Home), named("moon-c", node.Home)
+	model.cosmos.Nodes = append(model.cosmos.Nodes, moonC, moonB) // child listed first on purpose
+	for _, edge := range [][2]string{{parent, moonB.Key}, {moonB.Key, moonC.Key}} {
+		model.cosmos.Edges = append(model.cosmos.Edges,
+			compose.CosmosEdge{From: edge[0], To: edge[1], Kind: fleetdb.KindSpawn, LastNS: fixtureNowNS})
 	}
-	moonB := compose.CosmosNode{Key: "chat:name:moon-b", Label: resolve.Named("moon-b"), Home: parentHome}
-	moonC := compose.CosmosNode{Key: "chat:name:moon-c", Label: resolve.Named("moon-c"), Home: parentHome}
-	// C listed BEFORE B on purpose: mergeCosmosSeats must not depend on
-	// graph.Nodes' own order to find a parent's freshly written seat.
-	model.cosmos.Nodes = append(model.cosmos.Nodes, moonC, moonB)
-	model.cosmos.Edges = append(model.cosmos.Edges,
-		compose.CosmosEdge{From: parent, To: moonB.Key, Kind: fleetdb.KindSpawn, LastNS: fixtureNowNS},
-		compose.CosmosEdge{From: moonB.Key, To: moonC.Key, Kind: fleetdb.KindSpawn, LastNS: fixtureNowNS},
-	)
 	model.mergeCosmosSeats()
-
 	seatB, seatC := model.cosmosSeats[moonB.Key], model.cosmosSeats[moonC.Key]
-	if seatB == nil || seatC == nil {
-		t.Fatalf("setup: expected seats for both moons: B=%#v C=%#v", seatB, seatC)
-	}
-	if seatC.Target != seatB.Target || seatC.RingTarget != seatB.RingTarget {
-		t.Fatalf(
-			"moon-of-moon seat = {Target:%v RingTarget:%v}, want its parent B's own seat {Target:%v RingTarget:%v}",
-			seatC.Target,
-			seatC.RingTarget,
-			seatB.Target,
-			seatB.RingTarget,
-		)
-	}
+	check(t, seatB != nil && seatC != nil, "setup: expected seats for both moons: B=%#v C=%#v", seatB, seatC)
+	check(
+		t,
+		seatC.Target == seatB.Target && seatC.RingTarget == seatB.RingTarget,
+		"moon-of-moon seat = {%v %v}, want its parent's {%v %v}",
+		seatC.Target,
+		seatC.RingTarget,
+		seatB.Target,
+		seatB.RingTarget,
+	)
 }
 
-// TestCosmosStarTemperatureCoolsFromLastMessageNotJustTrafficCount is the
-// spectral-cooling unit table for cosmosStarTemperature, pinned as its own
-// boundary test rather than trusted to indirect golden coverage: zero
-// traffic and no last message is stone cold, traffic at the hot ceiling is
-// full white-hot, a star with zero current traffic that JUST talked still
-// holds the ember floor, that ember decays by 1/e after one cosmosCooling
-// interval, and a view point measured BEFORE the star's own last message
-// never shows a future ember.
+// A star's temperature: traffic up to the hot ceiling, else the ember of its last message cooling.
 func TestCosmosStarTemperatureCoolsFromLastMessageNotJustTrafficCount(t *testing.T) {
 	const now = int64(10 * time.Hour)
-	tests := []struct {
-		name   string
-		star   compose.CosmosStar
-		viewNS int64
-		want   float64
+	for _, test := range []struct {
+		name string
+		star compose.CosmosStar
+		want float64
 	}{
-		{"no traffic, no last message: stone cold", compose.CosmosStar{}, now, 0},
-		{"traffic at the hot ceiling: full white-hot", compose.CosmosStar{TrafficHour: cosmosHotTraffic}, now, 1},
-		{"idle but just talked: the ember floor", compose.CosmosStar{TrafficHour: 0, LastNS: now}, now, cosmosEmber},
-		{
-			"idle for one cooling interval: ember decayed by 1/e",
-			compose.CosmosStar{TrafficHour: 0, LastNS: now - int64(cosmosCooling)},
-			now,
-			cosmosEmber / math.E,
-		},
-		{
-			"viewed before the star ever spoke: traffic only, no future ember",
-			compose.CosmosStar{TrafficHour: 0, LastNS: now + int64(time.Hour)},
-			now,
-			0,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			got := cosmosStarTemperature(test.star, test.viewNS)
-			if math.Abs(got-test.want) > 0.0001 {
-				t.Fatalf("cosmosStarTemperature(%#v, %d) = %v, want %v", test.star, test.viewNS, got, test.want)
-			}
-		})
+		{"no traffic, no last message: stone cold", compose.CosmosStar{}, 0},
+		{"traffic at the hot ceiling: white-hot", compose.CosmosStar{TrafficHour: cosmosHotTraffic}, 1},
+		{"idle but just talked: the ember floor", compose.CosmosStar{LastNS: now}, cosmosEmber},
+		{"idle one cooling interval: decayed by 1/e", compose.CosmosStar{LastNS: now - int64(cosmosCooling)}, cosmosEmber / math.E},
+		{"viewed before it ever spoke: no future ember", compose.CosmosStar{LastNS: now + int64(time.Hour)}, 0},
+	} {
+		got := cosmosStarTemperature(test.star, now)
+		check(t, math.Abs(got-test.want) <= 0.0001, "%s: temperature = %v, want %v", test.name, got, test.want)
 	}
 }

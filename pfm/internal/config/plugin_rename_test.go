@@ -75,9 +75,7 @@ func TestPluginRenameMigration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, []byte(tc.file), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(tc.file), 0o600))
 			content, changes, err := PluginRenameMigration(path, testRenames)
 			if (err != nil) != (tc.wantErr != "") {
 				t.Fatalf("err = %v, want error %t", err, tc.wantErr != "")
@@ -103,9 +101,7 @@ func TestPluginRenameMigration(t *testing.T) {
 					Plugins []json.RawMessage `json:"plugins"`
 				} `json:"claude"`
 			}
-			if err := json.Unmarshal(content, &loaded); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(content, &loaded))
 			if _, err := decodeClaudePlugins(loaded.Claude.Plugins); err != nil {
 				t.Fatalf("rewritten list %s does not load: %v", content, err)
 			}

@@ -17,10 +17,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/updatecheck"
 )
 
-// releaseThemeClient serves a release the way GitHub does: each theme's
-// files raw (theme -> file -> body), and the directory listing through the
-// contents API. Any other URL is a 404, so a fetch install should not make
-// fails loud.
+// releaseThemeClient serves a release the way GitHub does.
 func releaseThemeClient(t *testing.T, ref string, themes map[string]map[string][]byte, listing string) *http.Client {
 	t.Helper()
 	raw := releaseThemeURL(ref)
@@ -45,10 +42,8 @@ func releaseThemeClient(t *testing.T, ref string, themes map[string]map[string][
 	})}
 }
 
-// splitTheme is profile as the theme directory pfm install reads
-// (themesync.SplitProfile), file -> body, and the profile document install
-// assembles from it: what it writes to ~/.claude/themes/{name}.json when the
-// profile pins no surface.
+// splitTheme is profile as the theme directory pfm install reads (themesync.SplitProfile), file -> body, and the
+// profile document install assembles from it.
 func splitTheme(t *testing.T, profile string) (map[string][]byte, []byte) {
 	t.Helper()
 	files, err := themesync.SplitProfile([]byte(profile))
@@ -62,8 +57,8 @@ func splitTheme(t *testing.T, profile string) (map[string][]byte, []byte) {
 	return files, document
 }
 
-// writeThemeDir writes profile as the theme directory themes/{name}/ and
-// returns the document install assembles from it (splitTheme).
+// writeThemeDir writes profile as the theme directory themes/{name}/ and returns the document install assembles from
+// it (splitTheme).
 func writeThemeDir(t *testing.T, themes, name, profile string) []byte {
 	t.Helper()
 	files, document := splitTheme(t, profile)
@@ -82,22 +77,6 @@ func TestProfileInstallsFromSourceCloneThenFromTheReleaseListing(t *testing.T) {
 	t.Parallel()
 	const profile = `{"name":"Sonar Gold","base":"dark","overrides":{"claude":"#ffd60a"}}`
 	releaseFiles, themeBody := splitTheme(t, profile)
-	run := func(home, sourceRepo, releaseURL string, client *http.Client) (Report, string, error) {
-		var output bytes.Buffer
-		report, err := Run(context.Background(), Options{
-			MCPConfigPath:   testConfigPath(t),
-			Mode:            ModeApply,
-			Home:            home,
-			SourceRepo:      sourceRepo,
-			ThemeReleaseURL: releaseURL,
-			ThemeHTTPClient: client,
-			Stdout:          &output,
-			Runner:          &fakeRunner{nameSyncIdle: true},
-			CodexHomes:      []string{},
-			InstallThemes:   true,
-		})
-		return report, output.String(), err
-	}
 
 	// 1. the clone holds the theme directory beside its README: discovered, installed, idempotent.
 	home := t.TempDir()
@@ -106,7 +85,7 @@ func TestProfileInstallsFromSourceCloneThenFromTheReleaseListing(t *testing.T) {
 	writeThemeDir(t, filepath.Join(sourceRepo, "templates", "themes"), "sonar-gold", profile)
 	writeFixture(t, filepath.Join(sourceRepo, "templates", "themes", "README.md"), "not a profile\n")
 	target := filepath.Join(home, ".claude", "themes", "sonar-gold.json")
-	first, firstOutput, err := run(home, sourceRepo, "", nil)
+	first, firstOutput, err := themeRun(t, ModeApply, home, sourceRepo)
 	if err != nil {
 		t.Fatalf("discovered profile install: %v\n%s", err, firstOutput)
 	}
@@ -119,22 +98,18 @@ func TestProfileInstallsFromSourceCloneThenFromTheReleaseListing(t *testing.T) {
 	if strings.Contains(firstOutput, "theme README") {
 		t.Fatalf("a file beside the profiles was taken for one:\n%s", firstOutput)
 	}
-	second, secondOutput, err := run(home, sourceRepo, "", nil)
+	second, secondOutput, err := themeRun(t, ModeApply, home, sourceRepo)
 	if err != nil || second.Changed != 0 || !strings.Contains(secondOutput, "theme sonar-gold unchanged") {
 		t.Fatalf("second run err=%v report=%#v, want changed=0 and an unchanged row\n%s", err, second, secondOutput)
 	}
 
-	// 2. no templates/themes/ in the clone: the release's listing names the theme directories,
-	// each one's files fetched from there.
+	// 2. no templates/themes/ in the clone.
 	listing := `[{"name":"README.md","type":"file"},` +
 		`{"name":"sonar-gold","type":"dir"},{"name":"linked","type":"symlink"}]`
 	client := releaseThemeClient(t, "v1.0.0", map[string]map[string][]byte{"sonar-gold": releaseFiles}, listing)
 	releaseHome := t.TempDir()
 	releaseURL := releaseThemeURL("v1.0.0")
-	_, releaseOutput, err := run(releaseHome, t.TempDir(), releaseURL, client)
-	if err != nil {
-		t.Fatalf("release-listing profile install: %v\n%s", err, releaseOutput)
-	}
+	_, releaseOutput := mustThemeRun(t, ModeApply, releaseHome, t.TempDir(), releaseThemes(releaseURL, client))
 	got := []byte(readFixture(t, filepath.Join(releaseHome, ".claude", "themes", "sonar-gold.json")))
 	if !bytes.Equal(got, themeBody) || strings.Contains(releaseOutput, "theme linked") {
 		t.Fatalf("release-listing profile=%q, want %q and no symlink taken for a theme\n%s",
@@ -143,10 +118,7 @@ func TestProfileInstallsFromSourceCloneThenFromTheReleaseListing(t *testing.T) {
 
 	// 3. the listing is unreachable: the whole theme step names it, never an empty set of profiles.
 	broken := releaseThemeClient(t, "v1.0.0", nil, "")
-	_, brokenOutput, err := run(t.TempDir(), t.TempDir(), releaseURL, broken)
-	if err != nil {
-		t.Fatalf("broken listing aborted host install: %v\n%s", err, brokenOutput)
-	}
+	_, brokenOutput := mustThemeRun(t, ModeApply, t.TempDir(), t.TempDir(), releaseThemes(releaseURL, broken))
 	unavailable := "themes NOT installed: load " + themeProfilesRelative + ": local themes unavailable: "
 	if !strings.Contains(brokenOutput, unavailable) ||
 		!strings.Contains(brokenOutput,
@@ -156,10 +128,7 @@ func TestProfileInstallsFromSourceCloneThenFromTheReleaseListing(t *testing.T) {
 
 	// 4. the listing holds a single-file profile: refused by name, never skipped unseen.
 	flat := releaseThemeClient(t, "v1.0.0", nil, `[{"name":"sonar-gold.json","type":"file"}]`)
-	_, flatOutput, err := run(t.TempDir(), t.TempDir(), releaseURL, flat)
-	if err != nil {
-		t.Fatalf("single-file release profile aborted host install: %v\n%s", err, flatOutput)
-	}
+	_, flatOutput := mustThemeRun(t, ModeApply, t.TempDir(), t.TempDir(), releaseThemes(releaseURL, flat))
 	if !strings.Contains(flatOutput, "sonar-gold.json in "+releaseURL+" is a single-file profile") {
 		t.Fatalf("a single-file release profile was not refused by name:\n%s", flatOutput)
 	}
@@ -200,25 +169,13 @@ func TestOfflineThemesInstallTheCloneProfilesWithoutAFetch(t *testing.T) {
 	recordFixtureSourceRepo(t, home, sourceRepo)
 	palette := string(writeThemeDir(t, filepath.Join(sourceRepo, "templates", "themes"), "local",
 		`{"name":"Local","base":"dark","overrides":{"claude":"#ffd60a"}}`))
-	client := &http.Client{Transport: themeRoundTripFunc(func(request *http.Request) (*http.Response, error) {
-		t.Errorf("an offline install from the clone fetched %s", request.URL)
-		return nil, fmt.Errorf("fixture transport refuses %s", request.URL)
-	})}
-	var output bytes.Buffer
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, SourceRepo: sourceRepo,
-		Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
-		InstallThemes: true, ThemesOffline: true, ThemeHTTPClient: client,
+	_, output := mustThemeRun(t, ModeApply, home, sourceRepo, func(options *Options) {
+		options.ThemesOffline, options.ThemeHTTPClient = true, refusingClient(t)
 	})
-	if err != nil {
-		t.Fatalf("offline theme install: %v\n%s", err, output.String())
-	}
 	if got := readFixture(t, filepath.Join(home, ".claude", "themes", "local.json")); got != palette {
 		t.Fatalf("bundled palette = %q, want %q", got, palette)
 	}
-	if !strings.Contains(output.String(), "write theme local") {
-		t.Fatalf("offline theme report lacks the profile write:\n%s", output.String())
-	}
+	wantContains(t, output, "write theme local")
 }
 
 func TestThemesDryRunOffline(t *testing.T) {
@@ -251,29 +208,22 @@ func TestOfflineThemesWithoutCloneProfilesNameSkip(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	sourceRepo := t.TempDir()
-	client := &http.Client{Transport: themeRoundTripFunc(func(request *http.Request) (*http.Response, error) {
-		t.Errorf("an offline install fetched %s", request.URL)
-		return nil, fmt.Errorf("fixture transport refuses %s", request.URL)
-	})}
-	var output bytes.Buffer
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, SourceRepo: sourceRepo,
-		ThemeReleaseURL: releaseThemeURL("v1.0.0"),
-		Stdout:          &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
-		InstallThemes: true, ThemesOffline: true, ThemeHTTPClient: client,
-	})
-	if err != nil {
-		t.Fatalf("offline install without clone profiles: %v\n%s", err, output.String())
-	}
+	_, output := mustThemeRun(
+		t,
+		ModeApply,
+		home,
+		sourceRepo,
+		releaseThemes(releaseThemeURL("v1.0.0"), refusingClient(t)),
+		func(options *Options) { options.ThemesOffline = true },
+	)
 	profiles := filepath.Join(sourceRepo, "templates", "themes")
-	wantOutputLines(t, output.String(), []string{
+	wantOutputLines(t, output, []string{
 		"  skip    themes NOT installed: load templates/themes: local themes unavailable: list themes in " + profiles +
 			": open " + profiles + ": no such file or directory; fetch skipped: PFM_THEMES_OFFLINE=1",
 	}, "themes NOT installed")
 }
 
-// Each entry that is no theme is refused by name and costs itself alone: the
-// good theme beside it still loads; with no theme left the load fails by name.
+// Each entry that is no theme is refused by name and costs itself alone.
 func TestThemeDiscoveryRefusesEachBadEntryByName(t *testing.T) {
 	t.Parallel()
 	const profile = `{"name":"X","base":"dark","overrides":{"claude":"#ffd60a"}}`
@@ -292,9 +242,7 @@ func TestThemeDiscoveryRefusesEachBadEntryByName(t *testing.T) {
 	} {
 		sourceRepo := t.TempDir()
 		dir := filepath.Join(sourceRepo, "templates", "themes")
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, dir)
 		for _, theme := range tc.themes {
 			writeThemeDir(t, dir, theme, profile)
 		}
@@ -303,9 +251,7 @@ func TestThemeDiscoveryRefusesEachBadEntryByName(t *testing.T) {
 		}
 		if tc.symlink != "" {
 			writeThemeDir(t, sourceRepo, "elsewhere", profile)
-			if err := os.Symlink(filepath.Join(sourceRepo, "elsewhere"), filepath.Join(dir, tc.symlink)); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(filepath.Join(sourceRepo, "elsewhere"), filepath.Join(dir, tc.symlink)))
 		}
 		profiles, refused, err := loadThemeProfiles(context.Background(), Options{SourceRepo: sourceRepo})
 		if len(tc.themes) == 0 {
@@ -328,35 +274,17 @@ func TestThemeDiscoveryRefusesEachBadEntryByName(t *testing.T) {
 	themes := filepath.Join(sourceRepo, "templates", "themes")
 	writeThemeDir(t, themes, "x", profile)
 	writeFixture(t, filepath.Join(themes, "x", "theme.json"), "not json\n")
-	var output bytes.Buffer
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, SourceRepo: sourceRepo, Stdout: &output,
-		Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{}, InstallThemes: true,
-	})
-	if err != nil {
-		t.Fatalf("non-JSON theme file aborted host install: %v\n%s", err, output.String())
-	}
-	if !strings.Contains(output.String(), "theme x read failed") ||
-		!strings.Contains(output.String(), "theme.json: not JSON") {
-		t.Fatalf("non-JSON theme file was silent or vague:\n%s", output.String())
-	}
-	if _, statErr := os.Stat(filepath.Join(home, ".claude", "themes", "x.json")); !os.IsNotExist(statErr) {
-		t.Fatalf("a theme with a non-JSON file was installed anyway: %v", statErr)
-	}
+	_, output := mustThemeRun(t, ModeApply, home, sourceRepo)
+	wantContains(t, output, "theme x read failed", "theme.json: not JSON")
+	wantGone(t, filepath.Join(home, ".claude", "themes", "x.json"))
 }
 
-// TestThemeUnpublishedAlphaRefusal: an -alpha build has no published release
-// themes, so without the clone's own profiles loadThemeProfiles refuses by
-// name and fetches nothing.
+// TestThemeUnpublishedAlphaRefusal.
 func TestThemeUnpublishedAlphaRefusal(t *testing.T) {
 	t.Parallel()
 	const alphaURL = "https://raw.githubusercontent.com/example/professor/0.78.0-alpha/templates/themes/"
 	const refusal = "release themes for an unpublished -alpha build; run pfm install from the source clone"
-	client := &http.Client{Transport: themeRoundTripFunc(func(request *http.Request) (*http.Response, error) {
-		t.Errorf("fetched the unpublished -alpha release %s", request.URL)
-		return nil, fmt.Errorf("fixture transport refuses %s", request.URL)
-	})}
+	client := refusingClient(t)
 	sourceRepo := t.TempDir()
 	profiles := filepath.Join(sourceRepo, "templates", "themes")
 	for _, tc := range []struct {
@@ -383,36 +311,21 @@ func (fn themeRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, e
 	return fn(request)
 }
 
-// TestThemePreviewLabelsBundledPaletteAsReadNotFetch is a REGRESSION test:
-// the preview change line for a bundled palette read from the source clone said "fetch theme X -> target", the
-// same verb used for a profile downloaded from the release. A bundled
-// palette is read from disk (loadThemeContent, source.local != ""), so its
-// preview line must say "read bundled theme X -> target". FAILS on unfixed
-// code because the preview line always says "fetch theme X -> target".
+// TestThemePreviewLabelsBundledPaletteAsReadNotFetch is a REGRESSION test.
 func TestThemePreviewLabelsBundledPaletteAsReadNotFetch(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	sourceRepo := t.TempDir()
 	writeThemeDir(t, filepath.Join(sourceRepo, "templates", "themes"), "sonar-gold",
 		`{"name":"Sonar Gold","overrides":{"claude":"#ffd60a"}}`)
-	var output bytes.Buffer
-	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeDryRun, Home: home, SourceRepo: sourceRepo, Stdout: &output,
-		Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{}, InstallThemes: true,
-	})
-	if err != nil {
-		t.Fatalf("bundled theme preview: %v\n%s", err, output.String())
-	}
+	_, output := mustThemeRun(t, ModeDryRun, home, sourceRepo)
 	target := filepath.Join(home, ".claude", "themes", "sonar-gold.json")
 	want := "read bundled theme sonar-gold -> " + target
-	wantOutputLines(t, output.String(), []string{"  change  " + want}, "theme sonar-gold")
+	wantOutputLines(t, output, []string{"  change  " + want}, "theme sonar-gold")
 }
 
-// TestFetchThemeWritesAnHTTPOutRecordForConstructedAndInjectedClients pins
-// the installer's http.out door (spec § Middleware): the theme fetch leaves
-// one comp=http.out record whether it built its own client or was handed one,
-// and the query string never reaches the log.
+// TestFetchThemeWritesAnHTTPOutRecordForConstructedAndInjectedClients pins the installer's http.out door (spec §
+// Middleware).
 func TestFetchThemeWritesAnHTTPOutRecordForConstructedAndInjectedClients(t *testing.T) {
 	_, recorder := obs.Test(t)
 	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
@@ -448,10 +361,7 @@ func TestFetchThemeWritesAnHTTPOutRecordForConstructedAndInjectedClients(t *test
 	}
 }
 
-// TestThemeEditedAfterInstallIsLeftInPlace: an installed gold.json whose SHA
-// differs from the ownership record is the user's now — install, whose source
-// changed, names it locally modified and never rewrites it. The theme is Claude
-// Code's own file, which pfm theme only reads: nothing holds it back.
+// TestThemeEditedAfterInstallIsLeftInPlace.
 func TestThemeEditedAfterInstallIsLeftInPlace(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -462,23 +372,12 @@ func TestThemeEditedAfterInstallIsLeftInPlace(t *testing.T) {
 	first := `{"name":"Gold","base":"dark","overrides":{"claude":"#ffd60a"}}`
 	edited := `{"name":"Gold","base":"dark","overrides":{"claude":"#7aa2f7"}}`
 	second := `{"name":"Gold","base":"dark","overrides":{"claude":"#ffcc00"}}`
-	run := func() string {
-		var output bytes.Buffer
-		if _, err := Run(context.Background(), Options{
-			MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home, SourceRepo: sourceRepo,
-			Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
-			InstallThemes: true,
-		}); err != nil {
-			t.Fatalf("theme install: %v\n%s", err, output.String())
-		}
-		return output.String()
-	}
 	writeThemeDir(t, themes, "gold", first)
-	run()
+	mustThemeRun(t, ModeApply, home, sourceRepo)
 	writeFixture(t, target, edited)
 	writeThemeDir(t, themes, "gold", second)
 
-	output := run()
+	_, output := mustThemeRun(t, ModeApply, home, sourceRepo)
 	if got := readFixture(t, target); got != edited {
 		t.Fatalf("edited theme rewritten to %q, want it left at %q\n%s", got, edited, output)
 	}

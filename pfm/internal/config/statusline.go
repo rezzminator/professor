@@ -2,10 +2,11 @@ package config
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // The status-line source daemon's built-in sources: a configured one may take
@@ -26,7 +27,7 @@ const (
 	statuslineSourceNameForm = "1-32 letters, digits, - or _, starting with a letter or digit"
 )
 
-var statuslineSourceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
+var statuslineSourceName = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
 
 // Statusline is the statusline block.
 type Statusline struct {

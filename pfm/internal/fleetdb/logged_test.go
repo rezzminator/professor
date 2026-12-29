@@ -22,46 +22,31 @@ func TestStoreOperationsRecordUnderTheDBComponent(t *testing.T) {
 	ctx, recorder := obs.Test(t)
 	state := openTestStore(t)
 	const id = "cccccccc-cccc-4ccc-8ccc-PLANTEDBOUND"
-	if err := state.Kill(ctx, id, 1700000000); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.KilledAt(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := state.Meta(ctx, "schema_version"); err != nil {
-		t.Fatal(err)
-	}
-	var kill, killed, meta obs.Record
+	must(t, state.Kill(ctx, id, 1700000000))
+	_, err := state.KilledAt(ctx)
+	must(t, err)
+	_, _, err = state.Meta(ctx, "schema_version")
+	must(t, err)
+	statements := map[string]obs.Record{}
 	for _, record := range recorder.Records() {
 		if record.Message != "db.statement" {
 			continue
 		}
-		if comp, _ := record.Field(obs.FieldComp); comp != "db" {
-			t.Fatalf("comp = %v, want db", comp)
-		}
-		if kind, _ := record.Field("kind"); kind != "fleet" {
-			t.Fatalf("kind = %v, want fleet", kind)
+		comp, _ := record.Field(obs.FieldComp)
+		kind, _ := record.Field("kind")
+		if comp != "db" || kind != "fleet" {
+			t.Fatalf("comp, kind = %v, %v; want db, fleet", comp, kind)
 		}
 		op, _ := record.Field("op")
 		table, _ := record.Field("table")
-		switch {
-		case op == "insert" && table == "hidden":
-			kill = record
-		case op == "select" && table == "hidden":
-			killed = record
-		case op == "select" && table == "meta":
-			meta = record
+		statements[fmt.Sprint(op, " ", table)] = record
+	}
+	for _, want := range []string{"insert hidden", "select hidden", "select meta"} {
+		if _, found := statements[want]; !found {
+			t.Fatalf("no %q statement record: %s", want, recorder.Raw())
 		}
 	}
-	if kill.Message == "" || killed.Message == "" || meta.Message == "" {
-		t.Fatalf(
-			"missing statement records (kill=%v killed=%v meta=%v): %s",
-			kill.Message != "",
-			killed.Message != "",
-			meta.Message != "",
-			recorder.Raw(),
-		)
-	}
+	kill := statements["insert hidden"]
 	if rows, _ := kill.Field("rows"); rows != float64(1) {
 		t.Fatalf("kill rows = %v, want 1", rows)
 	}
@@ -71,7 +56,6 @@ func TestStoreOperationsRecordUnderTheDBComponent(t *testing.T) {
 	if strings.Contains(recorder.Raw(), "PLANTEDBOUND") || strings.Contains(recorder.Raw(), "INSERT") {
 		t.Fatalf("a bound value or SQL text reached the file: %s", recorder.Raw())
 	}
-	_ = context.Background
 }
 
 // TestListReadsSkipOnlyTheBadRow: a stored row a list read cannot decode costs
@@ -80,9 +64,11 @@ func TestStoreOperationsRecordUnderTheDBComponent(t *testing.T) {
 // process logger.
 func TestListReadsSkipOnlyTheBadRow(t *testing.T) {
 	const goodClear = "22222222-2222-4222-8222-222222222222"
+	// listed reads a list and projects each row to its name.
+	listed := func(err error, names ...string) (any, error) { return append([]string{}, names...), err }
 	for _, test := range []struct {
 		name    string
-		seed    func(context.Context, *Store) error
+		seed    func(context.Context, *testing.T, *Store)
 		read    func(context.Context, *Store) (any, error)
 		want    any
 		table   string
@@ -90,11 +76,11 @@ func TestListReadsSkipOnlyTheBadRow(t *testing.T) {
 	}{
 		{
 			name: "seats",
-			seed: func(ctx context.Context, state *Store) error {
-				_, err := state.db.ExecContext(ctx, `INSERT INTO seat(`+seatColumns+`) VALUES
-('good','S1','claude','tmux','cc-1','%1','','','','alpha','live',0,'',1,'',0,0,0,0),
-('nameless','S2','claude','tmux','cc-2','%2','','','',NULL,'live',0,'',2,'',0,0,0,0)`)
-				return err
+			seed: func(_ context.Context, t *testing.T, state *Store) {
+				run(t, state, `INSERT INTO seat(seat_id,session_id,engine,backend,tmux_socket,tmux_pane,herdr_socket,herdr_pane,herdr_workspace,
+name,state,lost_note,updated_at,herdr_terminal_id,seat_host_pid,seat_host_start,seat_host_birth,end_pending) VALUES
+('good','S1','claude','tmux','cc-1','%1','','','','alpha','live','',1,'',0,0,0,0),
+('nameless','S2','claude','tmux','cc-2','%2','','','',NULL,'live','',2,'',0,0,0,0)`)
 			},
 			read: func(ctx context.Context, state *Store) (any, error) {
 				seats, err := state.Seats(ctx)
@@ -102,7 +88,7 @@ func TestListReadsSkipOnlyTheBadRow(t *testing.T) {
 				for _, seat := range seats {
 					ids = append(ids, seat.SeatID+"/"+seat.Name)
 				}
-				return ids, err
+				return listed(err, ids...)
 			},
 			want:    []string{"good/alpha"},
 			table:   "seat",
@@ -110,13 +96,10 @@ func TestListReadsSkipOnlyTheBadRow(t *testing.T) {
 		},
 		{
 			name: "schedules",
-			seed: func(ctx context.Context, state *Store) error {
-				if _, err := state.CreateSchedule(ctx, newTestSchedule("s-good", time.Unix(1_800_000_000, 0), time.Hour)); err != nil {
-					return err
-				}
-				_, err := state.db.ExecContext(ctx, `INSERT INTO schedules(session_id,engine,prompt,interval_ns,next_fire_ns,created_ns)
+			seed: func(_ context.Context, t *testing.T, state *Store) {
+				addSchedule(t, state, newTestSchedule("s-good", scheduleBase, time.Hour))
+				run(t, state, `INSERT INTO schedules(session_id,engine,prompt,interval_ns,next_fire_ns,created_ns)
 VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
-				return err
 			},
 			read: func(ctx context.Context, state *Store) (any, error) {
 				schedules, err := state.Schedules(ctx)
@@ -137,12 +120,9 @@ VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
 		},
 		{
 			name: "comms",
-			seed: func(ctx context.Context, state *Store) error {
-				if err := state.RecordComms(ctx, CommsEvent{AtNS: 10, Kind: KindCall, Target: "beta", Message: "kept"}); err != nil {
-					return err
-				}
-				_, err := state.db.ExecContext(ctx, `INSERT INTO comms(at_ns,kind,message) VALUES('later','call','unreadable')`)
-				return err
+			seed: func(ctx context.Context, t *testing.T, state *Store) {
+				must(t, state.RecordComms(ctx, CommsEvent{AtNS: 10, Kind: KindCall, Target: "beta", Message: "kept"}))
+				run(t, state, `INSERT INTO comms(at_ns,kind,message) VALUES('later','call','unreadable')`)
 			},
 			read: func(ctx context.Context, state *Store) (any, error) {
 				events, err := state.CommsSince(ctx, 0, 10)
@@ -150,7 +130,7 @@ VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
 				for _, event := range events {
 					messages = append(messages, event.Message)
 				}
-				return messages, err
+				return listed(err, messages...)
 			},
 			want:  []string{"kept"},
 			table: "comms",
@@ -161,12 +141,9 @@ VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
 			// A kill whose id still reads stays killed with its time unknown;
 			// only a row with no id at all is skipped.
 			name: "kills",
-			seed: func(ctx context.Context, state *Store) error {
-				if err := state.Kill(ctx, "good", 1700); err != nil {
-					return err
-				}
-				_, err := state.db.ExecContext(ctx, `INSERT INTO hidden(uuid,hidden_at,at_payload) VALUES('timeless','noon',5)`)
-				return err
+			seed: func(ctx context.Context, t *testing.T, state *Store) {
+				must(t, state.Kill(ctx, "good", 1700))
+				run(t, state, `INSERT INTO hidden(uuid,hidden_at,at_payload) VALUES('timeless','noon',5)`)
 			},
 			read: func(ctx context.Context, state *Store) (any, error) {
 				return state.KilledRecords(ctx)
@@ -178,15 +155,11 @@ VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
 		},
 		{
 			name: "clear names",
-			seed: func(ctx context.Context, state *Store) error {
+			seed: func(ctx context.Context, t *testing.T, state *Store) {
 				fresh, err := naming.ClearSuccessorName("Desk", goodClear)
-				if err != nil {
-					return err
-				}
-				if err := state.PutClearName(ctx, goodClear, naming.ClearName{Inherited: "Desk", Name: fresh}, 1); err != nil {
-					return err
-				}
-				return state.SetMeta(ctx, clearNamePrefix+"broken", "broken-json", 2)
+				must(t, err)
+				must(t, state.PutClearName(ctx, goodClear, naming.ClearName{Inherited: "Desk", Name: fresh}, 1))
+				must(t, state.SetMeta(ctx, clearNamePrefix+"broken", "broken-json", 2))
 			},
 			read: func(ctx context.Context, state *Store) (any, error) {
 				names, err := state.ClearNames(ctx)
@@ -202,11 +175,9 @@ VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
 		},
 		{
 			name: "branch seats",
-			seed: func(ctx context.Context, state *Store) error {
-				if err := state.RecordBranchSeat(ctx, "cc-1-2-3", "parent", 7); err != nil {
-					return err
-				}
-				return state.SetMeta(ctx, branchSeatPrefix, "orphan", 8)
+			seed: func(ctx context.Context, t *testing.T, state *Store) {
+				must(t, state.RecordBranchSeat(ctx, "cc-1-2-3", "parent", 7))
+				must(t, state.SetMeta(ctx, branchSeatPrefix, "orphan", 8))
 			},
 			read: func(ctx context.Context, state *Store) (any, error) {
 				return state.BranchSeats(ctx)
@@ -219,13 +190,9 @@ VALUES('s-bad','claude','wake',3600000000000,1,'yesterday')`)
 		t.Run(test.name, func(t *testing.T) {
 			ctx, recorder := obs.Test(t)
 			state := openTestStore(t)
-			if err := test.seed(ctx, state); err != nil {
-				t.Fatal(err)
-			}
+			test.seed(ctx, t, state)
 			got, err := test.read(ctx, state)
-			if err != nil || !reflect.DeepEqual(got, test.want) {
-				t.Fatalf("read = %#v, %v; want %#v", got, err, test.want)
-			}
+			expect(t, "read", test.want)(got, err)
 			var skips []string
 			for _, record := range recorder.Records() {
 				if record.Message != "fleet.row.skipped" {

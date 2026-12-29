@@ -57,7 +57,7 @@ Why: on the list rung, 2 of 3 runs of an earlier text ("the rounds are the whole
 
 The repository is read by small readers behind the [`scout`](flights.md#scout) tool, and code prints the lines, numbered, as they stand on disk.
 
-1. **Open:** one message with `scout` and its second page, the testing manual's run commands grepped and, for a thing to remove or rename, a `git grep` for it, and the `CLAUDE.md` or `AGENTS.md` of each directory below the root the brief points to, where there is one (one the answer adds is read in step 2). The foreman opens no other file before the answer is in.
+1. **Open:** one message with `scout` and its second page and, for a thing to remove or rename, a `git grep` for it, and the `CLAUDE.md` or `AGENTS.md` of each directory below the root the brief points to, where there is one (one the answer adds is read in step 2). The foreman opens no other file before the answer is in.
 2. **Look further:** only for what an edit needs and the answer lacks, a third page included when the answer says there is one. The foreman first goes through the whole build and puts every name and place still missing into one `scout` with `show`; often nothing is missing.
 
 What it still lacks after that `show` it finds out by running the tests.
@@ -130,7 +130,7 @@ Why no buttons: 0 presses in 85 bench runs, 37 presses in 922 runs over 40 days.
 - the compaction tools hold a long run;
 - `effort_ask` asks the loop that spawned it for another effort level, which only that loop grants; every flights agent lists it.
 
-Absent on purpose: `Skill` (a testing manual is grepped as a file), `Agent` ([Children: none](#children-none)), `ToolSearch` and its deferred-tool list, `Grep` and `Glob` (0 calls in 922 runs: foremen search through Bash), the effort buttons that move its own level ([Effort](#effort)), every other MCP tool.
+Absent on purpose: `Skill` (test commands stand in the root contract, test rules load by path), `Agent` ([Children: none](#children-none)), `ToolSearch` and its deferred-tool list, `Grep` and `Glob` (0 calls in 922 runs: foremen search through Bash), the effort buttons that move its own level ([Effort](#effort)), every other MCP tool.
 
 Why a list at all: a foreman's first request was 29.9k to 36.2k tokens across five repositories with every tool, and 22.9k to 28.9k with the list of an earlier protocol, 20% to 23% less.
 
@@ -140,13 +140,13 @@ The brief:
 
 - the work and its acceptance (absent: one acceptance row per thing the work asks for);
 - where to work (absent: the current directory);
-- the testing manual.
+- the project's test commands, where the root contract lacks them.
 
 The root contract is already in context, so a foreman never opens the root `CLAUDE.md` or `AGENTS.md`; the ones below the root it reads with its opening calls ([Reading](#reading)).
 
 ## Waiting, gates, decisions, law
 
-- **Waiting:** a command that can run past 3 minutes runs in the background (`rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used) and is awaited with `mcp__flights__wait-4-min` and its logs, alone in its message, again while one is `RUNNING`. Only without that tool: `timeout 170 bash -c 'until [ -s "$1" ]; do sleep 5; done; cat "$1"; tail -n 15 "$2"' _ {log}.rc {log}` with Bash `timeout` 175000. A foreman never ends its turn while a command of its own runs. Why: Claude Code moves a sub-agent's foreground Bash call still running at 180 s to the background (an adopter's landing on 2026-11-16 had 14 calls moved that way, and every move seen in six days of sub-agent transcripts was at 180 s), while it lets a plugin's tool run; waits also stay short of the 300 s the prompt cache lives, since over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in 270 s slices.
+- **Waiting:** a command that can run past 3 minutes runs in the background (`rm -f {log}.rc; ({command}) > {log} 2>&1; echo $? > {log}.rc`, `{log}` a name no earlier run used) and is awaited with `mcp__flights__wait-4-min` and its logs, alone in its message, again while one is `RUNNING` or `UNKNOWN`, reading the log itself at a run's second `UNKNOWN`. Only without that tool: `timeout 170 bash -c 'until [ -s "$1" ]; do sleep 5; done; cat "$1"; tail -n 15 "$2"' _ {log}.rc {log}` with Bash `timeout` 175000. A foreman never ends its turn while a command of its own runs. Why: Claude Code moves a sub-agent's foreground Bash call still running at 180 s to the background (an adopter's landing on 2026-11-16 had 14 calls moved that way, and every move seen in six days of sub-agent transcripts was at 180 s), while it lets a plugin's tool run; waits also stay short of the 300 s the prompt cache lives, since over 239 past landings the requests that followed one wait of 290 s or more cost $77, against $9 in 270 s slices.
 - **Gates:** a failing gate is fixed in the code; a limit rises only through the project's documented exception route.
 - **Decisions:** the foreman decides everything the work leaves open and never asks. A choice whose error costs data, privacy, money or security is critical: `flights:foreman` sends it, and also a choice others will build on, by `SendMessage(to: "main")` with the choice it goes on with, and adopts an answer that differs; `flights:foreman-sonnet` puts it first in `DECISIONS`.
 - **Nothing named is left open:** an item the brief names is built, or the return is `PARTIAL` naming it. The run's size and price are never the why. Neither is a check it cannot run (a screen it cannot see, a device, a live service): the item is built from the code and named under `OPEN`. Why: with the size rule alone, five of seven runs still left 6 to 13 listed items open as "needs a rendered check"; with the sentence the two Opus runs left 4 and 4 and one Sonnet run 4, the other Sonnet run about 14 (it disobeyed the sentence).

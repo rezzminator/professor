@@ -56,32 +56,24 @@ func TestClaudeAgentsPanelHoldsTheKeyboard(t *testing.T) {
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepTurn, Reply: "plain"},
 		{Type: StepBackgroundAgent, Name: "scout", UntilGone: gate},
 		{Type: StepTurn, Reply: "dispatched"},
 		{Type: StepTurn, Reply: "over the panel"},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	session.typeLine("first")
-	session.waitFrame("the plain reply", func(frame string) bool { return strings.Contains(frame, "⏺ plain") })
+	session := fix.claude()
+	session.ask("first", "⏺ plain")
 	session.typeRaw("\x1b[Dz")
-	frame := session.waitFrame("the typed z with no agent running", func(frame string) bool {
-		return strings.Contains(frame, "❯ z")
-	})
+	frame := session.see("❯ z")
 	if strings.Contains(frame, agentPanelHint) {
 		t.Fatalf("the left arrow focused a panel with no agent running:\n%s", frame)
 	}
 	session.typeRaw("\x7f")
-	session.typeLine("start one")
-	session.waitFrame(
-		"the agent running",
-		func(frame string) bool { return strings.Contains(frame, "● scout  running") },
-	)
+	session.ask("start one", "● scout  running")
 	session.typeRaw("\x1b[D")
 	focused := agentPanelHint + "\r\n❯ ⏺ main\r\n  ● scout  running (background)\r\n"
-	session.waitFrame("the focused panel", func(frame string) bool { return strings.Contains(frame, focused) })
+	session.see(focused)
 	session.typeRaw("typed")
 	session.typeRaw("\x1b")
 	frame = session.waitFrame("the panel released", func(frame string) bool {
@@ -98,10 +90,7 @@ func TestClaudeAgentsPanelHoldsTheKeyboard(t *testing.T) {
 		t.Fatal(err)
 	}
 	fix.nudge()
-	session.waitFrame(
-		"the agent's result",
-		func(frame string) bool { return strings.Contains(frame, `⏺ Agent "scout" finished`) },
-	)
+	session.see(`⏺ Agent "scout" finished`)
 }
 
 // composerRow is the frame's composer row: the line under the input box's first rule.

@@ -188,6 +188,20 @@ test("inventory and model failures retain their classification before mirror che
   });
 });
 
+// Every question a run asks of python (inventories, headers, name folding, artifact permissions) goes to
+// one process; a gitter source reaches the artifact question too.
+test("one checker run starts python once", (t) => {
+  const f = fixture(t, {}, { version: 1 }, {}, { ".claude/agents/gitter.md": writerSource("gitter") });
+  const python = execFileSync("python3", ["-I", "-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim();
+  const starts = join(f.root, "python-starts");
+  f.put("bin/python3", `#!/bin/sh\necho start >> '${starts}'\nexec '${python}' "$@"\n`);
+  execFileSync("chmod", ["+x", join(f.root, "bin/python3")]);
+  f.env.PATH = `${join(f.root, "bin")}:${f.env.PATH}`;
+  const result = check(f);
+  assert.equal(result.status, 0, result.out);
+  assert.equal(readFileSync(starts, "utf8"), "start\n", result.out);
+});
+
 test("unrunnable binary is a named config ERROR", (t) => {
   const f = fixture(t);
   f.env.ENGINE_SYNC_BIN = join(f.root, "missing-engine-sync");
@@ -713,12 +727,23 @@ function renderedText(render, name) {
   try { lstatSync(path); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   return readFileSync(path, 'utf8');
 }
-function parseFrontmatter(name, text) {
+// One python process parses every text not parsed yet; a loop over many files hands them all first. A batch
+// that fails records nothing, so parseFrontmatter reports the failure under its own file's name.
+const parsedFrontmatter = new Map();
+function parseAll(texts) {
+  const unseen = [...new Set(texts)].filter((text) => !parsedFrontmatter.has(text));
+  if (!unseen.length) return { status: 0 };
   const parsed = spawnSync('python3', ['-I', '-c',
-    'import json,sys,yaml; print(json.dumps(yaml.safe_load(sys.stdin.read().split("---", 2)[1])))'],
-  { input: text, encoding: 'utf8' });
-  assert.equal(parsed.status, 0, `${name}: frontmatter parser failed: ${parsed.error ?? parsed.stderr}`);
-  return JSON.parse(parsed.stdout);
+    'import json,sys,yaml\nfor text in json.load(sys.stdin): print(json.dumps(yaml.safe_load(text.split("---", 2)[1])))'],
+  { input: JSON.stringify(unseen), encoding: 'utf8' });
+  if (parsed.status === 0)
+    parsed.stdout.trimEnd().split('\n').forEach((line, index) => parsedFrontmatter.set(unseen[index], line));
+  return parsed;
+}
+function parseFrontmatter(name, text) {
+  const parsed = parsedFrontmatter.has(text) ? undefined : parseAll([text]);
+  assert.ok(parsedFrontmatter.has(text), `${name}: frontmatter parser failed: ${parsed?.error ?? parsed?.stderr}`);
+  return JSON.parse(parsedFrontmatter.get(text));
 }
 const bodyOf = (text) => text.split('---\n').slice(2).join('---\n').replace(/^\n+/, '');
 const filesNamed = (dir, name) => {
@@ -751,6 +776,7 @@ test('no OpenCode mirror, gitter included, holds a Git write permission', () => 
   const files = readdirSync(dir).filter(file => file.endsWith('.md'));
   assert.ok(files.includes('gitter.md'), `gitter was not rendered into ${dir}`);
   const allowed = [];
+  parseAll(files.map((file) => readFileSync(join(dir, file), 'utf8')));
   for (const file of files) {
     const fm = parseFrontmatter(file, readFileSync(join(dir, file), 'utf8'));
     if (fm.permission?.bash?.['git *'] === 'allow') allowed.push(file.slice(0, -3));
@@ -827,6 +853,7 @@ test('every rendered Claude agent holds the effort ask', () => {
   const dir = join(render.home, '.claude/agents');
   const files = readdirSync(dir).filter((file) => file.endsWith('.md'));
   assert.ok(files.length > 0, `no agent rendered into ${dir}`);
+  parseAll(files.map((file) => readFileSync(join(dir, file), 'utf8')));
   for (const file of files) assertEffortAsk(file.slice(0, -3), readFileSync(join(dir, file), 'utf8'));
 });
 
@@ -839,6 +866,7 @@ test('effort buttons ride exactly the steered Claude roles, never another render
       .map((path) => [path, readFileSync(join(ROOT, path), 'utf8')]),
   ];
   const steered = [];
+  parseAll(agents.map(([, text]) => text));
   for (const [name, text] of agents) {
     if (assertEffortPermission(name, text)) steered.push(name);
   }

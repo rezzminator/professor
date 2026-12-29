@@ -32,6 +32,7 @@ var testPlugins = []testPlugin{
 	{Name: "god-speed", Source: "rezzminator/professor", ID: "god-speed@professor"},
 	{Name: "engine-sync", Source: "rezzminator/professor", ID: "engine-sync@professor"},
 	{Name: "flights", Source: "rezzminator/professor", ID: "flights@professor"},
+	{Name: "crosschat", Source: "rezzminator/professor", ID: "crosschat@professor"},
 	{Name: "professor", Source: "rezzminator/professor", ID: "professor@professor"},
 }
 
@@ -97,6 +98,14 @@ func (*pluginRunner) LookPath(name string) (string, error) {
 	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
 }
 
+func allIDs() []string {
+	ids := []string{}
+	for _, p := range testPlugins {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
 func pluginFixture(t *testing.T) (home, binary, first, second string) {
 	t.Helper()
 	home = t.TempDir()
@@ -105,9 +114,7 @@ func pluginFixture(t *testing.T) (home, binary, first, second string) {
 	first = filepath.Join(home, ".cc", "1")
 	second = filepath.Join(home, ".cc", "2")
 	for _, dir := range []string{filepath.Join(home, ".claude"), first, second} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, dir)
 	}
 	return home, binary, first, second
 }
@@ -126,10 +133,7 @@ func pluginEngine(home, binary, first, second string, runner deps.Runner, out *b
 	}, apply: apply}
 }
 
-// TestEnsureClaudePluginsRunsOnceThroughPrimaryOrSkipsTheStore: a roster host
-// runs the step in the primary account's dir; a host with no roster, where the
-// only config dir is the store, runs no claude command and prints one named
-// skip line, so nothing writes account identity into the store.
+// Running claude in the store would write account identity into it.
 func TestEnsureClaudePluginsRunsOnceThroughPrimaryOrSkipsTheStore(t *testing.T) {
 	for _, roster := range []bool{false, true} {
 		t.Run(fmt.Sprint(roster), func(t *testing.T) {
@@ -141,9 +145,7 @@ func TestEnsureClaudePluginsRunsOnceThroughPrimaryOrSkipsTheStore(t *testing.T) 
 			if !roster {
 				inst.options.ClaudeAccounts, inst.options.PrimaryConfigDir = nil, ""
 			}
-			if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			mustEnsure(t, inst)
 			if !roster {
 				store := inst.options.ConfigDir
 				want := "  skip    claude plugins: not run — no account roster, so the only config dir is the Claude store " +
@@ -166,17 +168,13 @@ func TestEnsureClaudePluginsRunsOnceThroughPrimaryOrSkipsTheStore(t *testing.T) 
 			}
 			for _, p := range testPlugins {
 				line := "  change  run CLAUDE_CONFIG_DIR=" + account + " " + binary + " plugin marketplace add " + p.Source + " && " + binary + " plugin install " + p.ID + " -y\n"
-				if !strings.Contains(out.String(), line) {
-					t.Fatalf("missing %q: %s", line, out.String())
-				}
+				wantIn(t, out.String(), line)
 			}
 		})
 	}
 }
 
-// TestClaudePluginStepRefusesTheStoreOnARosterHost: with no primary dir
-// resolved, the fallback to Options.ConfigDir (the store) is refused the way a
-// launch refuses it, and no claude command runs with the store as its dir.
+// With no primary dir the store fallback is refused, as a launch refuses it.
 func TestClaudePluginStepRefusesTheStoreOnARosterHost(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	t.Setenv(paths.EnvHome, home)
@@ -198,9 +196,7 @@ func TestClaudePluginStepRefusesTheStoreOnARosterHost(t *testing.T) {
 	}
 }
 
-// TestClaudePluginStepRefusesAConfigDirStoreOnARosterHost: --config-dir
-// leaves the roster unpassed; on a roster host a --config-dir that resolves to
-// the store, spelled directly or through a symlink, is refused the same way.
+// --config-dir naming the store, directly or by symlink, is refused too.
 func TestClaudePluginStepRefusesAConfigDirStoreOnARosterHost(t *testing.T) {
 	for _, spelling := range []string{"store", "symlink"} {
 		t.Run(spelling, func(t *testing.T) {
@@ -214,9 +210,7 @@ func TestClaudePluginStepRefusesAConfigDirStoreOnARosterHost(t *testing.T) {
 			dir := inst.options.ConfigDir
 			if spelling == "symlink" {
 				dir = filepath.Join(t.TempDir(), "claude-link")
-				if err := os.Symlink(inst.options.ConfigDir, dir); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(inst.options.ConfigDir, dir))
 				inst.options.ConfigDir = dir
 			}
 			err := inst.ensureClaudePlugins(context.Background())
@@ -226,9 +220,7 @@ func TestClaudePluginStepRefusesAConfigDirStoreOnARosterHost(t *testing.T) {
 			if len(runner.calls) != 0 {
 				t.Fatalf("ran %v with the store as config dir\n%s", runner.calls, out.String())
 			}
-			if !strings.Contains(out.String(), "  FAIL    claude plugins in "+dir+": ") {
-				t.Fatalf("no FAIL line for the refusal:\n%s", out.String())
-			}
+			wantIn(t, out.String(), "  FAIL    claude plugins in "+dir+": ")
 		})
 	}
 }
@@ -267,19 +259,9 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
 		`"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
-		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
+		`"engine-sync@professor":true,"flights@professor":true,"crosschat@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
-	writeInstalledPlugins(
-		t,
-		first,
-		testPlugins[0].ID,
-		testPlugins[1].ID,
-		testPlugins[2].ID,
-		testPlugins[3].ID,
-		testPlugins[4].ID,
-		testPlugins[5].ID,
-		testPlugins[6].ID,
-	)
+	writeInstalledPlugins(t, first, allIDs()...)
 	listed := map[string]string{}
 	for _, p := range testPlugins {
 		listed[p.Name] = `"./plugins/` + p.Name + `"`
@@ -288,15 +270,9 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	runner := &pluginRunner{}
 	var out bytes.Buffer
 	installer := pluginEngine(home, binary, first, second, runner, &out, true)
-	if err := installer.ensureClaudePlugins(
-		context.Background(),
-	); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, installer)
 	wantOK := "ok      claude plugin handoff-compaction@professor installed and enabled in " + first
-	if !strings.Contains(out.String(), wantOK) {
-		t.Fatalf("no ok line for the enabled account:\n%s", out.String())
-	}
+	wantIn(t, out.String(), wantOK)
 	// Every plugin is at its marketplace's version: the refresh alone runs.
 	if got, want := pluginArgvs(runner), []string{"plugin marketplace update professor"}; !slices.Equal(got, want) {
 		t.Fatalf("present plugins ran %q, want %q", got, want)
@@ -309,28 +285,23 @@ func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	}
 }
 
-// writeInstalledPlugins writes dir's plugins/installed_plugins.json the way
-// claude records an install: one user entry per id at checkoutVersion whose
-// installPath exists; a professor id's holds the files of its checkout, as
-// the snapshot Claude took of an -alpha copy.
+// writeInstalledPlugins records user installs as claude does; a professor id gets its checkout's files.
 func writeInstalledPlugins(t *testing.T, dir string, ids ...string) {
 	t.Helper()
 	plugins := map[string]any{}
 	for _, id := range ids {
 		installPath := filepath.Join(dir, "plugins", "cache", id)
-		if err := os.MkdirAll(installPath, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, installPath)
 		if name, marketplace, _ := strings.Cut(id, "@"); marketplace == pfmconfig.ProfessorMarketplace {
 			writePluginFiles(t, installPath, name)
 		}
 		plugins[id] = []any{map[string]any{"scope": "user", "installPath": installPath, "version": checkoutVersion}}
 	}
-	raw, err := json.Marshal(map[string]any{"version": 2, "plugins": plugins})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(dir, "plugins", "installed_plugins.json"), string(raw))
+	writeJSONFile(
+		t,
+		filepath.Join(dir, "plugins", "installed_plugins.json"),
+		map[string]any{"version": 2, "plugins": plugins},
+	)
 }
 
 // writeKnownMarketplaces records the marketplaces Claude Code knows in dir, the way
@@ -341,11 +312,7 @@ func writeKnownMarketplaces(t *testing.T, dir string, names ...string) {
 	for _, name := range names {
 		known[name] = map[string]any{"source": map[string]any{"source": "github", "repo": "o/" + name}}
 	}
-	raw, err := json.Marshal(known)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(dir, "plugins", "known_marketplaces.json"), string(raw))
+	writeJSONFile(t, filepath.Join(dir, "plugins", "known_marketplaces.json"), known)
 }
 
 // pluginArgvs lists the argv of every command the fake runner saw, in order.
@@ -357,9 +324,7 @@ func pluginArgvs(runner *pluginRunner) []string {
 	return argvs
 }
 
-// TestEnsureClaudePluginsInstallsTheListedPlugins: the list decides what is installed: a bare name
-// from its GitHub marketplace, a third-party id with a source through marketplace add then install,
-// and one whose marketplace Claude Code already knows through install alone.
+// The marketplace add runs only for a marketplace Claude Code does not know.
 func TestEnsureClaudePluginsInstallsTheListedPlugins(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	writeKnownMarketplaces(t, first, "claude-plugins-official")
@@ -372,9 +337,7 @@ func TestEnsureClaudePluginsInstallsTheListedPlugins(t *testing.T) {
 		{ID: "clangd-lsp@claude-plugins-official"},
 		{ID: "odd@odd-market", Source: "o/r;x"},
 	}
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	want := []string{
 		"plugin marketplace add rezzminator/professor",
 		"plugin install thinking-harder@professor -y",
@@ -389,19 +352,13 @@ func TestEnsureClaudePluginsInstallsTheListedPlugins(t *testing.T) {
 		t.Fatalf("commands\n got %q\nwant %q\n%s", got, want, out.String())
 	}
 	// The change line is a shell line a person may paste: a source that is not one plain word is quoted.
-	for _, line := range []string{
-		"  change  run CLAUDE_CONFIG_DIR=" + first + " " + binary + " plugin marketplace add typesafe-ai/skills && ",
-		"  change  run CLAUDE_CONFIG_DIR=" + first + " " + binary + " plugin marketplace add 'o/r;x' && ",
-	} {
-		if !strings.Contains(out.String(), line) {
-			t.Fatalf("missing %q:\n%s", line, out.String())
-		}
-	}
+	wantIn(t, out.String(),
+		"  change  run CLAUDE_CONFIG_DIR="+first+" "+binary+" plugin marketplace add typesafe-ai/skills && ",
+		"  change  run CLAUDE_CONFIG_DIR="+first+" "+binary+" plugin marketplace add 'o/r;x' && ",
+	)
 }
 
-// TestEnsureClaudePluginsUnreadableMarketplaceRecordFailsOnlyItsPlugins: an unreadable
-// plugins/known_marketplaces.json fails each listed id that needs it, naming the record, and the
-// plugins that do not need it still install.
+// An unreadable marketplace record fails only the plugins that need it.
 func TestEnsureClaudePluginsUnreadableMarketplaceRecordFailsOnlyItsPlugins(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	known := filepath.Join(first, "plugins", "known_marketplaces.json")
@@ -427,10 +384,7 @@ func TestEnsureClaudePluginsUnreadableMarketplaceRecordFailsOnlyItsPlugins(t *te
 	}
 }
 
-// TestEnsureClaudePluginsReportsAPluginItCannotInstall: a third-party id whose marketplace Claude
-// Code does not know and whose entry has no source is a FAIL naming the plugin, the reason and the
-// repair, and runs no command for it; the other listed plugins install, and an id already installed
-// and enabled needs no marketplace.
+// An unknown marketplace with no source fails that plugin alone.
 func TestEnsureClaudePluginsReportsAPluginItCannotInstall(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	writeKnownMarketplaces(t, first, "some-other")
@@ -455,16 +409,14 @@ func TestEnsureClaudePluginsReportsAPluginItCannotInstall(t *testing.T) {
 	if got := pluginArgvs(runner); !reflect.DeepEqual(got, wantCommands) {
 		t.Fatalf("commands\n got %q\nwant %q\n%s", got, wantCommands, out.String())
 	}
-	if !strings.Contains(out.String(), "FAIL    claude plugin typesafe@typesafe-ai in "+first) {
-		t.Fatalf("no FAIL line for the plugin pfm cannot install:\n%s", out.String())
-	}
+	wantIn(t, out.String(), "FAIL    claude plugin typesafe@typesafe-ai in "+first)
 }
 
 // TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched: only the listed plugins are installed and
 // enabled; every other enabledPlugins entry and its pluginConfigs keep their value.
 func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 	root := t.TempDir()
-	inst, runner, out, home, first := alphaPluginEngine(t, root)
+	inst, runner, _, home, first := alphaPluginEngine(t, root)
 	for _, p := range testPlugins {
 		writePluginCheckout(t, root, p.Name)
 	}
@@ -474,16 +426,12 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 		`"cache-live-control@cache-live-control":true,"cache-live-control@cache-live-control-dev":true,`+
 		`"swift-lsp@claude-plugins-official":true,"callmeter@callmeter":false},`+
 		`"pluginConfigs":{"cache-live-control@cache-live-control":{"options":{"keep":1}}}}`)
-	if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	var got struct {
 		Enabled map[string]any `json:"enabledPlugins"`
 		Configs map[string]any `json:"pluginConfigs"`
 	}
-	if err := json.Unmarshal([]byte(readFixture(t, filepath.Join(first, "settings.json"))), &got); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal([]byte(readFixture(t, filepath.Join(first, "settings.json"))), &got))
 	wantEnabled := map[string]any{
 		"cache-live-control@cache-live-control":     true,
 		"cache-live-control@cache-live-control-dev": true,
@@ -515,29 +463,15 @@ func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
 	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
 		`"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
-		`"engine-sync@professor":true,"flights@professor":true,"professor@professor":true}}`
+		`"engine-sync@professor":true,"flights@professor":true,"crosschat@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeFixture(t, filepath.Join(second, "settings.json"), enabled)
-	writeInstalledPlugins(
-		t,
-		first,
-		testPlugins[0].ID,
-		testPlugins[1].ID,
-		testPlugins[2].ID,
-		testPlugins[3].ID,
-		testPlugins[4].ID,
-		testPlugins[5].ID,
-		testPlugins[6].ID,
-	)
+	writeInstalledPlugins(t, first, allIDs()...)
 	runner := &pluginRunner{}
 	var out bytes.Buffer
 	inst := pluginEngine(home, binary, first, second, runner, &out, true)
 	inst.options.PrimaryConfigDir = second
-	if err := inst.ensureClaudePlugins(
-		context.Background(),
-	); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-	}
+	mustEnsure(t, inst)
 	installs := 0
 	for _, call := range runner.calls {
 		if call.configDir == first {
@@ -558,15 +492,7 @@ func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 }
 
 func TestClaudePluginsNotInstalledReadsTheAccountRecord(t *testing.T) {
-	all := []string{
-		testPlugins[0].ID,
-		testPlugins[1].ID,
-		testPlugins[2].ID,
-		testPlugins[3].ID,
-		testPlugins[4].ID,
-		testPlugins[5].ID,
-		testPlugins[6].ID,
-	}
+	all := allIDs()
 	for _, test := range []struct {
 		name    string
 		prepare func(t *testing.T, dir string)
@@ -579,9 +505,7 @@ func TestClaudePluginsNotInstalledReadsTheAccountRecord(t *testing.T) {
 		}, want: nil},
 		{name: "install path gone", prepare: func(t *testing.T, dir string) {
 			writeInstalledPlugins(t, dir, all...)
-			if err := os.RemoveAll(filepath.Join(dir, "plugins", "cache", all[1])); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.RemoveAll(filepath.Join(dir, "plugins", "cache", all[1])))
 		}, want: all[1:2]},
 		{name: "malformed record", prepare: func(t *testing.T, dir string) {
 			writeFixture(t, filepath.Join(dir, "plugins", "installed_plugins.json"), "{")
@@ -621,16 +545,12 @@ func TestEnsureClaudePluginsFailureNamesThePluginAndOthersContinue(t *testing.T)
 	}
 	// A bare name that fails to install names the entry, the repository pfm
 	// tried and the repair, in the install's own FAIL line.
-	for _, want := range []string{
+	wantIn(t, out.String(),
 		`claude.plugins entry "handoff-compaction"`,
 		"github.com/rezzminator/professor",
 		"fix or remove the entry in claude.plugins if that marketplace does not list it",
 		BareClaudePluginRepair("handoff-compaction"),
-	} {
-		if !strings.Contains(out.String(), want) {
-			t.Fatalf("FAIL line lacks %q:\n%s", want, out.String())
-		}
-	}
+	)
 	if len(runner.calls) != 2*len(testPlugins) {
 		t.Fatalf("other plugins did not continue: %v", runner.calls)
 	}
@@ -657,11 +577,9 @@ func TestEnsureClaudePluginsDryRunSaysWhatWouldRun(t *testing.T) {
 	runner := &pluginRunner{}
 	var out bytes.Buffer
 	installer := pluginEngine(home, binary, first, second, runner, &out, false)
-	if err := installer.ensureClaudePlugins(
+	must(t, installer.ensureClaudePlugins(
 		context.Background(),
-	); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v", err)
-	}
+	))
 	if len(runner.calls) != 0 {
 		t.Fatalf("dry run executed %v", runner.calls)
 	}
@@ -680,11 +598,9 @@ func TestEnsureClaudePluginsUnresolvedBinaryIsAVisibleSkip(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	runner := &pluginRunner{}
 	var out bytes.Buffer
-	if err := pluginEngine(home, "no-such-claude", first, second, runner, &out, true).ensureClaudePlugins(
+	must(t, pluginEngine(home, "no-such-claude", first, second, runner, &out, true).ensureClaudePlugins(
 		context.Background(),
-	); err != nil {
-		t.Fatalf("ensureClaudePlugins: %v", err)
-	}
+	))
 	if len(runner.calls) != 0 {
 		t.Fatalf("unresolved binary still ran %v", runner.calls)
 	}
@@ -710,7 +626,7 @@ func TestInstallRunsTheClaudePluginStep(t *testing.T) {
 		ClaudeBinary:  binary,
 		ProcessRunner: runner,
 		Runner:        &outputRunner{printOutput: "state = not running\n"},
-		MCPConfigPath: testConfigPath(t),
+		ConfigPath:    testConfigPath(t),
 		ClaudePlugins: pfmconfig.DefaultClaudePlugins(),
 		Stdout:        &out,
 	}); err != nil {
@@ -738,9 +654,7 @@ func TestClaudePluginDoorLeavesSettingsEnvAlone(t *testing.T) {
 			writeFixture(t, path, test.content)
 			var out bytes.Buffer
 			installer := pluginEngine(home, binary, first, second, &pluginRunner{}, &out, true)
-			if err := installer.ensureClaudePlugins(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			mustEnsure(t, installer)
 			got, err := os.ReadFile(path)
 			if err != nil || string(got) != test.content {
 				t.Fatalf("settings=%q err=%v, want %q", got, err, test.content)
@@ -775,9 +689,7 @@ func TestClaudePluginFailedCommandKeepsItsWrites(t *testing.T) {
 		filepath.Join(second, "settings.json"):                     settings,
 		filepath.Join(second, "plugins", "installed_plugins.json"): plugins,
 	} {
-		if got := readFixture(t, path); got != content {
-			t.Fatalf("failed plugin changed %s to %q, want %q", path, got, content)
-		}
+		wantContent(t, path, content)
 	}
 }
 
@@ -831,16 +743,10 @@ func TestClaudePluginGapsNamesEnabledRetiredPlugins(t *testing.T) {
 		t.Run(fmt.Sprintf("%s enabled=%v", row.id, row.enabled), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			raw, err := json.Marshal(map[string]any{"enabledPlugins": map[string]bool{row.id: row.enabled}})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
+			must(t, os.WriteFile(path, raw, 0o600))
 			gaps, err := ClaudePluginGaps(path, nil, testRetiredPlugins)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var want []ClaudePluginGap
 			if row.warning {
 				want = []ClaudePluginGap{
@@ -858,9 +764,7 @@ func TestClaudePluginGapsNamesEnabledRetiredPlugins(t *testing.T) {
 	}
 }
 
-// TestConfigureClaudePluginsReadsTheMachineConfig pins the Options the plugin
-// and env steps take from the machine config: the effective list, its default
-// when unset, and claude.env with callmeter's cost ledger.
+// The plugin and env steps take their Options from the machine config.
 func TestConfigureClaudePluginsReadsTheMachineConfig(t *testing.T) {
 	machine := pfmconfig.Defaults(t.TempDir(), nil)
 	machine.Claude.Plugins = []pfmconfig.ClaudePlugin{{ID: "callmeter"}}
@@ -884,4 +788,29 @@ func TestConfigureClaudePluginsReadsTheMachineConfig(t *testing.T) {
 			pfmconfig.DefaultClaudePlugins(),
 		)
 	}
+}
+
+// With the retired lists unread nobody knows which plugin a new one replaces:
+// none is installed or enabled beside a predecessor still enabled.
+func TestClaudePluginStepInstallsNoReplacementWhileTheListsAreUnread(t *testing.T) {
+	home, binary, first, second := pluginFixture(t)
+	settings := filepath.Join(first, "settings.json")
+	const enabledOld = `{"enabledPlugins":{"former@professor":true}}`
+	writeFixture(t, settings, enabledOld)
+	repo := t.TempDir()
+	writeFixture(t, filepath.Join(repo, filepath.FromSlash(retired.FileRel)), "{")
+	runner := &pluginRunner{}
+	var output bytes.Buffer
+	installer := pluginEngine(home, binary, first, second, runner, &output, true)
+	installer.options.retired, installer.options.SourceRepo = nil, repo
+	err := installer.ensureClaudePlugins(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "the retired plugin lists are unread") {
+		t.Fatalf("err = %v, want the unread lists named\n%s", err, output.String())
+	}
+	for _, call := range runner.calls {
+		if strings.HasPrefix(call.argv, "plugin install ") {
+			t.Fatalf("installed %q with the lists unread\n%s", call.argv, output.String())
+		}
+	}
+	wantContent(t, settings, enabledOld)
 }

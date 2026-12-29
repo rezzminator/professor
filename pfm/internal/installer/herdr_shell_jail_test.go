@@ -18,39 +18,25 @@ import (
 func TestHerdrShellPickerReturnsToShell(t *testing.T) {
 	installer, _, _ := herdrShellInstaller(t, "", true)
 	zsh, err := exec.LookPath("zsh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	installer.options.Env = &paths.MapEnv{Values: map[string]string{"SHELL": zsh}}
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
 	home := installer.options.Home
 	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, bin)
 	writeScript(t, bin, "pfm", "#!/bin/sh\nif [ $# = 0 ]; then printf 'picker\\n' >> \"$HOME/result\"; fi\n")
 	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	const ready = "herdr-ready> "
 	rc := "source '" + filepath.Join(cwd, "assets", "shim", "pfm.zsh") + "'\nPS1='" + ready + "'\n"
-	if err := os.WriteFile(filepath.Join(home, ".zshrc"), []byte(rc), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, filepath.Join(home, ".zshrc"), rc)
 	// The system zshrc's compinit is the host's, not the shim's: where an fpath
 	// directory is writable by others (GitHub's hosted runner), its
 	// insecure-directories question would hold the first prompt.
-	if err := os.WriteFile(filepath.Join(home, ".zshenv"), []byte("skip_global_compinit=1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, filepath.Join(home, ".zshenv"), "skip_global_compinit=1\n")
 	wrapper := paths.HerdrShellWrapper(home)
 	command, err := testjail.PTYCommand("env", "SHELL="+wrapper, wrapper)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	command.Env = append(
 		os.Environ(),
 		"HOME="+home,
@@ -62,9 +48,7 @@ func TestHerdrShellPickerReturnsToShell(t *testing.T) {
 	// Typed at the first prompt, as a person types: input queued before the
 	// shell starts is not delivered alike by util-linux and BSD script.
 	stdin, typed, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() {
 		if err := typed.Close(); err != nil {
 			t.Errorf("close typed input: %v", err)
@@ -96,9 +80,7 @@ func TestHerdrShellPickerReturnsToShell(t *testing.T) {
 		t.Fatalf("interactive wrapper: %v: %s", err, screen.String())
 	}
 	result, err := os.ReadFile(filepath.Join(home, "result"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(result) != "picker\nplain:unset\n" {
 		t.Fatalf("picker did not return to disarmed shell: %s", result)
 	}
@@ -114,18 +96,14 @@ func TestHerdrShellWrapper(t *testing.T) {
 		t,
 		home,
 		"zsh",
-		"#!/bin/sh\nprintf 'auto=%s shell=%s args=' \"${PFM_AUTO_OPEN-unset}\" \"$SHELL\"\nprintf '<%s>' \"$@\"\nprintf '\\n'\n",
+		"#!/bin/sh\nprintf 'auto=%s picker=%s shell=%s args=' \"${PFM_AUTO_OPEN-unset}\" \"${PFM_HERDR_PICKER-unset}\" \"$SHELL\"\nprintf '<%s>' \"$@\"\nprintf '\\n'\n",
 	)
 	wrapper := filepath.Join(home, "pfm-herdr-shell")
 	rendered := strings.NewReplacer("__PFM_REAL_SHELL__", "'"+shell+"'", "__PFM_WRAPPER__", "'"+wrapper+"'").
 		Replace(string(raw))
-	if err := testjail.WriteExecutable(wrapper, []byte(rendered), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutable(wrapper, []byte(rendered), 0o755))
 	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, bin)
 	pfm := writeScript(t, bin, "pfm", "#!/bin/sh\nexit 0\n")
 	for _, tc := range []struct {
 		name                        string
@@ -133,7 +111,7 @@ func TestHerdrShellWrapper(t *testing.T) {
 		args                        []string
 		want                        string
 		pane, socket                string
-		otherShell                  bool
+		otherShell, noPicker        bool
 	}{
 		{name: "interactive", tty: true, want: "auto=pfm"},
 		{name: "login", tty: true, login: true, want: "args=<-l>"},
@@ -144,13 +122,12 @@ func TestHerdrShellWrapper(t *testing.T) {
 		{name: "new pane inherits old guard", tty: true, nested: true, pane: "pane-new", want: "auto=pfm"},
 		{name: "other server reuses pane", tty: true, nested: true, socket: "new.sock", want: "auto=pfm"},
 		{name: "other shell", tty: true, otherShell: true, want: "auto=unset"},
+		{name: "plain prompt asked", tty: true, noPicker: true, want: "auto=unset picker=unset"},
 		{name: "missing", tty: true, missing: true, want: "auto=unset"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.missing {
-				if err := os.Remove(pfm); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(pfm))
 			}
 			realShell := shell
 			if tc.otherShell {
@@ -167,9 +144,7 @@ func TestHerdrShellWrapper(t *testing.T) {
 			if tc.tty {
 				var err error
 				cmd, err = testjail.PTYCommand(append([]string{"env", "SHELL=" + realShell, wrapper}, tc.args...)...)
-				if err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
 			}
 			cmd.Env = append(
 				os.Environ(),
@@ -182,6 +157,9 @@ func TestHerdrShellWrapper(t *testing.T) {
 			)
 			if tc.nested {
 				cmd.Env = append(cmd.Env, "PFM_HERDR_SHELL=:1")
+			}
+			if tc.noPicker {
+				cmd.Env = append(cmd.Env, "PFM_HERDR_PICKER=0")
 			}
 			out, err := cmd.CombinedOutput()
 			if err != nil {
@@ -209,12 +187,8 @@ func TestHerdrShellMissingCapturedShellFallsBack(t *testing.T) {
 	runner.ScriptLookPath("herdr", "/fixture/herdr", nil)
 	scriptLoginShell(runner, shell, nil)
 	installer.options.ProcessRunner = runner
-	if err := installer.wireHerdrShell(false); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(shell); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrShell(false))
+	must(t, os.Remove(shell))
 	wrapper := paths.HerdrShellWrapper(installer.options.Home)
 	cmd := exec.Command(wrapper, "-c", "printf 'shell=%s auto=%s' \"$SHELL\" \"${PFM_AUTO_OPEN-unset}\"")
 	cmd.Env = append(os.Environ(), "SHELL="+wrapper, "PFM_AUTO_OPEN=pfm")

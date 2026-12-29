@@ -18,14 +18,10 @@ import (
 
 func TestDoctorCrumbHealthAcceptsEffortMetadataAndRejectsAnEmptyIdentity(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(
+	must(t, os.WriteFile(
 		filepath.Join(dir, paths.SIDEffortPrefix+"session-a"), []byte(`{"level":"high"}`), 0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, paths.SIDEffortPrefix), []byte(`{"level":"high"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	))
+	must(t, os.WriteFile(filepath.Join(dir, paths.SIDEffortPrefix), []byte(`{"level":"high"}`), 0o600))
 	entries, invalid, err := crumbHealth(dir)
 	if err != nil || entries != 2 || invalid != 1 {
 		t.Fatalf(
@@ -147,9 +143,7 @@ func TestDoctorCallmeterUsesClaudeEnvHome(t *testing.T) {
 		filepath.Join(root, "callmeter", "plugins", "callmeter", ".claude-plugin", "plugin.json"),
 		`{"name":"callmeter","version":"0.4.0"}`,
 	)
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, paths.WriteSourceRepoMarker(home, clone))
 	// A release binary on a checkout host is doctored as a checkout host.
 	runtime.Version = "0.82.0"
 	runtime.Config.Claude.PluginSource = config.PluginSourceCheckout
@@ -215,10 +209,7 @@ func TestDoctorPluginLogsIncludesLedgerOnlyConfigDirs(t *testing.T) {
 			if target == "target" {
 				ledger["target"] = custom
 			}
-			raw, err := json.Marshal(ledger)
-			if err != nil {
-				t.Fatal(err)
-			}
+			raw := mustValue(json.Marshal(ledger))(t)
 			writePluginLogsFile(t, filepath.Join(installer.ManagedRoot(home), "claude-env-ownership.json"), string(raw))
 			var stdout, stderr bytes.Buffer
 			runDoctor(nil, &stdout, &stderr, runtime)

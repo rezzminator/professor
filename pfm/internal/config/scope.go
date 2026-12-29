@@ -57,8 +57,8 @@ func EnvReserved(name string) bool {
 }
 
 // DecodeClaudeSettings is body as Claude settings to lay over pfm's own: a JSON object whose hooks and
-// env, when present, are objects, since any other shape would replace pfm's hooks or variables whole.
-// source names the body in the error.
+// env, when present, are objects, since any other shape would replace pfm's hooks or variables whole, and
+// whose skillOverrides is null or an object of strings and nulls. source names the body in the error.
 func DecodeClaudeSettings(body []byte, source string) (map[string]any, error) {
 	var settings map[string]any
 	if err := json.Unmarshal(body, &settings); err != nil || settings == nil {
@@ -69,6 +69,23 @@ func DecodeClaudeSettings(body []byte, source string) (map[string]any, error) {
 			if _, object := value.(map[string]any); !object {
 				return nil, fmt.Errorf("%s: %q is not a JSON object", source, key)
 			}
+		}
+	}
+	return settings, checkClaudeSkillOverrides(settings, source)
+}
+
+// decodeLaunchClaudeSettings is DecodeClaudeSettings whose env names no reserved variable: Claude applies
+// settings env to its own process and every hook it runs, so a reserved name would redirect pfm's hooks
+// as an envs entry would. source names the key (claude.settings, accounts[N].claude.settings).
+func decodeLaunchClaudeSettings(body []byte, source string) (map[string]any, error) {
+	settings, err := DecodeClaudeSettings(body, source)
+	if err != nil {
+		return nil, err
+	}
+	env, _ := settings[keyClaudeEnv].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		if EnvReserved(name) {
+			return nil, fmt.Errorf("%s.env.%s is set by pfm itself on launch", source, name)
 		}
 	}
 	return settings, nil
@@ -95,17 +112,9 @@ func decodeScope(raw rawConfig, path string) (Scope, error) {
 		scope.Envs = envs
 	}
 	if raw.Claude != nil && claudeEnvSet(raw.Claude.Settings) {
-		settings, err := DecodeClaudeSettings(raw.Claude.Settings, KeyClaudeSettings)
+		settings, err := decodeLaunchClaudeSettings(raw.Claude.Settings, KeyClaudeSettings)
 		if err != nil {
 			return fault(err)
-		}
-		// Claude applies settings env to its own process and every hook it runs: a reserved name
-		// would redirect pfm's hooks as an envs entry would.
-		env, _ := settings[keyClaudeEnv].(map[string]any)
-		for _, name := range slices.Sorted(maps.Keys(env)) {
-			if EnvReserved(name) {
-				return fault(fmt.Errorf("%s.env.%s is set by pfm itself on launch", KeyClaudeSettings, name))
-			}
 		}
 		scope.ClaudeSettings = settings
 	}

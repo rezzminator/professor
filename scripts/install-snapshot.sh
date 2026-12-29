@@ -7,9 +7,11 @@
 # BROKEN STATE: each function returns 1 with its cause in install_snapshot_why, the caller's
 # failure text; it never returns 0 over a partial mirror or script.
 
-# install_snapshot_mirror ROOT MIRROR RELEASE: copies ROOT's tracked and untracked files (no
+# install_snapshot_mirror ROOT MIRROR RELEASE [gitlinks]: copies ROOT's tracked and untracked files (no
 # submodule checkouts, as a plain clone has none) into the existing directory MIRROR, sets VERSION
-# to RELEASE, commits and tags vRELEASE. ROOT is read through the caller's src_git function.
+# to RELEASE, commits and tags vRELEASE. ROOT is read through the caller's src_git function. With
+# `gitlinks` the mirror also records each submodule's pinned commit, as a plain clone does, so
+# `git submodule update --init` checks the plugins out from the urls .gitmodules records.
 install_snapshot_mirror() {
   src_git ls-files -z -co --exclude-standard |
     (
@@ -28,12 +30,21 @@ install_snapshot_mirror() {
   {
     _install_snapshot_git "$2" init -q &&
       _install_snapshot_git "$2" add -A -f &&
+      { [ "${4:-}" != gitlinks ] || _install_snapshot_gitlinks "$2"; } &&
       _install_snapshot_git "$2" commit -q -m "release v$3" &&
       _install_snapshot_git "$2" tag "v$3"
   } || {
     install_snapshot_why="snapshot: cannot commit and tag v$3 in $2"
     return 1
   }
+}
+
+_install_snapshot_gitlinks() { # _install_snapshot_gitlinks MIRROR: the source's submodule pins
+  src_git ls-files -s |
+    while read -r mode sha _ path; do
+      [ "$mode" != 160000 ] ||
+        _install_snapshot_git "$1" update-index --add --cacheinfo "$mode,$sha,$path" || exit 1
+    done
 }
 
 _install_snapshot_git() { # _install_snapshot_git MIRROR git-args...: the mirror's own identity

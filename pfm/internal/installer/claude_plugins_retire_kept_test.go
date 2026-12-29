@@ -29,6 +29,8 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 		release, unlisted, unplanned, removedToo   bool
 		ensured                                    bool
 		kept                                       bool
+		// doctor is the gap doctor prints before any install step ran.
+		doctor *ClaudePluginGap
 	}{
 		{name: "submodule not initialised", reason: uninitialised, kept: true},
 		{
@@ -53,7 +55,11 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 			settings: `{"enabledPlugins":{"sparkle@professor":true,"tinsel@professor":true}}`,
 			installs: `{"version":2,"plugins":{` + oldRecord + `,` + newRecord + `}}`,
 		},
-		{name: "successor installable", checkout: "present"},
+		{name: "successor installable", checkout: "present", doctor: &ClaudePluginGap{
+			Problem: "plugin tinsel@professor is retired but kept: its successor sparkle is not installed and enabled",
+			Fix: "run pfm install --yes: it installs sparkle and retires this one once sparkle runs; " +
+				"while sparkle does not run it keeps this one, and what it prints for sparkle says why",
+		}},
 		{
 			name: "the plugin step did not leave the successor running", checkout: "present", ensured: true,
 			reason: "this install did not leave it installed and enabled", kept: true,
@@ -74,9 +80,7 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			home, clone := filepath.Join(root, "home"), filepath.Join(root, "clone")
 			store := filepath.Join(home, ".claude")
 			manifest := filepath.Join(
@@ -100,12 +104,8 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 			case "present":
 				writeFixture(t, manifest, "{}")
 			case "loop":
-				if err := os.MkdirAll(filepath.Dir(manifest), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(manifest, manifest); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, filepath.Dir(manifest))
+				must(t, os.Symlink(manifest, manifest))
 			}
 			settings, installs := tc.settings, tc.installs
 			if settings == "" {
@@ -154,6 +154,16 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 					Stdout: &output, ClaudePlugins: plugins, ClaudePluginsFromCheckout: !tc.release, retired: lists,
 				},
 			}
+			if tc.doctor != nil {
+				build, err := installer.claudePluginBuild()
+				must(t, err)
+				gaps, err := RetiredClaudePluginGaps(
+					home, []string{store}, lists.ClaudePluginsRetired(), lists.ClaudePlugins, build,
+				)
+				if err != nil || len(gaps) != 1 || gaps[0] != *tc.doctor {
+					t.Fatalf("doctor gaps = %#v, %v; want %#v", gaps, err, *tc.doctor)
+				}
+			}
 			if err := installer.retireClaudePlugins(); err != nil {
 				t.Fatalf("retireClaudePlugins = %v\n%s", err, output.String())
 			}
@@ -163,9 +173,7 @@ func TestRetireClaudePluginsKeepsForABlockedSuccessor(t *testing.T) {
 				}
 			}
 			if !tc.kept {
-				if strings.Contains(output.String(), " kept — ") {
-					t.Fatalf("rows name a kept plugin:\n%s", output.String())
-				}
+				wantNotIn(t, output.String(), " kept — ")
 				return
 			}
 			assertRecord(t, settingsPath, settings)
@@ -189,9 +197,7 @@ func TestRetiredPluginOnHostCountsAnUnreadableLocalSettings(t *testing.T) {
 	if retiredPluginOnHost(home, []string{store}, "tinsel@professor") {
 		t.Fatal("an empty store holds tinsel@professor")
 	}
-	if err := os.MkdirAll(filepath.Join(store, "settings.local.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, filepath.Join(store, "settings.local.json"))
 	if !retiredPluginOnHost(home, []string{store}, "tinsel@professor") {
 		t.Fatal("an unreadable settings.local.json reads as no trace of tinsel@professor")
 	}

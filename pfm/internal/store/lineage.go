@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
 
 // CodexLineage is one user-visible Codex conversation. Newest supplies the
@@ -18,6 +20,13 @@ type CodexLineage struct {
 	Newest      Rollout
 	PromptCount int64
 	MemberIDs   []string
+}
+
+// CodexConversations is ResolveCodexLineages' answer for one set of rollouts.
+// It is shared: read, never written.
+type CodexConversations struct {
+	Lineages []CodexLineage
+	Roots    map[string]string
 }
 
 // ResolveCodexLineages returns stable conversation groups and a root lookup
@@ -35,10 +44,16 @@ func ResolveCodexLineages(
 		byID[rollout.ID] = rollout
 		ids = append(ids, rollout.ID)
 	}
-	sort.Strings(ids)
+	if !slices.IsSorted(ids) {
+		slices.Sort(ids)
+	}
 
 	roots := make(map[string]string, len(byID))
 	for _, id := range ids {
+		if lineageParent(byID[id]) == "" {
+			roots[id] = id
+			continue
+		}
 		resolveCodexRoot(id, byID, roots)
 	}
 
@@ -160,11 +175,10 @@ func initialLineageRoot(rollout Rollout) string {
 
 // ReconcileCodexLineageRoots refreshes denormalized roots after an index pass.
 func (s *Store) ReconcileCodexLineageRoots(ctx context.Context) error {
-	rollouts, err := s.Rollouts(ctx)
+	rollouts, _, roots, err := s.codexLineageRows(ctx)
 	if err != nil {
 		return err
 	}
-	_, roots := ResolveCodexLineages(rollouts)
 	updates := make([]Rollout, 0)
 	for index := range rollouts {
 		rollout := &rollouts[index]
@@ -235,20 +249,17 @@ ORDER BY id`)
 		return err
 	}
 	kills := make([]Killed, 0)
-	for rows.Next() {
+	if err := sqlitedb.Each(rows, "", "", func(rows *sql.Rows) error {
 		killed, err := scanKilled(rows)
 		if err != nil {
 			// The unreadable row stays where it is, a per-rollout kill: one bad
 			// row never costs the migration or its siblings.
 			s.warningf("WARNING: pfm left one unreadable Codex kill in %s uncollapsed: %v\n", s.path, err)
-			continue
+			return nil
 		}
 		kills = append(kills, killed)
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return err
 	}
 
@@ -296,7 +307,7 @@ ORDER BY id`)
 func queryRollouts(
 	ctx context.Context,
 	db queryExecer,
-) (rollouts []Rollout, returnErr error) {
+) ([]Rollout, error) {
 	rows, err := db.QueryContext(
 		ctx,
 		"SELECT "+rolloutColumns+" FROM rollouts ORDER BY id",
@@ -304,20 +315,16 @@ func queryRollouts(
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close rollout rows: %w", err))
-		}
-	}()
-	rollouts = make([]Rollout, 0)
-	for rows.Next() {
+	rollouts := make([]Rollout, 0)
+	err = sqlitedb.Each(rows, "", "close rollout rows", func(rows *sql.Rows) error {
 		rollout, err := scanRollout(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		rollouts = append(rollouts, rollout)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return rollouts, nil

@@ -13,14 +13,10 @@ import (
 func writeLaunchAgent(t *testing.T, home, label, program string) {
 	t.Helper()
 	path := filepath.Join(home, "Library", "LaunchAgents", label+".plist")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	body := "<plist><dict><key>ProgramArguments</key><array>\n\t\t<string>" + program +
 		"</string>\n</array></dict></plist>\n"
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(body), 0o644))
 }
 
 func TestPrintLaunchAgentsDoctor(t *testing.T) {
@@ -33,16 +29,12 @@ func TestPrintLaunchAgentsDoctor(t *testing.T) {
 	}{
 		{"no launch agent", func(*testing.T, string) {}, 0, ""},
 		{"every agent on the launcher", func(t *testing.T, home string) {
-			if err := agentlauncher.Stage(home); err != nil {
-				t.Fatal(err)
-			}
-			writeLaunchAgent(t, home, "com.professor.pfm.mcp", agentlauncher.Program(home))
+			must(t, agentlauncher.Stage(home))
+			writeLaunchAgent(t, home, "com.professor.pfm.statusline", agentlauncher.Program(home))
 			writeLaunchAgent(t, home, "com.professor.pfm.theme", agentlauncher.Program(home))
 		}, 0, "doctor: launch-agents agents=2 launcher=in-sync"},
 		{"a plist still on the raw binary", func(t *testing.T, home string) {
-			if err := agentlauncher.Stage(home); err != nil {
-				t.Fatal(err)
-			}
+			must(t, agentlauncher.Stage(home))
 			writeLaunchAgent(t, home, "com.professor.pfm.schedule", agentlauncher.ExecTarget(home))
 		}, 1, " — run pfm install --yes\n"},
 	} {

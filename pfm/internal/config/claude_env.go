@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -39,7 +39,7 @@ func (config Config) EffectiveClaudeEnv(env paths.Env, home string) map[string]s
 
 // claudeEnvNamePattern is a claude.env name: upper snake, starting with a
 // letter, so it is a portable environment variable name.
-var claudeEnvNamePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+var claudeEnvNamePattern = lazyregexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
 // claudeEnvRefused names plugin variables owned by launch or pfm's process.
 // claudelaunch imports config, so its registry parity is checked from that

@@ -400,23 +400,53 @@ func TestOpenCodeTitleNamesItsNativeSeat(t *testing.T) {
 	reserved := "seat:child"
 	reservedWarn := "pfm internal herdr-state title: engine title not used: " +
 		naming.ValidateLabel(reserved).Error() + "\n"
+	login := []string{"pane.rename Fix login", "tab.rename Fix login"}
 	for _, row := range []struct {
 		name, title, wantName, wantStderr string
 		wantLabels                        []string
+		source, replaces                  string
+		unnamed                           bool
 	}{
-		{"retitled", "Fix login", "Fix login", "", []string{"pane.rename Fix login", "tab.rename Fix login"}},
-		{"trimmed", "  Fix login\n", "Fix login", "", []string{"pane.rename Fix login", "tab.rename Fix login"}},
-		{"unchanged", "Desk", "Desk", "", nil},
-		{"reserved", reserved, "Desk", reservedWarn, nil},
+		{name: "retitled", title: "Fix login", wantName: "Fix login", wantLabels: login},
+		{name: "trimmed", title: "  Fix login\n", wantName: "Fix login", wantLabels: login},
+		{name: "unchanged", title: "Desk", wantName: "Desk"},
+		{name: "reserved", title: reserved, wantName: "Desk", wantStderr: reservedWarn},
+		{name: "OpenCode's own title for a named chat", title: "Fix login", source: "engine", wantName: "Desk"},
+		{
+			name: "OpenCode's own title for an unnamed chat", title: "Fix login", source: "engine", unnamed: true,
+			wantName: "Fix login", wantLabels: login,
+		},
+		{
+			name: "OpenCode's own title for the window's next chat", title: "Fix login", source: "engine",
+			replaces: "Desk", wantName: "Fix login", wantLabels: login,
+		},
+		{
+			name: "OpenCode's own title after a padded previous one", title: "Fix login", source: "engine",
+			replaces: " Desk\n", wantName: "Fix login", wantLabels: login,
+		},
+		{
+			name: "OpenCode's own title for an unnamed chat after a titled one", title: "Fix login", source: "engine",
+			unnamed: true, replaces: "Desk", wantName: "Fix login", wantLabels: login,
+		},
+		{
+			name: "OpenCode's own title for the next chat of a named window", title: "Fix login", source: "engine",
+			replaces: "An older title", wantName: "Desk",
+		},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			rig := newNativeTitleRig(t, "unused")
 			opencode := rig.seat
 			opencode.Engine = string(engine.OpenCode)
+			if row.unnamed {
+				opencode.Name = ""
+			}
 			if err := rig.db.UpdateSeat(context.Background(), rig.seat, opencode); err != nil {
 				t.Fatal(err)
 			}
-			payload, _ := json.Marshal(map[string]string{"session_id": rig.seat.SessionID, "title": row.title})
+			payload, _ := json.Marshal(map[string]string{
+				"session_id": rig.seat.SessionID, "title": row.title,
+				"title_source": row.source, "title_replaces": row.replaces,
+			})
 			var stderr bytes.Buffer
 			deps := testHerdrDeps()
 			deps.spawn = nil

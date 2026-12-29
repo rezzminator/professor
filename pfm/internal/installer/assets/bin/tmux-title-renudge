@@ -1,2 +1,2 @@
-#!/usr/bin/env bash
+#!/bin/sh
 exec "$HOME/.local/bin/pfm" internal tmux-title-renudge "$@"

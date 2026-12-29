@@ -215,9 +215,7 @@ func TestReadCodexThreadsHighestGenerationWinsAndClassifies(t *testing.T) {
 func TestReadCodexThreadsSkipsUnusableGenerations(t *testing.T) {
 	root := t.TempDir()
 	ancient, err := sql.Open("sqlite", filepath.Join(root, "state_1.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := ancient.Exec(`
 CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, created_at INTEGER)`); err != nil {
 		t.Fatal(err)
@@ -227,16 +225,12 @@ CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, created_at INTEGER)`); err 
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := ancient.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
+	must(t, ancient.Close())
+	must(t, os.WriteFile(
 		filepath.Join(root, "state_2.sqlite"),
 		[]byte("not a database"),
 		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	buildCodexState(t, filepath.Join(root, "state_3.sqlite"), codexStateThread{
 		ID:           "live",
 		RolloutPath:  "/codex/sessions/rollout-live.jsonl",
@@ -249,9 +243,7 @@ CREATE TABLE threads (id TEXT PRIMARY KEY, cwd TEXT, created_at INTEGER)`); err 
 
 	// One row Codex wrote in a shape pfm cannot read costs that row alone.
 	live, err := sql.Open("sqlite", filepath.Join(root, "state_3.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := live.Exec(
 		`CREATE TEMP TABLE garbled AS SELECT * FROM threads;
 UPDATE garbled SET id = 'garbled', created_at = 'noon';
@@ -259,9 +251,7 @@ INSERT INTO threads SELECT * FROM garbled`,
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := live.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, live.Close())
 
 	files, err := CodexStateFiles(root)
 	if err != nil {
@@ -287,13 +277,9 @@ INSERT INTO threads SELECT * FROM garbled`,
 func TestCodexThreadResolverNamesAnUnreadableHome(t *testing.T) {
 	root := t.TempDir()
 	unreadable := filepath.Join(root, "not-a-home")
-	if err := os.WriteFile(unreadable, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(unreadable, []byte("x"), 0o600))
 	home := filepath.Join(root, "home")
-	if err := os.Mkdir(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(home, 0o700))
 	buildCodexState(t, filepath.Join(home, "state_5.sqlite"), codexStateThread{
 		ID: "kept", RolloutPath: "/codex/sessions/rollout-kept.jsonl", CWD: "/work",
 		ThreadSource: "user", CreatedAt: 100, UpdatedAt: 100,

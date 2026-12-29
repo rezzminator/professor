@@ -26,8 +26,8 @@ func TestWorkbenchNameReservesLiveAndKilledRosterNames(t *testing.T) {
 	dir := chatWorkbenchFixture(t, root)
 	const liveID = "a1111111-1111-4111-8111-111111111111"
 	const killedID = "b2222222-2222-4222-8222-222222222222"
-	seedClaudeChat(t, root, liveID, `{"type":"custom-title","customTitle":"_SCRIBE:1"}`)
-	seedClaudeChat(t, root, killedID, `{"type":"custom-title","customTitle":"_SCRIBE:2"}`)
+	seedClaudeChat(t, root, liveID, `{"type":"custom-title","customTitle":"_SCRIBE.1"}`)
+	seedClaudeChat(t, root, killedID, `{"type":"custom-title","customTitle":"_SCRIBE.2"}`)
 	tmuxDir := filepath.Join(root, "tmux-"+fmt.Sprint(os.Getuid()))
 	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -70,10 +70,10 @@ func TestWorkbenchNameReservesLiveAndKilledRosterNames(t *testing.T) {
 	}
 	var live, killed bool
 	for _, row := range rows {
-		if row.Name == "_SCRIBE:1" && row.Kind.IsAddressable() && !row.Killed {
+		if row.Name == "_SCRIBE.1" && row.Kind.IsAddressable() && !row.Killed {
 			live = true
 		}
-		if row.Name == "_SCRIBE:2" && row.Killed {
+		if row.Name == "_SCRIBE.2" && row.Killed {
 			killed = true
 		}
 	}
@@ -81,7 +81,7 @@ func TestWorkbenchNameReservesLiveAndKilledRosterNames(t *testing.T) {
 		t.Fatalf("jail roster must include live and killed rows: %#v", rows)
 	}
 	name, found, err := WorkbenchName(ctx, dir, io.Discard, nil)
-	if err != nil || !found || name != "_SCRIBE:3" {
+	if err != nil || !found || name != "_SCRIBE.3" {
 		t.Fatalf("WorkbenchName = %q, %t, %v", name, found, err)
 	}
 }

@@ -4,15 +4,14 @@ package main
 
 import (
 	"bytes"
-	"os"
+	"encoding/json"
 	"os/exec"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -22,25 +21,18 @@ import (
 // worktree lists from the repo root, and from another repository it is only
 // counted in the "+N live in other dirs" footer.
 func TestChatLSScopesByRepositoryNotByPathPrefix(t *testing.T) {
-	testjail.TmuxServer(t)
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
 	fixture := testjail.GitRepoWithWorktrees(t, deps.RealRunner{}, "acme")
-	jail := newKillCLIJail(t)
-	socket := "cc-" + strconv.FormatInt(time.Now().Unix(), 10) + "-" + strconv.Itoa(os.Getpid()) + "-7"
-	if output, err := exec.Command(
-		"tmux", "-L", socket, "-f", "/dev/null",
-		"new-session", "-d", "-s", socket, "-c", fixture.Outer, testwait.Hold,
-	).CombinedOutput(); err != nil {
-		t.Fatalf("start worktree pane %q: %v: %s", socket, err, output)
-	}
-	t.Cleanup(func() { _ = exec.Command("tmux", "-L", socket, "kill-server").Run() })
-	paneID := strings.TrimSpace(runTmuxOutput(t, socket, "list-panes", "-F", "#{pane_id}"))
-	crumb := filepath.Join(jail.root, "sid", socket+"."+paneID)
-	if err := os.WriteFile(crumb, []byte("/nonexistent/"+socket+".jsonl\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	newKillCLIJail(t)
+	const seat = "worktree-seat"
+	serveCrosschat(t, func(call chatrouter.FakeCall) chatrouter.FakeAnswer {
+		rows := []any{}
+		if !strings.Contains(call.Args, `"killed"`) {
+			rows = append(rows, map[string]any{
+				"name": seat, "session_id": "s1", "engine": "claude", "state": "idle", "directory": fixture.Outer,
+			})
+		}
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": rows}}
+	})
 
 	list := func(dir string) string {
 		t.Helper()
@@ -51,10 +43,21 @@ func TestChatLSScopesByRepositoryNotByPathPrefix(t *testing.T) {
 		}
 		return stdout.String()
 	}
-	if got := list(fixture.Repo); !strings.Contains(got, socket) {
-		t.Fatalf("chat ls from the repo root omits the worktree seat %q:\n%s", socket, got)
+	if got := list(fixture.Repo); !strings.Contains(got, seat) {
+		t.Fatalf("chat ls from the repo root omits the worktree seat %q:\n%s", seat, got)
 	}
-	if got := list(fixture.Other); strings.Contains(got, socket) ||
+	var jsonOut, jsonErr bytes.Buffer
+	if code := run([]string{"chat", "ls", "--json"}, &jsonOut, &jsonErr); code != 0 {
+		t.Fatalf("chat ls --json code=%d stderr=%q", code, jsonErr.String())
+	}
+	var listing struct{ Chats []link.Chat }
+	if err := json.Unmarshal(jsonOut.Bytes(), &listing); err != nil {
+		t.Fatalf("chat ls --json printed %q: %v", jsonOut.String(), err)
+	}
+	if len(listing.Chats) != 1 || listing.Chats[0].Address != "s1" {
+		t.Fatalf("chat ls --json = %+v, want the one seat addressed by its session id %q", listing.Chats, "s1")
+	}
+	if got := list(fixture.Other); strings.Contains(got, seat) ||
 		!strings.Contains(got, "(+1 live in other dirs") {
 		t.Fatalf("chat ls from another repository = %q, want the seat counted as elsewhere", got)
 	}
@@ -67,8 +70,8 @@ func TestChatLSScopesByRepositoryNotByPathPrefix(t *testing.T) {
 			"chat ls from an unnamable directory code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String(),
 		)
 	}
-	if got := stdout.String(); !strings.HasPrefix(got, "live chats everywhere (") || !strings.Contains(got, socket) {
-		t.Fatalf("chat ls from an unnamable directory stdout = %q, want every repo listed with %q", got, socket)
+	if got := stdout.String(); !strings.HasPrefix(got, "live chats everywhere (") || !strings.Contains(got, seat) {
+		t.Fatalf("chat ls from an unnamable directory stdout = %q, want every repo listed with %q", got, seat)
 	}
 	if got := stderr.String(); !strings.HasPrefix(got, "pfm chat ls: read the current directory: ") ||
 		!strings.HasSuffix(got, "; listing every repo\n") {
@@ -76,13 +79,9 @@ func TestChatLSScopesByRepositoryNotByPathPrefix(t *testing.T) {
 	}
 }
 
-// TestChatLSListsAndReapsAnAbandonedEmptyServer is issue 34's fourth problem
-// end to end on real tmux: a pfm chat server left running with no session (an
-// abandoned empty server) used to surface as a bare "exit status 1" probe
-// warning with no fix. chat ls now names the server and the reap command, and
-// `chat ls --reap` ends it — while a server under a name pfm does not own and
-// a server that still has a live pane are never touched.
-func TestChatLSListsAndReapsAnAbandonedEmptyServer(t *testing.T) {
+// TestChatLSReapEndsAnAbandonedEmptyServer: a pfm chat server left running with no session is ended by
+// `chat ls --reap`, while a server under a name pfm does not own and one with a live pane are never touched.
+func TestChatLSReapEndsAnAbandonedEmptyServer(t *testing.T) {
 	testjail.TmuxServer(t)
 	newKillCLIJail(t)
 	t.Setenv("PFM_TEST_PROBE_SOCKETS", "1")
@@ -102,20 +101,6 @@ func TestChatLSListsAndReapsAnAbandonedEmptyServer(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "ls"}, &stdout, &stderr); code != 0 {
-		t.Fatalf("chat ls code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
-	}
-	listed := stderr.String()
-	if !strings.Contains(listed, "pfm: tmux probe warning: "+empty+": abandoned empty tmux server") ||
-		!strings.Contains(listed, "pfm chat ls --reap") || strings.Contains(listed, "exit status 1") {
-		t.Fatalf("chat ls stderr = %q, want the empty server named with the reap fix", listed)
-	}
-	if strings.Contains(listed, foreign) || strings.Contains(listed, live) {
-		t.Fatalf("chat ls flagged a server it does not own or one with a live pane: %q", listed)
-	}
-
-	stdout.Reset()
-	stderr.Reset()
 	if code := run([]string{"chat", "ls", "--reap"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("chat ls --reap code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}

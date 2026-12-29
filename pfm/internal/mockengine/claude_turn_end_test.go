@@ -12,7 +12,7 @@ import (
 func entries(t *testing.T, path string) []string {
 	t.Helper()
 	var got []string
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, path)), "\n") {
+	for _, line := range lines(readFile(t, path)) {
 		if entry, ok := transcript.Parse([]byte(line), string(pfmengine.Claude)); ok {
 			row := entry.Role + ":" + entry.Text
 			if entry.Error != "" {
@@ -27,15 +27,12 @@ func entries(t *testing.T, path string) []string {
 // TestClaudeAITitleStepNamesTheChatInPfmsIndex pins the ai_title beat: pfm's
 // index reads the automatic title from the transcript, the turn still replies.
 func TestClaudeAITitleStepNamesTheChatInPfmsIndex(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	fix := play(t, Scenario{SessionID: fixtureSession})
+	session := fix.claude()
 	session.typeLine(
 		`hello mock-engine: [{"type":"ai_title","name":"Fixing the hinge"},{"type":"turn","reply":"done"}]`,
 	)
-	session.waitFrame("the reply", func(frame string) bool { return strings.Contains(frame, "⏺ done") })
+	session.see("⏺ done")
 	rows := fix.indexedTranscripts()
 	if len(rows) != 1 || rows[0].AITitle != "Fixing the hinge" || rows[0].CustomTitle != "" {
 		t.Fatalf("indexed transcripts = %+v, want one row whose AI title is %q and no custom title", rows,
@@ -62,9 +59,7 @@ func TestClaudeHeadlessAPIErrorExitsOneWithTheErrorText(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			fix := newFixture(t)
-			t.Chdir(fix.work)
-			fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
+			fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{
 				{Type: StepAPIError, Reply: "API Error: 529 overloaded", Error: "overloaded_error"},
 			}})
 			code, stdout, stderr := runOnce(fix, "claude", tc.args, "")

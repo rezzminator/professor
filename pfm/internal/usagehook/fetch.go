@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -331,7 +331,7 @@ func (view cacheView) answer(ctx context.Context, options Options, now time.Time
 	// against another credential than the one the account holds now no longer
 	// speaks for it. A credential that cannot be read keeps the backoff.
 	if backoff.Credential != "" {
-		current, err := CredentialFingerprint(ctx, options.ConfigDir)
+		current, err := fingerprintOf(options.credential(ctx))
 		switch {
 		case err != nil:
 			obs.Logger(ctx).Warn("usage.backoff.credential", "config_dir", options.ConfigDir, "err", err.Error())
@@ -351,8 +351,10 @@ func (view cacheView) answer(ctx context.Context, options Options, now time.Time
 	// An empty replay blanks the caller's card. With no credential to spend
 	// the request path costs a local check and returns the credential
 	// sentinel a caller can act on, where a replay is only a flat string.
-	if !HasCurrentWindow(answer.usage, now) && IsCredentialUnavailable(CredentialAvailable(ctx, options.ConfigDir)) {
-		return doorAnswer{}, false
+	if !HasCurrentWindow(answer.usage, now) {
+		if _, err := options.credential(ctx); IsCredentialUnavailable(err) {
+			return doorAnswer{}, false
+		}
 	}
 	return answer, true
 }
@@ -466,7 +468,7 @@ func refusalOf(err error) *StatusError {
 // refresh lock. credentialID is the fingerprint of the credential it sent
 // (CredentialFingerprint), empty when none was loaded.
 func request(ctx context.Context, options Options) (usageResult Usage, credentialID string, returnErr error) {
-	credential, err := loadCredential(ctx, options.ConfigDir)
+	credential, err := options.credential(ctx)
 	if err != nil {
 		return Usage{}, "", err
 	}
@@ -598,7 +600,7 @@ type claudeVersion struct {
 	version string
 }
 
-var semanticVersion = regexp.MustCompile(`\b\d+\.\d+\.\d+\b`)
+var semanticVersion = lazyregexp.MustCompile(`\b\d+\.\d+\.\d+\b`)
 
 // claudeCodeVersion is the semantic version the Claude Code binary reports
 // (binary empty means `claude` on PATH). It execs the binary only when a

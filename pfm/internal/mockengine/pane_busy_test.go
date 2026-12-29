@@ -19,12 +19,11 @@ func TestClaudeHoldStaysBusyUntilTheGateFileIsGone(t *testing.T) {
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepHold, UntilGone: gate},
 		{Type: StepTurn, Reply: "released"},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude()
 	session.typeLine("wait for me")
 	session.waitFrame("busy while the gate exists", pfmcall.IsBusy)
 	fix.nudge()
@@ -60,16 +59,13 @@ func TestClaudeHoldAbortsOnANonAbsenceStatError(t *testing.T) {
 		t.Fatal(err)
 	}
 	gate := filepath.Join(notADir, "gate")
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepHold, UntilGone: gate},
 		{Type: StepTurn, Reply: "unreachable"},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude()
 	session.typeLine("wait for me")
-	if code := session.waitExit(); code != ExitUnpinned {
-		t.Fatalf("exit = %d, want %d (a non-absence stat error aborts the hold)", code, ExitUnpinned)
-	}
+	session.wantExit(ExitUnpinned)
 	if !strings.Contains(session.stderr.String(), "hold") {
 		t.Fatalf("stderr = %q, want it to name the failed hold", session.stderr.String())
 	}

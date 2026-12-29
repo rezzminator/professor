@@ -7,9 +7,7 @@ import (
 
 func TestNameSyncIntervalDefaultsToFifteenMinutes(t *testing.T) {
 	got, err := loadTmuxConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got.NameSync.Interval != 15*time.Minute {
 		t.Fatalf("NameSync.Interval = %s, want 15m", got.NameSync.Interval)
 	}
@@ -20,9 +18,7 @@ func TestNameSyncIntervalDefaultsToFifteenMinutes(t *testing.T) {
 
 func TestNameSyncIntervalFromFile(t *testing.T) {
 	got, err := loadTmuxConfig(t, `, "nameSync": {"interval": "2m30s"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got.NameSync.Interval != 150*time.Second {
 		t.Fatalf("NameSync.Interval = %s, want 2m30s", got.NameSync.Interval)
 	}

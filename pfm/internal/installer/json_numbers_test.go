@@ -24,9 +24,7 @@ func requireKeepsBeyondFloat64(t *testing.T, door string, rewritten []byte) {
 func TestUnmarshalKeepingNumbersIsAsStrictAsUnmarshal(t *testing.T) {
 	t.Parallel()
 	var document map[string]any
-	if err := unmarshalKeepingNumbers([]byte(`{"counter":`+beyondFloat64+`}`), &document); err != nil {
-		t.Fatal(err)
-	}
+	must(t, unmarshalKeepingNumbers([]byte(`{"counter":`+beyondFloat64+`}`), &document))
 	if fmt.Sprint(document["counter"]) != beyondFloat64 {
 		t.Fatalf("counter decoded as %v, want %s", document["counter"], beyondFloat64)
 	}

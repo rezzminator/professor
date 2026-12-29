@@ -12,6 +12,7 @@ import (
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
+	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 	"github.com/rezzminator/professor/pfm/internal/store"
 )
 
@@ -272,17 +273,8 @@ func readOpenCodeStore(ctx context.Context, root string) (
 	if err != nil {
 		return nil, nil, fmt.Errorf("query opencode sessions: %w", err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			returnErr = errors.Join(
-				returnErr,
-				fmt.Errorf("close opencode session rows: %w", closeErr),
-			)
-		}
-	}()
-
 	sessions = make([]store.OpenCodeSession, 0)
-	for rows.Next() {
+	err = sqlitedb.Each(rows, "iterate opencode sessions", "close opencode session rows", func(rows *sql.Rows) error {
 		var row openCodeRow
 		if err := rows.Scan(
 			&row.validationOnly,
@@ -295,13 +287,13 @@ func readOpenCodeStore(ctx context.Context, root string) (
 			&row.badMessageJSON, &row.badMessageShape,
 			&row.badPartJSON, &row.badPartShape,
 		); err != nil {
-			return nil, nil, fmt.Errorf("scan opencode session: %w", err)
+			return fmt.Errorf("scan opencode session: %w", err)
 		}
 		if problem := row.malformed(); problem != nil {
 			malformed = append(malformed, problem)
 		}
 		if row.validationOnly != 0 {
-			continue
+			return nil
 		}
 		sessions = append(sessions, store.OpenCodeSession{
 			ID:             row.sessionID,
@@ -321,9 +313,10 @@ func readOpenCodeStore(ctx context.Context, root string) (
 			TimeUpdatedMS:  row.timeUpdatedMS,
 			TimeArchivedMS: row.timeArchivedMS.Int64,
 		})
-	}
-	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("iterate opencode sessions: %w", err)
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 	return sessions, malformed, nil
 }

@@ -32,11 +32,11 @@ func workbenchGoldenModel(width int) Model {
 			Workbench: scribeWorkbench, Engines: []pfmengine.ID{pfmengine.Codex, pfmengine.Claude},
 		},
 		{
-			Kind: compose.ResumeCodex, ID: "scribe1", Name: "_SCRIBE:1", Project: "acme › Scribe",
+			Kind: compose.ResumeCodex, ID: "scribe1", Name: "_SCRIBE.1", Project: "acme › Scribe",
 			CWD: scribeWorkbench, Workbench: scribeWorkbench,
 		},
 		{
-			Kind: compose.ResumeClaude, ID: "scribe2", Name: "_SCRIBE:2", Project: "acme › Scribe",
+			Kind: compose.ResumeClaude, ID: "scribe2", Name: "_SCRIBE.2", Project: "acme › Scribe",
 			CWD: scribeWorkbench, Workbench: scribeWorkbench,
 		},
 		{

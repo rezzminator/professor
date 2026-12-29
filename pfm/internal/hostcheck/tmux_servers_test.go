@@ -320,31 +320,35 @@ func TestReapSignalsOnlyTheIdentifiedServer(t *testing.T) {
 	}
 }
 
+// reapOnce reaps a fleet no server of which may be signalled, and returns what it printed.
+func reapOnce(t *testing.T, dir string, fake *fakeTmux) string {
+	t.Helper()
+	table := reapTable(dir, fake)
+	kernel := reapKernel(fake, table)
+	var stdout bytes.Buffer
+	failed, err := ReapTmuxServers(context.Background(), dir, newFakeReaper(fake, table, kernel), &stdout)
+	if err != nil || failed != 0 || len(kernel.Sent) != 0 {
+		t.Fatalf("failed=%d err=%v signals=%v stdout=%q", failed, err, kernel.Sent, stdout.String())
+	}
+	return stdout.String()
+}
+
 // A server that gained a pane between the probe and the reap is live again.
 func TestReapLeavesAServerThatGainedAPane(t *testing.T) {
 	dir := tmuxServersFixture(t, "cc-1-2-3")
 	// The probe reads it twice (one retry on any failure); the reap's re-read
 	// is the third call.
 	fake := &fakeTmux{servers: map[string]*fakeTmuxServer{"cc-1-2-3": {pid: 101, paneFromCall: 3}}}
-	table := reapTable(dir, fake)
-	kernel := reapKernel(fake, table)
-	var stdout bytes.Buffer
-	failed, err := ReapTmuxServers(context.Background(), dir, newFakeReaper(fake, table, kernel), &stdout)
-	if err != nil || failed != 0 || len(kernel.Sent) != 0 ||
-		stdout.String() != "cc-1-2-3: left alone, it now holds 1 pane(s)\n" {
-		t.Fatalf("failed=%d err=%v signals=%v stdout=%q", failed, err, kernel.Sent, stdout.String())
+	if got, want := reapOnce(t, dir, fake), "cc-1-2-3: left alone, it now holds 1 pane(s)\n"; got != want {
+		t.Fatalf("stdout=%q, want %q", got, want)
 	}
 }
 
 func TestReapWithNothingAbandonedSaysSo(t *testing.T) {
 	dir := tmuxServersFixture(t, "cx-4-5-6", "work")
 	fake := &fakeTmux{servers: map[string]*fakeTmuxServer{"cx-4-5-6": {pid: 102, panes: 1}, "work": {pid: 103}}}
-	table := reapTable(dir, fake)
-	kernel := reapKernel(fake, table)
-	var stdout bytes.Buffer
-	failed, err := ReapTmuxServers(context.Background(), dir, newFakeReaper(fake, table, kernel), &stdout)
-	if err != nil || failed != 0 || len(kernel.Sent) != 0 ||
-		stdout.String() != "no abandoned empty pfm tmux server under "+dir+"\n" {
-		t.Fatalf("failed=%d err=%v signals=%v stdout=%q", failed, err, kernel.Sent, stdout.String())
+	got, want := reapOnce(t, dir, fake), "no abandoned empty pfm tmux server under "+dir+"\n"
+	if got != want {
+		t.Fatalf("stdout=%q, want %q", got, want)
 	}
 }

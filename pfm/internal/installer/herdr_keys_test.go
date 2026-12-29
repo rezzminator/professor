@@ -108,9 +108,7 @@ func TestHerdrKeysBlockIsWrittenAdoptedOrLeftAlone(t *testing.T) {
 				t.Fatalf("wireHerdrKeys: %v\n%s", err, output)
 			}
 			got, err := os.ReadFile(config)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			wantLine := strings.ReplaceAll(testCase.line, "{path}", config) + "\n"
 			if string(got) != testCase.want || output.String() != wantLine {
 				t.Errorf("config:\n%s\nwant:\n%s\noutput %q, want %q", got, testCase.want, output.String(), wantLine)
@@ -122,9 +120,7 @@ func TestHerdrKeysBlockIsWrittenAdoptedOrLeftAlone(t *testing.T) {
 func TestHerdrKeysUninstallRemovesOnlyTheBlockAndAbsentHerdrSkips(t *testing.T) {
 	const theme = "[theme]\nname = \"catppuccin\"\n"
 	installer, config, output := herdrShellInstaller(t, theme+"\n"+herdrKeysDefaultBlock, true)
-	if err := installer.wireHerdrKeys(true); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireHerdrKeys(true))
 	if got, _ := os.ReadFile(config); string(got) != theme+"\n" {
 		t.Errorf("uninstall left %q, want %q", got, theme+"\n")
 	}
@@ -138,9 +134,7 @@ func TestHerdrKeysUninstallRemovesOnlyTheBlockAndAbsentHerdrSkips(t *testing.T) 
 		t.Errorf("uninstall over an unparsable config left %q, want %q", got, "[keys]\nx = 1\n")
 	}
 	absent, _, absentOutput := herdrShellInstaller(t, "", false)
-	if err := absent.wireHerdrKeys(false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, absent.wireHerdrKeys(false))
 	if want := "  skip    herdr keys: herdr absent\n"; absentOutput.String() != want {
 		t.Errorf("absent herdr said %q, want %q (uninstall said %q)", absentOutput.String(), want, output.String())
 	}

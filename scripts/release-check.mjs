@@ -61,7 +61,7 @@ const TIER1 = [
           "professor",
           "codexprompt",
           "picker",
-          "mcpserv",
+          "crosschatsettings",
           "herdr",
           "themesync",
           "themetmux",
@@ -74,7 +74,7 @@ const TIER1 = [
       },
       {
         dir: "pfm/cmd/pfm/",
-        starts: ["install", "uninstall", "update", "init", "doctor", "config", "mcp_serve"],
+        starts: ["install", "uninstall", "update", "init", "doctor", "config"],
       },
     ],
   },
@@ -928,6 +928,8 @@ const SEAM_EXCLUDES = [
 const SEAM_DEPRECATED = new Set([
   "templates/project/rules/git-writes-through-gitter.md",
   ".claude/rules/git-writes-through-gitter.md",
+  "templates/project/scripts/worktree.sh",
+  ".claude/scripts/worktree.sh",
 ]);
 
 // The roots whose files are commands and skills a README line may name.

@@ -33,12 +33,7 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		`{"hooks":{"SessionEnd":[{"matcher":"","hooks":[{"type":"command","command":"secondary-keep"}]}]}}`,
 	)
 	canonicalAlias := filepath.Join(home, ".cc", "1", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(canonicalAlias), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(canonical, canonicalAlias); err != nil {
-		t.Fatal(err)
-	}
+	linkFixture(t, canonical, canonicalAlias)
 	registry := filepath.Join(home, ".claude.json")
 	writeFixture(t, registry, `{"mcpServers":{"other":{"command":"custom"}}}`)
 	before := map[string]string{}
@@ -55,13 +50,13 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 	now := func() time.Time { return time.Date(2031, 2, 3, 4, 5, 6, 0, time.UTC) }
 	runner := &outputRunner{printOutput: "state = not running\n"}
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeApply,
-		Home:          home,
-		SourceRepo:    sourceRepo,
-		MCPConfigPath: configPath,
-		CodexHomes:    []string{},
-		Now:           now,
-		Runner:        runner,
+		Mode:       ModeApply,
+		Home:       home,
+		SourceRepo: sourceRepo,
+		ConfigPath: configPath,
+		CodexHomes: []string{},
+		Now:        now,
+		Runner:     runner,
 		// Herdr's own Claude integration writes its hook into the store on a
 		// Herdr host (herdr_claude_test.go); pfm's wiring is what is judged here.
 		ProcessRunner: noHerdrRunner{obs.Runner(deps.RealRunner{})},
@@ -92,7 +87,7 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		Mode:          ModeApply,
 		Home:          home,
 		SourceRepo:    sourceRepo,
-		MCPConfigPath: configPath,
+		ConfigPath:    configPath,
 		CodexHomes:    []string{},
 		Now:           now,
 		Stdout:        &second,
@@ -104,14 +99,14 @@ func TestInstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 		t.Fatalf("second apply report=%#v err=%v\n%s", report, err, second.String())
 	}
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeUninstall,
-		Home:          home,
-		SourceRepo:    sourceRepo,
-		MCPConfigPath: configPath,
-		CodexHomes:    []string{},
-		Runner:        &fakeRunner{},
-		Now:           now,
-		scheduler:     schedulerFor(servicemanager.KindSystemd),
+		Mode:       ModeUninstall,
+		Home:       home,
+		SourceRepo: sourceRepo,
+		ConfigPath: configPath,
+		CodexHomes: []string{},
+		Runner:     &fakeRunner{},
+		Now:        now,
+		scheduler:  schedulerFor(servicemanager.KindSystemd),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -143,12 +138,10 @@ func TestUninstallLeavesClaudeAccountFilesUnchanged(t *testing.T) {
 	writeFixture(t, registry, registryRaw)
 	_, err := Run(context.Background(), Options{
 		Mode: ModeUninstall, Home: home, SourceRepo: sourceRepo,
-		MCPConfigPath: configPath, CodexHomes: []string{},
+		ConfigPath: configPath, CodexHomes: []string{},
 		Runner: &fakeRunner{nameSyncIdle: true},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got := readFixture(t, settings); got != settingsRaw {
 		t.Fatalf("uninstall changed settings: %s", got)
 	}
@@ -257,9 +250,7 @@ func TestUninstallRefusesToStrandOwnedHookInInvalidCodexJSON(t *testing.T) {
 	encoded, err := encodeSettingsHookOwnership(map[string]settingsHookCounts{
 		physical: {{Event: expected.Event, Matcher: expected.Matcher, Command: expected.Command}: 1},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, settingsHookOwnershipPath(managed), string(encoded))
 	installer := engine{options: Options{Mode: ModeUninstall, Home: home, Stdout: io.Discard}, managedRoot: managed}
 	err = installer.wireCodexHooks()
@@ -287,9 +278,7 @@ func TestCodexHookWiringStripsALeftoverAcrossConfiguredHomes(t *testing.T) {
 		},
 		apply: true, managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"),
 	}
-	if err := installer.wireCodexHooks(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireCodexHooks())
 	for _, codexHome := range homes {
 		raw := readFixture(t, filepath.Join(codexHome, "hooks.json"))
 		if got := hookCommandCount(t, raw, "SessionStart", canonical); got != 0 {

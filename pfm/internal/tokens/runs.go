@@ -1,11 +1,13 @@
 package tokens
 
 import (
-	"encoding/json"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"unique"
 
+	"github.com/rezzminator/professor/pfm/internal/costledger"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
@@ -58,112 +60,81 @@ func (a *auditor) ownership() (domain, files []string, err error) {
 	return domain, files, nil
 }
 
-// uniqueTranscripts keeps the same ownership root for replay and whole-session joins.
-func uniqueTranscripts(paths []string) (files []string, duplicates int) {
-	seen := map[string]bool{}
-	for _, path := range paths {
-		parts := strings.Split(path, string(filepath.Separator))
-		key := strings.Join(parts[max(0, len(parts)-3):], "/")
-		if seen[key] {
-			duplicates++
-			continue
-		}
-		seen[key] = true
-		files = append(files, path)
-	}
-	return files, duplicates
-}
+// callIndex is the transcripts holding each call, by callKey.
+type callIndex map[string][]holder
 
 // holder is one transcript holding a call.
 type holder struct {
-	session string
-	named   map[string]bool
-	fork    bool
+	file, session string
+	named         []string // the other sessions its records name as the call's origin
+	fork          bool
 }
 
-// callOrigins names the owner of every call more than one transcript holds:
-// the holder another copy names as its origin (session_id or forkedFrom),
-// else the first holder not marked forkedFrom, in path order; "" when every
-// holder is a marked fork copy and the origin lies outside the scan. Indexed
-// before any replay, so attribution never depends on scan order; a
-// session_id mismatch alone marks no copy.
-func (a *auditor) callOrigins(files []string) map[string]string {
-	holders := map[string]map[string]*holder{}
-	var keys []string
-	for _, file := range files {
-		number := 0
-		err := eachLine(file, func(raw []byte) {
-			number++
-			line, decoded := transcript.DecodeClaudeRecord(raw)
-			if kind, _ := line.Kind(); !decoded || kind != "assistant" {
-				return // malformed lines are counted by the replay
-			}
-			message, usage, usageErr := claudeMessage(&line)
-			if usageErr != nil || usage == nil {
-				return // usage gaps are counted once by collect, not the ownership index
-			}
-			key := callKey(&line, message, file, number)
-			session := firstOf(line.SessionID)
-			if session == "" {
-				session = transcript.TranscriptStem(file)
-			}
-			var forked struct {
-				SessionID json.RawMessage `json:"sessionId"`
-			}
-			if len(line.ForkedFrom) != 0 && line.ForkedFrom[0] == '{' {
-				_ = json.Unmarshal(line.ForkedFrom, &forked)
-			}
-			named := firstOf(forked.SessionID, line.NamedSession)
-			byFile := holders[key]
-			if byFile == nil {
-				byFile = map[string]*holder{}
-				holders[key] = byFile
-				keys = append(keys, key)
-			}
-			h := byFile[file]
-			if h == nil {
-				h = &holder{session: session, named: map[string]bool{}}
-				byFile[file] = h
-			}
-			if named != "" && named != session {
-				h.named[named] = true
-			}
-			if truthy(line.ForkedFrom) {
-				h.fork = true
-			}
-		})
-		if err != nil {
-			a.scan.readErrors = append(a.scan.readErrors, file+": "+describe(err))
-		}
+// add notes a record of call key in file; files are read one after another.
+func (index callIndex) add(key, file string, line *transcript.ClaudeRecord) {
+	if index == nil {
+		return
 	}
+	session := firstOf(line.SessionID)
+	if stem := transcript.TranscriptStem(file); session == "" || session == stem {
+		session = stem // no string of its own
+	}
+	holders := index[key]
+	if n := len(holders); n == 0 || holders[n-1].file != file {
+		holders = append(holders, holder{file: file, session: unique.Make(session).Value()})
+		index[key] = holders
+	}
+	h := &holders[len(holders)-1]
+	named := firstOf(forkedSession(line), line.NamedSession)
+	if named != "" && named != session && !slices.Contains(h.named, named) {
+		h.named = append(h.named, named)
+	}
+	h.fork = h.fork || truthy(line.ForkedFrom)
+}
+
+// read indexes the calls of a transcript the run does not replay.
+func (index callIndex) read(file string) error {
+	number := 0
+	return eachLine(file, func(raw []byte) {
+		number++
+		line, _ := transcript.DecodeClaudeRecord(raw)
+		if kind, _ := line.Kind(); kind != transcript.RoleAssistant {
+			return
+		}
+		if message, usage, err := claudeMessage(&line); err == nil && usage != nil {
+			index.add(callKey(&line, message, file, number), file, &line)
+		}
+	})
+}
+
+// owners names the owner of every call more than one transcript holds: the
+// holder another copy names as its origin (session_id or forkedFrom), else the
+// first holder not marked forkedFrom, in path order; "" when every holder is a
+// marked fork copy and the origin lies outside the scan. Asked once every
+// transcript is indexed, so attribution never depends on scan order; a
+// session_id mismatch alone marks no copy.
+func (index callIndex) owners() map[string]string {
 	owners := map[string]string{}
-	for _, key := range keys {
-		byFile := holders[key]
-		if len(byFile) < 2 {
+	for key, holders := range index {
+		if len(holders) < 2 {
 			continue
 		}
-		paths := make([]string, 0, len(byFile))
-		named := map[string]bool{}
-		for path, h := range byFile {
-			paths = append(paths, path)
-			for name := range h.named {
-				named[name] = true
-			}
+		var named []string
+		for _, h := range holders {
+			named = append(named, h.named...)
 		}
-		sort.Strings(paths)
+		slices.SortFunc(holders, func(left, right holder) int { return strings.Compare(left.file, right.file) })
 		owner := ""
-		for _, path := range paths {
-			if h := byFile[path]; !h.fork && named[h.session] {
-				owner = path
+		for _, h := range holders {
+			if h.fork {
+				continue
+			}
+			if slices.Contains(named, h.session) {
+				owner = h.file
 				break
 			}
-		}
-		if owner == "" {
-			for _, path := range paths {
-				if !byFile[path].fork {
-					owner = path
-					break
-				}
+			if owner == "" {
+				owner = h.file
 			}
 		}
 		owners[key] = owner
@@ -171,42 +142,62 @@ func (a *auditor) callOrigins(files []string) map[string]string {
 	return owners
 }
 
-// audit reads and replays one transcript; nil when it holds no counted call.
-func (a *auditor) audit(file string, owners map[string]string) (*run, error) {
-	collected, err := a.collect(file, owners)
-	if err != nil {
-		return nil, err
-	}
-	return a.replay(file, collected), nil
-}
-
-// collectRuns replays every transcript in the window once, the session
+// collectRuns reads every transcript in the window once, replays the session
 // selected, then folds sub-folder chats onto their shortest enclosing project.
+// Which copy of a call is billed is known only once every transcript is read,
+// and dollars add up in file order, so each one's replay events (a small part
+// of its bytes, never its text) wait for the last read and are let go as they
+// are replayed.
 func (a *auditor) collectRuns() error {
 	domain, files, err := a.ownership()
 	if err != nil {
 		return err
 	}
 	a.scan.roots = domain
-	owners := a.callOrigins(files)
+	if a.ledgerDir != "" {
+		// a listing that fails is measureLedgers' to report; the facts are then read when it asks
+		ids, _, _ := costledger.SessionIDs(a.ledgerDir)
+		for _, id := range ids {
+			a.ledgered[id] = true
+		}
+	}
+	index := callIndex{}
 	session := a.opts.session
 	skipped := 0
-	var unreadable []string
-	for _, file := range files {
+	var unreadable, fileErrors []string
+	collected := make([]*collected, len(files))
+	for i, file := range files {
 		if session != "" && !strings.HasPrefix(transcript.TranscriptSession(file), session) {
 			skipped++
+			if err := index.read(file); err != nil {
+				a.scan.readErrors = append(a.scan.readErrors, file+": "+describe(err))
+			}
 			continue
 		}
 		a.scan.files++
-		r, err := a.audit(file, owners)
+		// an unreadable transcript is named twice: its calls were not indexed, nor replayed
+		indexErrors := a.scan.readErrors
+		a.scan.readErrors = nil
+		collected[i], err = a.collect(file, index)
+		fileErrors = append(fileErrors, a.scan.readErrors...)
+		a.scan.readErrors = indexErrors
 		if err != nil {
-			a.scan.readErrors = append(a.scan.readErrors, file+": "+describe(err))
-			unreadable = append(unreadable, file+": "+describe(err))
+			failed := file + ": " + describe(err)
+			a.scan.readErrors = append(a.scan.readErrors, failed)
+			fileErrors = append(fileErrors, failed)
+			unreadable = append(unreadable, failed)
+		}
+	}
+	a.scan.readErrors = append(a.scan.readErrors, fileErrors...)
+	a.owners, index = index.owners(), nil
+	for i, file := range files {
+		if collected[i] == nil {
 			continue
 		}
-		if r != nil {
+		if r := a.replay(file, collected[i]); r != nil {
 			a.runs = append(a.runs, r)
 		}
+		collected[i] = nil
 	}
 	// --session: the selector a sub-agent-orchestrated run HAS. A chat title exists only on a
 	// main chat, so --family alone cannot select a family whose work an agent orchestrated.

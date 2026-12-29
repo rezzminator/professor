@@ -18,7 +18,12 @@ type Regexp struct {
 // MustCompile declares a pattern. A malformed one panics as regexp.MustCompile does: at
 // first use, or at once in a test binary, so no bad pattern ships unseen.
 func MustCompile(pattern string) *Regexp {
-	lazy := &Regexp{compile: sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern) })}
+	return MustCompileFunc(func() string { return pattern })
+}
+
+// MustCompileFunc is MustCompile of a pattern itself made at the first use.
+func MustCompileFunc(pattern func() string) *Regexp {
+	lazy := &Regexp{compile: sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern()) })}
 	if testing.Testing() {
 		lazy.compile()
 	}
@@ -35,6 +40,8 @@ func (lazy *Regexp) MatchString(s string) bool { return lazy.compile().MatchStri
 func (lazy *Regexp) FindIndex(b []byte) []int { return lazy.compile().FindIndex(b) }
 
 func (lazy *Regexp) FindSubmatch(b []byte) [][]byte { return lazy.compile().FindSubmatch(b) }
+
+func (lazy *Regexp) FindSubmatchIndex(b []byte) []int { return lazy.compile().FindSubmatchIndex(b) }
 
 func (lazy *Regexp) FindStringSubmatch(s string) []string {
 	return lazy.compile().FindStringSubmatch(s)

@@ -52,7 +52,7 @@ func TestWorkingStatusSaysWhenItsTurnBegan(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			path := writeChat(t, testCase.lines...)
 			for name, reader := range map[string]*transcript.Reader{
-				"whole": nil, "incremental": new(transcript.Reader), "state": transcript.StateReader(),
+				"whole": nil, "incremental": new(transcript.Reader),
 			} {
 				status, err := InspectWith(
 					context.Background(),

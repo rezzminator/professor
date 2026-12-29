@@ -37,6 +37,20 @@ func (tmux TmuxKiller) PaneExists(
 	return false, err
 }
 
+// PaneProcess is the pane's own process, whose exit makes tmux close it.
+func (tmux TmuxKiller) PaneProcess(ctx context.Context, socketPath, paneID string) (int, error) {
+	panes, err := gather.ProbePanes(ctx, tmux.Binary, socketPath)
+	if err != nil {
+		return 0, err
+	}
+	for index := range panes {
+		if panes[index].PaneID == paneID {
+			return panes[index].PID, nil
+		}
+	}
+	return 0, nil
+}
+
 // KillServerIfSolePane evaluates every session/window's pane IDs inside tmux's
 // synchronous command queue. No client-side snapshot can become stale before
 // kill-server. Linked windows may repeat a pane ID; that conservatively refuses.

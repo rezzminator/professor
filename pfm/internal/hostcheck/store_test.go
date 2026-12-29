@@ -14,6 +14,12 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/installer"
 )
 
+// accountStoreRow is account-is-store's finding for account id's dir at path.
+func accountStoreRow(env Env, id int, path, fix string) Row {
+	return block("account-is-store", path,
+		fmt.Sprintf("account %d's config dir resolves to the store %s", id, env.Store), fix)
+}
+
 // TestAccountDirSymlink pins the host-check doors of the account-dir rule.
 func TestAccountDirSymlink(t *testing.T) {
 	for _, scenario := range []string{"outside", "store", "inside-store", "dangling"} {
@@ -21,7 +27,6 @@ func TestAccountDirSymlink(t *testing.T) {
 			env := fixtureEnv(t)
 			makeDir(t, filepath.Join(env.Store, "projects"))
 			path := env.Accounts[0].ConfigDir
-			makeDir(t, filepath.Dir(path))
 			target := map[string]string{
 				"outside":      filepath.Join(env.Home, "data", "cc1"),
 				"store":        env.Store,
@@ -31,45 +36,29 @@ func TestAccountDirSymlink(t *testing.T) {
 			if scenario == "outside" {
 				makeDir(t, filepath.Join(target, "plugins"))
 			}
-			if err := os.Symlink(target, path); err != nil {
-				t.Fatal(err)
-			}
+			symlink(t, target, path)
 			rows := detect(t, "account-is-store", env)
 			entryRows := detect(t, "account-entry-real", env)
 			switch scenario {
 			case "outside":
 				assertRows(t, rows)
 				plugins := filepath.Join(path, "plugins")
-				assertRows(
-					t,
-					entryRows,
-					Row{
-						Block,
-						"account-entry-real",
-						plugins,
-						"plugins is a real dir; it belongs in the store",
-						"rm -r " + plugins + "  # the store keeps its copy (reinstallable)",
-					},
-				)
+				assertRows(t, entryRows, pluginsRow(plugins))
 			case "dangling":
 				assertUnreadable(t, rows, "account-is-store", path, syscall.ENOENT)
 				assertRows(t, entryRows)
 			default:
-				assertRows(
-					t,
-					rows,
-					Row{
-						Block,
-						"account-is-store",
-						path,
-						"account 1's config dir resolves to the store " + env.Store,
-						"rm " + path + " && mkdir -m 700 " + path,
-					},
-				)
+				assertRows(t, rows, accountStoreRow(env, 1, path, "rm "+path+" && mkdir -m 700 "+path))
 				assertRows(t, entryRows)
 			}
 		})
 	}
+}
+
+// pluginsRow is account-entry-real's finding for a real plugins dir in an account.
+func pluginsRow(path string) Row {
+	return block("account-entry-real", path, "plugins is a real dir; it belongs in the store",
+		"rm -r "+path+"  # the store keeps its copy (reinstallable)")
 }
 
 // A foreign hook writes cache/write-state-sync/x.json under the store: Claude
@@ -143,7 +132,7 @@ func TestStoreIdentity(t *testing.T) {
 				case ".claude.json", ".claude.json.backup":
 					problem += " (mtime 2026-08-01T12:00:00Z, firstStartTime unreadable: not JSON (invalid character 'd' looking for beginning of value))"
 				}
-				want = append(want, Row{Block, "store-identity", path, problem, fix})
+				want = append(want, block("store-identity", path, problem, fix))
 			}
 			assertRows(t, detect(t, "store-identity", env), want...)
 		})
@@ -158,18 +147,9 @@ func TestStoreIdentity(t *testing.T) {
 		env.Accounts = nil
 		path := filepath.Join(env.Store, ".credentials.json")
 		writeFile(t, path, "{}")
-		assertRows(
-			t,
-			detect(t, "store-identity", env),
-			Row{
-				Block,
-				"store-identity",
-				path,
-				".credentials.json is account identity inside the store, written by a Claude launched with CLAUDE_CONFIG_DIR set to the store (a loop over config dirs that still lists it)",
-				"mkdir -m 700 -p " + config.DefaultAccountDir(env.Home, 1) + " && mv " + path + " " +
-					filepath.Join(config.DefaultAccountDir(env.Home, 1), ".credentials.json"),
-			},
-		)
+		dir := config.DefaultAccountDir(env.Home, 1)
+		assertRows(t, detect(t, "store-identity", env), block("store-identity", path,
+			".credentials.json"+storeIdentityText, moveFix(path, dir, ".credentials.json")))
 	})
 	t.Run("unreadable-and-later-paths", func(t *testing.T) {
 		env := fixtureEnv(t)
@@ -177,42 +157,19 @@ func TestStoreIdentity(t *testing.T) {
 		other := filepath.Join(env.Store, "telemetry")
 		makeDir(t, other)
 		rows := detect(t, "store-identity", env)
-		assertUnreadable(
-			t,
-			rows[:1],
-			"store-identity",
-			filepath.Join(env.Store, "state", "mcp-discover-verdicts.json"),
-			syscall.ENOTDIR,
-		)
-		assertRows(
-			t,
-			rows[1:],
-			Row{
-				Block,
-				"store-identity",
-				other,
-				"telemetry is account identity inside the store, written by a Claude launched with CLAUDE_CONFIG_DIR set to the store (a loop over config dirs that still lists it)",
-				"mkdir -m 700 -p " + env.Accounts[0].ConfigDir + " && mv " + other + " " +
-					filepath.Join(env.Accounts[0].ConfigDir, "telemetry"),
-			},
-		)
+		assertUnreadable(t, rows[:1], "store-identity",
+			filepath.Join(env.Store, "state", "mcp-discover-verdicts.json"), syscall.ENOTDIR)
+		assertRows(t, rows[1:], block("store-identity", other, "telemetry"+storeIdentityText,
+			moveFix(other, env.Accounts[0].ConfigDir, "telemetry")))
 	})
 	t.Run("config-dir-is-store", func(t *testing.T) {
 		env := fixtureEnv(t)
 		env.Accounts[0].ConfigDir = env.Store
 		path := filepath.Join(env.Store, ".credentials.json")
 		writeFile(t, path, "{}")
-		assertRows(
-			t,
-			detect(t, "store-identity", env),
-			Row{
-				Block,
-				"store-identity",
-				path,
-				".credentials.json is account identity inside the store, written by a Claude launched with CLAUDE_CONFIG_DIR set to the store (a loop over config dirs that still lists it)",
-				"apply account-is-store's fix for " + env.Store + " first; pfm doctor then names this entry's move",
-			},
-		)
+		assertRows(t, detect(t, "store-identity", env), block("store-identity", path,
+			".credentials.json"+storeIdentityText,
+			"apply account-is-store's fix for "+env.Store+" first; pfm doctor then names this entry's move"))
 	})
 	t.Run("dangling-account-entry", func(t *testing.T) {
 		env := fixtureEnv(t)
@@ -221,6 +178,10 @@ func TestStoreIdentity(t *testing.T) {
 		symlink(t, filepath.Join(env.Home, "gone"), target)
 		assertUnreadable(t, detect(t, "store-identity", env), "store-identity", target, syscall.ENOENT)
 	})
+}
+
+func moveFix(path, accountDir, entry string) string {
+	return "mkdir -m 700 -p " + accountDir + " && mv " + path + " " + filepath.Join(accountDir, entry)
 }
 
 // strayAside is where a fixture env's move-aside fixes put a stray file:
@@ -256,7 +217,7 @@ func TestAccountEntryReal(t *testing.T) {
 	fixes := map[string]string{}
 	for _, name := range strings.Fields(
 		"projects file-history tasks session-env paste-cache shell-snapshots plans uploads downloads teams " +
-			"agents commands skills rules themes",
+			"agents commands skills rules scripts themes",
 	) {
 		fixes[name] = "mkdir -p {store}/{entry} && { cp -an {path}/. {store}/{entry}/ || :; } && " +
 			"! diff -rq {path} {store}/{entry} 2>&1 | grep -v '^Only in {store}/{entry}' && " +
@@ -294,16 +255,8 @@ func TestAccountEntryReal(t *testing.T) {
 			t.Fatalf("no contract fixture for %s", entry.Name)
 		}
 		fix = strings.NewReplacer("{path}", path, "{store}", env.Store, "{entry}", entry.Name).Replace(fix)
-		want = append(
-			want,
-			Row{
-				Block,
-				"account-entry-real",
-				path,
-				entry.Name + " is a real " + kind + "; it belongs in the store",
-				fix,
-			},
-		)
+		want = append(want, block("account-entry-real", path,
+			entry.Name+" is a real "+kind+"; it belongs in the store", fix))
 	}
 	assertRows(t, detect(t, "account-entry-real", env), want...)
 	t.Run("unreadable-continues", func(t *testing.T) {
@@ -313,26 +266,11 @@ func TestAccountEntryReal(t *testing.T) {
 		env.Accounts = append(env.Accounts, config.Account{ID: 2, ConfigDir: other})
 		path := filepath.Join(other, "plugins")
 		makeDir(t, path)
-		rows := detect(t, "account-entry-real", env)
 		dir := env.Accounts[0].ConfigDir
-		assertRows(
-			t,
-			rows,
-			Row{
-				Block,
-				"account-entry-real",
-				dir,
-				"account config dir is a file, not a directory",
-				"mv " + dir + " " + dir + ".bak  # pfm install then creates the account dir",
-			},
-			Row{
-				Block,
-				"account-entry-real",
-				path,
-				"plugins is a real dir; it belongs in the store",
-				"rm -r " + path + "  # the store keeps its copy (reinstallable)",
-			},
-		)
+		assertRows(t, detect(t, "account-entry-real", env),
+			block("account-entry-real", dir, "account config dir is a file, not a directory",
+				"mv "+dir+" "+dir+".bak  # pfm install then creates the account dir"),
+			pluginsRow(path))
 	})
 	t.Run("account-order", func(t *testing.T) {
 		env := fixtureEnv(t)
@@ -360,7 +298,6 @@ func TestAccountEntryReal(t *testing.T) {
 				name, target = "agents", filepath.Join(env.Store, "gone")
 			}
 			path := filepath.Join(account, name)
-			makeDir(t, account)
 			switch scenario {
 			case "foreign":
 				writeFile(t, target, "mine\n")
@@ -370,24 +307,14 @@ func TestAccountEntryReal(t *testing.T) {
 			case "unreadable-link":
 				target = path
 			}
-			if err := os.Symlink(target, path); err != nil {
-				t.Fatal(err)
-			}
+			symlink(t, target, path)
 			rows := detect(t, "account-entry-real", env)
 			switch scenario {
 			case "foreign", "foreign-dangling":
-				fix := "cat " + path + " >> " + env.Store + "/CLAUDE.md && rm " + path + "  # appended whole; prune " + env.Store + "/CLAUDE.md as you like"
-				assertRows(
-					t,
-					rows,
-					Row{
-						Block,
-						"account-entry-real",
-						path,
-						"CLAUDE.md links to " + target + " outside the store; its data belongs in the store",
-						fix,
-					},
-				)
+				assertRows(t, rows, block("account-entry-real", path,
+					"CLAUDE.md links to "+target+" outside the store; its data belongs in the store",
+					"cat "+path+" >> "+env.Store+"/CLAUDE.md && rm "+path+
+						"  # appended whole; prune "+env.Store+"/CLAUDE.md as you like"))
 			case "unreadable-link":
 				assertUnreadable(t, rows, "account-entry-real", path, syscall.ELOOP)
 			default:
@@ -397,64 +324,52 @@ func TestAccountEntryReal(t *testing.T) {
 	}
 }
 
+// writeAged writes text at path and backdates it by age before the env's clock.
+func writeAged(t *testing.T, env Env, path string, age time.Duration) {
+	t.Helper()
+	writeBorn(t, path, "data", env.Now.Add(-age))
+}
+
 func TestStoreLeftovers(t *testing.T) {
-	for _, check := range []string{"unclassified", "stale-state-tmp", "beside-backup"} {
-		t.Run(check, func(t *testing.T) {
+	for _, test := range []struct {
+		check, name, unreadableName, problem string
+		fix                                  func(path string) string
+	}{
+		{
+			"unclassified", "future-entry", "future-entry", unclassifiedProblem,
+			func(string) string { return unclassifiedFix },
+		},
+		{
+			"stale-state-tmp", ".claude.json.tmp.1", ".claude.json.tmp.1", "Claude's stale state temp file",
+			func(path string) string { return "rm " + path },
+		},
+		{
+			"beside-backup", "settings.json.pre-professor-fixture", "settings.json.bak-fixture", "a backup beside the file",
+			func(path string) string { return "rm -r " + path + " once you no longer need it" },
+		},
+	} {
+		t.Run(test.check, func(t *testing.T) {
 			env := fixtureEnv(t)
-			name, problem, fix := "future-entry", "UNCLASSIFIED — on neither the shared nor the per-account list", "keep it; pfm doctor names it until a pfm release classifies it"
-			if check == "stale-state-tmp" {
-				name, problem = ".claude.json.tmp.1", "Claude's stale state temp file"
-			}
-			if check == "beside-backup" {
-				name, problem = "settings.json.pre-professor-fixture", "a backup beside the file"
-			}
-			var want []Row
 			dirs := []string{env.Store, env.Accounts[0].ConfigDir}
-			if check == "stale-state-tmp" {
+			if test.check == "stale-state-tmp" {
 				dirs = append(dirs, env.Home)
 			}
+			var want []Row
 			for _, dir := range dirs {
-				path := filepath.Join(dir, name)
-				writeFile(t, path, "data")
-				switch check {
-				case "stale-state-tmp":
-					old := env.Now.Add(-25 * time.Hour)
-					if err := os.Chtimes(path, old, old); err != nil {
-						t.Fatal(err)
-					}
-					fix = "rm " + path
-				case "beside-backup":
-					fix = "rm -r " + path + " once you no longer need it"
-				}
-				want = append(want, Row{Warn, check, path, problem, fix})
+				path := filepath.Join(dir, test.name)
+				writeAged(t, env, path, 25*time.Hour)
+				want = append(want, warn(test.check, path, test.problem, test.fix(path)))
 			}
-			assertRows(t, detect(t, check, env), want...)
+			assertRows(t, detect(t, test.check, env), want...)
 		})
-		t.Run(check+"-unreadable-continues", func(t *testing.T) {
+		t.Run(test.check+"-unreadable-continues", func(t *testing.T) {
 			env := fixtureEnv(t)
 			writeFile(t, env.Store, "file")
-			name, problem, fix := "future-entry", "UNCLASSIFIED — on neither the shared nor the per-account list", "keep it; pfm doctor names it until a pfm release classifies it"
-			switch check {
-			case "stale-state-tmp":
-				name, problem = ".claude.json.tmp.1", "Claude's stale state temp file"
-			case "beside-backup":
-				name, problem = "settings.json.bak-fixture", "a backup beside the file"
-			}
-			other := filepath.Join(env.Accounts[0].ConfigDir, name)
-			writeFile(t, other, "data")
-			switch check {
-			case "stale-state-tmp":
-				stamp := env.Now.Add(-25 * time.Hour)
-				if err := os.Chtimes(other, stamp, stamp); err != nil {
-					t.Fatal(err)
-				}
-				fix = "rm " + other
-			case "beside-backup":
-				fix = "rm -r " + other + " once you no longer need it"
-			}
-			rows := detect(t, check, env)
-			assertUnreadable(t, rows[:1], check, env.Store, syscall.ENOTDIR)
-			assertRows(t, rows[1:], Row{Warn, check, other, problem, fix})
+			other := filepath.Join(env.Accounts[0].ConfigDir, test.unreadableName)
+			writeAged(t, env, other, 25*time.Hour)
+			rows := detect(t, test.check, env)
+			assertUnreadable(t, rows[:1], test.check, env.Store, syscall.ENOTDIR)
+			assertRows(t, rows[1:], warn(test.check, other, test.problem, test.fix(other)))
 		})
 	}
 }
@@ -462,41 +377,45 @@ func TestStoreLeftovers(t *testing.T) {
 func TestStaleStateTmpAge(t *testing.T) {
 	env := fixtureEnv(t)
 	for _, age := range []time.Duration{25, 24, 23} {
-		path := filepath.Join(env.Store, fmt.Sprintf(".claude.json.tmp.%d", age))
-		writeFile(t, path, "{}")
-		stamp := env.Now.Add(-age * time.Hour)
-		if err := os.Chtimes(path, stamp, stamp); err != nil {
-			t.Fatal(err)
-		}
+		writeAged(t, env, filepath.Join(env.Store, fmt.Sprintf(".claude.json.tmp.%d", age)), age*time.Hour)
 	}
 	path := filepath.Join(env.Store, ".claude.json.tmp.25")
-	assertRows(
-		t,
-		detect(t, "stale-state-tmp", env),
-		Row{Warn, "stale-state-tmp", path, "Claude's stale state temp file", "rm " + path},
-	)
+	assertRows(t, detect(t, "stale-state-tmp", env),
+		warn("stale-state-tmp", path, "Claude's stale state temp file", "rm "+path))
 	assertRows(t, detect(t, "unclassified", env))
 }
 
 func TestUnclassifiedExcludesKnownAndBackupNames(t *testing.T) {
 	env := fixtureEnv(t)
-	for _, name := range []string{"ide", ".cc-new-children", ".cc-pane-children", "settings.local.json", "settings.json", ".claude.json", "settings.bak-fixture", "settings.before-fixture", "settings.pre-professor-fixture", "debug", "daemon.lock", "daemon.status.json", ".claude.json.lock", "tmp", ".oauth_refresh.lock", ".oauth_refresh.lock.owner", "workflows"} {
+	for _, name := range strings.Fields("ide .cc-new-children .cc-pane-children settings.local.json " +
+		"settings.json .claude.json settings.bak-fixture settings.before-fixture settings.pre-professor-fixture " +
+		"debug daemon.lock daemon.status.json .claude.json.lock tmp .oauth_refresh.lock " +
+		".oauth_refresh.lock.owner workflows") {
 		writeFile(t, filepath.Join(env.Store, name), "{}")
 	}
+	dirs := []string{env.Store, env.Accounts[0].ConfigDir}
+	for _, dir := range dirs {
+		for _, name := range strings.Fields("policy-limits.json policy-limits.signature.json " +
+			"policy-limits.stamp.json remote-settings.json remote-settings.signature.json " +
+			"remote-settings.synced-at example-mcp.log") {
+			writeFile(t, filepath.Join(dir, name), "{}")
+		}
+	}
 	assertRows(t, detect(t, "unclassified", env))
+	var unknown []Row
+	for _, dir := range dirs {
+		for _, name := range []string{"-mcp.log", "example-mcp.log.1", "example.log"} {
+			path := filepath.Join(dir, name)
+			writeFile(t, path, "data")
+			unknown = append(unknown, warn("unclassified", path, unclassifiedProblem, unclassifiedFix))
+		}
+	}
+	assertRows(t, detect(t, "unclassified", env), unknown...)
 	var want []Row
 	for _, name := range []string{"settings.bak-fixture", "settings.before-fixture", "settings.pre-professor-fixture"} {
 		path := filepath.Join(env.Store, name)
-		want = append(
-			want,
-			Row{
-				Warn,
-				"beside-backup",
-				path,
-				"a backup beside the file",
-				"rm -r " + path + " once you no longer need it",
-			},
-		)
+		want = append(want, warn("beside-backup", path, "a backup beside the file",
+			"rm -r "+path+" once you no longer need it"))
 	}
 	assertRows(t, detect(t, "beside-backup", env), want...)
 }
@@ -514,9 +433,7 @@ func TestUnclassifiedSparesStoreMarkdown(t *testing.T) {
 	makeDir(t, drafts)
 	var want []Row
 	for _, path := range []string{drafts, text, account} {
-		problem := "UNCLASSIFIED — on neither the shared nor the per-account list"
-		fix := "keep it; pfm doctor names it until a pfm release classifies it"
-		want = append(want, Row{Warn, "unclassified", path, problem, fix})
+		want = append(want, warn("unclassified", path, unclassifiedProblem, unclassifiedFix))
 	}
 	assertRows(t, detect(t, "unclassified", env), want...)
 }
@@ -527,8 +444,7 @@ func TestUnclassifiedSparesStoreMarkdown(t *testing.T) {
 // classified stay unclassified.
 func TestUnclassifiedKnowsPluginDirs(t *testing.T) {
 	env := fixtureEnv(t)
-	registry := filepath.Join(env.Store, "plugins", "installed_plugins.json")
-	writeFile(t, registry, `{"version":2,"plugins":{"logbook@fixture-market":[],"other@fixture-market":[]}}`)
+	installRecord(t, env.Store, "logbook@fixture-market", "", "other@fixture-market", "")
 	for _, dir := range []string{env.Store, env.Accounts[0].ConfigDir} {
 		writeFile(t, filepath.Join(dir, "logbook", "logbook.log"), "line")
 	}
@@ -539,23 +455,13 @@ func TestUnclassifiedKnowsPluginDirs(t *testing.T) {
 		writeFile(t, registry, "{")
 		path := filepath.Join(env.Store, "logbook")
 		makeDir(t, path)
-		assertRows(
-			t,
-			detect(t, "unclassified", env),
-			Row{
-				Warn,
+		assertRows(t, detect(t, "unclassified", env),
+			warn(
 				"unclassified",
 				registry,
 				"UNREADABLE plugin registry: unexpected end of JSON input — a dir named after a plugin reports unclassified",
-				"make " + registry + " readable JSON, then rerun pfm doctor",
-			},
-			Row{
-				Warn,
-				"unclassified",
-				path,
-				"UNCLASSIFIED — on neither the shared nor the per-account list",
-				"keep it; pfm doctor names it until a pfm release classifies it",
-			},
-		)
+				"make "+registry+" readable JSON, then rerun pfm doctor",
+			),
+			warn("unclassified", path, unclassifiedProblem, unclassifiedFix))
 	})
 }

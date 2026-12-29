@@ -1,37 +1,31 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/rezzminator/professor/pfm/internal/action"
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
-	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
 const branchAction = "branch"
@@ -45,7 +39,12 @@ func runChatFind(args []string, stdout, stderr io.Writer, runtimes ...commandRun
 		flags.Usage()
 		return 2
 	}
-	match, alternatives, err := findTranscript(flags.Arg(0), runtimes...)
+	runtime, err := pfmconfig.OptionalRuntime(runtimes)
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm chat find: %v\n", err)
+		return 2
+	}
+	match, alternatives, err := findTranscript(flags.Arg(0), &runtime)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat find: %v\n", err)
 		return 2
@@ -64,21 +63,13 @@ func runChatFind(args []string, stdout, stderr io.Writer, runtimes ...commandRun
 	return 0
 }
 
-// findTranscript is chat.Find over an excerpt file, in the CLI's display
-// contract: the best match and at most four runners-up.
+// findTranscript is the excerpt search in the CLI's display contract: the best
+// match and at most four runners-up.
 func findTranscript(
 	excerptPath string,
-	runtimes ...commandRuntime,
+	runtime *commandRuntime,
 ) (pfmchat.TranscriptMatch, []pfmchat.TranscriptMatch, error) {
-	content, err := os.ReadFile(excerptPath)
-	if err != nil {
-		return pfmchat.TranscriptMatch{}, nil, err
-	}
-	matches, err := pfmchat.Find(
-		context.Background(),
-		firstRuntime(runtimes),
-		pfmchat.FindRequest{Excerpt: string(content), Self: pfmchat.AskingSession()},
-	)
+	matches, err := chatVerbs(runtime).Find(context.Background(), excerptPath)
 	if err != nil {
 		return pfmchat.TranscriptMatch{}, nil, err
 	}
@@ -103,12 +94,17 @@ func runChatReadExcerpt(args []string, stdout, stderr io.Writer, runtimes ...com
 		}
 		limit = value
 	}
-	match, _, err := findTranscript(args[0], runtimes...)
+	runtime, err := pfmconfig.OptionalRuntime(runtimes)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat read: %v\n", err)
 		return 2
 	}
-	entries, err := transcript.All(context.Background(), match.Path, string(pfmengine.Claude))
+	match, _, err := findTranscript(args[0], &runtime)
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm chat read: %v\n", err)
+		return 2
+	}
+	entries, err := chatVerbs(&runtime).Transcript(context.Background(), match.Path)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat read: %v\n", err)
 		return 1
@@ -117,10 +113,7 @@ func runChatReadExcerpt(args []string, stdout, stderr io.Writer, runtimes ...com
 	if limit > 0 {
 		body = transcript.LastLines(body, limit)
 	}
-	sidDir := ""
-	if len(runtimes) > 0 {
-		sidDir = runtimes[0].Paths.SIDDir
-	}
+	sidDir := runtime.Paths.SIDDir
 	if sidDir == "" {
 		resolved, err := paths.Resolve()
 		if err != nil {
@@ -162,9 +155,8 @@ func runChatReadExcerpt(args []string, stdout, stderr io.Writer, runtimes ...com
 }
 
 func runChatSaveContext(
-	ctx context.Context, args []string, stdout, stderr io.Writer, env paths.Env, runtimes ...commandRuntime,
-) (exitCode int) {
-	env = defaultEnv(env)
+	ctx context.Context, args []string, stdout, stderr io.Writer, runtimes ...commandRuntime,
+) int {
 	fail := func(format string, args ...any) int {
 		fmt.Fprintf(stderr, "pfm chat save: "+format+"\n", args...)
 		return 1
@@ -176,58 +168,26 @@ func runChatSaveContext(
 	target, transcriptPath := args[0], ""
 	if len(args) == 2 {
 		transcriptPath = args[1]
-	} else {
-		id := resolve.CallerEnvironmentFrom(env).ClaudeSessionID
-		if id == "" {
-			return fail("%s is not set and no transcript path was given", resolve.ClaudeSessionEnv)
-		}
-		cwd, err := os.Getwd()
-		if err != nil {
-			return fail("current directory: %v", err)
-		}
-		transcriptPath = currentClaudeTranscriptPath(id, cwd, env, runtimes...)
-		if transcriptPath == "" {
-			return fail("could not resolve the current Claude transcript")
-		}
 	}
-	entries, err := transcriptEntriesForSave(ctx, transcriptPath)
+	users, err := chatVerbs(firstRuntime(runtimes)).Save(ctx, target, "", transcriptPath)
 	if err != nil {
 		return fail("%v", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil && filepath.Dir(target) != "." {
-		return fail("create target directory: %v", err)
-	}
-	file, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	// The environment snapshot is pfm's own: crosschat appends the transcript alone.
+	file, err := os.OpenFile(target, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return fail("open target: %v", err)
 	}
-	closed, users := false, 0
-	defer func() {
-		if !closed {
-			cli.CloseResource(file, "pfm chat save: close target", stderr, &exitCode)
-		}
-	}()
-	if _, err := fmt.Fprintf(
-		file,
-		"\n---\n\n# FULL TRANSCRIPT (script-dumped, verbatim)\n\nVisible chat text only — thinking and tool outputs are not recorded here.\nSource: %s\n\n%s---\n\n# ENVIRONMENT SNAPSHOT (script-dumped)\n\n",
-		transcriptPath,
-		transcript.Markdown(entries),
-	); err != nil {
-		return fail("write transcript: %v", err)
+	if _, err := fmt.Fprint(file, "\n---\n\n# ENVIRONMENT SNAPSHOT (script-dumped)\n\n"); err != nil {
+		return fail("write snapshot: %v", errors.Join(err, file.Close()))
 	}
 	writeRepositorySnapshot(ctx, file, commandRunner)
-	closed = true
 	if err := file.Close(); err != nil {
 		return fail("close target: %v", err)
 	}
 	info, err := os.Stat(target)
 	if err != nil {
 		return fail("stat target: %v", err)
-	}
-	for _, entry := range entries {
-		if entry.Role == transcript.RoleUser {
-			users++
-		}
 	}
 	fmt.Fprintf(
 		stdout,
@@ -289,37 +249,20 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 		fmt.Fprintln(stderr, "pfm chat branch: --session-id is required and must be one safe line")
 		return 2
 	}
-	// A fork inherits its parent's account and cache posture, not the caller's.
-	var parentLaunch fleetdb.Launch
-	parentRecorded := false
-	if engine == pfmengine.Claude {
-		launches, openErr := fleetdb.OpenLaunches(context.Background(), runtime.Paths)
-		if openErr != nil {
-			fmt.Fprintf(stderr, "pfm chat branch: read launch record for %s: %v; continuing without it\n", *id, openErr)
-		} else {
-			parentLaunch, err = launches.LaunchFor(context.Background(), *id)
-			closeErr := launches.Close()
-			if err != nil && !errors.Is(err, fleetdb.ErrNoLaunch) || closeErr != nil {
-				fmt.Fprintf(stderr, "pfm chat branch: read launch record for %s: %v; continuing without it\n",
-					*id, errors.Join(err, closeErr))
-			}
-			parentRecorded = err == nil
-		}
+	verbs := chatVerbs(&runtime)
+	model, home, err := verbs.Parent(context.Background(), *id)
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm chat branch: resolve parent session: %v\n", err)
+		return 1
 	}
-	// The launch record, else the live seat's process: never the primary
+	// A fork inherits its parent's account and cache posture, not the caller's: never the primary
 	// as a guess when the machine offers a choice of accounts.
-	requestedAccount := *account
-	if requestedAccount == 0 && engine == pfmengine.Claude && parentRecorded {
-		requestedAccount = parentLaunch.Account
+	requestedAccount, forkCache1H, err := verbs.LaunchedAs(context.Background(), engine, *id, home)
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm chat branch: read launch record for %s: %v; continuing without it\n", *id, err)
 	}
-	if requestedAccount == 0 {
-		parent, parentFound, scanErr := parentBranchRow(context.Background(), *id, runtimes...)
-		if scanErr != nil {
-			fmt.Fprintf(stderr, "pfm chat branch: resolve parent session: %v\n", scanErr)
-		}
-		if parentFound {
-			requestedAccount = parent.Account
-		}
+	if *account != 0 {
+		requestedAccount = *account
 	}
 	if requestedAccount == 0 && runtime.Config.AccountChoices(engine) > 1 {
 		fmt.Fprintf(stderr, "pfm chat branch: the account of session %s could not be resolved "+
@@ -343,12 +286,15 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 		fmt.Fprintf(stderr, "pfm chat branch: configured %s binary %q is not executable: %v\n", engine, binary, err)
 		return 1
 	}
-	choice, forkID, err := pfmchat.BranchPlaceFor(context.Background(), &runtime, engine, *id, commandRunner, stderr)
+	if pfmchat.ClaudeNeverPrompted(context.Background(), runtime, engine, *id, stderr) {
+		fmt.Fprintf(stderr, "pfm chat branch: chat %s was never prompted: it has no conversation to branch\n", *id)
+		return 1
+	}
+	choice, err := pfmchat.BirthBackend(context.Background(), "cli.branch", runtime.Config.Chat.Backend)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
 		return spawn.FailureCode(err)
 	}
-	resolved := runtime.Paths
 	cwd := strings.TrimSpace(*requestedCWD)
 	if cwd == "" {
 		cwd, err = os.Getwd()
@@ -357,13 +303,6 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 			return 1
 		}
 	}
-	persona, warnings, err := action.LaunchPersona(cwd, runtime.Paths.Home, engine, workbench.Resume)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
-		return 1
-	}
-	warnings = append(warnings, action.PersonaMirror(persona, engine, runtime.Paths.Home, nil)...)
-	launchnotice.Print(stderr, "pfm chat branch", warnings)
 	nameInput := *requestedName
 	if flags.NArg() != 0 {
 		nameInput = strings.Join(flags.Args(), " ")
@@ -373,187 +312,20 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 	if defaultName {
 		name = defaultBranchName(*id)
 	}
-	model := ""
-	if engine == pfmengine.Claude {
-		model = currentClaudeModel(*id, env, runtime)
-	}
-	forkCache1H := false
-	if engine == pfmengine.Claude {
-		forkCache1H = runtime.Config.EffectiveClaude(selectedAccount).Cache1H
-		if parentRecorded {
-			forkCache1H = parentLaunch.Cache1H
-		}
-	}
-	plan, err := action.HeadlessFork(action.HeadlessForkRequest{
-		Engine: engine, SessionID: *id, Name: name, CWD: cwd,
-		Home: runtime.Paths.Home, PrimaryAccount: selectedAccount,
-		Cache1H: forkCache1H,
-		Persona: persona,
-		Model:   model, Config: runtime.Config, ForkID: forkID,
+	born, err := verbs.Branch(context.Background(), chatrouter.BranchRequest{
+		LaunchInput: chatrouter.LaunchInput{
+			Engine: engine, Account: selectedAccount, Directory: cwd, Name: name, Automatic: defaultName,
+			Cache1H: forkCache1H, BranchOf: *id,
+		},
+		Terminal: chatrouter.FreshTerminal(choice, engine),
 	})
+	launchnotice.Print(stderr, "pfm chat branch", born.Launch.Warnings)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat branch: plan fork: %v\n", err)
+		fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
 		return 1
 	}
-	if choice.Backend == spawn.BackendHerdr {
-		_, err := pfmchat.BranchHerdr(context.Background(), choice, plan, &runtime, name, *id, stdout, stderr)
-		if err != nil {
-			fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
-			return 1
-		}
-		return 0
-	}
-	// A fork placed in tmux is born detached on its own tmux server: its
-	// lineage, launch record and session-id wait below bind to that socket.
-	socket := spawn.FreshSocket(engine)
-	if override := env.Get(spawn.TestFreshSocketEnv); override != "" {
-		socket = override
-	}
-	titles := runtime.Config.Tmux.Titles
-	tmux := spawn.TmuxSpawner{TmuxDir: resolved.TmuxDir, Titles: &titles}
-	var branchWarnings []string
-	if engine == pfmengine.Codex {
-		spawned, spawnErr := spawn.Run(context.Background(), tmux, spawn.Request{
-			Engine: engine, Name: name, NameAutomatic: defaultName, Socket: socket, CWD: cwd, Run: plan.Run,
-			Binary: plan.Binary, CodexHome: plan.CodexHome,
-			PromptOnCommandLine: plan.PromptOnCommandLine,
-			Width:               action.HeadlessWidth, Height: action.HeadlessHeight,
-		})
-		err = spawnErr
-		branchWarnings = append(branchWarnings, spawned.Warnings...)
-	} else {
-		err = tmux.NewSession(context.Background(), spawn.SessionSpec{
-			Socket: socket, Session: socket, Window: spawn.WindowName(name), ChatName: name,
-			CWD: cwd, Run: plan.Run, Binary: plan.Binary, ChatNameAutomatic: defaultName,
-			Width: action.HeadlessWidth, Height: action.HeadlessHeight,
-		})
-	}
-	if err != nil {
-		rollbackErr := pfmchat.KillServer(context.Background(), resolved, socket, "")
-		if rollbackErr != nil {
-			fmt.Fprintf(stderr, "pfm chat branch: create detached seat: %v; rollback: %v\n", err, rollbackErr)
-		} else {
-			fmt.Fprintf(stderr, "pfm chat branch: create detached seat: %v\n", err)
-		}
-		return 1
-	}
-	plan.Report(stderr, "pfm chat branch")
-	// If Codex declines its startup rename, retry through guarded /rename.
-	if engine == pfmengine.Codex && len(branchWarnings) != 0 {
-		var renameStderr bytes.Buffer
-		deliver := func(ctx context.Context, chat headless.Chat, name string) (int, string, error) {
-			return deliverChatNameWithRuntime(ctx, chat, name, runtime)
-		}
-		renameCode := applyChatName(context.Background(), headless.Chat{
-			Name: name, Engine: engine, CWD: cwd, Socket: socket, Session: socket, Live: true,
-		}, name, deliver, &renameStderr)
-		if renameCode == 0 {
-			branchWarnings = nil
-		} else {
-			branchWarnings = append(branchWarnings,
-				fmt.Sprintf("guarded /rename retry rc=%d: %s", renameCode, strings.TrimSpace(renameStderr.String())),
-			)
-		}
-	}
-	state := fleetdb.OpenSharedState(context.Background(), resolved)
-	recordErr := state.RecordBranchSeat(context.Background(), socket, *id, clk.Now().Unix())
-	closeErr := state.Close()
-	if recordErr != nil || closeErr != nil {
-		rollbackErr := pfmchat.KillServer(context.Background(), resolved, socket, "")
-		failure := errors.Join(recordErr, closeErr)
-		if rollbackErr != nil {
-			failure = errors.Join(failure, fmt.Errorf("rollback detached seat: %w", rollbackErr))
-		}
-		fmt.Fprintf(stderr, "pfm chat branch: record detached seat: %v\n", failure)
-		return 1
-	}
-	if engine == pfmengine.Claude {
-		forkID, resolveErr := waitForBranchSessionID(
-			context.Background(), clk, resolved.SIDDir, socket, *id, branchForkSessionIDTimeout,
-		)
-		if resolveErr != nil {
-			fmt.Fprintf(stderr, "pfm chat branch: fork session id for %s %v\n", *id, resolveErr)
-		} else if err := fleetdb.RecordLaunch(context.Background(), resolved, fleetdb.Launch{
-			SessionID: forkID, Engine: pfmengine.Claude,
-			Account: selectedAccount, Cache1H: forkCache1H,
-		}, clk.Now().Unix()); err != nil {
-			fmt.Fprintf(stderr, "pfm: record launch %s: %v\n", forkID, err)
-		}
-	}
-	fmt.Fprintf(stdout, "Branched %s…", transcript.Truncate(*id, 8))
-	if len(branchWarnings) == 0 {
-		fmt.Fprintf(stdout, " as %q", name)
-	} else {
-		fmt.Fprintf(stdout, " with requested name %q still unconfirmed", name)
-	}
-	if model != "" {
-		fmt.Fprintf(stdout, " on %s", model)
-	}
-	fmt.Fprintf(stdout, " into detached socket %s — waiting in pfm ls; open later with pfm chat open %q.\n",
-		socket, name)
-	for _, warning := range branchWarnings {
-		fmt.Fprintf(stdout, "warning: %s\n", warning)
-	}
+	fmt.Fprintln(stdout, born.BranchLine(engine, transcript.Truncate(*id, 8), name, model))
 	return 0
-}
-
-// parentBranchRow distinguishes a cleanly absent parent from a failed scan.
-func parentBranchRow(ctx context.Context, id string, runtimes ...commandRuntime) (compose.Row, bool, error) {
-	rows, err := pfmchat.Rows(ctx, io.Discard, firstRuntime(runtimes))
-	if err != nil {
-		return compose.Row{}, false, err
-	}
-	for index := range rows {
-		row := &rows[index]
-		if row.ID == id {
-			return *row, true, nil
-		}
-	}
-	return compose.Row{}, false, nil
-}
-
-// branchForkSessionIDTimeout outlasts a cold Claude start before the fork goes unrecorded.
-const branchForkSessionIDTimeout = 30 * time.Second
-
-func waitForBranchSessionID(
-	ctx context.Context,
-	clk clock.Clock,
-	sidDir, socket, parent string,
-	timeout time.Duration,
-) (string, error) {
-	deadline := clk.Now().Add(timeout)
-	for {
-		entries, err := os.ReadDir(sidDir)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("read session crumbs: %w", err)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || (entry.Name() != socket && !strings.HasPrefix(entry.Name(), socket+".")) {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(sidDir, entry.Name()))
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return "", fmt.Errorf("read session crumb %s: %w", entry.Name(), err)
-			}
-			id := composeTranscriptIDFromPath(strings.TrimSpace(string(raw)))
-			if id != "" && id != parent && pfmengine.IsUUID(id) {
-				return id, nil
-			}
-		}
-		if !clk.Now().Before(deadline) {
-			return "", fmt.Errorf(
-				"did not resolve within %s on tmux socket %s; no launch record written for the fork",
-				timeout,
-				socket,
-			)
-		}
-		if err := clk.Sleep(ctx, 25*time.Millisecond); err != nil {
-			return "", err
-		}
-	}
 }
 
 func sanitizeBranchName(value string) string {
@@ -578,63 +350,6 @@ func defaultBranchName(id string) string {
 		return branchAction
 	}
 	return name
-}
-
-func currentClaudeModel(id string, env paths.Env, runtimes ...commandRuntime) string {
-	env = defaultEnv(env)
-	cwd, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	path := currentClaudeTranscriptPath(id, cwd, env, runtimes...)
-	if path == "" {
-		return ""
-	}
-	meta, err := transcript.ReadMeta(path, string(pfmengine.Claude))
-	if err != nil {
-		return ""
-	}
-	switch {
-	case strings.Contains(meta.Model, "opus"):
-		return "opus[1m]"
-	case strings.Contains(meta.Model, "sonnet"):
-		return "sonnet[1m]"
-	case strings.Contains(meta.Model, "haiku"):
-		return "haiku"
-	case strings.Contains(meta.Model, "fable"):
-		return "fable"
-	default:
-		return ""
-	}
-}
-
-// currentClaudeTranscriptPath prefers explicit config, then loaded account roots.
-func currentClaudeTranscriptPath(id, cwd string, env paths.Env, runtimes ...commandRuntime) string {
-	env = defaultEnv(env)
-	slug := strings.NewReplacer("/", "-", ".", "-").Replace(cwd)
-	if config := strings.TrimSpace(env.Get("CLAUDE_CONFIG_DIR")); config != "" {
-		return filepath.Join(config, "projects", slug, id+".jsonl")
-	}
-	if len(runtimes) != 0 {
-		roots := runtimes[0].Paths.Roots[pfmengine.Claude]
-		for _, root := range roots {
-			candidate := filepath.Join(root, slug, id+".jsonl")
-			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				return candidate
-			}
-		}
-		if len(roots) != 0 {
-			return filepath.Join(roots[0], slug, id+".jsonl")
-		}
-		if runtimes[0].Paths.Home != "" {
-			return filepath.Join(runtimes[0].Paths.Home, ".claude", "projects", slug, id+".jsonl")
-		}
-	}
-	resolved, err := paths.Resolve()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(resolved.Home, ".claude", "projects", slug, id+".jsonl")
 }
 
 // runChatHistory is the native port of the retired history.sh compatibility
@@ -672,20 +387,7 @@ func runChatHistory(args []string, stdout, stderr io.Writer, runtimes ...command
 		}
 		slug = strings.ReplaceAll(cwd, "/", "-")
 	}
-	path := sid
-	if info, statErr := os.Stat(sid); statErr != nil || !info.Mode().IsRegular() {
-		pools, codexHomes, err := historyPools(runtimes...)
-		resolvedPath := ""
-		if err == nil {
-			resolvedPath, err = transcript.ResolveHistory(context.Background(), pools, codexHomes, slug, sid)
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, err.Error())
-			return 1
-		}
-		path = resolvedPath
-	}
-	messages, err := transcript.ReadHistory(path, count)
+	path, messages, err := chatVerbs(firstRuntime(runtimes)).History(context.Background(), sid, count, slug)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat history: %v\n", err)
 		return 1
@@ -697,21 +399,11 @@ func runChatHistory(args []string, stdout, stderr io.Writer, runtimes ...command
 	return 0
 }
 
-// historyPools is the Claude pools and Codex homes history searches: a supplied runtime's configured
-// roots as-is (even an empty list, never widened); only no runtime at all falls back to the defaults.
-func historyPools(runtimes ...commandRuntime) (claude, codex []string, err error) {
-	if len(runtimes) != 0 {
-		return runtimes[0].Paths.Roots[pfmengine.Claude], runtimes[0].Paths.Roots[pfmengine.Codex], nil
-	}
-	resolved, err := paths.Resolve()
-	if err != nil {
-		return nil, nil, err
-	}
-	return []string{filepath.Join(resolved.Home, ".claude", "projects")}, []string{paths.CodexHome(resolved.Home)}, nil
-}
+// modalKeyDelay is the pause between a dialog's keys, long enough for it to redraw its choice.
+const modalKeyDelay = 200 * time.Millisecond
 
-func runChatModal(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
-	clk = defaultClock(clk)
+// runChatModal denies a dialog: down to its choice, then Enter.
+func runChatModal(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	if len(args) != 3 || args[1] != "deny" {
 		fmt.Fprintln(stderr, "usage: pfm chat modal <target> deny <down-count>")
 		return 2
@@ -721,23 +413,9 @@ func runChatModal(args []string, stdout, stderr io.Writer, clk clock.Clock, runt
 		fmt.Fprintln(stderr, "usage: pfm chat modal <target> deny <down-count>")
 		return 2
 	}
-	ctx := context.Background()
-	chat, code := headlessTarget(ctx, args[0], stdout, stderr, false, runtimes...)
-	if code != 0 {
-		return code
-	}
-	if !chat.Live {
-		fmt.Fprintf(stderr, "pfm chat modal: %q is not running\n", chat.Name)
-		return codeDeadChat
-	}
-	seat, err := pfmchat.LiveSeatTarget(chat)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat modal: %v\n", err)
-		return 1
-	}
-	if err := pfmcall.DenyModal(ctx, seat, count, clk); err != nil {
-		fmt.Fprintf(stderr, "pfm chat modal: %v\n", err)
-		return 1
+	keys := pfmchat.KeysRequest{Keys: append(slices.Repeat([]string{"Down"}, count), "Enter"), Delay: modalKeyDelay}
+	if _, err := chatVerbs(firstRuntime(runtimes)).Keys(context.Background(), args[0], keys); err != nil {
+		return reportChatRefusal("modal", err, args[0], stdout, stderr)
 	}
 	fmt.Fprintf(stdout, "modal denied on %s\n", args[0])
 	return 0

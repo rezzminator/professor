@@ -186,6 +186,7 @@ type Input struct {
 	HerdrSeats       []gather.HerdrSeat
 	Transcripts      []store.Transcript
 	Rollouts         []store.Rollout
+	Conversations    *store.CodexConversations // ResolveCodexLineages' answer for Rollouts, or nil
 	OpenCodeSessions []store.OpenCodeSession
 	CxNames          map[string]string
 	Killed           []store.Killed
@@ -279,6 +280,8 @@ type Row struct {
 	Here        bool
 	ServerCount int
 	SplitCount  int
+	// Nameless: no source names the chat, so Name is empty (nameless).
+	Nameless bool
 }
 
 // RowKey is a row's identity for the picker and the cosmos alike — the ONE

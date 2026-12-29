@@ -12,7 +12,7 @@ import (
 
 // The seed a first install writes leaves out the new claude keys a pfm of the
 // last release refuses (remoteControl, pluginCheckoutRoot, plugins, costLedger, statusLine, settings, and the
-// top-level envs, harnessPrompt and herdr, and doctor.agentTools) while they sit at their defaults, exactly as `pfm config init` does
+// top-level envs, harnessPrompt and herdr, doctor.agentTools and chat.memoryLimitGB) while they sit at their defaults, exactly as `pfm config init` does
 // (marshalClaude); the example file itself keeps them, for its parity test.
 func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 	_, source, _, ok := runtime.Caller(0)
@@ -20,9 +20,7 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 		t.Fatal("find test source")
 	}
 	example, err := os.ReadFile(filepath.Join(filepath.Dir(source), "..", "..", "..", "example.pfm.config.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	document, claude := installSeedClaude(t, example)
 	for _, key := range []string{"remoteControl", "pluginCheckoutRoot", "pluginSource", "plugins", "costLedger", "settings", "statusLine"} {
 		if _, present := claude[key]; present {
@@ -41,6 +39,12 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 	if _, present := doctor["agentTools"]; present || string(doctor["ignoreWarnings"]) != "[]" {
 		t.Errorf("the seed doctor block = %s, want agentTools left out and ignoreWarnings kept", document["doctor"])
 	}
+	if got := strings.Join(
+		strings.Fields(string(document["chat"])),
+		"",
+	); got != `{"backend":"auto","herdrTabStatus":"emoji"}` {
+		t.Errorf("the seed chat block = %s, want memoryLimitGB alone left out", got)
+	}
 	if string(document["version"]) != "2" {
 		t.Errorf("the seed lost its version: %s", document["version"])
 	}
@@ -51,12 +55,15 @@ func TestInstallConfigSeedOmitsDefaultKeysAnOlderPfmRefuses(t *testing.T) {
 
 // A value the example sets away from its default is kept.
 func TestInstallConfigSeedKeepsNonDefaultNewKeys(t *testing.T) {
-	document, claude := installSeedClaude(t, []byte(`{"version":2,"installPing":false,"envs":{"TEAM_MODE":"strict"},`+
-		`"harnessPrompt":{"replace":"team.md"},"herdr":{"keys":{"close_pane":null}},"doctor":{"agentTools":[]},"claude":{"settings":{"cleanupPeriodDays":30},"costLedger":false,`+
-		`"plugins":["thinking-harder"],"pluginSource":"checkout","remoteControl":false,"statusLine":"~/bin/quota-statusline","theme":null}}`))
+	document, claude := installSeedClaude(
+		t,
+		[]byte(`{"version":2,"installPing":false,"chat":{"memoryLimitGB":12},"envs":{"TEAM_MODE":"strict"},`+
+			`"harnessPrompt":{"replace":"team.md"},"herdr":{"keys":{"close_pane":null}},"doctor":{"agentTools":[]},"claude":{"settings":{"cleanupPeriodDays":30},"costLedger":false,`+
+			`"plugins":["thinking-harder"],"pluginSource":"checkout","remoteControl":false,"statusLine":"~/bin/quota-statusline","theme":null}}`),
+	)
 	for key, want := range map[string]string{
 		"envs": `{"TEAM_MODE":"strict"}`, "harnessPrompt": `{"replace":"team.md"}`, "herdr": `{"keys":{"close_pane":null}}`,
-		"installPing": "false", "doctor": `{"agentTools":[]}`,
+		"installPing": "false", "chat": `{"memoryLimitGB":12}`, "doctor": `{"agentTools":[]}`,
 	} {
 		if got := strings.Join(strings.Fields(string(document[key])), ""); got != want {
 			t.Errorf("seed %s = %q, want %q", key, got, want)
@@ -118,8 +125,6 @@ func snapshotTree(t *testing.T, root string) map[string]string {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return snapshot
 }

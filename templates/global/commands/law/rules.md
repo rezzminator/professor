@@ -46,17 +46,17 @@ visible-to:
 
 Binds every command or chat that designs a rule for a project.
 
-A path-scoped rule loads on Read, Write or Edit of a matching file, and on a shell command that is nothing but plain reads (`sed -n 1,80p path`). A leading `cd` to another directory or a pipe blocks it, and a grep, script or shell write (`sed -i`, a redirect) almost never loads it, so about four writers in five start without it (`docs/design/rules/rules.md` § Reach, measured). So a rule has three carriers:
+Claude Code alone loads a path-scoped rule on Read, Write or Edit of a matching file, and on a shell command that is nothing but plain reads (`sed -n 1,80p path`). A leading `cd` to another directory or a pipe blocks it, and a grep, script or shell write (`sed -i`, a redirect) almost never loads it, so about four writers in five start without it (`docs/design/rules/rules.md` § Reach, measured). Where engine-sync's rule hook runs, any shell command naming a matching file delivers it, and only a path the command does not show misses it. So a rule has three carriers:
 
 - Rule file: the law's full text, held here alone.
 - Guard: the check, lint or hook that fails a violation. It ends a habit where a sentence only bends it, holds exactly what it matches, and each exception it grants keeps the habit alive. Its failure message is the one text every writer meets, so it says what to write instead and names the rule's path.
-- Pointer line: `Before writing {files}: read {rule path}`, which works in any command shape since the writer reads the rule file itself, in the text writers load before the work: the project's testing manual for a rule on tests, its orientation file for any other.
+- Pointer line: `Before writing {files}: read {rule path}`, which works in any command shape since the writer reads the rule file itself, in the text writers load before the work: the orientation file, a child project's its own.
 
 A line no check can hold is marked in the rule as held by review alone; a writer the rule did not load for meets it only through the pointer line.
 
 - When: in this run, once the rule's right call exists, shown by its own example compiling or running in a scratch copy. Until then, or while the brief forbids project edits, the finished rule waits in the design's output, and the build order places it in the change that builds the last thing it names: a rule naming a missing door misleads every agent. A placed rule names only what exists: a line whose mechanism is missing, the guard's included, stays out, and the build step that adds the mechanism adds the line.
 - Who: the `pcm` agent where one is registered, since its guard refuses every other writer; a run that cannot dispatch it returns the rule and its pointer line as the caller's next step; elsewhere, by hand.
-- Merge: a rule, manual or orientation line already governing the concern is merged into the rule, never left beside it.
+- Merge: a rule or orientation line already governing the concern is merged into the rule, never left beside it.
 
 The designing command runs two checks before its reply, each printing the three-state line of `/design:codebase` § Protocol:
 
@@ -86,7 +86,7 @@ Checks:
 6. Truth: an agent, command, hook or path it names that does not exist where it binds.
 7. Budget: the always-on global set over 13,312 bytes.
 8. Prose: the `/law:prompt` pre-commit self-check fails.
-9. Carriers: a project's path-scoped rule that neither names a guard nor has a pointer line (grep its file name in the testing manual and the orientation files).
+9. Carriers: a project's path-scoped rule that neither names a guard nor has a pointer line (grep its file name in the orientation files).
 
 Write steps:
 

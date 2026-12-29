@@ -137,9 +137,7 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 			}
 			bound := time.Now().Add(time.Hour)
 			socket := h.path(".config/herdr/sessions/" + step.restart + "/herdr.sock")
-			if err := os.Chtimes(socket, bound, bound); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Chtimes(socket, bound, bound))
 			report = h.sync(false)
 		case step.client != "":
 			if quiet := h.sync(false); len(reloads) != 0 || !quiet.OK() {
@@ -148,17 +146,13 @@ func TestHerdrSessionThemeIsItsWindowsAndItsServersOwn(t *testing.T) {
 			log := h.path(".config/herdr/sessions/" + step.client + "/" + herdrClientLog)
 			drift := "Herdr session " + step.client + " server or client started since its own theme was applied"
 			line := "2026-12-14T09:43:09.5Z  INFO herdr::logging: herdr starting event=\"app.startup\" pid=1\n"
-			if err := os.WriteFile(log, []byte(line), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(log, []byte(line), 0o644))
 			wantVerdict(t, h.status(), "herdr", VerdictDrift, drift)
 			// A client still connecting may miss the reload: the sync leaves it uncredited.
 			h.sync(false)
 			wantVerdict(t, h.status(), "herdr", VerdictDrift, drift)
 			line += "2026-12-14T09:43:09.6Z  INFO herdr::client::handshake: endpoint handshake succeeded generation=1\n"
-			if err := os.WriteFile(log, []byte(line), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(log, []byte(line), 0o644))
 			reloads = nil
 			report = h.sync(false)
 			if got := h.status(); !got.OK() {

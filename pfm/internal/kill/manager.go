@@ -2,21 +2,15 @@ package kill
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	fleetindex "github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -62,25 +56,6 @@ func New(database *store.Store, dependencies Dependencies) (*Manager, error) {
 	} else {
 		codexHomes = append([]string{}, codexHomes...)
 	}
-	confirmEvery := dependencies.ConfirmEvery
-	if confirmEvery == 0 {
-		confirmEvery = defaultConfirmEvery
-		if value := (paths.OSEnv{}).Get(TestConfirmEveryMSEnv); value != "" {
-			ms, err := strconv.ParseInt(value, 10, 64)
-			if err != nil || ms <= 0 || ms > int64((1<<63-1)/time.Millisecond) {
-				return nil, fmt.Errorf(
-					"%s=%q: want a positive whole number of milliseconds",
-					TestConfirmEveryMSEnv,
-					value,
-				)
-			}
-			confirmEvery = time.Duration(ms) * time.Millisecond
-		}
-	}
-	confirmAttempts := dependencies.ConfirmAttempts
-	if confirmAttempts == 0 {
-		confirmAttempts = defaultConfirmAttempts
-	}
 	log := dependencies.Log
 	if log == nil {
 		log = os.Stderr
@@ -108,108 +83,8 @@ func New(database *store.Store, dependencies Dependencies) (*Manager, error) {
 			codexHomes: codexHomes,
 			tmuxDir:    resolved.TmuxDir,
 		},
-		confirmEvery:    confirmEvery,
-		confirmAttempts: confirmAttempts,
-		clock:           dependencies.Clock,
+		clock: dependencies.Clock,
 	}, nil
-}
-
-// ConfirmExit must never race the detached finisher it verifies: that process
-// waits defaultExitDelay, then up to defaultIdleAttempts x defaultPollEvery for
-// the chat's running turn to end, types the engine's exit command, then gives
-// the chat defaultPollAttempts x defaultPollEvery to save its session and
-// close before its own fallback kill. The first confirm stage therefore outlasts that whole
-// window (it returns the moment the pane is gone, so a healthy kill is still
-// prompt); only a pane that outlived the finisher is escalated, and each
-// escalation stage then waits defaultEscalateAttempts polls.
-const (
-	// TestConfirmEveryMSEnv shortens confirmation polling for in-process tests.
-	// defaultConfirmAttempts stays, so the whole confirm window shrinks with it
-	// (10 ms: ~0.5 s, under the finisher's defaultExitDelay): a pane that would
-	// close gracefully is force-closed instead. Only for jails whose panes never
-	// answer the finisher (a `sleep` pane), which escalate either way.
-	TestConfirmEveryMSEnv = "PFM_TEST_KILL_CONFIRM_EVERY_MS"
-
-	defaultConfirmEvery    = 500 * time.Millisecond
-	defaultConfirmAttempts = int(
-		(defaultExitDelay+(defaultIdleAttempts+defaultPollAttempts)*defaultPollEvery)/defaultConfirmEvery,
-	) + 6
-	defaultEscalateAttempts = 6
-)
-
-// ConfirmExit verifies a killed live target's pane is actually gone within a
-// bounded wait instead of trusting that the detached finisher landed it.
-//
-// The detached finisher starts in a session of its own and
-// CommandSpawner.Spawn returns as soon as it started, releasing it — it never
-// observes the finisher's real completion, so nothing upstream of this call
-// has ever verified the pane actually closed. That is the defect this method exists to end: a caller
-// that reports "killed" the instant Kill() returns is reporting the spawn of
-// a detached process, not the state of the pane.
-//
-// When the pane is still there after the bounded wait, ConfirmExit escalates
-// exactly the way Finisher.Run's own fallback does — kill-pane, then (one
-// rung further, since the finisher's own kill-pane may itself be the thing
-// that never landed) kill-server only if THIS target is the socket's sole
-// pane. A shared server is never killed. Only once every escalation has also failed to clear the pane does
-// it return a named error; a caller must never print success past that
-// point.
-func (manager *Manager) ConfirmExit(ctx context.Context, target Target) error {
-	if target.SocketPath == "" || target.PaneID == "" {
-		return nil
-	}
-	client, native, err := targetClient(
-		ctx,
-		manager.database,
-		manager.tmux,
-		manager.paths.tmuxDir,
-		manager.paths.sidDir,
-		target,
-		manager.log,
-	)
-	if err != nil {
-		return err
-	}
-	landed, probeErr, err := pollPaneGone(
-		ctx, client, target.SocketPath, target.PaneID,
-		manager.confirmAttempts, manager.confirmEvery, manager.clock, nil,
-	)
-	if err != nil {
-		return err
-	}
-	escalations := []func() error{
-		func() error { return client.KillPane(ctx, target.SocketPath, target.PaneID) },
-	}
-	if !native {
-		escalations = append(escalations, func() error {
-			return client.KillServerIfSolePane(ctx, target.SocketPath, target.PaneID)
-		})
-	}
-	for _, escalate := range escalations {
-		if landed {
-			break
-		}
-		if killErr := escalate(); killErr != nil {
-			probeErr = errors.Join(probeErr, killErr)
-		}
-		var stageErr error
-		var pollErr error
-		landed, pollErr, stageErr = pollPaneGone(
-			ctx, client, target.SocketPath, target.PaneID,
-			min(manager.confirmAttempts, defaultEscalateAttempts), manager.confirmEvery, manager.clock, nil,
-		)
-		probeErr = errors.Join(probeErr, pollErr)
-		if stageErr != nil {
-			return stageErr
-		}
-	}
-	if landed {
-		return nil
-	}
-	if probeErr != nil {
-		return fmt.Errorf("pane %s still alive after kill: %w", target.PaneID, probeErr)
-	}
-	return fmt.Errorf("pane %s still alive after kill", target.PaneID)
 }
 
 // Kill records a permanent kill and starts the detached exit finisher
@@ -435,184 +310,6 @@ func (manager *Manager) KillCleared(
 	return Target{
 		Engine: pfmengine.Claude, ID: id, DataPath: transcript.Path,
 	}, true, nil
-}
-
-// CodexPaneBinding returns the last Codex thread observed in one immutable
-// tmux pane. Codex starts a new thread in the same pane for /clear, so this is
-// the only unambiguous way to identify the pane's CURRENT thread without
-// guessing from a shared cwd or a process birth time that never moves —
-// AdvanceCodexPane is the sole writer, kept current by
-// fleet.ReconcileCodexPanes on every gather pass.
-func (manager *Manager) CodexPaneBinding(
-	ctx context.Context,
-	socket, pane string,
-) (string, bool, error) {
-	key, ok := codexPaneBindingKey(socket, pane)
-	if !ok {
-		return "", false, nil
-	}
-	return manager.database.Meta(ctx, key)
-}
-
-// CodexPaneBound adapts CodexPaneBinding to store.CodexPaneBound's shape over
-// ctx, for wiring a rollout-less live-process resolver's bound-pane priority
-// (store.NewCodexThreadResolverRoots). It swallows a genuine store error into
-// "no binding" rather than failing the live-scan identity resolve outright —
-// the same "an unresolved id is not a failure" tradeoff resolve.CodexThreadID's
-// own fallback chain already makes for every other rung; a store outage still
-// surfaces loudly through every OTHER read the caller depends on in the same
-// pass.
-func (manager *Manager) CodexPaneBound(ctx context.Context) store.CodexPaneBound {
-	return func(socket, pane string) (string, bool) {
-		id, found, err := manager.CodexPaneBinding(ctx, socket, pane)
-		if err != nil {
-			return "", false
-		}
-		return id, found
-	}
-}
-
-// AdvanceCodexPane moves one live Codex pane's binding to threadID and
-// reports what it was bound to before this write. Unlike the write-once
-// SeedCodexPane this replaces, the binding MOVES on every pass: the pane's
-// status line is the only thing that knows a /clear happened (#1), and a
-// changed binding — previous non-empty, new different — IS that signal
-// (fleet.ReconcileCodexPanes, #3). changed is false only when the pane's
-// observed thread already matches the stored binding.
-func (manager *Manager) AdvanceCodexPane(
-	ctx context.Context,
-	socket, pane, threadID string,
-) (previous string, changed bool, err error) {
-	key, ok := codexPaneBindingKey(socket, pane)
-	if !ok || threadID == "" {
-		return "", false, nil
-	}
-	current, found, err := manager.database.Meta(ctx, key)
-	if err != nil {
-		return "", false, fmt.Errorf("read Codex pane binding: %w", err)
-	}
-	if found && current == threadID {
-		return current, false, nil
-	}
-	if err := manager.database.SetMeta(ctx, key, threadID); err != nil {
-		return "", false, fmt.Errorf("advance Codex pane binding: %w", err)
-	}
-	return current, true, nil
-}
-
-// KillClearedCodex records a prompt-baseline kill on the visible lineage root
-// for an already indexed Codex thread. It never guesses an id: the caller
-// (fleet.ReconcileCodexPanes) supplies the previous pane binding. Retirement
-// must succeed before that binding advances, so failures remain retryable.
-func (manager *Manager) KillClearedCodex(
-	ctx context.Context,
-	id string,
-) (target Target, found bool, err error) {
-	trail := killTrail(ctx)
-	defer func() { cleared(trail, found, err) }()
-	if id == "" {
-		return Target{}, false, nil
-	}
-	if err := fleetindex.RefreshCodexLineage(ctx, manager.database, id); err != nil {
-		return Target{}, false, err
-	}
-	lineage, found, err := manager.database.CodexLineage(ctx, id)
-	if err != nil || !found {
-		return Target{}, false, err
-	}
-	baseline := lineage.PromptCount
-	if err := manager.database.Kill(ctx, store.Killed{
-		ID: lineage.RootID, Engine: pfmengine.Codex, KilledAt: manager.now().Unix(),
-		BaselinePrompts: &baseline,
-	}); err != nil {
-		return Target{}, false, err
-	}
-	return Target{
-		Engine: pfmengine.Codex, ID: lineage.RootID, DataPath: lineage.Newest.Path,
-	}, true, nil
-}
-
-// ForgetCodexPane erases one pane's binding.
-//
-// It exists for the one binding that cannot possibly be true: a pane bound to
-// a thread a /clear already retired. That state never heals on its own,
-// because from then on the pane shows a NAME and a name is not allowed to move
-// a binding. Erasing it returns the pane to "unbound", which is honest — pfm
-// genuinely does not know what that pane runs — and lets the next observation
-// of its own screen re-seat it.
-func (manager *Manager) ForgetCodexPane(ctx context.Context, socket, pane string) error {
-	key, ok := codexPaneBindingKey(socket, pane)
-	if !ok {
-		return nil
-	}
-	if err := manager.database.DeleteMeta(ctx, key); err != nil {
-		return fmt.Errorf("forget Codex pane binding: %w", err)
-	}
-	return nil
-}
-
-// CodexPaneBinding is one pane binding decoded back to the address it names.
-type CodexPaneBinding struct {
-	Socket   string
-	PaneID   string
-	ThreadID string
-}
-
-// CodexPaneBindings returns every Codex pane binding the store holds.
-//
-// One binding read alone can never look wrong — it is just a string. The
-// defects this table exists to expose are RELATIONS between bindings: two
-// panes pointing at one thread, or a pane pointing at a thread a clear already
-// retired. Auditing that needs the whole family at once, which is why this
-// exists beside the single-key CodexPaneBinding rather than inside it.
-//
-// A key that will not decode is returned with an empty Socket rather than
-// dropped: a binding pfm cannot address is a defect to report, not a row to
-// quietly lose.
-func (manager *Manager) CodexPaneBindings(ctx context.Context) ([]CodexPaneBinding, error) {
-	values, err := manager.database.MetaPrefix(ctx, codexPaneBindingPrefix)
-	if err != nil {
-		return nil, fmt.Errorf("read Codex pane bindings: %w", err)
-	}
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	bindings := make([]CodexPaneBinding, 0, len(keys))
-	for _, key := range keys {
-		socket, pane := decodeCodexPaneBindingKey(key)
-		bindings = append(bindings, CodexPaneBinding{
-			Socket: socket, PaneID: pane, ThreadID: values[key],
-		})
-	}
-	return bindings, nil
-}
-
-func decodeCodexPaneBindingKey(key string) (socket, pane string) {
-	address, err := base64.RawURLEncoding.DecodeString(
-		strings.TrimPrefix(key, codexPaneBindingPrefix),
-	)
-	if err != nil {
-		return "", ""
-	}
-	socket, pane, found := strings.Cut(string(address), "\x00")
-	if !found {
-		return "", ""
-	}
-	return socket, pane
-}
-
-const codexPaneBindingPrefix = "codex_clear_pane_"
-
-func codexPaneBindingKey(socket, pane string) (string, bool) {
-	socket = filepath.Base(strings.TrimSpace(socket))
-	pane = strings.TrimSpace(pane)
-	if socket == "" || socket == "." || pane == "" {
-		return "", false
-	}
-	address := base64.RawURLEncoding.EncodeToString([]byte(socket + "\x00" + pane))
-	return codexPaneBindingPrefix + address, true
 }
 
 // Unkill removes one kill through the store's non-fatal busy policy.

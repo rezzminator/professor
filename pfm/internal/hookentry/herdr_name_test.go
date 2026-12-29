@@ -420,6 +420,24 @@ func TestHerdrStateTitleEventStoresTheChatName(t *testing.T) {
 		rig.wantQuiet(rig.hook("name"))
 		rig.wantCalls(listCall, `agent.list {}`, renameCall("w1:p1", "fix-it"), titleCall("w1:p1", "Fix It"))
 	})
+	t.Run("a title OpenCode wrote itself keeps a name a user chose", func(t *testing.T) {
+		for _, row := range []struct{ name, auto, replaces, want string }{
+			{"", "", "", "Fix It"},
+			{"Desk", "", "", "Desk"},
+			{"Desk", "Older", "Older", "Desk"},
+			{"Older", "Older", "", "Fix It"},
+			{"Older", "", "Older", "Fix It"},
+			{"", "Older", "Older", "Fix It"},
+		} {
+			rig := newChatRig(t)
+			rig.tmux.chatName, rig.tmux.chatNameAuto = row.name, row.auto
+			rig.wantQuiet(run(rig, `{"session_id":"s1","title":"Fix It","title_source":"engine","title_replaces":"`+
+				row.replaces+`"}`))
+			if rig.tmux.chatName != row.want {
+				t.Errorf("%+v: chat name %q; calls %q", row, rig.tmux.chatName, rig.tmux.allCalls())
+			}
+		}
+	})
 	t.Run("an empty title is a named error and renames nothing", func(t *testing.T) {
 		rig := newChatRig(t)
 		got := run(rig, `{"session_id":"s1","title":"  "}`)

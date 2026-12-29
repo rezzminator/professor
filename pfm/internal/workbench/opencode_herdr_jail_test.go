@@ -25,14 +25,23 @@ for (const [key, value] of Object.entries(row.env)) process.env[key] = value
 const module = await import(pathToFileURL(row.plugin))
 assert.deepEqual(Object.keys(module), ["PfmHerdr"])
 const logs = []
-const client = {app: {log: async (input) => { logs.push(input.body) }}}
+const client = {
+  app: {log: async (input) => { logs.push(input.body) }},
+  session: {get: async ({path}) => ({data: (row.stored ?? []).find((info) => info.id === path.id)})},
+}
 const hooks = await module.PfmHerdr({client})
+// The same reporter from another staged copy stays silent.
+fs.copyFileSync(row.plugin, row.plugin + ".copy.mjs")
+const copy = await import(pathToFileURL(row.plugin + ".copy.mjs"))
+assert.deepEqual(await copy.PfmHerdr({client}), {})
 if (hooks.event) {
   for (const event of row.events) {
     if (event.type === "test.prompt") {
       assert.equal(typeof hooks["chat.message"], "function", "actual prompt submit hook must be registered")
       await hooks["chat.message"](event.input, event.output)
-    } else await hooks.event({event})
+    } else if (event.type === "test.model") await hooks["chat.params"](event.input)
+    else if (event.type === "test.together") await Promise.all(event.events.map((each) => hooks.event({event: each})))
+    else await hooks.event({event})
   }
 }
 process.stdout.write(JSON.stringify({hasEvent: Boolean(hooks.event), logs}))
@@ -81,7 +90,10 @@ func runHerdrPlugin(
 	if err := StageOpenCodeHerdrPlugin(plugin, binary); err != nil {
 		t.Fatal(err)
 	}
-	payload, err := json.Marshal(map[string]any{"plugin": plugin, "env": env, "events": events})
+	payload, err := json.Marshal(map[string]any{
+		"plugin": plugin, "env": env, "events": events,
+		"stored": []map[string]any{{"id": "ses_kept", "title": "Kept title"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +271,29 @@ func TestOpenCodeHerdrPluginIgnoresASessionWhoseParentageIsUnknown(t *testing.T)
 func TestOpenCodeHerdrPluginForwardsAMainSessionTitleChange(t *testing.T) {
 	const placeholder = "New session - 2026-10-16T01:02:03.456Z"
 	disposed := map[string]any{"type": "server.instance.disposed", "properties": map[string]any{"directory": "/work"}}
+	// The model call OpenCode titles a chat with, and a session it kept from an earlier run.
+	titling := map[string]any{"type": "test.model", "input": map[string]any{"sessionID": "ses_root", "agent": "title"}}
+	answering := map[string]any{
+		"type":  "test.model",
+		"input": map[string]any{"sessionID": "ses_root", "agent": "build"},
+	}
+	engineTitle := func(session, text, replaces string) herdrRecorderCall {
+		stdin := map[string]string{"session_id": session, "title": text, "title_source": "engine"}
+		if replaces != "" {
+			stdin["title_replaces"] = replaces
+		}
+		return herdrRecorderCall{"title", stdin}
+	}
+	working := func(session string) herdrRecorderCall {
+		return herdrRecorderCall{"working", map[string]string{"session_id": session}}
+	}
+	prompted := herdrRecorderCall{
+		"working", map[string]string{"session_id": "ses_root", "hook_event_name": "chat.message"},
+	}
+	prompt := map[string]any{"type": "test.prompt", "input": map[string]any{"sessionID": "ses_root"}}
+	titlingOf := func(session string) map[string]any {
+		return map[string]any{"type": "test.model", "input": map[string]any{"sessionID": session, "agent": "title"}}
+	}
 	title := func(session, text string) herdrRecorderCall {
 		return herdrRecorderCall{"title", map[string]string{"session_id": session, "title": text}}
 	}
@@ -326,6 +361,43 @@ func TestOpenCodeHerdrPluginForwardsAMainSessionTitleChange(t *testing.T) {
 			want: []herdrRecorderCall{start("ses_root"), title("ses_root", "Real work"), end("ses_root")},
 		},
 		{
+			name: "a title OpenCode wrote says so, and the user's next one does not",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), answering, titling,
+				updatedEvent("ses_root", "", placeholder),
+				updatedEvent("ses_root", "", "Fix login"),
+				updatedEvent("ses_root", "", "My login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_root"), engineTitle("ses_root", "Fix login", ""), title("ses_root", "My login"), end("ses_root"),
+			},
+		},
+		{
+			name: "after a failed turn the next title is the user's",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), titling, sessionEvent("session.error", "ses_root"),
+				updatedEvent("ses_root", "", "My login"),
+			},
+			want: []herdrRecorderCall{start("ses_root"), title("ses_root", "My login"), end("ses_root")},
+		},
+		{
+			name: "a title that stood before is no new one, and the window's next chat names it",
+			events: []map[string]any{
+				statusEvent("ses_kept", "busy"),
+				updatedEvent("ses_kept", "", "Kept title"),
+				createdEvent("ses_root", ""), titling,
+				updatedEvent("ses_root", "", "Fix login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_kept"),
+				{"working", map[string]string{"session_id": "ses_kept"}},
+				engineTitle("ses_kept", "Kept title", ""),
+				start("ses_root"),
+				engineTitle("ses_root", "Fix login", "Kept title"),
+				end("ses_root"),
+			},
+		},
+		{
 			name: "a title is forwarded again once the pane was released and restarted",
 			events: []map[string]any{
 				createdEvent("ses_root", ""),
@@ -340,8 +412,67 @@ func TestOpenCodeHerdrPluginForwardsAMainSessionTitleChange(t *testing.T) {
 				end("ses_root"),
 				start("ses_root"),
 				{"working", map[string]string{"session_id": "ses_root"}},
-				title("ses_root", "Real work"),
+				engineTitle("ses_root", "Real work", ""),
 				end("ses_root"),
+			},
+		},
+		{
+			name: "a second prompt before the title leaves it OpenCode's",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), titling, prompt, updatedEvent("ses_root", "", "Fix login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_root"), prompted, engineTitle("ses_root", "Fix login", ""), end("ses_root"),
+			},
+		},
+		{
+			name: "a prompt after a turn that ended untitled leaves the next title the user's",
+			events: []map[string]any{
+				createdEvent("ses_root", ""), titling, statusEvent("ses_root", "idle"), prompt,
+				updatedEvent("ses_root", "", "My login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_root"),
+				{"idle", map[string]string{"session_id": "ses_root"}},
+				prompted,
+				title("ses_root", "My login"),
+				end("ses_root"),
+			},
+		},
+		{
+			name:   "a resumed chat's rename, heard first, is the user's",
+			events: []map[string]any{updatedEvent("ses_kept", "", "Kept title")},
+			want:   []herdrRecorderCall{start("ses_kept"), title("ses_kept", "Kept title"), end("ses_kept")},
+		},
+		{
+			name: "a released pane's last title is replaced by no later chat",
+			events: []map[string]any{
+				statusEvent("ses_kept", "busy"),
+				createdEvent("ses_root", ""),
+				disposed,
+				createdEvent("ses_next", ""), titlingOf("ses_next"),
+				updatedEvent("ses_next", "", "Fix login"),
+			},
+			want: []herdrRecorderCall{
+				start("ses_kept"), working("ses_kept"), start("ses_root"), end("ses_root"),
+				start("ses_next"), engineTitle("ses_next", "Fix login", ""), end("ses_next"),
+			},
+		},
+		{
+			name: "each of two titles at once replaces the chat shown before its own",
+			events: []map[string]any{
+				createdEvent("ses_a", ""), updatedEvent("ses_a", "", "A"),
+				createdEvent("ses_b", ""), createdEvent("ses_c", ""), statusEvent("ses_a", "busy"),
+				titlingOf("ses_b"), titlingOf("ses_c"),
+				{"type": "test.together", "events": []map[string]any{
+					updatedEvent("ses_b", "", "Fix b"), updatedEvent("ses_c", "", "Fix c"),
+				}},
+			},
+			want: []herdrRecorderCall{
+				start("ses_a"), title("ses_a", "A"), start("ses_b"), start("ses_c"), start("ses_a"), working("ses_a"),
+				start("ses_b"), start("ses_c"),
+				engineTitle("ses_b", "Fix b", "A"), engineTitle("ses_c", "Fix c", "Fix b"),
+				end("ses_c"),
 			},
 		},
 	} {
@@ -450,72 +581,98 @@ process.stdout.write(JSON.stringify({outcomes, logs, loopRan: ticks > 0}))
 // recording pfm: a write tool's call reaches the guard as the hook payload,
 // a deny throws its reason, a read tool never spawns it, and a guard that
 // fails lets the call through with one warning; the guard never blocks
-// OpenCode's event loop.
+// OpenCode's event loop. The plugin-log-dir plugin loads beside it, as in every
+// chat: the process the guard starts, like an MCP server OpenCode starts, gets
+// the staged folder as PLUGIN_LOG_DIR unless the chat started with a value.
 func TestOpenCodeEngineGuardPlugin(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("OpenCode plugin fixtures require node: %v", err)
 	}
-	dir := t.TempDir()
-	record := filepath.Join(dir, "calls.log")
-	binary := filepath.Join(dir, "bin", "pfm")
-	script := "#!/bin/sh\npayload=$(cat)\nprintf '%s|%s\\n' \"$*\" \"$payload\" >> '" + record + "'\n" +
-		"case $payload in *deny-me*) printf '%s\\n' " +
-		`'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no framework writes"}}'` +
-		" ;; *crash*) echo broken >&2; exit 3 ;; esac\n"
-	if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	plugin := filepath.Join(dir, "guard.mjs")
-	if err := StageOpenCodeEngineGuardPlugin(plugin, binary); err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]any{"plugin": plugin, "directory": "/proj", "calls": []map[string]any{
-		{"tool": "bash", "args": map[string]any{"command": "ls", "workdir": "src"}},
-		{"tool": "write", "args": map[string]any{"filePath": "/proj/deny-me"}},
-		{"tool": "read", "args": map[string]any{"filePath": "/proj/AGENTS.md"}},
-		{"tool": "apply_patch", "args": map[string]any{"patchText": "crash"}},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := exec.Command(node, "--input-type=module", "-e", engineGuardPluginDriver)
-	command.Env = []string{"PATH=" + filepath.Dir(node) + ":/usr/bin:/bin", "HOME=" + dir}
-	command.Stdin = bytes.NewReader(payload)
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	output, err := command.Output()
-	if err != nil {
-		t.Fatalf("Node plugin driver: %v\n%s\n%s", err, output, stderr.String())
-	}
-	var run struct {
-		Outcomes []string `json:"outcomes"`
-		Logs     []string `json:"logs"`
-		LoopRan  bool     `json:"loopRan"`
-	}
-	if err := json.Unmarshal(output, &run); err != nil {
-		t.Fatalf("driver output %q: %v", output, err)
-	}
-	wantOutcomes := []string{"allow", "deny no framework writes", "allow", "allow"}
-	wantLogs := []string{"warn engine guard did not run (fail-open): broken"}
-	if !reflect.DeepEqual(run.Outcomes, wantOutcomes) || !reflect.DeepEqual(run.Logs, wantLogs) || !run.LoopRan {
-		t.Fatalf("outcomes=%q logs=%q loopRan=%v, want %q and %q and true",
-			run.Outcomes, run.Logs, run.LoopRan, wantOutcomes, wantLogs)
-	}
-	raw, err := os.ReadFile(record)
-	if err != nil {
-		t.Fatalf("read %s: %v", record, err)
-	}
-	wantCalls := "internal engine-guard --engine opencode|" +
-		`{"tool_name":"bash","tool_input":{"command":"ls","workdir":"src"},"cwd":"/proj"}` + "\n" +
-		"internal engine-guard --engine opencode|" +
-		`{"tool_name":"write","tool_input":{"filePath":"/proj/deny-me"},"cwd":"/proj"}` + "\n" +
-		"internal engine-guard --engine opencode|" +
-		`{"tool_name":"apply_patch","tool_input":{"patchText":"crash"},"cwd":"/proj"}` + "\n"
-	if string(raw) != wantCalls {
-		t.Fatalf("guard calls in %s=\n%s\nwant\n%s", record, raw, wantCalls)
+	for _, test := range []struct {
+		name, wantLogDir string
+		env              []string
+	}{
+		{"no log dir", "/host logs", nil},
+		{"empty log dir", "/host logs", []string{"PLUGIN_LOG_DIR="}},
+		{"the user's log dir", "/own", []string{"PLUGIN_LOG_DIR=/own"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			record := filepath.Join(dir, "calls.log")
+			binary := filepath.Join(dir, "bin", "pfm")
+			script := "#!/bin/sh\npayload=$(cat)\nprintf '%s|%s|%s\\n' \"$PLUGIN_LOG_DIR\" \"$*\" \"$payload\" >> '" + record + "'\n" +
+				"case $payload in *deny-me*) printf '%s\\n' " +
+				`'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no framework writes"}}'` +
+				" ;; *crash*) echo broken >&2; exit 3 ;; esac\n"
+			if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			plugin := filepath.Join(dir, "guard.mjs")
+			if err := StageOpenCodeEngineGuardPlugin(plugin, binary); err != nil {
+				t.Fatal(err)
+			}
+			logDir := filepath.Join(dir, "log-dir.mjs")
+			if err := StageOpenCodePluginLogDirPlugin(logDir, "/host logs"); err != nil {
+				t.Fatal(err)
+			}
+			payload, err := json.Marshal(
+				map[string]any{"plugin": plugin, "directory": "/proj", "calls": []map[string]any{
+					{"tool": "bash", "args": map[string]any{"command": "ls", "workdir": "src"}},
+					{"tool": "write", "args": map[string]any{"filePath": "/proj/deny-me"}},
+					{"tool": "read", "args": map[string]any{"filePath": "/proj/AGENTS.md"}},
+					{"tool": "apply_patch", "args": map[string]any{"patchText": "crash"}},
+				}},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := exec.Command(
+				node,
+				"--input-type=module",
+				"-e",
+				"for (const plugin of Object.values(await import(process.argv[1]))) await plugin({})\n"+engineGuardPluginDriver,
+				logDir,
+			)
+			command.Env = append([]string{"PATH=" + filepath.Dir(node) + ":/usr/bin:/bin", "HOME=" + dir}, test.env...)
+			command.Stdin = bytes.NewReader(payload)
+			var stderr bytes.Buffer
+			command.Stderr = &stderr
+			output, err := command.Output()
+			if err != nil {
+				t.Fatalf("Node plugin driver: %v\n%s\n%s", err, output, stderr.String())
+			}
+			var run struct {
+				Outcomes []string `json:"outcomes"`
+				Logs     []string `json:"logs"`
+				LoopRan  bool     `json:"loopRan"`
+			}
+			if err := json.Unmarshal(output, &run); err != nil {
+				t.Fatalf("driver output %q: %v", output, err)
+			}
+			wantOutcomes := []string{"allow", "deny no framework writes", "allow", "allow"}
+			wantLogs := []string{"warn engine guard did not run (fail-open): broken"}
+			if !reflect.DeepEqual(run.Outcomes, wantOutcomes) || !reflect.DeepEqual(run.Logs, wantLogs) ||
+				!run.LoopRan {
+				t.Fatalf("outcomes=%q logs=%q loopRan=%v, want %q and %q and true",
+					run.Outcomes, run.Logs, run.LoopRan, wantOutcomes, wantLogs)
+			}
+			raw, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatalf("read %s: %v", record, err)
+			}
+			wantCalls := test.wantLogDir + "|internal engine-guard --engine opencode|" +
+				`{"tool_name":"bash","tool_input":{"command":"ls","workdir":"src"},"cwd":"/proj"}` + "\n" +
+				test.wantLogDir + "|internal engine-guard --engine opencode|" +
+				`{"tool_name":"write","tool_input":{"filePath":"/proj/deny-me"},"cwd":"/proj"}` + "\n" +
+				test.wantLogDir + "|internal engine-guard --engine opencode|" +
+				`{"tool_name":"apply_patch","tool_input":{"patchText":"crash"},"cwd":"/proj"}` + "\n"
+			if string(raw) != wantCalls {
+				t.Fatalf("guard calls in %s=\n%s\nwant\n%s", record, raw, wantCalls)
+			}
+		})
 	}
 }

@@ -7,39 +7,22 @@ import (
 	"testing"
 )
 
-// TestTruncateValueAtTheCapBoundary pins § Middleware's field cap: 2 KB passes
-// whole, one byte more is cut to the cap with the exact marker naming how many
-// bytes were dropped.
+// 2 KB passes whole; more is cut to the cap, never splitting a rune, with a
+// marker counting every byte dropped.
 func TestTruncateValueAtTheCapBoundary(t *testing.T) {
 	if MaxValueBytes != 2048 {
 		t.Fatalf("MaxValueBytes = %d, want 2048 (the spec's 2 KB field cap)", MaxValueBytes)
 	}
-	fits := strings.Repeat("x", 2048)
-	if got := TruncateValue(fits); got != fits {
-		t.Fatalf("a 2048 byte value was changed: len %d", len(got))
-	}
-	over := fits + "y"
-	want := fits + "…(truncated 1 bytes)"
-	if got := TruncateValue(over); got != want {
-		t.Fatalf(
-			"2049 bytes -> %q…%q (len %d), want the 2048 byte head plus %q",
-			got[:8], got[len(got)-24:], len(got), want[len(want)-22:],
-		)
-	}
-	big := strings.Repeat("z", 5000)
-	got := TruncateValue(big)
-	if !strings.HasSuffix(got, "…(truncated 2952 bytes)") || !strings.HasPrefix(got, big[:2048]) {
-		t.Fatalf("5000 bytes -> len %d suffix %q", len(got), got[len(got)-26:])
-	}
-}
-
-// TestTruncateValueKeepsUTF8Whole: the cut never splits a multi-byte rune, and
-// the marker counts every byte that did not survive.
-func TestTruncateValueKeepsUTF8Whole(t *testing.T) {
-	value := strings.Repeat("x", 2047) + "é" + "tail"
-	got := TruncateValue(value)
-	if got, want := runs(got), "{2047×x}…(truncated 6 bytes)"; got != want {
-		t.Fatalf("TruncateValue = %q, want %q", got, want)
+	x := func(count int) string { return strings.Repeat("x", count) }
+	for _, row := range []struct{ name, value, want string }{
+		{"at the cap", x(2048), "{2048×x}"},
+		{"one byte over", x(2048) + "y", "{2048×x}…(truncated 1 bytes)"},
+		{"far over", x(5000), "{2048×x}…(truncated 2952 bytes)"},
+		{"a rune across the cap", x(2047) + "étail", "{2047×x}…(truncated 6 bytes)"},
+	} {
+		if got := runs(TruncateValue(row.value)); got != row.want {
+			t.Errorf("%s: TruncateValue = %q, want %q", row.name, got, row.want)
+		}
 	}
 }
 

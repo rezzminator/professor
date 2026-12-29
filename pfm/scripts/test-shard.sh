@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Split slow Go packages across processes and present one go test JSON stream.
-#   test-shard.sh run  --out F [--history H] -- GO-TEST-FLAGS   run, merge, record the CPU load beside F (F.load);
+#   test-shard.sh run  --out F [--history H] [--jail] -- GO-TEST-FLAGS   run, merge, record the CPU load beside F (F.load);
 #       the pfm and mock-engine binaries the tests drive are built first, both at once, into a temp dir the run
-#       removes; the history H also orders the unsharded packages, longest first
+#       removes; the history H also orders the unsharded packages, longest first. --jail runs the jail tests alone,
+#       by the names scripts/jailtests lists: a package without one is left out, a listed test that never started
+#       fails its package (SHARD-LOST), and a listing that fails or is empty ends the run before any test, exit 2
 #   test-shard.sh plan --out F [--history H]                    print the shard plan
 #   test-shard.sh merge --out F STREAM...                       merge shard streams
 #   test-shard.sh sample --out F.load                           record the CPU load alone (what `run` records
@@ -17,6 +19,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import statistics
 import subprocess
@@ -129,6 +132,49 @@ def list_tests(package, binary, env=None):
     return names
 
 
+def jail_tests(packages):
+    """{package: its jail tests}, a package without one left out: an empty name list would run every test."""
+    directories = {str(package_dir(package)): package for package in packages}
+    proc = subprocess.run(['go', 'run', './scripts/jailtests', *directories], cwd=MODULE, text=True, capture_output=True)
+    if proc.returncode:
+        error(f'scripts/jailtests could not list the jail tests: {proc.stderr.strip() or proc.stdout.strip()}')
+    tests = {}
+    for line in proc.stdout.splitlines():
+        directory, _, name = line.partition('\t')
+        if directory not in directories or not name:
+            error(f'scripts/jailtests answered no jail test row: {line!r}')
+        tests.setdefault(directories[directory], []).append(name)
+    if not tests:
+        error('scripts/jailtests listed no jail test in any package')
+    return tests
+
+
+def exactly(names):
+    return '^(' + '|'.join(re.escape(name) for name in names) + ')$' if names else '^$'
+
+
+def write_jail_exec(directory, tests):
+    """The go test -exec wrapper that runs each package's binary on that package's own names in tests."""
+    for package, names in tests.items():
+        pattern = directory / 'jail' / package.removeprefix(PREFIX) / 'names'
+        pattern.parent.mkdir(parents=True, exist_ok=True)
+        pattern.write_text(exactly(names), encoding='utf-8')
+    wrapper = directory / 'jail-exec'
+    wrapper.write_text(f"""#!/bin/sh
+here=$(pwd -P)
+names=$(cat {shlex.quote(str(directory / 'jail'))}"/${{here#"$PFM_SHARD_MODULE"/}}/names") && [ -n "$names" ] ||
+  {{ echo "test-shard: no jail test list for $here" >&2; exit 2; }}
+binary=$1; shift
+exec "$binary" "-test.run=$names" "$@"
+""", encoding='utf-8')
+    wrapper.chmod(0o755)
+    return shlex.quote(str(wrapper))
+
+
+# pfm's own compile flags in the ambient GOFLAGS, the one element pfm/internal/testjail/gobuild.go hands on too.
+PFM_GCFLAGS = re.compile(r"(?<!\S)'-gcflags=github\.com/rezzminator/professor/pfm/\.\.\.=[^']*'")
+
+
 def split_flags(flags):
     values = {'-p', '-parallel', '-timeout', '-cpu', '-tags', '-count'}
     booleans = {'-short', '-failfast', '-race'}
@@ -199,8 +245,9 @@ def read_stream(path, expected_package=None):
     return events, builds
 
 
-def merged_streams(streams, out, expected=None):
-    # streams: (path, package-or-None), in the desired output order.
+def merged_streams(streams, out, expected=None, named=None):
+    # streams: (path, package-or-None), in the desired output order. expected: the tests each sharded package's
+    # shards must start between them; named: those of a package the one go test ran.
     groups = defaultdict(list)
     order = []
     ordered_entries = []
@@ -223,6 +270,15 @@ def merged_streams(streams, out, expected=None):
     sharded = {package for package, pieces in groups.items() if len(pieces) > 1}
     if expected:
         sharded.update(expected)
+    # A package that failed says why itself; one that passed without a test it was named is failed here.
+    expected = dict(expected or {})
+    for package, names in (named or {}).items():
+        events = [event for piece in groups.get(package, []) for _, event in piece]
+        ran = {event['Test'].split('/')[0] for event in events if event.get('Test') and event.get('Action') == 'run'}
+        if any(event.get('Action') == 'pass' and not event.get('Test') for event in events) \
+                and any(name.startswith(('Test', 'Fuzz')) and name not in ran for name in names):
+            sharded.add(package)
+            expected[package] = names
     failed = False
     with open(out, 'wb') as output:
         for raw, event in build_entries.items():
@@ -260,7 +316,7 @@ def merged_streams(streams, out, expected=None):
                 if len(shard_terminals) != 1:
                     shard_failed = True
                 terminals.extend(shard_terminals)
-            missing = [name for name in (expected or {}).get(package, ()) if name.startswith(('Test', 'Fuzz')) and name not in ran]
+            missing = [name for name in expected.get(package, ()) if name.startswith(('Test', 'Fuzz')) and name not in ran]
             for name in missing:
                 output.write(json.dumps({'Time': latest_time, 'Action': 'output', 'Package': package, 'Output': f'SHARD-LOST {name}\n'}, separators=(',', ':')).encode() + b'\n')
             action = 'fail' if shard_failed or missing else 'pass'
@@ -387,6 +443,8 @@ def command_args():
         cmd.add_argument('--out', required=True)
         if mode in ('run', 'plan'):
             cmd.add_argument('--history')
+        if mode == 'run':
+            cmd.add_argument('--jail', action='store_true')
         if mode == 'merge':
             cmd.add_argument('streams', nargs='+')
     args, flags = parser.parse_known_args()
@@ -409,6 +467,9 @@ def main():
         return merged_streams([(path, None) for path in args.streams], args.out)
 
     packages = package_list()
+    jail = jail_tests(packages) if args.mode == 'run' and args.jail else None
+    if jail is not None:
+        packages = [package for package in packages if package in jail]
     history = history_tests(args.history)
     counts = shard_counts(packages)
     selected = [package for package in packages if counts[package] > 1]
@@ -420,10 +481,10 @@ def main():
                 old.unlink()
 
     with tempfile.TemporaryDirectory(prefix='test-shard-') as binary_dir:
-        return run_packages(args, packages, selected, counts, history, raw_dir, Path(binary_dir))
+        return run_packages(args, packages, selected, counts, history, raw_dir, Path(binary_dir), jail)
 
 
-def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir):
+def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir, jail):
     processes = []
     streams = []
     exits = []
@@ -434,7 +495,10 @@ def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir)
     prebuild_errors = []
     if args.mode == 'run':
         build_env = os.environ.copy()
-        build_env.update({'CGO_ENABLED': '0', 'GOFLAGS': '', 'GOTOOLCHAIN': 'local',
+        # As testjail.GoBuild builds them: the test binaries' own compile flags and no -trimpath, which keys
+        # every package apart, so these builds link what the tests' compile left in the cache.
+        gcflags = PFM_GCFLAGS.search(os.environ.get('GOFLAGS', ''))
+        build_env.update({'CGO_ENABLED': '0', 'GOFLAGS': gcflags.group() if gcflags else '', 'GOTOOLCHAIN': 'local',
                           'GOTELEMETRY': 'off', 'HOME': os.environ.get('HOME', '')})
         # Both builds run at once and both finish before any test process starts.
         builds = []
@@ -442,7 +506,7 @@ def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir)
                                ('mock-engine', 'PFM_TEST_MOCK_ENGINE_BINARY')):
             prebuilt = binary_dir / name
             target = './cmd/' + name
-            proc = subprocess.Popen(['go', 'build', '-trimpath', '-buildvcs=false', '-o', str(prebuilt), target],
+            proc = subprocess.Popen(['go', 'build', '-buildvcs=false', '-o', str(prebuilt), target],
                                     cwd=MODULE, env=build_env, text=True, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT)
             builds.append((name, variable, prebuilt, target, proc))
@@ -491,8 +555,9 @@ def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir)
     # The packages that ran longest in the history start first: the stream ends with the last of them.
     unsharded = longest_first([package for package in packages if package not in selected], package_elapsed(args.history))
     if args.mode == 'run' and unsharded:
+        only_jail = ['-exec', write_jail_exec(binary_dir, {package: jail[package] for package in unsharded})] if jail else []
         # The default timeout goes first so a caller's -timeout wins.
-        start(['go', 'test', '-timeout', os.environ['PFM_FENCE_TEST_TIMEOUT'], *args.flags, '-count=' + os.environ['PFM_FENCE_TEST_COUNT'], '-json', *unsharded], MODULE)
+        start(['go', 'test', '-timeout', os.environ['PFM_FENCE_TEST_TIMEOUT'], *only_jail, *args.flags, '-count=' + os.environ['PFM_FENCE_TEST_COUNT'], '-json', *unsharded], MODULE)
 
     for package in selected:
         binary = binary_dir / (package.rsplit('/', 1)[-1] + '.test')
@@ -512,7 +577,7 @@ def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir)
             streams.append((path, package))
             break
         try:
-            names = list_tests(package, str(binary), run_env)
+            names = jail[package] if jail else list_tests(package, str(binary), run_env)
         except SystemExit:
             for proc, _, _, _ in processes:
                 proc.kill()
@@ -526,9 +591,8 @@ def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir)
         expected[package] = [name for shard in shards for name in shard]
         group = []
         for shard in shards:
-            selector = '^(' + '|'.join(re.escape(name) for name in shard) + ')$' if shard else '^$'
             command = ['go', 'tool', 'test2json', '-t', '-p', package, str(binary), '-test.v=test2json',
-                       '-test.count=' + os.environ['PFM_FENCE_TEST_COUNT'], '-test.timeout', os.environ['PFM_FENCE_TEST_TIMEOUT'], '-test.run', selector, *args.binary_flags]
+                       '-test.count=' + os.environ['PFM_FENCE_TEST_COUNT'], '-test.timeout', os.environ['PFM_FENCE_TEST_TIMEOUT'], '-test.run', exactly(shard), *args.binary_flags]
             start(command, package_dir(package), package)
             group.append(processes[-1])
         finish(group)
@@ -538,7 +602,7 @@ def run_packages(args, packages, selected, counts, history, raw_dir, binary_dir)
     if processes and processes[0][2] is None:
         finish(processes[:1])
     load.finish()
-    code = merged_streams(streams, args.out, expected)
+    code = merged_streams(streams, args.out, expected, {package: jail[package] for package in unsharded} if jail else None)
     if prebuild_errors:
         with open(args.out, 'ab') as output:
             for target, build_error in prebuild_errors:

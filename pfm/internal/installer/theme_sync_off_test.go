@@ -10,9 +10,8 @@ import (
 	"testing"
 )
 
-// Uninstall with the theme sync on runs `pfm theme off` first (its plan says it
-// would), so no surface is left themed by a pfm that is gone; an off that fails
-// stops the uninstall with its error.
+// Uninstall with the theme sync on runs `pfm theme off` first (its plan says it would), so no surface is left themed
+// by a pfm that is gone.
 func TestUninstallRunsThemeOffWhileTheSyncIsOn(t *testing.T) {
 	t.Run("plan", func(t *testing.T) {
 		home := t.TempDir()
@@ -30,8 +29,8 @@ func TestUninstallRunsThemeOffWhileTheSyncIsOn(t *testing.T) {
 			t.Fatalf("uninstall plan does not say it would run pfm theme off:\n%s", output.String())
 		}
 	})
-	// A rerun after an off that failed mid-restore finds the sync disabled but a
-	// Herdr snapshot still held, and runs off again.
+	// A rerun after an off that failed mid-restore finds the sync disabled but a Herdr snapshot still held, and runs
+	// off again.
 	for _, tc := range []struct {
 		name, state string
 		failing     bool
@@ -47,7 +46,7 @@ func TestUninstallRunsThemeOffWhileTheSyncIsOn(t *testing.T) {
 			var offs []string
 			var output bytes.Buffer
 			_, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
 				Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
 				themeOff: func(_ context.Context, offHome string) error {
 					offs = append(offs, offHome)
@@ -89,7 +88,7 @@ func TestUninstallWaitsForVSCodeOwnershipOrExplicitLeave(t *testing.T) {
 			var output bytes.Buffer
 			ran := 0
 			options := Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeUninstall, Home: home,
 				Stdout: &output, Runner: &fakeRunner{nameSyncIdle: true}, CodexHomes: []string{},
 				LeaveVSCodeColors: leave,
 				themeOff:          func(context.Context, string) error { ran++; return nil },
@@ -126,9 +125,7 @@ func TestUninstallWaitsForVSCodeOwnershipOrExplicitLeave(t *testing.T) {
 			}
 			// Model the extension consuming the off; a retry can now finish.
 			for _, file := range []string{global, chrome} {
-				if err := os.Remove(file); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(file))
 			}
 			options.LeaveVSCodeColors = false
 			if _, err := Run(context.Background(), options); err != nil {

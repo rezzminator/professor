@@ -17,10 +17,12 @@
 # prints the caller-prefixed error and exits 1.
 [[ -n "${ROOT:-}" ]] || { echo "fence-env: ROOT unset" >&2; exit 2; }
 
-git_common="$(git -C "$ROOT" rev-parse --git-common-dir)"
+git_dirs="$(git -C "$ROOT" rev-parse --git-common-dir --absolute-git-dir)"
+git_common="${git_dirs%%$'\n'*}"
 [[ "$git_common" == /* ]] || git_common="$ROOT/$git_common"
 git_common="$(cd "$git_common" && pwd -P)"
-git_dir="$(cd "$(git -C "$ROOT" rev-parse --absolute-git-dir)" && pwd -P)"
+main_checkout="${git_common%/*}"; main_checkout="${main_checkout:-/}"
+git_dir="$(cd "${git_dirs#*$'\n'}" && pwd -P)"
 case "$git_dir" in
   "$git_common") git_dir_rel="." ;;
   "$git_common"/*) git_dir_rel="${git_dir#"$git_common"/}" ;;
@@ -30,15 +32,15 @@ export PFM_DEV_WORKTREE="$ROOT" PFM_DEV_GIT_COMMON="$git_common" PFM_DEV_GIT_DIR
 # This machine's network overrides (PFM_GOPROXY, PFM_NPM_REGISTRY, PFM_APT_MIRROR, PFM_EXTRA_CA_CERTS), from the
 # main checkout's gitignored infra/fence/.env, before any image key is derived.
 # shellcheck source=local-env.sh
-. "$(dirname -- "${BASH_SOURCE[0]}")/local-env.sh"
-fence_local_env "$(dirname "$git_common")" "$FENCE_CALLER" || exit 1
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./local-env.sh"
+fence_local_env "$main_checkout" "$FENCE_CALLER" || exit 1
 # fence_plugin_src <plugin> <marker> <override var> — $<override> when set, else
 # the worktree's plugins/<plugin> when it holds <marker>, else the main checkout's.
 fence_plugin_src() {
   local src="${!3:-}"
   if [[ -z "$src" ]]; then
     if [[ -f "$ROOT/plugins/$1/$2" ]]; then src="$ROOT/plugins/$1"
-    else src="$(dirname "$git_common")/plugins/$1"; fi
+    else src="$main_checkout/plugins/$1"; fi
   fi
   [[ "$src" == /* ]] || { echo "$FENCE_CALLER: $3 must be an absolute path: $src" >&2; return 1; }
   printf '%s\n' "$src"

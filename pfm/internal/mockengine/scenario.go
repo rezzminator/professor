@@ -96,6 +96,9 @@ type Scenario struct {
 	// exit" is the default row — ends the engine. Under a .git it draws the
 	// repository wording, where Down then Enter trusts.
 	TrustDialog bool `json:"trust_dialog,omitempty"`
+	// Plugins maps a Claude plugin id to its directory: a chat whose account enables the id runs the plugin's
+	// hooks and MCP servers and opens its messaging socket. Any other enabled plugin is a name alone.
+	Plugins map[string]string `json:"plugins,omitempty"`
 	// LaunchCrash ends a Claude pane at launch: the line printed, exit 1,
 	// before any hook, record or prompt is read.
 	LaunchCrash  string     `json:"launch_crash,omitempty"`

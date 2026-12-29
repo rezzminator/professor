@@ -27,7 +27,7 @@ func TestUsageParsesScopedFableAndDropsUnknownWindows(t *testing.T) {
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		t.Fatalf("decode usage fixture: %v", err)
 	}
-	windows := parsed.NamedWindows()
+	windows := parsed.NamedWindowsAt(time.Time{})
 	want := []struct {
 		label string
 		used  int
@@ -55,7 +55,7 @@ func TestNamedWindowsUsesOneCanonicalMappingAndDropsUnknownKeys(t *testing.T) {
 	if err := json.Unmarshal(content, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	windows := parsed.NamedWindows()
+	windows := parsed.NamedWindowsAt(time.Time{})
 	want := []struct {
 		key, label string
 		known      bool

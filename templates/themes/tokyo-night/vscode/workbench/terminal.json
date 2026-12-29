@@ -10,8 +10,6 @@
   "terminal.inactiveSelectionBackground": "#ff3ddc26",
   "terminal.initialHintForeground": "#e212b8",
   "terminalCommandDecoration.defaultBackground": "#7f216e",
-  "terminalCommandDecoration.errorBackground": "#ff3d6e",
-  "terminalCommandDecoration.successBackground": "#00ffa3",
   "terminalCommandGuide.foreground": "#711360",
   "terminalCursor.background": "#23031e",
   "terminalOverviewRuler.border": "#310429",

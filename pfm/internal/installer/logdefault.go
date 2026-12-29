@@ -19,7 +19,7 @@ import (
 // planner (config.LogDefaultInsertion) never reads a damaged file as "nothing
 // to do".
 func (installer *engine) wireLogDefault() error {
-	path := installer.options.MCPConfigPath
+	path := installer.options.ConfigPath
 	if path == "" {
 		installer.skip("log default: no pfm.config.json path known — nothing to write")
 		return nil

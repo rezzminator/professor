@@ -8,6 +8,8 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
@@ -17,7 +19,9 @@ import (
 // pane through OpenRestoredID, never left beside a second seat of the same
 // conversation. handled is false when the session has no native seat or its
 // seat is live, and when the seat could not be read, which it names on stderr.
-func ResumeRestoredSeat(ctx context.Context, id string, stdout, stderr io.Writer, runtime config.Runtime) (
+func ResumeRestoredSeat(
+	ctx context.Context, id string, start RestoredStart, stdout, stderr io.Writer, runtime config.Runtime,
+) (
 	handled bool,
 	code int,
 ) {
@@ -41,7 +45,7 @@ func ResumeRestoredSeat(ctx context.Context, id string, stdout, stderr io.Writer
 	if !found {
 		return false, 0
 	}
-	return true, OpenRestoredID(ctx, id, stdout, stderr, &runtime)
+	return true, OpenRestoredID(ctx, id, start, stdout, stderr, &runtime)
 }
 
 // restoredPaneConversation answers which conversation a restored open in a
@@ -79,4 +83,24 @@ func restoredPaneConversation(
 		choice.HerdrPane, owner.SeatID, current, id,
 	)
 	return current, current, nil
+}
+
+const (
+	nativePaneIDKey = "pane_id"
+	// nativePaneInfo is the type of Herdr's answer naming one pane.
+	nativePaneInfo = "pane_info"
+)
+
+func nativeSeat(
+	ctx context.Context,
+	runtime config.Runtime,
+	id, seatID string,
+) (seat fleetdb.Seat, found bool, returnErr error) {
+	return gather.ReadHerdrSeat(ctx, runtime.Paths, id, seatID)
+}
+
+// nativeAlive proves the supervisor, including during startup and retry, and
+// returns its persisted canonical address. Unknown is never permission to replace.
+func nativeAlive(ctx context.Context, seat fleetdb.Seat, values paths.Values) (fleetdb.Seat, bool, error) {
+	return gather.ResolveHerdrSeat(ctx, values, seat)
 }

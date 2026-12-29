@@ -27,8 +27,7 @@ func printHerdrClaudeStores(
 	for _, store := range herdr.ClaudeStores(dirs) {
 		switch {
 		case store.Err != nil:
-			failures++
-			fmt.Fprintf(stdout, "%s FAIL need=readable %s settings checked=%s error=%q — "+
+			failures += printRow(stdout, "%s FAIL need=readable %s settings checked=%s error=%q — "+
 				"fix: repair %s so it decodes as JSON, then rerun pfm doctor\n",
 				herdrIntegrationRow, claude, store.Settings, store.Err.Error(), store.Settings)
 		case len(store.Hooks) == 0:
@@ -40,14 +39,11 @@ func printHerdrClaudeStores(
 			retirement := installer.RetireHerdrShieldHook(store, home, dependencies.Env)
 			switch {
 			case retirement.Err != nil:
-				failures++
-				fmt.Fprintf(stdout, "%s FAIL %v\n", herdrIntegrationRow, retirement.Err)
+				failures += printRow(stdout, "%s FAIL %v\n", herdrIntegrationRow, retirement.Err)
 			case retirement.Skip != "":
-				warnings++
-				fmt.Fprintf(stdout, "%s WARN %s\n", herdrIntegrationRow, retirement.Skip)
+				warnings += printRow(stdout, "%s WARN %s\n", herdrIntegrationRow, retirement.Skip)
 			case retirement.Guarded:
-				warnings++
-				fmt.Fprintf(stdout, "%s WARN need=plain herdr %s integration hook checked=%s hook=%q — "+
+				warnings += printRow(stdout, "%s WARN need=plain herdr %s integration hook checked=%s hook=%q — "+
 					"fix: pfm install --yes\n",
 					herdrIntegrationRow, claude, store.Settings, store.Hooks[0])
 			default:
@@ -55,8 +51,7 @@ func printHerdrClaudeStores(
 					herdrIntegrationRow, claude, store.Settings, store.Hooks[0])
 			}
 		default:
-			warnings++
-			fmt.Fprintf(stdout, "%s WARN need=one herdr %s integration hook checked=%s hooks=%s — "+
+			warnings += printRow(stdout, "%s WARN need=one herdr %s integration hook checked=%s hooks=%s — "+
 				"fix: delete all but one from %s, then rerun pfm doctor\n",
 				herdrIntegrationRow, claude, store.Settings, quoteHooks(store.Hooks), store.Settings)
 		}

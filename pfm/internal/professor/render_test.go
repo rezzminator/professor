@@ -10,127 +10,135 @@ import (
 	"testing"
 )
 
-// newRenderFixtureStore lays down a self-hosted blueprint clone whose
-// settings.json template carries one install-time token supplied by the fixture
-// manifests ({PROJECT_NAME}), one left unsupplied ({PROJECT_MOTTO}), one
-// runtime metavariable ({SHA}), and one lowercase pattern metavariable
-// ({project}) — enough to exercise every render/leftover/metavariable rule
-// in one template. docs/PLACEHOLDERS.md carries both registry sections.
-func newRenderFixtureStore(t *testing.T) string {
-	t.Helper()
-	root := newScaffoldFixtureStore(t)
-	template := filepath.Join(root, "templates", "project", "settings.json")
-	if err := os.WriteFile(template, []byte(
-		"# {PROJECT_NAME} contract\ntagline: {PROJECT_MOTTO}\nsha: {SHA}\ngeneric: {project}\n",
-	), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	placeholders := filepath.Join(root, "docs", "PLACEHOLDERS.md")
-	if err := os.MkdirAll(filepath.Dir(placeholders), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(placeholders, []byte(
-		"# Placeholders\n\n"+
-			"Install-time tokens: {PROJECT_NAME}, {PROJECT_MOTTO}.\n\n"+
-			"## Runtime metavariables\n\n"+
-			"Filled at runtime: {SHA}.\n",
-	), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
+// renderFixtureText is the one template carrying every render rule: a token the
+// manifests supply ({PROJECT_NAME}), one they leave unsupplied ({PROJECT_MOTTO}),
+// a runtime metavariable ({SHA}) and a lowercase pattern one ({project}).
+const renderFixtureText = "# {PROJECT_NAME} contract\ntagline: {PROJECT_MOTTO}\nsha: {SHA}\ngeneric: {project}\n"
 
-// scaffoldedRenderTarget scaffolds source into a fresh target directory and
-// returns it, failing the test on any scaffold error.
-func scaffoldedRenderTarget(t *testing.T, source string) string {
-	t.Helper()
-	target := t.TempDir()
-	if _, err := Scaffold(source, target, false, io.Discard); err != nil {
-		t.Fatalf("Scaffold() err = %v", err)
-	}
-	return target
-}
-
-func writeRenderManifest(t *testing.T, target, tokensJSON string) {
-	t.Helper()
-	path := filepath.Join(target, ".professor", "manifest.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(`{"tokens":`+tokensJSON+`}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
+const acmeAnswers = `{"PROJECT_NAME":"Acme"}`
 
 // renderFixtureLocal is where the fixture's token-carrying template deploys.
 const renderFixtureLocal = ".claude/settings.json"
 
-func renderedPath(target string) string {
-	return filepath.Join(target, filepath.FromSlash(renderFixtureLocal))
+type renderFixture struct{ source, target string }
+
+func newRenderFixtureStore(t *testing.T) string {
+	t.Helper()
+	root := newScaffoldFixtureStore(t)
+	writeFile(t, filepath.Join(root, "templates", "project", "settings.json"), renderFixtureText)
+	writeFile(t, filepath.Join(root, "docs", "PLACEHOLDERS.md"),
+		"# Placeholders\n\nInstall-time tokens: {PROJECT_NAME}, {PROJECT_MOTTO}.\n\n"+
+			"## Runtime metavariables\n\nFilled at runtime: {SHA}.\n")
+	return root
 }
 
-// TestRenderScaffoldRendersOnceAndReportsLeftovers pins the "render",
-// "once", "leftovers" and "metavariables" Done-when rows together: a fresh
-// scaffold renders PROJECT_NAME once and reports the unsupplied
-// PROJECT_MOTTO as LEFT, the runtime {SHA} and lowercase {project} are
-// never touched or reported, and a second --render over the same answers
-// skips the now-changed file byte-identically.
-func TestRenderScaffoldRendersOnceAndReportsLeftovers(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
+// scaffoldFixture deploys source into target (a fresh directory when empty) and writes
+// the answers manifest, none when answers is "".
+func scaffoldFixture(t *testing.T, source, target, answers string) renderFixture {
+	t.Helper()
+	if target == "" {
+		target = t.TempDir()
+	}
+	if _, err := Scaffold(source, target, false, io.Discard); err != nil {
+		t.Fatalf("Scaffold() err = %v", err)
+	}
+	fixture := renderFixture{source, target}
+	if answers != "" {
+		fixture.answer(t, answers)
+	}
+	return fixture
+}
 
-	var stdout bytes.Buffer
-	rendered, left, err := RenderScaffold(source, target, &stdout)
-	if err != nil {
-		t.Fatalf("RenderScaffold() err = %v, stdout=%q", err, stdout.String())
+func newRender(t *testing.T, answers string) renderFixture {
+	t.Helper()
+	return scaffoldFixture(t, newRenderFixtureStore(t), "", answers)
+}
+
+func (f renderFixture) answer(t *testing.T, tokensJSON string) {
+	t.Helper()
+	writeFile(t, f.manifest(), `{"tokens":`+tokensJSON+`}`)
+}
+
+func (f renderFixture) manifest() string {
+	return filepath.Join(f.target, ".professor", "manifest.json")
+}
+
+func (f renderFixture) local() string {
+	return filepath.Join(f.target, filepath.FromSlash(renderFixtureLocal))
+}
+
+func (f renderFixture) template(name string) string {
+	return filepath.Join(f.source, "templates", "project", name)
+}
+
+func (f renderFixture) render() (rendered, left int, stdout string, err error) {
+	var out bytes.Buffer
+	rendered, left, err = RenderScaffold(f.source, f.target, &out)
+	return rendered, left, out.String(), err
+}
+
+// mustRender renders, failing on an error or on other counts.
+func (f renderFixture) mustRender(t *testing.T, wantRendered, wantLeft int) string {
+	t.Helper()
+	rendered, left, stdout, err := f.render()
+	if err != nil || rendered != wantRendered || left != wantLeft {
+		t.Fatalf("RenderScaffold() = (%d, %d) err=%v, want (%d, %d): stdout=%q",
+			rendered, left, err, wantRendered, wantLeft, stdout)
 	}
-	if rendered != 1 || left != 1 {
-		t.Fatalf("RenderScaffold() = (%d, %d), want (1, 1): stdout=%q", rendered, left, stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "RENDERED .claude/settings.json (1 substitutions)") {
-		t.Fatalf("stdout missing RENDERED line: %q", stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "LEFT .claude/settings.json: {PROJECT_MOTTO}") {
-		t.Fatalf("stdout missing LEFT line: %q", stdout.String())
-	}
-	rendered1, err := os.ReadFile(renderedPath(target))
+	return stdout
+}
+
+// pinAgain pins local from the fixture local's own pin.
+func (f renderFixture) pinAgain(t *testing.T, local, from string) {
+	t.Helper()
+	baseline, err := Load(f.target)
 	if err != nil {
 		t.Fatal(err)
+	}
+	baseline.Files[local] = baseline.Files[from]
+	if err := Save(f.target, baseline); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertUnchanged verifies an error path wrote nothing to the scaffolded local.
+func (f renderFixture) assertUnchanged(t *testing.T) {
+	t.Helper()
+	if got := readFile(t, f.local()); got != renderFixtureText {
+		t.Fatalf("%s changed on an error path: got %q, want %q", renderFixtureLocal, got, renderFixtureText)
+	}
+}
+
+func wantIn(t *testing.T, got string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(got, want) {
+			t.Fatalf("output = %q, want it to contain %q", got, want)
+		}
+	}
+}
+
+// A fresh scaffold renders PROJECT_NAME once and reports the unsupplied
+// PROJECT_MOTTO as LEFT, {SHA} and {project} untouched; a second run skips the
+// now-changed file byte-identically.
+func TestRenderScaffoldRendersOnceAndReportsLeftovers(t *testing.T) {
+	f := newRender(t, acmeAnswers)
+	stdout := f.mustRender(t, 1, 1)
+	wantIn(t, stdout, "RENDERED .claude/settings.json (1 substitutions)", "LEFT .claude/settings.json: {PROJECT_MOTTO}")
+	if strings.Contains(stdout, "{SHA}") {
+		t.Fatalf("runtime metavariable {SHA} reported: %q", stdout)
 	}
 	want := "# Acme contract\ntagline: {PROJECT_MOTTO}\nsha: {SHA}\ngeneric: {project}\n"
-	if string(rendered1) != want {
-		t.Fatalf("rendered .claude/settings.json = %q, want %q", rendered1, want)
+	if got := readFile(t, f.local()); got != want {
+		t.Fatalf("rendered %s = %q, want %q", renderFixtureLocal, got, want)
 	}
-	if strings.Contains(stdout.String(), "{SHA}") && strings.Contains(stdout.String(), "LEFT") {
-		t.Fatalf("runtime metavariable {SHA} reported as LEFT: %q", stdout.String())
+	stdout = f.mustRender(t, 0, 1)
+	wantIn(t, stdout, "SKIP .claude/settings.json: changed since scaffold")
+	if strings.Contains(stdout, "RENDERED") {
+		t.Fatalf("second run printed a RENDERED line: %q", stdout)
 	}
-
-	// Once: a second --render over the same answers never re-renders, and
-	// the file is byte-identical to after the first run.
-	stdout.Reset()
-	rendered2, left2, err := RenderScaffold(source, target, &stdout)
-	if err != nil {
-		t.Fatalf("second RenderScaffold() err = %v, stdout=%q", err, stdout.String())
-	}
-	if rendered2 != 0 {
-		t.Fatalf("second RenderScaffold() rendered=%d, want 0: stdout=%q", rendered2, stdout.String())
-	}
-	if left2 != 1 {
-		t.Fatalf("second RenderScaffold() left=%d, want 1: stdout=%q", left2, stdout.String())
-	}
-	if strings.Contains(stdout.String(), "RENDERED") {
-		t.Fatalf("second run printed a RENDERED line: %q", stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "SKIP .claude/settings.json: changed since scaffold") {
-		t.Fatalf("second run missing SKIP changed-since-scaffold: %q", stdout.String())
-	}
-	rendered2Bytes, err := os.ReadFile(renderedPath(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(rendered1, rendered2Bytes) {
-		t.Fatalf("second run changed the file: before=%q after=%q", rendered1, rendered2Bytes)
+	if got := readFile(t, f.local()); got != want {
+		t.Fatalf("second run changed the file: %q, want %q", got, want)
 	}
 }
 
@@ -166,308 +174,145 @@ func TestRenderScaffoldLeavesShellExpansionsAlone(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := newRenderFixtureStore(t)
-			template := filepath.Join(source, "templates", "project", "settings.json")
-			if err := os.WriteFile(template, []byte(tc.template), 0o600); err != nil {
-				t.Fatal(err)
+			writeFile(t, filepath.Join(source, "templates", "project", "settings.json"), tc.template)
+			f := scaffoldFixture(t, source, "", tc.answers)
+			if got := f.mustRender(t, tc.wantRendered, tc.wantLeft); got != tc.wantStdout {
+				t.Fatalf("stdout=%q, want %q", got, tc.wantStdout)
 			}
-			target := scaffoldedRenderTarget(t, source)
-			writeRenderManifest(t, target, tc.answers)
-			var stdout bytes.Buffer
-			rendered, left, err := RenderScaffold(source, target, &stdout)
-			if err != nil {
-				t.Fatalf("RenderScaffold() err = %v, stdout=%q", err, stdout.String())
-			}
-			if rendered != tc.wantRendered || left != tc.wantLeft || stdout.String() != tc.wantStdout {
-				t.Fatalf("RenderScaffold() = (%d, %d) stdout=%q, want (%d, %d) stdout=%q",
-					rendered, left, stdout.String(), tc.wantRendered, tc.wantLeft, tc.wantStdout)
-			}
-			got, err := os.ReadFile(renderedPath(target))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(got) != tc.wantFile {
-				t.Fatalf("%s = %q, want %q", renderedPath(target), got, tc.wantFile)
+			if got := readFile(t, f.local()); got != tc.wantFile {
+				t.Fatalf("%s = %q, want %q", f.local(), got, tc.wantFile)
 			}
 		})
 	}
 }
 
-// TestRenderScaffoldSkipsAHandEditedFile pins the "hand-edited file" row: a
-// scaffolded file touched before render is skipped and left untouched.
-func TestRenderScaffoldSkipsAHandEditedFile(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-
-	edited := []byte("# hand-edited\n")
-	if err := os.WriteFile(renderedPath(target), edited, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout bytes.Buffer
-	rendered, _, err := RenderScaffold(source, target, &stdout)
-	if err != nil {
-		t.Fatalf("RenderScaffold() err = %v", err)
-	}
-	if rendered != 0 {
-		t.Fatalf("RenderScaffold() rendered=%d, want 0: stdout=%q", rendered, stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "SKIP .claude/settings.json: changed since scaffold") {
-		t.Fatalf("stdout = %q, want SKIP changed since scaffold", stdout.String())
-	}
-	got, err := os.ReadFile(renderedPath(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, edited) {
-		t.Fatalf("hand-edited file was touched: got %q, want %q", got, edited)
-	}
-}
-
-// TestRenderScaffoldSkipsATemplateMovedSincePin pins the "template moved"
-// row: the store template diverging from the pin's TemplateHash skips.
-func TestRenderScaffoldSkipsATemplateMovedSincePin(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-
-	templatePath := filepath.Join(source, "templates", "project", "settings.json")
-	if err := os.WriteFile(templatePath, []byte("# moved upstream\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout bytes.Buffer
-	rendered, _, err := RenderScaffold(source, target, &stdout)
-	if err != nil {
-		t.Fatalf("RenderScaffold() err = %v", err)
-	}
-	if rendered != 0 {
-		t.Fatalf("RenderScaffold() rendered=%d, want 0: stdout=%q", rendered, stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "SKIP .claude/settings.json: template changed since pin") {
-		t.Fatalf("stdout = %q, want SKIP template changed since pin", stdout.String())
-	}
-}
-
-// TestRenderScaffoldSkipsAMissingLocal pins the "missing local" row.
-func TestRenderScaffoldSkipsAMissingLocal(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-
-	if err := os.Remove(renderedPath(target)); err != nil {
-		t.Fatal(err)
-	}
-	baseline, err := Load(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	baseline.Files["docs/guide.md"] = baseline.Files[renderFixtureLocal]
-	if err := Save(target, baseline); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout bytes.Buffer
-	rendered, left, err := RenderScaffold(source, target, &stdout)
-	if err != nil {
-		t.Fatalf("RenderScaffold() err = %v", err)
-	}
-	if rendered != 0 || left != 0 {
-		t.Fatalf("RenderScaffold() = (%d, %d), want (0, 0): stdout=%q", rendered, left, stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "SKIP .claude/settings.json: missing") {
-		t.Fatalf("stdout = %q, want SKIP missing", stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "SKIP docs/guide.md: missing") {
-		t.Fatalf("stdout = %q, want SKIP missing when the parent does not exist", stdout.String())
-	}
+// A file edited by hand, a template moved or gone since the pin, and a missing
+// local are each skipped by name; the rest still renders.
+func TestRenderScaffoldSkips(t *testing.T) {
+	t.Run("hand-edited file", func(t *testing.T) {
+		f := newRender(t, acmeAnswers)
+		writeFile(t, f.local(), "# hand-edited\n")
+		wantIn(t, f.mustRender(t, 0, 0), "SKIP .claude/settings.json: changed since scaffold")
+		if got := readFile(t, f.local()); got != "# hand-edited\n" {
+			t.Fatalf("hand-edited file was touched: %q", got)
+		}
+	})
+	t.Run("template moved since pin", func(t *testing.T) {
+		f := newRender(t, acmeAnswers)
+		writeFile(t, f.template("settings.json"), "# moved upstream\n")
+		wantIn(t, f.mustRender(t, 0, 1), "SKIP .claude/settings.json: template changed since pin")
+	})
+	// A gone template once aborted the whole render on the HashTemplate error.
+	t.Run("template gone upstream", func(t *testing.T) {
+		f := newRender(t, acmeAnswers)
+		if err := os.Remove(f.template("rumdl-policy.toml")); err != nil {
+			t.Fatal(err)
+		}
+		want := "RENDERED .claude/settings.json (1 substitutions)\nLEFT .claude/settings.json: {PROJECT_MOTTO}\n" +
+			"SKIP .rumdl.toml: template changed since pin\n"
+		if got := f.mustRender(t, 1, 1); got != want {
+			t.Fatalf("stdout=%q, want %q", got, want)
+		}
+	})
+	t.Run("missing local and missing parent", func(t *testing.T) {
+		f := newRender(t, acmeAnswers)
+		if err := os.Remove(f.local()); err != nil {
+			t.Fatal(err)
+		}
+		f.pinAgain(t, "docs/guide.md", renderFixtureLocal)
+		wantIn(t, f.mustRender(t, 0, 0), "SKIP .claude/settings.json: missing", "SKIP docs/guide.md: missing")
+	})
 }
 
 func TestRenderScaffoldRefusesLinkedLocals(t *testing.T) {
 	for _, local := range []string{renderFixtureLocal, "docs/guide.md"} {
 		t.Run(local, func(t *testing.T) {
-			source := newRenderFixtureStore(t)
-			target := scaffoldedRenderTarget(t, source)
-			writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-			baseline, err := Load(target)
+			f := newRender(t, acmeAnswers)
+			baseline, err := Load(f.target)
 			if err != nil {
 				t.Fatal(err)
 			}
 			pin := baseline.Files[renderFixtureLocal]
-			templateRaw, err := os.ReadFile(filepath.Join(source, "templates", filepath.FromSlash(pin.Template)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			templateRaw := readFile(t, filepath.Join(f.source, "templates", filepath.FromSlash(pin.Template)))
 			outside := t.TempDir()
 			external := filepath.Join(outside, filepath.Base(local))
-			original := addScaffoldMarker(local, pin.Template, pin.PinnedSHA, templateRaw)
-			if err := os.WriteFile(external, original, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			link := renderedPath(target)
-			linkTarget := external
+			original := addScaffoldMarker(local, pin.Template, pin.PinnedSHA, []byte(templateRaw))
+			writeFile(t, external, string(original))
+			link, linkTarget := f.local(), external
 			wantError := "render .claude/settings.json: a symlink, refused — pfm init --render writes only regular files"
 			if local == renderFixtureLocal {
 				if err := os.Remove(link); err != nil {
 					t.Fatal(err)
 				}
 			} else {
-				baseline.Files[local] = pin
-				if err := Save(target, baseline); err != nil {
-					t.Fatal(err)
-				}
-				link = filepath.Join(target, "docs")
-				linkTarget = outside
+				f.pinAgain(t, local, renderFixtureLocal)
+				link, linkTarget = filepath.Join(f.target, "docs"), outside
 				wantError = "render docs/guide.md: resolves outside the project"
 			}
 			if err := os.Symlink(linkTarget, link); err != nil {
 				t.Fatal(err)
 			}
-			var stdout bytes.Buffer
-			_, _, err = RenderScaffold(source, target, &stdout)
+			_, _, stdout, err := f.render()
 			if err == nil || err.Error() != wantError {
-				t.Errorf("RenderScaffold() err=%v, want %q; stdout=%q", err, wantError, stdout.String())
+				t.Errorf("RenderScaffold() err=%v, want %q; stdout=%q", err, wantError, stdout)
 			}
 			if info, statErr := os.Lstat(link); statErr != nil || info.Mode()&os.ModeSymlink == 0 {
 				t.Errorf("link was changed: info=%v error=%v", info, statErr)
 			}
-			if after, readErr := os.ReadFile(external); readErr != nil || !bytes.Equal(after, original) {
-				t.Errorf("external file changed: bytes=%q error=%v", after, readErr)
+			if after := readFile(t, external); after != string(original) {
+				t.Errorf("external file changed: %q", after)
 			}
 			if local != renderFixtureLocal {
-				assertUnchanged(t, target)
+				f.assertUnchanged(t)
 			}
 		})
 	}
 }
 
-// TestRenderScaffoldRejectsUnregisteredKey pins the "unregistered key" row.
-func TestRenderScaffoldRejectsUnregisteredKey(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"LOG_FILE":"/var/log/x"}`)
-
-	var stdout bytes.Buffer
-	rendered, left, err := RenderScaffold(source, target, &stdout)
-	if err == nil {
-		t.Fatalf("RenderScaffold() err = nil, want an error: stdout=%q", stdout.String())
-	}
-	if rendered != 0 || left != 0 {
-		t.Fatalf("RenderScaffold() = (%d, %d), want (0, 0) on error", rendered, left)
-	}
-	if !strings.Contains(stdout.String(), "INVALID LOG_FILE: not a registered install-time token") {
-		t.Fatalf("stdout = %q, want the INVALID line", stdout.String())
-	}
-	assertUnchanged(t, target)
-}
-
-// TestRenderScaffoldRejectsARuntimeKey pins the "runtime key" row.
-func TestRenderScaffoldRejectsARuntimeKey(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"SHA":"abc123"}`)
-
-	var stdout bytes.Buffer
-	_, _, err := RenderScaffold(source, target, &stdout)
-	if err == nil {
-		t.Fatalf("RenderScaffold() err = nil, want an error: stdout=%q", stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "INVALID SHA: a runtime metavariable") {
-		t.Fatalf("stdout = %q, want the INVALID line", stdout.String())
-	}
-	assertUnchanged(t, target)
-}
-
-// TestRenderScaffoldRejectsBadValues pins the "bad values" row: a number, an
-// empty or whitespace string, and a value carrying a registered token.
-func TestRenderScaffoldRejectsBadValues(t *testing.T) {
-	cases := []struct {
-		name       string
-		tokensJSON string
-		want       string
-	}{
+// An answers manifest naming a key that is not registered, a runtime
+// metavariable or a bad value is refused by name and nothing is written.
+func TestRenderScaffoldRejectsBadAnswers(t *testing.T) {
+	for _, test := range []struct{ name, tokensJSON, want string }{
+		{"unregistered key", `{"LOG_FILE":"/var/log/x"}`, "INVALID LOG_FILE: not a registered install-time token"},
+		{"runtime key", `{"SHA":"abc123"}`, "INVALID SHA: a runtime metavariable"},
 		{"number", `{"PROJECT_NAME":42}`, "INVALID PROJECT_NAME: not a string"},
 		{"empty", `{"PROJECT_NAME":""}`, "INVALID PROJECT_NAME: empty value"},
 		{"whitespace", `{"PROJECT_NAME":"   "}`, "INVALID PROJECT_NAME: empty value"},
 		{
-			"carries a token",
-			`{"PROJECT_NAME":"prefix {PROJECT_MOTTO} suffix"}`,
+			"carries a token", `{"PROJECT_NAME":"prefix {PROJECT_MOTTO} suffix"}`,
 			"INVALID PROJECT_NAME: value carries a registered token",
 		},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			source := newRenderFixtureStore(t)
-			target := scaffoldedRenderTarget(t, source)
-			writeRenderManifest(t, target, testCase.tokensJSON)
-
-			var stdout bytes.Buffer
-			_, _, err := RenderScaffold(source, target, &stdout)
-			if err == nil {
-				t.Fatalf("RenderScaffold() err = nil, want an error: stdout=%q", stdout.String())
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRender(t, test.tokensJSON)
+			rendered, left, stdout, err := f.render()
+			if err == nil || rendered != 0 || left != 0 {
+				t.Fatalf("RenderScaffold() = (%d, %d) err=%v, want an error: stdout=%q", rendered, left, err, stdout)
 			}
-			if !strings.Contains(stdout.String(), testCase.want) {
-				t.Fatalf("stdout = %q, want %q", stdout.String(), testCase.want)
-			}
-			assertUnchanged(t, target)
+			wantIn(t, stdout, test.want)
+			f.assertUnchanged(t)
 		})
 	}
 }
 
-// TestRenderScaffoldRejectsMissingOrEmptyAnswers pins the "no answers" row:
-// a missing manifest, unparsable JSON, and an empty tokens object.
 func TestRenderScaffoldRejectsMissingOrEmptyAnswers(t *testing.T) {
-	t.Run("manifest missing", func(t *testing.T) {
-		source := newRenderFixtureStore(t)
-		target := scaffoldedRenderTarget(t, source)
-		var stdout bytes.Buffer
-		_, _, err := RenderScaffold(source, target, &stdout)
-		if err == nil {
-			t.Fatal("RenderScaffold() err = nil, want an error")
-		}
-		manifestPath := filepath.Join(target, ".professor", "manifest.json")
-		if !strings.Contains(err.Error(), manifestPath) {
-			t.Fatalf("error = %v, want it to name %s", err, manifestPath)
-		}
-		assertUnchanged(t, target)
-	})
-
-	t.Run("manifest unparsable", func(t *testing.T) {
-		source := newRenderFixtureStore(t)
-		target := scaffoldedRenderTarget(t, source)
-		manifestPath := filepath.Join(target, ".professor", "manifest.json")
-		if err := os.MkdirAll(filepath.Dir(manifestPath), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(manifestPath, []byte("{not json"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		var stdout bytes.Buffer
-		_, _, err := RenderScaffold(source, target, &stdout)
-		if err == nil {
-			t.Fatal("RenderScaffold() err = nil, want an error")
-		}
-		if !strings.Contains(err.Error(), manifestPath) {
-			t.Fatalf("error = %v, want it to name %s", err, manifestPath)
-		}
-		assertUnchanged(t, target)
-	})
-
-	t.Run("tokens empty", func(t *testing.T) {
-		source := newRenderFixtureStore(t)
-		target := scaffoldedRenderTarget(t, source)
-		writeRenderManifest(t, target, `{}`)
-		var stdout bytes.Buffer
-		_, _, err := RenderScaffold(source, target, &stdout)
-		if err == nil {
-			t.Fatal("RenderScaffold() err = nil, want an error")
-		}
-		manifestPath := filepath.Join(target, ".professor", "manifest.json")
-		if !strings.Contains(err.Error(), manifestPath) {
-			t.Fatalf("error = %v, want it to name %s", err, manifestPath)
-		}
-		assertUnchanged(t, target)
-	})
+	for _, test := range []struct{ name, manifest string }{
+		{"manifest missing", ""},
+		{"manifest unparsable", "{not json"},
+		{"tokens empty", `{"tokens":{}}`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newRender(t, "")
+			if test.manifest != "" {
+				writeFile(t, f.manifest(), test.manifest)
+			}
+			_, _, _, err := f.render()
+			if err == nil || !strings.Contains(err.Error(), f.manifest()) {
+				t.Fatalf("RenderScaffold() err = %v, want it to name %s", err, f.manifest())
+			}
+			f.assertUnchanged(t)
+		})
+	}
 }
 
 func TestRenderScaffoldRefusesWhatItCannotRender(t *testing.T) {
@@ -501,136 +346,48 @@ func TestRenderScaffoldRefusesWhatItCannotRender(t *testing.T) {
 	} {
 		source := newRenderFixtureStore(t)
 		tc.damage(t, source)
-		target := t.TempDir()
+		f := renderFixture{source, t.TempDir()}
 		if tc.scaffolded {
-			target = scaffoldedRenderTarget(t, source)
+			f = scaffoldFixture(t, source, "", "")
 		}
-		writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-		var stdout bytes.Buffer
-		_, _, err := RenderScaffold(source, target, &stdout)
-		if got := strings.NewReplacer(source, "{source}", target, "{target}").Replace(fmt.Sprint(err)); got != tc.want {
+		f.answer(t, acmeAnswers)
+		_, _, _, err := f.render()
+		got := strings.NewReplacer(source, "{source}", f.target, "{target}").Replace(fmt.Sprint(err))
+		if got != tc.want {
 			t.Errorf("%s: RenderScaffold error = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }
 
-// assertUnchanged verifies an error path wrote nothing: .claude/settings.json is still
-// exactly the scaffolded template bytes.
-func assertUnchanged(t *testing.T, target string) {
-	t.Helper()
-	got, err := os.ReadFile(renderedPath(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "# {PROJECT_NAME} contract\ntagline: {PROJECT_MOTTO}\nsha: {SHA}\ngeneric: {project}\n"
-	if string(got) != want {
-		t.Fatalf(".claude/settings.json changed on an error path: got %q, want %q", got, want)
-	}
-}
-
-// TestRenderScaffoldSkipsATemplateGoneUpstream: a store refreshed between
-// init and render may no longer carry a pinned template. That pin is a
-// template changed since pin — skipped — and every other file still renders.
-// Watched failing against the HashTemplate error aborting the whole render
-// (exit 1, no summary) on the gone template.
-func TestRenderScaffoldSkipsATemplateGoneUpstream(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-	if err := os.Remove(filepath.Join(source, "templates", "project", "rumdl-policy.toml")); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout bytes.Buffer
-	rendered, _, err := RenderScaffold(source, target, &stdout)
-	if err != nil {
-		t.Fatalf("RenderScaffold() err = %v, stdout=%q", err, stdout.String())
-	}
-	if rendered != 1 || stdout.String() != `RENDERED .claude/settings.json (1 substitutions)
-LEFT .claude/settings.json: {PROJECT_MOTTO}
-SKIP .rumdl.toml: template changed since pin
-` {
-		t.Fatalf("RenderScaffold() rendered=%d stdout=%q", rendered, stdout.String())
-	}
-}
-
-// TestRenderScaffoldWritesNothingWhenALaterLocalCannotBeInspected: a local
-// whose path cannot be inspected (a parent that is a file: ENOTDIR) is a
-// failure to look, never "missing", and it fails the run before any file is
-// written — .claude/settings.json, which sorts before it and would render, stays as
-// scaffolded. Watched failing against the stat-error-is-missing branch:
-// SKIP docs/guide.md: missing, exit 0, .claude/settings.json rendered.
+// A local whose path cannot be inspected (a parent that is a file) is a failure
+// to look, never "missing": it fails the run before any file is written, also
+// the one that sorts before it.
 func TestRenderScaffoldWritesNothingWhenALaterLocalCannotBeInspected(t *testing.T) {
-	source := newRenderFixtureStore(t)
-	target := scaffoldedRenderTarget(t, source)
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-	baseline, err := Load(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	baseline.Files["docs/guide.md"] = baseline.Files[renderFixtureLocal]
-	if err := Save(target, baseline); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(
-		filepath.Join(target, "docs"),
-		[]byte("a file where a directory belongs\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.ReadFile(renderedPath(target))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout bytes.Buffer
-	_, _, err = RenderScaffold(source, target, &stdout)
+	f := newRender(t, acmeAnswers)
+	f.pinAgain(t, "docs/guide.md", renderFixtureLocal)
+	writeFile(t, filepath.Join(f.target, "docs"), "a file where a directory belongs\n")
+	_, _, stdout, err := f.render()
 	if err == nil || !strings.Contains(err.Error(), "docs/guide.md") {
-		t.Fatalf("RenderScaffold() err = %v, want a failure naming docs/guide.md: stdout=%q", err, stdout.String())
+		t.Fatalf("RenderScaffold() err = %v, want a failure naming docs/guide.md: stdout=%q", err, stdout)
 	}
-	if after, _ := os.ReadFile(renderedPath(target)); !bytes.Equal(after, before) {
-		t.Fatalf(".claude/settings.json was written before the failing local: %q", after)
-	}
+	f.assertUnchanged(t)
 }
 
-// TestRenderScaffoldRefusesABaselineLocalOutsideTheProject: baseline.json
-// ships inside a cloned project, so its local and template paths are input.
-// A local escaping the project root is refused before anything is written,
-// as buildProjectReport refuses it. Watched failing against the unchecked
-// filepath.Join: ../escape.toml, byte-equal to its unmarked template, was
-// rendered outside the project.
+// baseline.json ships inside a cloned project, so its paths are input: a local
+// escaping the project root is refused before anything is written.
 func TestRenderScaffoldRefusesABaselineLocalOutsideTheProject(t *testing.T) {
 	source := newRenderFixtureStore(t)
-	policy := []byte("name = \"{PROJECT_NAME}\"\n")
-	policyTemplate := filepath.Join(source, "templates", "project", "rumdl-policy.toml")
-	if err := os.WriteFile(policyTemplate, policy, 0o600); err != nil {
-		t.Fatal(err)
+	const policy = "name = \"{PROJECT_NAME}\"\n"
+	writeFile(t, filepath.Join(source, "templates", "project", "rumdl-policy.toml"), policy)
+	f := scaffoldFixture(t, source, filepath.Join(t.TempDir(), "project"), acmeAnswers)
+	f.pinAgain(t, "../escape.toml", ".rumdl.toml")
+	escape := filepath.Join(filepath.Dir(f.target), "escape.toml")
+	writeFile(t, escape, policy)
+	if _, _, stdout, err := f.render(); err == nil {
+		t.Fatalf("RenderScaffold() err = nil, want the escaping local refused: stdout=%q", stdout)
 	}
-	target := filepath.Join(t.TempDir(), "project")
-	if _, err := Scaffold(source, target, false, io.Discard); err != nil {
-		t.Fatalf("Scaffold() err = %v", err)
-	}
-	writeRenderManifest(t, target, `{"PROJECT_NAME":"Acme"}`)
-	baseline, err := Load(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	baseline.Files["../escape.toml"] = baseline.Files[".rumdl.toml"]
-	if err := Save(target, baseline); err != nil {
-		t.Fatal(err)
-	}
-	escape := filepath.Join(filepath.Dir(target), "escape.toml")
-	if err := os.WriteFile(escape, policy, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var stdout bytes.Buffer
-	if _, _, err := RenderScaffold(source, target, &stdout); err == nil {
-		t.Fatalf("RenderScaffold() err = nil, want the escaping local refused: stdout=%q", stdout.String())
-	}
-	if got, _ := os.ReadFile(escape); !bytes.Equal(got, policy) {
+	if got := readFile(t, escape); got != policy {
 		t.Fatalf("a file outside the project was rendered: %q", got)
 	}
-	assertUnchanged(t, target)
+	f.assertUnchanged(t)
 }

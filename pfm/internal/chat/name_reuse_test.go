@@ -1,12 +1,9 @@
 package chat
 
 import (
-	"strings"
 	"testing"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/compose"
-	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 // TestMatchPrefersTheLiveSeatOverAKilledOne pins rule 1 at every door that
@@ -52,21 +49,5 @@ func TestMatchAfterKillTheNameBelongsToTheNewChat(t *testing.T) {
 	chat, found, err := Match(rows, "X")
 	if err != nil || !found || chat.Socket != "cx-2" || !chat.Live {
 		t.Fatalf("Match()=(%+v,%t,%v), want the new chat that took the name", chat, found, err)
-	}
-}
-
-// TestRosterTargetNamesTheNewestDeadMatch pins rule 2 at the call doors
-// (CLI and MCP call): a name only dead rows answer to is a roster miss
-// that names the newest dead chat and says it is dead.
-func TestRosterTargetNamesTheNewestDeadMatch(t *testing.T) {
-	testjail.Fleet(t)
-	rows := []compose.Row{
-		{Kind: compose.ResumeClaude, ID: "old-id", Name: "PFM_SYNC", ActivityNS: 1},
-		{Kind: compose.ResumeClaude, ID: "new-id", Name: "PFM_SYNC", ActivityNS: 2},
-	}
-	_, code, detail, err := rosterTarget(resolvedPaths(t), rows, "", "PFM_SYNC")
-	if err != nil || code != pfmcall.CodeUnknown || !strings.Contains(detail, "is dead") ||
-		!strings.Contains(detail, "new-id") || strings.Contains(detail, "old-id") {
-		t.Fatalf("rosterTarget()=(%d,%q,%v), want a miss naming the newest dead chat", code, detail, err)
 	}
 }

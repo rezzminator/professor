@@ -24,11 +24,12 @@ suites:
       github.com/rezzminator/professor/pfm/internal/agentopen: 2
       github.com/rezzminator/professor/pfm/internal/agentrole: 2
       github.com/rezzminator/professor/pfm/internal/archive: 2
-      github.com/rezzminator/professor/pfm/internal/ask: 2
       github.com/rezzminator/professor/pfm/internal/atomicfile: 2
       github.com/rezzminator/professor/pfm/internal/binwatch: 4
+      github.com/rezzminator/professor/pfm/internal/cachedline: 2
       github.com/rezzminator/professor/pfm/internal/cmdparse: 4
       github.com/rezzminator/professor/pfm/internal/chat: 18
+      github.com/rezzminator/professor/pfm/internal/chatmemory: 4
       github.com/rezzminator/professor/pfm/internal/chatrouter: 2
       github.com/rezzminator/professor/pfm/internal/claudelaunch: 14
       github.com/rezzminator/professor/pfm/internal/claudeplugin: 2
@@ -42,6 +43,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/costledger: 2
       github.com/rezzminator/professor/pfm/internal/costsink: 2
       github.com/rezzminator/professor/pfm/internal/coverflush: 1
+      github.com/rezzminator/professor/pfm/internal/crosschatsettings: 2
       github.com/rezzminator/professor/pfm/internal/deps: 14
       github.com/rezzminator/professor/pfm/internal/diskspace: 1
       github.com/rezzminator/professor/pfm/internal/doctor: 30
@@ -51,6 +53,8 @@ suites:
       github.com/rezzminator/professor/pfm/internal/engine/opencode: 2
       github.com/rezzminator/professor/pfm/internal/enginesync: 2
       github.com/rezzminator/professor/pfm/internal/exitclose: 2
+      github.com/rezzminator/professor/pfm/internal/filelock: 4
+      github.com/rezzminator/professor/pfm/internal/filestamp: 4
       github.com/rezzminator/professor/pfm/internal/filestat: 2
       github.com/rezzminator/professor/pfm/internal/fleet: 6
       github.com/rezzminator/professor/pfm/internal/fleetdb: 4
@@ -62,6 +66,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/headless/run: 8
       github.com/rezzminator/professor/pfm/internal/heal: 12
       github.com/rezzminator/professor/pfm/internal/herdr: 2
+      github.com/rezzminator/professor/pfm/internal/herdr/paint: 4
       github.com/rezzminator/professor/pfm/internal/hookentry: 90
       github.com/rezzminator/professor/pfm/internal/hostfixture: 2
       github.com/rezzminator/professor/pfm/internal/hostcheck: 2
@@ -76,7 +81,6 @@ suites:
       github.com/rezzminator/professor/pfm/internal/lazyregexp: 2
       github.com/rezzminator/professor/pfm/internal/link: 2
       github.com/rezzminator/professor/pfm/internal/loginshell: 2
-      github.com/rezzminator/professor/pfm/internal/mcpserv: 44
       github.com/rezzminator/professor/pfm/internal/mockengine: 36
       github.com/rezzminator/professor/pfm/internal/mockengine/control: 2
       github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest: 2
@@ -92,15 +96,15 @@ suites:
       github.com/rezzminator/professor/pfm/internal/professor: 4
       github.com/rezzminator/professor/pfm/internal/pyvalue: 2
       github.com/rezzminator/professor/pfm/internal/reap: 2
-      github.com/rezzminator/professor/pfm/internal/recovery: 2
-      github.com/rezzminator/professor/pfm/internal/reload: 8
       github.com/rezzminator/professor/pfm/internal/schedule: 2
       github.com/rezzminator/professor/pfm/internal/resolve: 16
       github.com/rezzminator/professor/pfm/internal/restart: 4
       github.com/rezzminator/professor/pfm/internal/retired: 2
       github.com/rezzminator/professor/pfm/internal/rowfacts: 2
+      github.com/rezzminator/professor/pfm/internal/seatrecipe: 2
       github.com/rezzminator/professor/pfm/internal/semver: 2
       github.com/rezzminator/professor/pfm/internal/servicemanager: 2
+      github.com/rezzminator/professor/pfm/internal/sessiontier: 2
       github.com/rezzminator/professor/pfm/internal/sky: 2
       github.com/rezzminator/professor/pfm/internal/spawn: 8
       github.com/rezzminator/professor/pfm/internal/sqlitedb: 2
@@ -112,6 +116,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/testjail: 12
       github.com/rezzminator/professor/pfm/internal/testjail/fakegit: 2
       github.com/rezzminator/professor/pfm/internal/testjail/sourcesweep: 2
+      github.com/rezzminator/professor/pfm/internal/testjail/unitproof: 2
       github.com/rezzminator/professor/pfm/internal/testwait: 2
       github.com/rezzminator/professor/pfm/internal/theme: 2
       github.com/rezzminator/professor/pfm/internal/themecmd: 2
@@ -128,6 +133,7 @@ suites:
       github.com/rezzminator/professor/pfm/internal/workbench: 2
       github.com/rezzminator/professor/pfm/journey: 2
       github.com/rezzminator/professor/pfm/journey/harness: 10
+      github.com/rezzminator/professor/pfm/scripts/jailtests: 2
       github.com/rezzminator/professor/pfm/scripts/testassert: 2
       github.com/rezzminator/professor/pfm/scripts/testclock: 2
   e2e:

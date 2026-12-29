@@ -38,8 +38,11 @@ func HashTemplate(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("UNREADABLE %s: %w", path, err)
 	}
-	return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)), nil
+	return hashBytes(raw), nil
 }
+
+// hashBytes is the hash a baseline pins a template by.
+func hashBytes(raw []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(raw)) }
 
 func ResolveStore(projectRoot, home string) (Store, error) {
 	return resolveStoreWithContext(context.Background(), projectRoot, home)
@@ -92,19 +95,11 @@ func inspectStoreWithContext(ctx context.Context, root string, runner deps.Runne
 	if version == "" {
 		return Store{}, fmt.Errorf("UNREADABLE %s: empty version", versionPath)
 	}
-	sha, err := storeSHAWithContext(ctx, absolute, runner)
+	sha, err := memoizedStoreSHA(ctx, absolute, runner)
 	if err != nil {
 		return Store{}, err
 	}
 	return Store{Root: absolute, Templates: templates, Version: version, SHA: sha, runner: runner}, nil
-}
-
-func storeSHA(root string) (string, error) {
-	return storeSHAWithRunner(root, storeRunner)
-}
-
-func storeSHAWithRunner(root string, runner deps.Runner) (string, error) {
-	return storeSHAWithContext(context.Background(), root, runner)
 }
 
 func storeSHAWithContext(ctx context.Context, root string, runner deps.Runner) (string, error) {

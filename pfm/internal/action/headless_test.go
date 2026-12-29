@@ -1,6 +1,7 @@
 package action
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -274,36 +276,25 @@ func TestHeadlessClaudePlansWarnWhenTheFleetPromptCannotReachTheChat(t *testing.
 		{"professor, no clone recorded", pfmconfig.SystemPromptProfessor, false, "[\"Claude started WITHOUT its system prompt file: the composed fleet prompt cannot be located: resolve generated harness prompt: read source repository marker {root}/001/.local/share/pfm/install/source-repo: no source repository recorded: open {root}/001/.local/share/pfm/install/source-repo: no such file or directory — fix the cause, then reload the chat\"]"},
 		{"professor, prompt staged", pfmconfig.SystemPromptProfessor, true, "[]"},
 	} {
-		for _, door := range []string{"new", "fork"} {
-			t.Run(entry.name+"/"+door, func(t *testing.T) {
-				home := t.TempDir()
-				if entry.stage {
-					stageProfessorPrompt(t, home)
-				}
-				machine := testMachineConfig(home)
-				machine.Claude.SystemPrompt = entry.mode
-				machine.Claude.SystemPromptDefault = false // an explicit professor
-				var plan HeadlessPlan
-				var err error
-				if door == "new" {
-					plan, err = HeadlessRun(HeadlessRequest{
-						Engine: pfmengine.Claude, Name: "worker", CWD: "/work/alpha",
-						Home: home, PrimaryAccount: 1, Config: machine,
-					})
-				} else {
-					plan, err = HeadlessFork(HeadlessForkRequest{
-						Engine: pfmengine.Claude, SessionID: "thread-123", Name: "branch",
-						CWD: "/work/alpha", Home: home, PrimaryAccount: 1, Config: machine,
-					})
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := rooted(t, fmt.Sprintf("%q", plan.Warnings)); got != entry.want {
-					t.Errorf("warnings = %q, want %q", got, entry.want)
-				}
+		t.Run(entry.name, func(t *testing.T) {
+			home := t.TempDir()
+			if entry.stage {
+				stageProfessorPrompt(t, home)
+			}
+			machine := testMachineConfig(home)
+			machine.Claude.SystemPrompt = entry.mode
+			machine.Claude.SystemPromptDefault = false // an explicit professor
+			plan, err := HeadlessRun(HeadlessRequest{
+				Engine: pfmengine.Claude, Name: "worker", CWD: "/work/alpha",
+				Home: home, PrimaryAccount: 1, Config: machine,
 			})
-		}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rooted(t, fmt.Sprintf("%q", plan.Warnings)); got != entry.want {
+				t.Errorf("warnings = %q, want %q", got, entry.want)
+			}
+		})
 	}
 }
 
@@ -517,117 +508,51 @@ func TestPlanCodexPreservesResumeIdentity(t *testing.T) {
 	}
 }
 
-func TestHeadlessForkRetainsTypedRecipe(t *testing.T) {
-	for _, id := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex} {
-		t.Run(string(id), func(t *testing.T) {
-			home := t.TempDir()
-			machine := testMachineConfig(home)
-			plan, err := HeadlessFork(
-				HeadlessForkRequest{
-					Engine:         id,
-					SessionID:      "session 'quoted'",
-					Name:           "FORK",
-					CWD:            home,
-					Home:           home,
-					PrimaryAccount: 2,
-					Config:         machine,
-				},
-			)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if plan.SeatRun == nil || plan.SeatRun.CWD != home || plan.Engine != id {
-				t.Fatalf("fork typed recipe=%+v identity=%s", plan.SeatRun, plan.Engine)
-			}
-			if !slices.Contains(plan.SeatRun.Args, "session 'quoted'") {
-				t.Fatalf("fork args=%q", plan.SeatRun.Args)
-			}
-		})
+// A planned chat reads the user's skill choices in the directory it starts in.
+func TestPlannedClaudeKeepsTheUsersSkillChoices(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	for _, path := range []string{filepath.Join(home, ".claude"), filepath.Join(home, ".cc", "1"), filepath.Join(dir, ".claude")} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
-}
-
-func TestHeadlessOpenCodeCarriesReporterAndRejectsUnsupportedPolicy(t *testing.T) {
-	home := t.TempDir()
-	machine := testMachineConfig(home)
-	machine.OpenCodeAccounts = []pfmconfig.OpenCodeAccount{{ID: 1, Home: home}}
-	request := HeadlessRequest{
-		Name:           "RAW",
-		CWD:            home,
-		Home:           home,
-		PrimaryAccount: 1,
-		Config:         machine,
-		Model:          "openai/gpt-6.1-sol",
-		Effort:         "High",
-		Prompt:         "Initial task 'quoted'\nnext line",
-		PromptChannel:  "Constitution, not the initial task.",
+	local := filepath.Join(dir, ".claude", "settings.local.json")
+	if err := os.WriteFile(local, []byte(`{"skillOverrides":{"init":"on"}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	plan, err := PlanOpenCode(request)
+	// Every shipped entry but the one the user set.
+	want, _ := claudelaunch.EffectiveSettings(nil)["skillOverrides"].(map[string]any)
+	if want["init"] != "name-only" || len(want) != 40 {
+		t.Fatalf("shipped skillOverrides = %v, want 40 entries with init", want)
+	}
+	delete(want, "init")
+	check := func(door string, args []string) {
+		t.Helper()
+		var settings struct {
+			SkillOverrides map[string]any `json:"skillOverrides"`
+		}
+		index := slices.Index(args, "--settings")
+		if index < 0 || index+1 == len(args) {
+			t.Fatalf("%s: no --settings in %q", door, args)
+		}
+		if err := json.Unmarshal([]byte(args[index+1]), &settings); err != nil {
+			t.Fatalf("%s: %v", door, err)
+		}
+		if !reflect.DeepEqual(settings.SkillOverrides, want) {
+			t.Errorf("%s: skillOverrides = %v, want %v", door, settings.SkillOverrides, want)
+		}
+	}
+	plan, err := PlanClaude(HeadlessRequest{
+		Engine: pfmengine.Claude, Name: "n", CWD: dir, Home: home, PrimaryAccount: 1,
+		Config: pfmconfig.Config{Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: filepath.Join(home, ".claude")}}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(
-		lastEnvironmentValueNative(plan.SeatRun.Env, "OPENCODE_CONFIG_CONTENT"),
-		"opencode-herdr-plugin.mjs",
-	) ||
-		!slices.Contains(plan.SeatRun.Args, request.Model) {
-		t.Fatalf(
-			"OpenCode native policy args=%q reporter=%q",
-			plan.SeatRun.Args,
-			lastEnvironmentValueNative(plan.SeatRun.Env, "OPENCODE_CONFIG_CONTENT"),
-		)
-	}
-	for key, want := range map[string]string{
-		"PFM_OPENCODE_MODEL":   request.Model,
-		"PFM_OPENCODE_VARIANT": "high",
-		"PFM_OPENCODE_POLICY":  request.PromptChannel,
-	} {
-		if got := lastEnvironmentValueNative(plan.SeatRun.Env, key); got != want {
-			t.Errorf("%s=%q, want %q", key, got, want)
-		}
-	}
-	if !slices.Contains(plan.SeatRun.Args, request.Prompt) || slices.Contains(plan.SeatRun.Args, "--variant") ||
-		slices.Contains(plan.SeatRun.Args, request.PromptChannel) {
-		t.Fatalf("native prompt/policy argv=%q", plan.SeatRun.Args)
-	}
-	for _, effort := range []string{"", "turbo"} {
-		test := request
-		test.Effort = effort
-		_, err := PlanOpenCode(test)
-		if effort == "" && err != nil ||
-			effort != "" && (err == nil || !strings.Contains(err.Error(), "unknown OpenCode effort")) {
-			t.Fatalf("effort %q error=%v", effort, err)
-		}
-	}
-	test := request
-	test.PromptChannel = "policy\x00invalid"
-	if _, err := PlanOpenCode(test); err == nil || !strings.Contains(err.Error(), "prompt channel") {
-		t.Fatalf("invalid prompt channel error=%v", err)
-	}
-}
-
-func TestOpenCodeNativePolicyDoesNotDependOnReporter(t *testing.T) {
-	request := Request{
-		OpenCodePlugin:        "/fixture/seat.mjs",
-		OpenCodePromptChannel: "Policy only.",
-	}
-	request.Persona.Model, request.Persona.Effort = "openai/gpt-6.1-sol", "high"
-	assignments, err := openCodePersonaAssignments(request)
+	words, err := cmdparse.SplitShellWords(plan.Run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, word := range []string{
-		`OPENCODE_CONFIG_CONTENT={"plugin":["file:///fixture/seat.mjs"]}`,
-		"PFM_OPENCODE_MODEL=openai/gpt-6.1-sol", "PFM_OPENCODE_VARIANT=high", "PFM_OPENCODE_POLICY=Policy only.",
-	} {
-		if !slices.Contains(assignments, word) {
-			t.Errorf("native assignments lack %q: %q", word, assignments)
-		}
-	}
-	request.OpenCodePlugin = ""
-	if _, err := openCodePersonaAssignments(
-		request,
-	); err == nil ||
-		err.Error() != "OpenCode model, effort and prompt channel require the native seat plugin" {
-		t.Fatalf("missing delivery mechanism error=%v", err)
-	}
+	check("planner run", words)
+	check("planner seat recipe", plan.SeatRun.Args)
 }

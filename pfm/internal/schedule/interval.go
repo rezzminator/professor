@@ -1,11 +1,10 @@
-// Package schedule owns the recurring and one-time alarms behind `pfm chat
-// schedule` and the scheduler's `pfm internal schedule-fire`: the interval and time grammar, the
-// message a fire types into a chat, the locked fire loop over the shared
-// schedule store (fleetdb), the set/ls/rm command and the deliverer that wakes
-// a chat (resuming a dead one) and injects the message.
+// Package schedule owns what pfm itself holds of `pfm chat schedule`: the interval and time grammar
+// and its 1 minute floor, and the lock under which stored schedules move to crosschat, which keeps and
+// fires them.
 package schedule
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -105,20 +104,42 @@ func wholeNumber(text string) bool {
 	return true
 }
 
-// FormatInterval renders an interval the way ParseInterval reads it: whole
-// days as "<N>d", anything else as a Go duration.
-func FormatInterval(interval time.Duration) string {
-	if interval > 0 && interval%day == 0 {
-		return strconv.FormatInt(int64(interval/day), 10) + "d"
-	}
-	return interval.String()
+// When is the timing a set names: exactly one of every (recurring),
+// in (one-time, after a delay) and at (one-time, at a clock time).
+type When struct {
+	Every, In, At string
 }
 
-// Message is the line a fire types into the scheduled chat.
-func Message(r fleetdb.Schedule) string {
-	when := "every " + FormatInterval(r.Interval)
-	if r.Once {
-		when = "once"
+// Schedule turns the timing into a schedule created at now, refusing none or
+// more than one of the three.
+func (when When) Schedule(now time.Time) (fleetdb.Schedule, error) {
+	named := 0
+	for _, value := range []string{when.Every, when.In, when.At} {
+		if strings.TrimSpace(value) != "" {
+			named++
+		}
 	}
-	return "⏰ pfm schedule " + strconv.FormatInt(r.ID, 10) + " (" + when + "): " + r.Prompt + "\n\n" + fireTag(r)
+	if named != 1 {
+		return fleetdb.Schedule{}, errors.New("set exactly one of --every (repeats), --in or --at (once)")
+	}
+	switch {
+	case strings.TrimSpace(when.Every) != "":
+		interval, err := ParseInterval(when.Every)
+		if err != nil {
+			return fleetdb.Schedule{}, fmt.Errorf("--every: %w", err)
+		}
+		return fleetdb.Schedule{Interval: interval, Created: now}, nil
+	case strings.TrimSpace(when.In) != "":
+		delay, err := ParseInterval(when.In)
+		if err != nil {
+			return fleetdb.Schedule{}, fmt.Errorf("--in: %w", err)
+		}
+		return fleetdb.Schedule{Interval: delay, Once: true, Created: now}, nil
+	default:
+		fireAt, err := ParseAt(when.At, now)
+		if err != nil {
+			return fleetdb.Schedule{}, fmt.Errorf("--at: %w", err)
+		}
+		return fleetdb.Schedule{Interval: fireAt.Sub(now), Once: true, NextFire: fireAt, Created: now}, nil
+	}
 }

@@ -267,8 +267,8 @@ func TestUpdateAdoptPinsExistingInstall(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	// The fixture's raw template tree (walked by check's NEW pass) also
-	// carries templates/project/commands/per-project/testing-manual.md — a file
-	// planInitCopies deliberately skips, so it is never in plan and is
+	// carries templates/project/rules/per-project/testing.md — a file
+	// outside initTemplatePaths, so it is never in plan and is
 	// never absent, but check still counts it NEW: NEW = plan size - 2 + 1.
 	if code := projectReportNoScan(project, runtime.Paths.Home, false, &stdout); code != 1 {
 		t.Fatalf("check code=%d stdout=%q", code, stdout.String())
@@ -357,7 +357,7 @@ func TestUpdateAdoptAtPinsAgainstBlueprintRefAndValidatesIt(t *testing.T) {
 		"templates/project/pfm.config.json":                                "{}\n",
 		"templates/project/commands/dev.md":                                "old\n",
 		"templates/project/agents/gitter.md":                               "body\n",
-		"templates/project/scripts/worktree.sh":                            "#!/usr/bin/env bash\n",
+		"templates/project/scripts/format-md.sh":                           "#!/usr/bin/env bash\n",
 		"templates/project/skills/legal/SKILL.md":                          "body\n",
 		"templates/project/epics/TEMPLATE.md":                              "# Epic\n",
 		"templates/project/codex/config.toml":                              "model=\"x\"\n",

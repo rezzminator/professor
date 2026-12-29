@@ -8,7 +8,7 @@ Creates the worktree a flight runs in, before its first foreman is dispatched.
 
 - Run `gitter.md` § Sweep before creating anything; the caller's own worktree is excluded.
 - Resolve `$RESIDUE` (`gitter.md` § Pipeline context) and `mkdir -p` it.
-- Confirm no leftover worktree: `./.claude/scripts/worktree.sh list $PIPELINE`. If it exists, warn and stop — never overwrite.
+- Confirm no leftover worktree: `~/.claude/scripts/worktree.sh list $PIPELINE`. If it exists, warn and stop — never overwrite.
 - **Uncommitted changes on main** — handle per the orchestrator's `CarryWIP` directive (`commit` | `leave`, default `leave`). Run only when `git status --porcelain` is non-empty:
   - `commit` — commit the WIP paths the brief names (untracked included) so the branch inherits them as a shared ancestor, per core § Scoped-commit discipline; a brief naming no paths gets `leave`, reported:
 
@@ -25,10 +25,10 @@ Creates the worktree a flight runs in, before its first foreman is dispatched.
 ## 2. Create worktree
 
 ```bash
-./.claude/scripts/worktree.sh create $PIPELINE
+~/.claude/scripts/worktree.sh create $PIPELINE
 ```
 
-Creates branch `pipeline/$PIPELINE` from `main`, checks out the full repo at `.worktrees/$PIPELINE/`, initializes any submodule projects (`git worktree add` leaves submodule dirs empty; the script runs `git submodule update --init {project}`), installs deps for every roster project, allocates ports, writes `.env.ports`. Then init the audit trail (`$WORKTREE/.checkpoint.json` logs which agent did what; gitignored, archived at MERGE):
+By `.claude/scripts/worktree.conf`: creates branch `pipeline/$PIPELINE` from `main`, checks out the full repo at `.worktrees/$PIPELINE/`, initializes any submodule projects (`git worktree add` leaves submodule dirs empty; a `WARN submodule` line names one its remote could not serve), copies each `env` file, runs each `install` line, allocates ports, writes `.env.ports`. Then init the audit trail (`$WORKTREE/.checkpoint.json` logs which agent did what; gitignored, archived at MERGE):
 
 ```bash
 bash .claude/scripts/checkpoint.sh init "$WORKTREE" "$PIPELINE"

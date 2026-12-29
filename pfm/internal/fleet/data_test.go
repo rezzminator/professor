@@ -37,6 +37,9 @@ func TestEnrichLiveLeavesCompleteDataUntouched(t *testing.T) {
 	data := Data{
 		Transcripts: []store.Transcript{{UUID: "claude-1"}},
 		Rollouts:    []store.Rollout{{ID: "codex-1"}},
+		Conversations: &store.CodexConversations{
+			Lineages: []store.CodexLineage{{RootID: "codex-1"}}, Roots: map[string]string{"codex-1": "codex-1"},
+		},
 	}
 	live := gather.Snapshot{
 		Agents: []gather.Agent{{SessionID: "claude-1"}},
@@ -46,8 +49,34 @@ func TestEnrichLiveLeavesCompleteDataUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnrichLive() = %v", err)
 	}
-	if len(got.Transcripts) != 1 || len(got.Rollouts) != 1 {
+	if len(got.Transcripts) != 1 || len(got.Rollouts) != 1 || got.Conversations != data.Conversations {
 		t.Fatalf("EnrichLive() = %+v, want the data unchanged", got)
+	}
+}
+
+// TestAddedRolloutsOutdateTheLoadedConversations: a rollout a live process
+// adds forms a conversation the load did not resolve, so the loaded answer is
+// dropped and compose resolves them anew.
+func TestAddedRolloutsOutdateTheLoadedConversations(t *testing.T) {
+	database, err := store.OpenMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	ctx := t.Context()
+	loaded, err := LoadData(ctx, database)
+	if err != nil || loaded.Conversations == nil {
+		t.Fatalf("LoadData() conversations = %v, error %v; want them resolved", loaded.Conversations, err)
+	}
+	if err := database.UpsertRollout(ctx, store.Rollout{ID: "cx-1", Path: "/jail/cx-1.jsonl"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := EnrichLive(ctx, database, loaded, gather.Snapshot{
+		Codex: []gather.LiveCodex{{RolloutPath: "rollout-2026-01-02T03-04-05-cx-1.jsonl"}},
+	})
+	if err != nil || len(got.Rollouts) != 1 || got.Rollouts[0].ID != "cx-1" || got.Conversations != nil {
+		t.Fatalf("EnrichLive() rollouts %+v conversations %+v error %v, want cx-1 and none",
+			got.Rollouts, got.Conversations, err)
 	}
 }
 

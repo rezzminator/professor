@@ -2,7 +2,6 @@ package hookentry
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -26,18 +25,12 @@ func ResumeUnkill(args []string, stdin io.Reader, stderr io.Writer, runtimes ...
 		flags.Usage()
 		return 2
 	}
-	payload, err := io.ReadAll(stdin)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal resume-unkill: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	var hook struct {
+	hook, _, ok := readHookPayload[struct {
 		Event     string `json:"hook_event_name"`
 		Source    string `json:"source"`
 		SessionID string `json:"session_id"`
-	}
-	if err := json.Unmarshal(payload, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal resume-unkill: decode hook payload (fail-open): %v\n", err)
+	}]("pfm internal resume-unkill", stdin, stderr, false)
+	if !ok {
 		return 0
 	}
 	if hook.Event != "SessionStart" || hook.Source != "resume" {

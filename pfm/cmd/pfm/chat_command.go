@@ -6,22 +6,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/fleet"
-	"github.com/rezzminator/professor/pfm/internal/gather"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/headless"
+	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/recovery"
-	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
 func renderNoSuchChat(name string, stdout, stderr io.Writer, asJSON bool) int {
@@ -37,19 +37,6 @@ func renderNoSuchChat(name string, stdout, stderr io.Writer, asJSON bool) int {
 	return codeUnknownChat
 }
 
-func chatResolver(
-	handle string,
-	runtimes ...commandRuntime,
-) func(context.Context) (headless.Chat, bool, error) {
-	return func(ctx context.Context) (headless.Chat, bool, error) {
-		chat, found, err := pfmchat.Resolve(ctx, handle, io.Discard, firstRuntime(runtimes))
-		if err == nil && found {
-			err = pfmchat.CheckAwait(ctx, chat, firstRuntime(runtimes))
-		}
-		return chat, found, err
-	}
-}
-
 func writeJSON(out io.Writer, value any) error {
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
@@ -57,10 +44,20 @@ func writeJSON(out io.Writer, value any) error {
 }
 
 func runChatRead(args []string, _ io.Reader, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
-	if chatrouter.ReadsExcerpt(args) {
+	if readsExcerpt(args) {
 		return runChatReadExcerpt(args, stdout, stderr, runtimes...)
 	}
 	return runHeadlessTranscript(args, stdout, stderr, runtimes...)
+}
+
+// readsExcerpt is `chat read`'s test for its excerpt-file form: a regular file, never a .jsonl
+// transcript, as the first argument.
+func readsExcerpt(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	info, err := os.Stat(args[0])
+	return err == nil && info.Mode().IsRegular() && filepath.Ext(args[0]) != ".jsonl"
 }
 
 func runChatOpen(
@@ -78,17 +75,46 @@ func runChatOpen(
 		return 2
 	}
 	if *restored { // a restored pane's own id on this machine, never a {link}:{chat} target
-		return pfmchat.OpenRestoredID(context.Background(), flags.Arg(0), stdout, stderr, &runtime)
+		return pfmchat.OpenRestoredID(
+			context.Background(), flags.Arg(0), chatVerbs(&runtime).RestoredStart(), stdout, stderr, &runtime,
+		)
 	}
 	code, handled, target := openAcrossLink(flags.Arg(0), stdout, stderr, runtime)
 	if handled {
 		return code
 	}
-	chat, code := headlessTarget(context.Background(), target, stdout, stderr, false, runtime)
-	if code != 0 {
-		return code
+	opened, err := chatVerbs(&runtime).Open(context.Background(), "picker", target)
+	launchnotice.Print(stderr, "pfm chat open", opened.Warnings)
+	if err == nil {
+		launchnotice.Pause(stderr, "pfm chat open", opened.Warnings) // what shows next covers them
+		err = showOpened(stdout, opened, runtime.Paths)
 	}
-	return pfmchat.OpenID(context.Background(), chat.ID, stdout, stderr, &runtime)
+	return openFailure("open", err, target, stdout, stderr)
+}
+
+// openFailure prints why a chat did not open and is the verb's exit code, 0 for no failure.
+func openFailure(verb string, err error, target string, stdout, stderr io.Writer) int {
+	var refusal pfmchat.Refusal
+	switch {
+	case err == nil:
+		return 0
+	case errors.As(err, &refusal) && refusal.Code == codeUnknownChat:
+		return renderNoSuchChat(target, stdout, stderr, false)
+	case errors.As(err, &refusal):
+		fmt.Fprintf(stderr, "pfm chat %s: %s\n", verb, refusal.Message)
+		return refusal.Code
+	}
+	fmt.Fprintf(stderr, "pfm chat %s: %v\n", verb, err)
+	return spawn.FailureCode(err)
+}
+
+// showOpened hands this terminal to an opened chat. A chat already brought in front needs nothing.
+func showOpened(stdout io.Writer, opened chatrouter.Opened, values paths.Values) error {
+	line := opened.Line(values)
+	if line == "" {
+		return nil
+	}
+	return action.Dispatch(stdout, line)
 }
 
 func runChatKill(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) (code int) {
@@ -103,7 +129,8 @@ func runChatKillContext(
 ) (code int) {
 	defer func() { pfmchat.RecordVerb(ctx, "kill", code) }()
 	flags := cli.NewFlagSet("chat kill", "usage: pfm chat kill <target> [--exit]", stderr)
-	exit := flags.Bool("exit", false, "gracefully close after killing")
+	// --exit closes the chat, which a kill always does.
+	flags.Bool("exit", false, "gracefully close after killing")
 	targets, code, ok := cli.ParseFlagsAnywhere(flags, args)
 	if !ok {
 		return code
@@ -112,90 +139,12 @@ func runChatKillContext(
 		flags.Usage()
 		return 2
 	}
-	if targets[0] == "self" || targets[0] == "me" {
-		if chat, scoped := pfmchat.ScopedSelf(ctx); scoped {
-			confirm := *exit || (chat.Live && chat.Socket != "" && chat.Pane != "")
-			return runResolvedChatKillContext(ctx, chat, confirm, stdout, stderr, runtimes...)
-		}
-
-		killArgs := []string{"--self"}
-		if *exit {
-			killArgs = append(killArgs, "--exit")
-		}
-		return runKill(ctx, killArgs, stdout, stderr, runtimes...)
-	}
-	target := targets[0]
-	id := target
-	// Resolve before killing so a live target retains its exact socket and pane.
-	chat, found, err := pfmchat.Resolve(ctx, target, io.Discard, firstRuntime(runtimes))
+	line, err := chatVerbs(firstRuntime(runtimes)).Kill(ctx, targets[0])
 	if err != nil {
-		if !fleet.ChatIDPattern.MatchString(target) {
-			fmt.Fprintf(stderr, "pfm chat kill: %v\n", err)
-			return 1
-		}
-		// An id needs no roster to be tombstoned, so a resolve failure must
-		// not swallow a kill that never depended on it — but it is reported,
-		// because the kill that follows can only de-list.
-		fmt.Fprintf(
-			stderr,
-			"pfm chat kill: could not resolve %s to a live pane (%v); recording the kill without closing it\n",
-			target, err,
-		)
-		found = false
+		return reportChatRefusal("kill", err, targets[0], stdout, stderr)
 	}
-	switch {
-	case found:
-		id = chat.ID
-		addressed := chat.Live && chat.Socket != "" && chat.Pane != ""
-		if addressed || chat.Backend == pfmcall.HerdrBackend {
-			return runResolvedChatKillContext(ctx, chat, *exit || addressed, stdout, stderr, runtimes...)
-		}
-		if chat.Live {
-			// Live with no address to close: say so instead of letting the
-			// tombstone read like a termination.
-			fmt.Fprintf(
-				stderr,
-				"pfm chat kill: %s is live but carries no tmux address "+
-					"(socket %q pane %q) — recording the kill without closing it\n",
-				id, chat.Socket, chat.Pane,
-			)
-		}
-	case !fleet.ChatIDPattern.MatchString(target):
-		return renderNoSuchChat(target, stdout, stderr, false)
-	}
-	if id == "" {
-		// A chat found by name with no session id and no live address has
-		// nothing to tombstone and nothing to close; never hand runKill "".
-		fmt.Fprintf(
-			stderr,
-			"pfm chat kill: %s resolved to a chat with no session id and no live pane — nothing to close or hide\n",
-			target,
-		)
-		return 1
-	}
-	killArgs := make([]string, 0, 2)
-	if *exit {
-		killArgs = append(killArgs, "--exit")
-	}
-	killArgs = append(killArgs, id)
-	var killOut, killErr strings.Builder
-	code = runKill(ctx, killArgs, &killOut, &killErr, runtimes...)
-	_, _ = io.WriteString(stdout, killOut.String())
-	_, _ = io.WriteString(stderr, killErr.String())
-	if code != 0 && strings.Contains(killErr.String(), "not indexed") {
-		return codeUnknownChat
-	}
-	return code
-}
-
-func runResolvedChatKillContext(
-	ctx context.Context,
-	chat headless.Chat,
-	exit bool,
-	stdout, stderr io.Writer,
-	runtimes ...commandRuntime,
-) (exitCode int) {
-	return pfmchat.KillResolved(ctx, chat, exit, stdout, stderr, firstRuntime(runtimes))
+	fmt.Fprintln(stdout, line)
+	return 0
 }
 
 func runChatUnkill(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) (code int) {
@@ -217,29 +166,12 @@ func runChatUnkillContext(
 		flags.Usage()
 		return 2
 	}
-	target := flags.Arg(0)
-	if !fleet.ChatIDPattern.MatchString(target) {
-		chat, found, err := pfmchat.Resolve(ctx, target, io.Discard, firstRuntime(runtimes))
-		if err != nil {
-			fmt.Fprintf(stderr, "pfm chat unkill: %v\n", err)
-			return 1
-		}
-		if !found {
-			return renderNoSuchChat(target, stdout, stderr, false)
-		}
-		if chat.ID == "" {
-			fmt.Fprintf(
-				stderr,
-				"pfm chat unkill: %s carries no session id — no kill was recorded against it, "+
-					"so there is none to lift\n",
-				target,
-			)
-			return 1
-		}
-		target = chat.ID
+	id, err := chatVerbs(firstRuntime(runtimes)).Unkill(ctx, flags.Arg(0))
+	if err != nil {
+		return reportChatRefusal("unkill", err, flags.Arg(0), stdout, stderr)
 	}
-	code = runUnkill([]string{target}, stdout, stderr, runtimes...)
-	return code
+	fmt.Fprintf(stdout, "unkilled %s\n", id)
+	return 0
 }
 
 func runChatResolve(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
@@ -252,15 +184,7 @@ func runChatResolve(args []string, stdout, stderr io.Writer, runtimes ...command
 		return 2
 	}
 	name := flags.Arg(0)
-	engine, err := pfmchat.NewCallEngine(false, firstRuntime(runtimes))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat resolve: %v\n", err)
-		return codeUndelivered
-	}
-	target, code, detail, err := engine.Resolve(context.Background(), name)
-	if err == nil {
-		err = pfmchat.ResolveRefusal(code, detail, name)
-	}
+	seat, err := chatVerbs(firstRuntime(runtimes)).Resolve(context.Background(), name, "")
 	var refusal pfmchat.Refusal
 	if errors.As(err, &refusal) {
 		return reportChatRefusal("resolve", err, name, stdout, stderr)
@@ -269,11 +193,11 @@ func runChatResolve(args []string, stdout, stderr io.Writer, runtimes ...command
 		fmt.Fprintf(stderr, "pfm chat resolve: %v\n", err)
 		return codeUndelivered
 	}
-	socket := filepath.Base(target.SocketPath) // a tmux socket's -L name; a Herdr socket is addressed by path
-	if target.Backend == pfmcall.HerdrBackend {
-		socket = target.SocketPath
+	socket := filepath.Base(seat.Target.SocketPath) // a tmux socket's -L name; a Herdr socket is addressed by path
+	if seat.Target.Backend == pfmcall.HerdrBackend {
+		socket = seat.Target.SocketPath
 	}
-	fmt.Fprintf(stdout, "%s\t%s\t%s\n", socket, target.Session, target.ID)
+	fmt.Fprintf(stdout, "%s\t%s\t%s\n", socket, seat.Session, seat.ID)
 	return 0
 }
 
@@ -286,7 +210,7 @@ func runChatCapture(args []string, stdout, stderr io.Writer, runtimes ...command
 		flags.Usage()
 		return 2
 	}
-	captured, err := pfmchat.Capture(context.Background(), firstRuntime(runtimes), flags.Arg(0), 0)
+	captured, err := chatVerbs(firstRuntime(runtimes)).Capture(context.Background(), flags.Arg(0), 0)
 	if err != nil {
 		return reportChatRefusal("capture", err, flags.Arg(0), stdout, stderr)
 	}
@@ -294,7 +218,7 @@ func runChatCapture(args []string, stdout, stderr io.Writer, runtimes ...command
 	return 0
 }
 
-func runChatRecover(args []string, stdout, stderr io.Writer) int {
+func runChatRecover(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet("chat recover", "usage: pfm chat recover <thread-id|rollout-path>", stderr)
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
@@ -303,13 +227,7 @@ func runChatRecover(args []string, stdout, stderr io.Writer) int {
 		flags.Usage()
 		return 2
 	}
-	resolved, err := paths.Resolve()
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat recover: resolve source paths: %v\n", err)
-		return 1
-	}
-	codexHome := resolved.FirstRoot(pfmengine.Codex)
-	result, err := recovery.Run(context.Background(), codexHome, flags.Arg(0))
+	result, err := chatVerbs(firstRuntime(runtimes)).Recover(context.Background(), flags.Arg(0))
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat recover: %v\n", err)
 		return 1
@@ -319,14 +237,14 @@ func runChatRecover(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(
 		stdout,
 		"  %s\n  %s\n  %s\n",
-		filepath.Join(codexHome, "recovered-"+result.ThreadID, "brief.md"),
-		filepath.Join(codexHome, "recovered-"+result.ThreadID, "compaction-memory.md"),
-		filepath.Join(codexHome, "recovered-"+result.ThreadID, "transcript.md"),
+		filepath.Join(result.Folder, "brief.md"),
+		filepath.Join(result.Folder, "compaction-memory.md"),
+		filepath.Join(result.Folder, "transcript.md"),
 	)
 	fmt.Fprintf(
 		stdout,
 		"\nBrief a replacement seat with:\n  pfm chat call <socket> 'RECOVERY: read %s, then compaction-memory.md, then the end of transcript.md.'\n",
-		filepath.Join(codexHome, "recovered-"+result.ThreadID, "brief.md"),
+		filepath.Join(result.Folder, "brief.md"),
 	)
 	return 0
 }
@@ -336,38 +254,10 @@ func runChatNameContext(
 	args []string,
 	stdout, stderr io.Writer,
 	runtimes ...commandRuntime,
-) int {
-	deliver := func(ctx context.Context, chat headless.Chat, name string) (int, string, error) {
-		return deliverChatNameWithRuntime(ctx, chat, name, runtimes...)
-	}
-	return runChatNameWithContext(ctx, args, stdout, stderr, deliver, runtimes...)
-}
-
-type chatNameDelivery func(
-	context.Context,
-	headless.Chat,
-	string,
-) (int, string, error)
-
-func deliverChatNameWithRuntime(
-	ctx context.Context,
-	chat headless.Chat,
-	name string,
-	runtimes ...commandRuntime,
-) (int, string, error) {
-	return pfmchat.DeliverName(ctx, chat, name, firstRuntime(runtimes))
-}
-
-func runChatNameWithContext(
-	ctx context.Context,
-	args []string,
-	stdout, stderr io.Writer,
-	deliver chatNameDelivery,
-	runtimes ...commandRuntime,
-) int {
+) (code int) {
 	flags := cli.NewFlagSet("chat name", "usage: pfm chat name <target> <name>", stderr)
-	if code, ok := cli.ParseFlags(flags, args); !ok {
-		return code
+	if parseCode, ok := cli.ParseFlags(flags, args); !ok {
+		return parseCode
 	}
 	if flags.NArg() < 2 {
 		flags.Usage()
@@ -382,67 +272,22 @@ func runChatNameWithContext(
 		fmt.Fprintf(stderr, "pfm chat name: %v\n", err)
 		return 2
 	}
-	chat, code := headlessTarget(ctx, flags.Arg(0), stdout, stderr, false, runtimes...)
-	if code != 0 {
-		return code
-	}
-	if !chat.Live {
-		fmt.Fprintf(stderr, "pfm chat name: %q is not running\n", chat.Name)
-		return codeDeadChat
-	}
-	code = applyChatName(ctx, chat, name, deliver, stderr)
-	if code != 0 {
-		return code
-	}
-	fmt.Fprintf(stdout, "named %s -> %s\n", chat.ID, name)
-	return 0
-}
-
-func applyChatName(
-	ctx context.Context,
-	chat headless.Chat,
-	name string,
-	deliver chatNameDelivery,
-	stderr io.Writer,
-) (code int) {
 	defer func() { pfmchat.RecordVerb(ctx, "name", code) }()
-	resultCode, resultMessage, err := deliver(ctx, chat, name)
+	id, err := chatVerbs(firstRuntime(runtimes)).Name(ctx, flags.Arg(0), name)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat name: %v\n", err)
-		return 1
+		return reportChatRefusal("name", err, flags.Arg(0), stdout, stderr)
 	}
-	if resultCode != 0 {
-		fmt.Fprintf(stderr, "pfm chat name: %s\n", resultMessage)
-		return resultCode
-	}
-	if chat.Backend == "herdr" {
-		return 0
-	}
-	target := chat.Pane
-	if target == "" {
-		target = chat.Session
-	}
-	if err := renameChatWindow(ctx, chat.Socket, target, name); err != nil {
-		fmt.Fprintf(stderr, "pfm chat name: rename delivered but window convergence failed: %v\n", err)
-		return 1
-	}
-	// Claude names the chat Remote Control shows from this /rename; it is
-	// read back from the transcript, never assumed from the keystrokes.
-	if chat.Engine == pfmengine.Claude {
-		if warning := unconfirmedClaudeName(ctx, chat, name); warning != "" {
-			fmt.Fprintf(stderr, "pfm chat name: WARNING: %s\n", warning)
-		}
-	}
+	fmt.Fprintf(stdout, "named %s -> %s\n", id, name)
 	return 0
 }
 
 func runChatEnd(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) (code int) {
+	// The hidden worker form pfm itself starts to close a Herdr seat's pane outside its session.
+	if len(args) == 2 && args[0] == "--native-end-worker" {
+		return runNativeEndWorker(context.Background(), args[1], stderr, firstRuntime(runtimes))
+	}
 	defer func() { pfmchat.RecordVerb(context.Background(), "end", code) }()
 	flags := cli.NewFlagSet("chat end", "usage: pfm chat end <target>", stderr)
-	worker := len(args) > 0 && args[0] == "--native-end-worker"
-	if worker {
-		args = args[1:]
-	}
 	if parseCode, ok := cli.ParseFlags(flags, args); !ok {
 		return parseCode
 	}
@@ -450,38 +295,26 @@ func runChatEnd(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 		flags.Usage()
 		return 2
 	}
-	resolveTarget := func(ctx context.Context) (headless.Chat, int) {
-		chat, code := headlessTarget(ctx, flags.Arg(0), stdout, stderr, false, runtimes...)
-		if code == 0 && !chat.Live && chat.Backend != "herdr" {
-			fmt.Fprintf(stderr, "pfm chat end: %q is not running\n", chat.Name)
-			return chat, codeDeadChat
-		}
-		return chat, code
-	}
-	ctx := context.Background()
-	return pfmchat.EndTarget(ctx, flags.Arg(0), worker, stdout, stderr, firstRuntime(runtimes), resolveTarget)
-}
-
-func renameChatWindow(ctx context.Context, socket, target, name string) error {
-	socketPath, err := chatSocketPath(socket)
+	id, err := chatVerbs(firstRuntime(runtimes)).End(context.Background(), flags.Arg(0))
 	if err != nil {
-		return err
+		return reportChatRefusal("end", err, flags.Arg(0), stdout, stderr)
 	}
-	if target == "" {
-		target = socket
-	}
-	// The exact name is stored and the window renamed to its clipped form in
-	// one tmux command; every window-name writer clips through WindowNameFor,
-	// or the writers rename the window back and forth (see its doc).
-	command := pfmtmux.Exec(ctx, "", socketPath, gather.ChatRenameCommand(target, name)...)
-	if output, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("tmux rename-window: %w: %s", err, strings.TrimSpace(string(output)))
-	}
-	return nil
+	fmt.Fprintf(stdout, "ended %s\n", id)
+	return 0
 }
 
-func chatSocketPath(socket string) (string, error) {
-	return paths.SocketPath(socket)
+// runNativeEndWorker's stderr is its end-{seat}.log, so its steps land there, the failure line
+// included: the steps write it once.
+func runNativeEndWorker(ctx context.Context, seat string, stderr io.Writer, runtime *commandRuntime) int {
+	effective, err := pfmconfig.RuntimeOrDefault(runtime)
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm chat end: runtime: %v\n", err)
+		return 1
+	}
+	if err := pfmchat.EndNativeWorker(ctx, seat, effective.Paths, stderr); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func runChatSatellite(
@@ -497,7 +330,7 @@ func runChatSatellite(
 	case "find":
 		return runChatFind(args, stdout, stderr, runtimes...)
 	case "save":
-		return runChatSave(args, stdout, stderr, env, runtimes...)
+		return runChatSaveContext(context.Background(), args, stdout, stderr, runtimes...)
 	case branchAction:
 		return runChatBranch(args, stdout, stderr, env, clk, runtimes...)
 	case "ls":

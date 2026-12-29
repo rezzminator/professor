@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
+
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // Keep one stable inode outside the root uninstall retires. The lock spans the
@@ -19,12 +20,12 @@ func lockInstaller(root string) (func() error, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open installer lock %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(file); err != nil {
 		return nil, fmt.Errorf("lock installer %s (another installer may be running; retry): %w", path,
 			errors.Join(err, file.Close()))
 	}
 	return func() error {
-		if err := errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close()); err != nil {
+		if err := errors.Join(filelock.Unlock(file), file.Close()); err != nil {
 			return fmt.Errorf("release installer lock %s: %w", path, err)
 		}
 		return nil

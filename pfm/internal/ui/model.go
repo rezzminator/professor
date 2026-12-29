@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -542,29 +541,27 @@ func (model Model) updateKey(message tea.KeyMsg) (tea.Model, tea.Cmd) {
 				case row.Kind.IsLiveSeat() && row.Socket != "":
 					model.deactivate(row)
 				default:
-					model.killStatus = "deactive refused — " + row.Name + " is not running"
+					model.killStatus = "deactive refused — " + row.ShownName() + " is not running"
 				}
 				return model, nil
 			case 4:
 				return model.dismissed(row), nil
 			default:
 				if model.nativeEndPending(row) {
-					model.killStatus = "resume refused — " + row.Name + " is still ending; resume once its pane has closed"
+					model.killStatus = "resume refused — " + row.ShownName() + " is still ending; resume once its pane has closed"
 					return model, nil
 				}
 				return model.selectRow(row)
 			}
 		}
 		return model, nil
-	case "up", keyCtrlP:
+	case "up", keyCtrlP, keyDown, keyCtrlN:
 		if count := len(model.filtered); count > 0 {
-			model.cursor = (model.cursor - 1 + count) % count
-		}
-		model.actionIndex = 0
-		return model, nil
-	case keyDown, keyCtrlN:
-		if count := len(model.filtered); count > 0 {
-			model.cursor = (model.cursor + 1) % count
+			step := 1
+			if key == "up" || key == keyCtrlP {
+				step = count - 1
+			}
+			model.cursor = (model.cursor + step) % count
 		}
 		model.actionIndex = 0
 		return model, nil
@@ -985,7 +982,7 @@ func (model Model) selectedDockerKey() string {
 }
 
 func (model *Model) updateQuery(value string) {
-	follow := model.selectedKey()
+	follow := model.SelectedKey()
 	if runes := []rune(value); len(runes) > model.query.CharLimit &&
 		model.query.CharLimit > 0 {
 		value = string(runes[:model.query.CharLimit])
@@ -1016,7 +1013,7 @@ func (model *Model) applyRefresh(snapshot Snapshot) {
 		return
 	}
 	configureSnapshotStyles(snapshot)
-	follow := model.selectedKey()
+	follow := model.SelectedKey()
 	fallback := model.cursor
 	if snapshot.ProjectDirs != nil {
 		model.projectDirs, model.spaces = snapshot.ProjectDirs, snapshot.Spaces
@@ -1140,7 +1137,7 @@ func (model *Model) toggleKilled() {
 		model.killStatus = "⌃X refused — killed by its _KILL label; rename it to unkill"
 		return
 	case row.ID == "":
-		model.killStatus = "⌃X refused — " + row.Name + " is not a chat yet"
+		model.killStatus = "⌃X refused — " + row.ShownName() + " is not a chat yet"
 		return
 	}
 	change := KillChange{
@@ -1150,7 +1147,7 @@ func (model *Model) toggleKilled() {
 		Socket: row.Socket,
 		PaneID: row.PaneID,
 		Live:   row.Kind.IsLiveSeat(),
-		Name:   row.Name,
+		Name:   row.ShownName(),
 	}
 	// ⌃X lands NOW — the store write, and the kill when the row is live. It
 	// used to be held until the picker quit, which meant only the exits that
@@ -1196,7 +1193,7 @@ func groupName(row compose.Row) string {
 // searchText is what a typed find matches a row against: its group, then its
 // name.
 func searchText(row compose.Row) string {
-	return strings.ToLower(groupName(row) + " " + cleanField(row.Name))
+	return strings.ToLower(groupName(row) + " " + cleanField(row.ShownName()))
 }
 
 func (model *Model) rebuild(follow string, fallback int) {
@@ -1402,7 +1399,8 @@ func (model Model) selectedRow() (compose.Row, bool) {
 	return model.rows[model.filtered[model.cursor]], true
 }
 
-func (model Model) selectedKey() string {
+// SelectedKey is the row key under the cursor, "" when the list is empty.
+func (model Model) SelectedKey() string {
 	row, ok := model.selectedRow()
 	if !ok {
 		return ""
@@ -1449,14 +1447,17 @@ func (model Model) Result() Outcome {
 	}
 }
 
-func (model Model) accountForEngine(engine pfmengine.ID) int {
+func (model Model) accountForEngine(engine pfmengine.ID) int { return *model.primaryOf(engine) }
+
+// primaryOf is where the model holds engine's chosen account.
+func (model *Model) primaryOf(engine pfmengine.ID) *int {
 	switch engine {
 	case pfmengine.Codex:
-		return model.codexPrimary
+		return &model.codexPrimary
 	case pfmengine.OpenCode:
-		return model.openCodePrimary
+		return &model.openCodePrimary
 	default:
-		return model.primary
+		return &model.primary
 	}
 }
 
@@ -1478,23 +1479,6 @@ func (model Model) VisibleRows() []compose.Row {
 		rows = append(rows, model.rows[index])
 	}
 	return rows
-}
-
-func (model Model) Cursor() int                 { return model.cursor }
-func (model Model) Query() string               { return model.query.Value() }
-func (model Model) PrimaryAccount() int         { return model.primary }
-func (model Model) Cache1H() bool               { return model.cache1H }
-func (model Model) Tab() Tab                    { return model.tab }
-func (model Model) SelectedKey() string         { return model.selectedKey() }
-func (model Model) GroupCount() int             { return len(model.groups) }
-func (model Model) OrderedRowCount() int        { return len(model.order) }
-func (model Model) FilteredRowCount() int       { return len(model.filtered) }
-func (model Model) ActionIndex() int            { return model.actionIndex }
-func (model Model) NewChatEngine() pfmengine.ID { return model.newChatEngine }
-func (model Model) ValidUTF8Query() bool        { return utf8.ValidString(model.Query()) }
-func (model Model) HasVisibleSelection() bool { // compact invariant helper
-	return len(model.filtered) == 0 ||
-		(model.cursor >= 0 && model.cursor < len(model.filtered))
 }
 
 func maxInt(left, right int) int {

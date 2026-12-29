@@ -37,7 +37,6 @@ func TestSeatEndKeepsShell(t *testing.T) {
 		{name: "exit d in the supervisor's first second closes", history: "/exit d", birth: 1796324028},
 		{name: "a killed chat closes", history: "/exit", killed: true},
 		{name: "a pending end closes", history: "/exit", pending: "end"},
-		{name: "a pending reload closes", history: "/exit", pending: "reload"},
 		{name: "a failed engine closes", history: "/exit", status: 1},
 		{name: "a faulted run closes", history: "/exit", faulted: true},
 		{
@@ -80,7 +79,7 @@ func TestSeatEndKeepsShell(t *testing.T) {
 			}
 			ended := fleetdb.Seat{
 				SeatID: "ended", SessionID: "session", Engine: string(pfmengine.Claude),
-				EndPending: tc.pending == "end", ReloadPending: tc.pending == "reload", SeatHostBirth: tc.birth,
+				EndPending: tc.pending == "end", SeatHostBirth: tc.birth,
 			}
 			var stderr bytes.Buffer
 			_, got := seatEndKeepsShell(ctx, db, ended, tc.status, tc.faulted, &stderr, root)

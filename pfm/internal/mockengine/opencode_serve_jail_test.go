@@ -24,7 +24,7 @@ func TestOpenCodeServeIsReadByPfmsOwnRunner(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			fix := newFixture(t)
-			fix.write(Scenario{BusyMS: intPtr(0), Steps: []Step{row.step}})
+			fix.write(Scenario{Steps: []Step{row.step}})
 			request := openCodeHeadlessRequest(fix, row.prompt)
 			if row.schema {
 				request.Schema = []byte(`{"type":"object"}`)

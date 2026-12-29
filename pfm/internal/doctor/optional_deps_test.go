@@ -3,7 +3,6 @@ package doctor
 import (
 	"bytes"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -49,12 +48,7 @@ func TestPrintOptionalDepsDoctorNamesADependencyThatAppearedSinceInstall(t *test
 			home := t.TempDir()
 			if testCase.record != "" {
 				path := filepath.Join(home, ".local", "share", "pfm", "install", "optional-deps.json")
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(testCase.record), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, testCase.record)
 			}
 			runner := &deps.FakeRunner{}
 			runner.ScriptLookPath("herdr", "/fixture/bin/herdr", nil)
@@ -79,12 +73,7 @@ func TestPrintOptionalDepsDoctorNamesADependencyThatAppearedSinceInstall(t *test
 func TestPrintOptionalDepsDoctorUnreadableRecordWarns(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".local", "share", "pfm", "install", "optional-deps.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, "{")
 	var out bytes.Buffer
 	warnings := printOptionalDepsDoctor(&out, home, &deps.FakeRunner{})
 	want := "doctor: deps_since_install WARN record unreadable: parse " + path + ": unexpected end of JSON input — fix: pfm install --yes\n"

@@ -10,8 +10,8 @@ import (
 
 type serverKey struct{}
 
-// withoutCaller marks a door that opens for no terminal (a schedule's wake,
-// an MCP open): unless the request carries its caller, the chat is placed by
+// withoutCaller marks a door that opens for no terminal (a schedule's
+// wake): unless the request carries its caller, the chat is placed by
 // its own recorded host, never by the process that runs the door.
 func withoutCaller(ctx context.Context, door string) context.Context {
 	if _, carried := ctx.Value(callerKey{}).(birthCaller); carried {
@@ -20,9 +20,9 @@ func withoutCaller(ctx context.Context, door string) context.Context {
 	return WithCaller(ctx, door, resolve.Identity{}, spawn.ErrNoCaller)
 }
 
-// WithPlacement carries a placement already made to the rest of its request
-// (a door that hands its birth to another, like shim.cx to chat new), so no
-// later step of the same request asks again.
+// WithPlacement carries a placement already made to the rest of its request,
+// so no later step of it asks again: how a test of a birth door fixes where its
+// chat is placed.
 func WithPlacement(ctx context.Context, choice spawn.BackendChoice) context.Context {
 	return context.WithValue(ctx, placedKey{}, choice)
 }
@@ -31,13 +31,6 @@ func WithPlacement(ctx context.Context, choice spawn.BackendChoice) context.Cont
 // launcher handed its environment), read in place of this process's.
 func WithHerdrServer(ctx context.Context, server spawn.HerdrServer) context.Context {
 	return context.WithValue(ctx, serverKey{}, server)
-}
-
-// WithLocalCaller carries a door whose caller is the process running it (a
-// stdio MCP server, launched in its engine's own process tree): its birth
-// identifies that process, as a CLI birth does, never "no caller".
-func WithLocalCaller(ctx context.Context, door string) context.Context {
-	return context.WithValue(ctx, callerKey{}, birthCaller{door: door, local: true})
 }
 
 // localCaller identifies the process running the door, once, with Codex

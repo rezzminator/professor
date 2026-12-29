@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -130,7 +131,7 @@ func TestKillCLIResolvesUnindexedLineageMemberToRoot(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"chat", "kill", memberID}, &stdout, &stderr); code != 0 {
+	if code := runKill(context.Background(), []string{memberID}, &stdout, &stderr); code != 0 {
 		t.Fatalf("kill %s code=%d stdout=%q stderr=%q", memberID, code, stdout.String(), stderr.String())
 	}
 

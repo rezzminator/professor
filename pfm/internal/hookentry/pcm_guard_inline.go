@@ -73,6 +73,9 @@ func (judge *pcmGuardJudge) code(code, dir string) {
 		return unicode.IsSpace(r) || strings.ContainsRune("'\"`()[]{};,=<>|&$!#*?\\", r)
 	})
 	for _, token := range tokens {
+		if !judge.charge(pcmGuardWordCost) {
+			return
+		}
 		abs, ok := judge.resolve(token, dir)
 		if !ok {
 			continue
@@ -97,8 +100,14 @@ func (judge *pcmGuardJudge) runTrusted(lang, code, dir string, script cmdparse.S
 		judge.shell(code, dir, script, depth)
 		return
 	}
-	targets, _ := pcmGuardWrites(lang, code)
+	if !judge.enters(lang, code, dir, script, 0) {
+		return
+	}
+	targets, _ := judge.writes(lang, code)
 	for _, target := range targets {
+		if !judge.charge(pcmGuardPartCost) {
+			return
+		}
 		judge.codePath(target, dir)
 	}
 }
@@ -106,7 +115,8 @@ func (judge *pcmGuardJudge) runTrusted(lang, code, dir string, script cmdparse.S
 // pcmGuardWrites returns the literal paths lang's code writes; ok is false
 // when a write target cannot be read or the code holds an escape, the paths
 // then being those its literal write sites name (runTrusted reads them).
-func pcmGuardWrites(lang, code string) ([]string, bool) {
+// charge counts the work of reading calls and following names, and is false past the bound.
+func pcmGuardWrites(lang, code string, charge func(int) bool) ([]string, bool) {
 	scanned := code
 	if lang == pcmGuardPython {
 		scanned = pcmGuardPyMask(code)
@@ -116,13 +126,13 @@ func pcmGuardWrites(lang, code string) ([]string, bool) {
 	var ok bool
 	switch lang {
 	case pcmGuardPython:
-		targets, ok = pcmGuardPythonWrites(code)
+		targets, ok = pcmGuardPythonWrites(pcmGuardPyRead(code, charge))
 	case pcmGuardNode:
-		targets, ok = pcmGuardNodeWrites(code)
+		targets, ok = pcmGuardNodeWrites(code, charge)
 	case pcmGuardPerl:
-		targets, ok = pcmGuardPerlWrites(code)
+		targets, ok = pcmGuardPerlWrites(code, charge)
 	default:
-		targets, ok = pcmGuardRubyWrites(code)
+		targets, ok = pcmGuardRubyWrites(code, charge)
 	}
 	return targets, ok && !escaped
 }

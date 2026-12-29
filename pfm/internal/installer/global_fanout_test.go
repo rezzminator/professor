@@ -2,8 +2,10 @@ package installer
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,35 +114,6 @@ func TestGlobalWiringWritesTheStoreForThreeAccounts(t *testing.T) {
 		if strings.Contains(output.String(), account.ConfigDir) {
 			t.Fatalf("registry transcript names account path %s: %s", account.ConfigDir, output.String())
 		}
-	}
-}
-
-func TestGlobalCommandsWriteTheStore(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	repo := stageGlobalFanoutSource(t, home)
-	primary := filepath.Join(home, ".claude")
-	second := filepath.Join(home, ".cc", "2")
-	third := filepath.Join(home, ".cc", "3")
-	installer := &engine{
-		options: Options{
-			Home:           home,
-			ConfigDir:      primary,
-			ClaudeAccounts: []pfmconfig.Account{{ID: 2, ConfigDir: second}, {ID: 3, ConfigDir: third}},
-			SourceRepo:     repo,
-			Stdout:         io.Discard,
-		},
-		managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"),
-		apply:       true,
-		stamp:       "fixture",
-	}
-
-	if err := installer.wireGlobalCommands(); err != nil {
-		t.Fatalf("wireGlobalCommands: %v", err)
-	}
-	source := filepath.Join(repo, "templates", "global", "commands", "alpha.md")
-	for _, configDir := range []string{primary} {
-		assertFanoutLink(t, filepath.Join(configDir, "commands", "alpha.md"), source)
 	}
 }
 
@@ -394,12 +367,24 @@ func TestGlobalAgentsDoctorUnreadableMarkerIsUnresolvedNotNoClone(t *testing.T) 
 		t.Fatalf("warnings=%d failures=%d, want 1/1\n%s", warnings, failures, output.String())
 	}
 	stable := filepath.Join(home, ".local", "share", "engine-sync", "bin", "engine-sync")
-	want := "doctor: global-agents source=" + home + " state=UNRESOLVED error=source repository marker " +
+	want := "doctor: global-agents WARN source=" + home + " state=UNRESOLVED error=source repository marker " +
 		paths.SourceRepoPath(home) + " is not one path: recorded source repository is unusable" +
 		" hint=\"run pfm install\"\n" +
-		"doctor: global-agents state=FAIL engine-sync binary unavailable: " + stable + ": "
+		"doctor: global-agents FAIL engine-sync binary unavailable: " + stable + ": "
 	if !strings.HasPrefix(output.String(), want) {
 		t.Fatalf("output = %q, want prefix %q", output.String(), want)
+	}
+
+	// With an engine-sync that answers, the clone still unresolved: no registry row is asked for.
+	record, engineSync := testjail.FakeEngineSyncRunner(t, `{"ok":true,"rows":[{"level":"ok","message":"asked"}]}`, 0)
+	output.Reset()
+	warnings, failures = ReportGlobalAgents(&output, home, false, paths.OSEnv{}, nil, nil, nil, engineSync)
+	want, _, _ = strings.Cut(want, "doctor: global-agents FAIL")
+	// The stand-in writes its record on the doctor call alone: none means no registry row was asked for.
+	if _, err := os.Stat(record); warnings != 1 || failures != 0 || output.String() != want ||
+		!errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("warnings=%d failures=%d record %s: %v, output %q, want 1/0, no record and %q",
+			warnings, failures, record, err, output.String(), want)
 	}
 }
 
@@ -409,7 +394,8 @@ func TestGlobalAgentsDoctorUnreadableMarkerIsUnresolvedNotNoClone(t *testing.T) 
 func TestReportGlobalAgentsRendersEngineSyncRows(t *testing.T) {
 	reply := `{"ok":false,"rows":[{"level":"ok","message":"global-agents store dir=S state=linked"},` +
 		`{"level":"warn","message":"global-agents source=R state=CONFLICT names=a"},` +
-		`{"level":"fail","message":"global-agents source=C state=MISSING names=b hint=\"run pfm install\""}]}`
+		`{"level":"fail","message":"global-agents source=C state=MISSING names=b hint=\"run pfm install\""},` +
+		`{"level":"fail","message":"agent-fit codex a: names flights:b, which is no agent, command or skill there"}]}`
 	cases := []struct {
 		name         string
 		clone        bool
@@ -476,12 +462,13 @@ func TestReportGlobalAgentsRendersEngineSyncRows(t *testing.T) {
 				nil,
 				testCase.codexHomes,
 				engineSync)
-			if warnings != 1 || failures != 1 {
-				t.Fatalf("warnings=%d failures=%d, want 1/1\n%s", warnings, failures, output.String())
+			if warnings != 1 || failures != 2 {
+				t.Fatalf("warnings=%d failures=%d, want 1/2\n%s", warnings, failures, output.String())
 			}
 			want := "doctor: global-agents store dir=S state=linked\n" +
-				"doctor: global-agents source=R state=CONFLICT names=a\n" +
-				"doctor: global-agents source=C state=MISSING names=b hint=\"run pfm install\"\n"
+				"doctor: engine-sync WARN global-agents source=R state=CONFLICT names=a\n" +
+				"doctor: engine-sync FAIL global-agents source=C state=MISSING names=b hint=\"run pfm install\"\n" +
+				"doctor: engine-sync FAIL agent-fit codex a: names flights:b, which is no agent, command or skill there\n"
 			if output.String() != want {
 				t.Fatalf("output:\n%s\nwant:\n%s", output.String(), want)
 			}
@@ -505,7 +492,7 @@ func TestReportGlobalAgentsWithoutEngineSyncIsAFailingRow(t *testing.T) {
 		t.Fatalf("warnings=%d failures=%d, want 0/1\n%s", warnings, failures, output.String())
 	}
 	stable := filepath.Join(home, ".local", "share", "engine-sync", "bin", "engine-sync")
-	if want := "doctor: global-agents state=FAIL engine-sync binary unavailable: " + stable + ": "; !strings.HasPrefix(
+	if want := "doctor: global-agents FAIL engine-sync binary unavailable: " + stable + ": "; !strings.HasPrefix(
 		output.String(),
 		want,
 	) {
@@ -564,55 +551,4 @@ func TestGlobalWiringPreservesEntriesThatAreNotProvenCopies(t *testing.T) {
 		filepath.Join(repo, "templates", "global", "commands", "copied.md"))
 	assertFanoutLink(t, filepath.Join(first, "skills", "copied"),
 		filepath.Join(repo, "templates", "global", "skills", "copied"))
-}
-
-// TestGlobalRulesLinkIntoTheStore: install links each top-level .md rule, skips
-// and names every other entry, preserves a real file that is not a byte copy
-// as a conflict, and relinks a byte copy; an absent source is a skip line.
-func TestGlobalRulesLinkIntoTheStore(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	var output bytes.Buffer
-	installer, first, _ := globalFanoutEngine(t, home, true, &output)
-	repo := filepath.Join(home, "blueprint")
-
-	if err := installer.wireGlobalRules(); err != nil {
-		t.Fatalf("wireGlobalRules without a source: %v", err)
-	}
-	absent := "global rules source absent at " + filepath.Join(repo, "templates", "global", "rules")
-	if !strings.Contains(output.String(), absent) {
-		t.Fatalf("an absent rules source is not a skip line:\n%s", output.String())
-	}
-
-	rules := filepath.Join(repo, "templates", "global", "rules")
-	writeFixture(t, filepath.Join(rules, "linked.md"), "a rule\n")
-	writeFixture(t, filepath.Join(rules, "edited.md"), "shipped\n")
-	writeFixture(t, filepath.Join(rules, "copied.md"), "shipped copy\n")
-	writeFixture(t, filepath.Join(rules, "notes.txt"), "not a rule\n")
-	writeFixture(t, filepath.Join(rules, "nested", "deep.md"), "not top level\n")
-	writeFixture(t, filepath.Join(first, "rules", "edited.md"), "my edited rule\n")
-	writeFixture(t, filepath.Join(first, "rules", "copied.md"), "shipped copy\n")
-
-	if err := installer.wireGlobalRules(); err != nil {
-		t.Fatalf("wireGlobalRules: %v", err)
-	}
-	assertFanoutLink(t, filepath.Join(first, "rules", "linked.md"), filepath.Join(rules, "linked.md"))
-	assertFanoutLink(t, filepath.Join(first, "rules", "copied.md"), filepath.Join(rules, "copied.md"))
-	if got := readFixture(t, filepath.Join(first, "rules", "edited.md")); got != "my edited rule\n" {
-		t.Fatalf("the edited rule was overwritten: %q", got)
-	}
-	for _, want := range []string{
-		"CONFLICT " + filepath.Join(first, "rules", "edited.md"),
-		filepath.Join(rules, "notes.txt") + " is not a regular .md file",
-		filepath.Join(rules, "nested") + " is not a regular .md file",
-	} {
-		if !strings.Contains(output.String(), want) {
-			t.Fatalf("install output lacks %q:\n%s", want, output.String())
-		}
-	}
-	for _, name := range []string{"notes.txt", "nested"} {
-		if _, err := os.Lstat(filepath.Join(first, "rules", name)); err == nil {
-			t.Fatalf("install linked the non-rule entry %s", name)
-		}
-	}
 }

@@ -17,11 +17,10 @@ import (
 func launcherInstaller(home string, runner CommandRunner, apply bool) *engine {
 	return &engine{
 		options: Options{
-			Home:       home,
-			Stdout:     io.Discard,
-			MCPEnabled: map[string]bool{"chat": true},
-			Runner:     runner,
-			Sleep:      func(time.Duration) {},
+			Home:   home,
+			Stdout: io.Discard,
+			Runner: runner,
+			Sleep:  func(time.Duration) {},
 		},
 		managedRoot: managedRootForHome(home),
 		apply:       apply,
@@ -35,7 +34,6 @@ func wireAllLaunchAgents(t *testing.T, installer *engine) {
 	for name, wire := range map[string]func(context.Context) error{
 		"name-sync":  installer.wireLaunchAgent,
 		"schedule":   installer.wireScheduleLaunchAgent,
-		"mcp":        installer.wireMCPLaunchAgent,
 		"statusline": installer.wireStatuslineLaunchAgent,
 	} {
 		if err := wire(ctx); err != nil {
@@ -44,10 +42,7 @@ func wireAllLaunchAgents(t *testing.T, installer *engine) {
 	}
 }
 
-// TestEveryLaunchAgentRunsThroughTheStableLauncher: ProgramArguments[0] of each
-// plist install writes is the launcher, never the rebuilt pfm macOS would
-// re-register, and the launcher it names exists, executable, exec'ing this
-// home's pfm.
+// macOS re-registers a plist naming a rebuilt binary: ProgramArguments[0] is the launcher.
 func TestEveryLaunchAgentRunsThroughTheStableLauncher(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -57,7 +52,6 @@ func TestEveryLaunchAgentRunsThroughTheStableLauncher(t *testing.T) {
 	for name, path := range map[string]string{
 		"name-sync": installer.launchAgentPath(),
 		"schedule":  installer.scheduleLaunchAgentPath(),
-		"mcp":       installer.mcpLaunchAgentPath(),
 	} {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -76,10 +70,7 @@ func TestEveryLaunchAgentRunsThroughTheStableLauncher(t *testing.T) {
 	}
 }
 
-// TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched is the headline
-// regression: a second install over an unchanged host writes no file (same
-// inode, same mtime) and never boots an agent out or in — each of which macOS
-// counts as a new background item. A moved plist still reloads.
+// Regression: macOS counts each rewrite or re-register as a new background item.
 func TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -92,18 +83,13 @@ func TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched(t *testing.T) {
 		agentlauncher.Program(home),
 		filepath.Join(home, "Library", "LaunchAgents", launchdLabel+".plist"),
 		filepath.Join(home, "Library", "LaunchAgents", scheduleLaunchdLabel+".plist"),
-		filepath.Join(home, "Library", "LaunchAgents", mcpLaunchdLabel+".plist"),
 	}
 	old := time.Unix(1_700_000_000, 0)
 	before := map[string]os.FileInfo{}
 	for _, path := range files {
-		if err := os.Chtimes(path, old, old); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Chtimes(path, old, old))
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		before[path] = info
 	}
 
@@ -111,9 +97,7 @@ func TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched(t *testing.T) {
 	wireAllLaunchAgents(t, launcherInstaller(home, second, true))
 	for _, path := range files {
 		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if !os.SameFile(before[path], info) || !info.ModTime().Equal(old) {
 			t.Errorf("%s was rewritten or touched by a reinstall of unchanged content", path)
 		}
@@ -123,9 +107,7 @@ func TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched(t *testing.T) {
 	}
 
 	// A plist that moved is rewritten and its agent reloaded — and only it.
-	if err := os.WriteFile(files[2], []byte("<plist/>\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(files[2], []byte("<plist/>\n"), 0o644))
 	third := &loadedRunner{}
 	wireAllLaunchAgents(t, launcherInstaller(home, third, true))
 	reloaded := 0
@@ -139,9 +121,7 @@ func TestReinstallLeavesLauncherPlistsAndLoadedAgentsUntouched(t *testing.T) {
 	}
 }
 
-// TestInstallMovesARawBinaryPlistOntoTheLauncher: the plist an older pfm wrote
-// (ProgramArguments[0] = pfm itself) is rewritten onto the launcher and its
-// loaded agent re-registered once.
+// The plist an older pfm wrote named pfm itself.
 func TestInstallMovesARawBinaryPlistOntoTheLauncher(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -149,21 +129,13 @@ func TestInstallMovesARawBinaryPlistOntoTheLauncher(t *testing.T) {
 	raw := []byte("<plist><dict><key>ProgramArguments</key><array>\n<string>" +
 		filepath.Join(home, ".local", "bin", "pfm") + "</string></array></dict></plist>\n")
 	path := installer.scheduleLaunchAgentPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	must(t, os.WriteFile(path, raw, 0o644))
 	runner := &loadedRunner{}
 	installer = launcherInstaller(home, runner, true)
-	if err := installer.wireScheduleLaunchAgent(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireScheduleLaunchAgent(context.Background()))
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if program, err := plistProgram(content); err != nil || program != agentlauncher.Program(home) {
 		t.Fatalf("ProgramArguments[0] = %q, %v; want the launcher", program, err)
 	}
@@ -185,19 +157,15 @@ func TestDryRunPlansTheLauncherAndWritesNothing(t *testing.T) {
 	wantOutputLines(t, out.String(), []string{"  change  write " + agentlauncher.Program(home)}, "pfm-agent")
 }
 
-// TestUninstallRemovesTheLauncher: the launcher goes with an uninstall on
-// every OS, since `pfm theme` stages it wherever it runs; a second uninstall
-// finds nothing to remove.
+// `pfm theme` stages the launcher on every OS, so uninstall removes it on every OS.
 func TestUninstallRemovesTheLauncher(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	if err := agentlauncher.Stage(home); err != nil {
-		t.Fatal(err)
-	}
+	must(t, agentlauncher.Stage(home))
 	for range 2 {
 		if _, err := Run(
 			context.Background(),
-			Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, MCPConfigPath: testConfigPath(t)},
+			Options{Mode: ModeUninstall, Home: home, Runner: &fakeRunner{}, ConfigPath: testConfigPath(t)},
 		); err != nil {
 			t.Fatal(err)
 		}
@@ -232,24 +200,22 @@ func TestLaunchAgentLauncherDrift(t *testing.T) {
 		{"no agents installed", func(*testing.T, string) {}, 0, 0, "", ""},
 		{"all on the launcher", func(t *testing.T, home string) {
 			wireAllLaunchAgents(t, launcherInstaller(home, &loadedRunner{}, true))
-		}, 4, 0, "", ""},
+		}, 3, 0, "", ""},
 		{"follower on the raw binary, sync on", func(t *testing.T, home string) {
 			rawFollower(t, home)
 			syncState(t, home, `{"enabled":true}`)
-		}, 5, 1, "not the launcher", installFix},
+		}, 4, 1, "not the launcher", installFix},
 		{"follower on the raw binary, sync off", func(t *testing.T, home string) {
 			rawFollower(t, home)
 			syncState(t, home, `{"enabled":false}`)
-		}, 5, 1, "not the launcher", "pfm theme off"},
-		{"follower on the raw binary, no sync state", rawFollower, 5, 1, "not the launcher", "launchctl bootout"},
+		}, 4, 1, "not the launcher", "pfm theme off"},
+		{"follower on the raw binary, no sync state", rawFollower, 4, 1, "not the launcher", "launchctl bootout"},
 		{"launcher missing", func(t *testing.T, home string) {
 			wireAllLaunchAgents(t, launcherInstaller(home, &loadedRunner{}, true))
-			if err := os.Remove(agentlauncher.Program(home)); err != nil {
-				t.Fatal(err)
-			}
-		}, 4, 1, "missing or differs", installFix},
+			must(t, os.Remove(agentlauncher.Program(home)))
+		}, 3, 1, "missing or differs", installFix},
 		{"unparsable plist", func(t *testing.T, home string) {
-			writeFixture(t, filepath.Join(agentsDir(home), mcpLaunchdLabel+".plist"), "bplist00\x00")
+			writeFixture(t, filepath.Join(agentsDir(home), scheduleLaunchdLabel+".plist"), "bplist00\x00")
 			if _, err := agentlauncher.Ensure(home); err != nil {
 				t.Fatal(err)
 			}

@@ -43,7 +43,7 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 			run := func(mode Mode) ([]string, error) {
 				runner.calls = nil
 				_, err := Run(context.Background(), Options{
-					MCPConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
+					ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
 					Mode: mode, Home: home, Runner: runner, scheduler: schedulerFor(kind),
 				})
 				var calls []string
@@ -129,18 +129,14 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 
 			stamp := filepath.Join(managedRootForHome(home), "statusline-service.sha256")
 			recorded, err := os.ReadFile(stamp)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			_, binaryDigest, _ := strings.Cut(string(recorded), " ")
 			writeFixture(t, stamp, "older "+binaryDigest)
 			step("a definition written but never loaded", ModeApply, []string{enable, reloadUnits, restart}, load)
 
 			units := "pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer " + unit
 			// A record that cannot be removed is reported once the service is gone.
-			if err := os.Remove(stamp); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(stamp))
 			writeFixture(t, filepath.Join(stamp, "held"), "")
 			calls, err := run(ModeUninstall)
 			want := []string{"launchctl bootout " + domain + "/" + label}
@@ -153,16 +149,10 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 			if stuck := "remove " + stamp + ": directory not empty"; err == nil || err.Error() != stuck {
 				t.Fatalf("uninstall over a stuck record = %v, want %q", err, stuck)
 			}
-			if err := os.Remove(filepath.Join(stamp, "held")); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Remove(filepath.Join(stamp, "held")))
 			step("uninstall again", ModeUninstall, nil, nil)
-			if _, err := os.Lstat(definition); !os.IsNotExist(err) {
-				t.Fatalf("uninstall left %s: %v", definition, err)
-			}
-			if _, err := os.Lstat(stamp); !os.IsNotExist(err) {
-				t.Fatalf("uninstall left %s: %v", stamp, err)
-			}
+			wantGone(t, definition)
+			wantGone(t, stamp)
 		})
 	}
 }

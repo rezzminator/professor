@@ -12,7 +12,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/store"
+	"github.com/rezzminator/professor/pfm/internal/tmux"
 )
 
 // liveSeat is the state of a durable seat whose engine runs.
@@ -22,6 +24,8 @@ const liveSeat = "live"
 // Non-live rows retain their failure without probing an address they no longer
 // own; a positively dead seat arrives non-live from the probe and is such a row.
 // Live probe failures, unknown ownership included, remain rows and scan errors.
+// An OpenCode chat in a window the user opened by hand is a live row beside
+// them, with no seat id.
 func NativeSeats(
 	ctx context.Context,
 	values paths.Values,
@@ -38,7 +42,37 @@ func NativeSeats(
 			failures = append(failures, seats[index].Err.Error())
 		}
 	}
+	seats, err = withOpenCodeWindows(ctx, values, seats)
+	if err != nil {
+		failures = append(failures, err.Error())
+	}
+	if !readOnly {
+		if err := dropDeadTmuxSeats(ctx, values, durable); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
 	return seats, failures, nil
+}
+
+// dropDeadTmuxSeats removes the seat of each tmux chat whose server is gone. The engine's SessionEnd hook drops it
+// otherwise, which a chat that died at its launch, or with its server, never ran. A server's socket name is never
+// used twice.
+func dropDeadTmuxSeats(ctx context.Context, values paths.Values, durable []fleetdb.Seat) error {
+	var dead []string
+	for index := range durable {
+		if seat := &durable[index]; seat.Backend == spawn.BackendTmux && tmux.NothingListens(ctx, seat.TmuxSocket) {
+			dead = append(dead, seat.SeatID)
+		}
+	}
+	if len(dead) == 0 {
+		return nil
+	}
+	state := fleetdb.OpenSharedState(ctx, values)
+	var errs []error
+	for _, id := range dead {
+		errs = append(errs, spawn.DeleteTmuxSeat(ctx, state, id))
+	}
+	return errors.Join(append(errs, state.Close())...)
 }
 
 // probeSeats is each durable seat's row: a live one probed, any other with its loss.

@@ -12,6 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
+	"github.com/rezzminator/professor/pfm/internal/crosschatsettings"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
@@ -23,14 +27,8 @@ import (
 func TestDoctorJailRecordsCheckoutForPromptReaders(t *testing.T) {
 	dirs, files := storeLayout()
 	runtime := testjail.CleanHome(t, dirs, files)
-	clone, err := paths.ReadSourceRepoMarker(runtime.Paths.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prompt, err := paths.GeneratedHarnessPrompt(runtime.Paths.Home, engine.Claude)
-	if err != nil {
-		t.Fatal(err)
-	}
+	clone := mustValue(paths.ReadSourceRepoMarker(runtime.Paths.Home))(t)
+	prompt := mustValue(paths.GeneratedHarnessPrompt(runtime.Paths.Home, engine.Claude))(t)
 	want := filepath.Join(clone, "pfm", "harness-prompts", "generated", "claude.md")
 	if prompt != want {
 		t.Fatalf("clone %s prompt path = %s, want %s", clone, prompt, want)
@@ -41,10 +39,7 @@ func TestDoctorJailRecordsCheckoutForPromptReaders(t *testing.T) {
 	if _, err := os.ReadFile(head); err != nil {
 		t.Fatalf("clone %s source part %s: %v", clone, head, err)
 	}
-	dir, err := paths.HarnessBaselineDir(runtime.Paths.Home)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := mustValue(paths.HarnessBaselineDir(runtime.Paths.Home))(t)
 	if _, err := os.ReadFile(filepath.Join(dir, "harness-original.sha256")); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +55,21 @@ func buildCleanDoctorHome(t *testing.T) commandRuntime {
 	dirs, files := storeLayout()
 	runtime := testjail.CleanHome(t, dirs, files)
 	stageStorePlugins(t, runtime.Paths.Home)
+	wireCrosschat(t, runtime)
 	return runtime
+}
+
+// wireCrosschat leaves crosschat's settings and launchers as an install on runtime's accounts does.
+func wireCrosschat(t *testing.T, runtime commandRuntime) {
+	t.Helper()
+	part := crosschatsettings.PartOf(paths.OSEnv{}, runtime.Paths, runtime.Config, runtime.Config.ImplicitAccount())
+	for name, path := range part.Launchers() {
+		id := mustValue(engine.Parse(name))(t)
+		must(t, atomicfile.Write(
+			path, chatrouter.EngineLauncher(agentlauncher.ExecTarget(runtime.Paths.Home), runtime.Config, id), 0o700,
+		))
+	}
+	mustValue(part.Sync())(t)
 }
 
 func TestDoctorFreshTargetHomeIsClean(t *testing.T) {
@@ -91,31 +100,21 @@ func TestDoctorReportsClaudeVersionCountBytesAndPrunable(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
 	home := runtime.Paths.Home
 	versions := filepath.Join(home, ".local", "share", "claude", "versions")
-	if err := os.MkdirAll(versions, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, versions)
 	newest := filepath.Join(versions, "2.1.270")
 	live := filepath.Join(versions, "2.1.263")
 	prunable := filepath.Join(versions, "2.1.250")
 	for _, path := range []string{newest, live, prunable} {
-		if err := testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, testjail.WriteExecutableNeverRun(path, []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	}
 
 	procRoot := runtime.Paths.ProcRoot
-	if err := os.MkdirAll(filepath.Join(procRoot, "4242"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(live, filepath.Join(procRoot, "4242", "exe")); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(procRoot, "4242"))
+	must(t, os.Symlink(live, filepath.Join(procRoot, "4242", "exe")))
 	// Candidate scoping (installer.ProbeLiveClaudeVersions) reads argv[0]
 	// before ever calling Image, so the fixture needs a cmdline record
 	// naming the live build.
-	if err := os.WriteFile(filepath.Join(procRoot, "4242", "cmdline"), []byte(live+"\x00"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(procRoot, "4242", "cmdline"), []byte(live+"\x00"), 0o600))
 
 	var stdout, stderr bytes.Buffer
 	runDoctor(nil, &stdout, &stderr, runtime)
@@ -137,10 +136,7 @@ func TestDoctorReportsClaudeVersionCountBytesAndPrunable(t *testing.T) {
 func TestDoctorExitsThreeOnARequiredDependencyMissingAndOneOnWarningsAlone(t *testing.T) {
 	t.Run("a warning-tier row alone exits 1 with no failures line", func(t *testing.T) {
 		runtime := buildCleanDoctorHome(t)
-		database, err := store.Open(store.WithWarningWriter(io.Discard))
-		if err != nil {
-			t.Fatal(err)
-		}
+		database := mustValue(store.Open(store.WithWarningWriter(io.Discard)))(t)
 		// busy_kill_warnings is an advisory meta counter (doctor.go's own table:
 		// "everything else ... busy counters" stays a warning) — the row this
 		// case adds carries no failure.
@@ -150,9 +146,7 @@ func TestDoctorExitsThreeOnARequiredDependencyMissingAndOneOnWarningsAlone(t *te
 			}
 			t.Fatal(err)
 		}
-		if err := database.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, database.Close())
 
 		var stdout, stderr bytes.Buffer
 		code := runDoctor(nil, &stdout, &stderr, runtime)
@@ -218,10 +212,7 @@ func TestDoctorExitsThreeOnARequiredDependencyMissingAndOneOnWarningsAlone(t *te
 // `doctor: warning orphaned_killed=` assertion fails.
 func TestDoctorNamesTheOrphanedKillsItCounts(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
-	database, err := store.Open(store.WithWarningWriter(io.Discard))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := mustValue(store.Open(store.WithWarningWriter(io.Discard)))(t)
 	// A kill whose id resolves to no transcript, rollout, or OpenCode session
 	// is exactly store's definition of an orphaned kill (health.go).
 	killErr := database.Kill(context.Background(), store.Killed{ID: "orphan-kill-fixture", KilledAt: 1})
@@ -259,28 +250,23 @@ func TestPFMPathWarningsIgnoreHostShimsOutsideTargetHome(t *testing.T) {
 	canonicalDir := filepath.Join(home, ".local", "bin")
 	hostShimDir := filepath.Join(t.TempDir(), "host-bin")
 	for _, directory := range []string{canonicalDir, hostShimDir} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, directory)
 	}
-	if err := testjail.WriteExecutableNeverRun(
+	must(t, testjail.WriteExecutableNeverRun(
 		filepath.Join(canonicalDir, "pfm"),
 		[]byte("target-pfm"),
 		0o700,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteExecutableNeverRun(
+	))
+	must(t, testjail.WriteExecutableNeverRun(
 		filepath.Join(hostShimDir, "pfm"),
 		[]byte("host-pfm"),
 		0o700,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 
-	warnings := pfmPathWarnings(
+	warnings := pfmPathWarningsWithEnv(
 		home,
 		canonicalDir+string(os.PathListSeparator)+hostShimDir,
+		paths.OSEnv{},
 	)
 	if len(warnings) != 0 {
 		t.Fatalf("target HOME PATH warnings=%q, want none for host shim", warnings)
@@ -294,25 +280,20 @@ func TestPFMPathWarningsReportHostShimsOutsideHomeWithoutAJail(t *testing.T) {
 	canonicalDir := filepath.Join(home, ".local", "bin")
 	hostShimDir := filepath.Join(t.TempDir(), "host-bin")
 	for _, directory := range []string{canonicalDir, hostShimDir} {
-		if err := os.MkdirAll(directory, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, directory)
 	}
-	if err := testjail.WriteExecutableNeverRun(
+	must(t, testjail.WriteExecutableNeverRun(
 		filepath.Join(canonicalDir, "pfm"),
 		[]byte("canonical-pfm"),
 		0o700,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	hostShim := filepath.Join(hostShimDir, "pfm")
-	if err := testjail.WriteExecutableNeverRun(hostShim, []byte("shadowing-pfm"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutableNeverRun(hostShim, []byte("shadowing-pfm"), 0o700))
 
-	warnings := pfmPathWarnings(
+	warnings := pfmPathWarningsWithEnv(
 		home,
 		canonicalDir+string(os.PathListSeparator)+hostShimDir,
+		paths.OSEnv{},
 	)
 	if got, want := rooted(
 		strings.Join(warnings, "\n"),
@@ -324,9 +305,7 @@ func TestPFMPathWarningsReportHostShimsOutsideHomeWithoutAJail(t *testing.T) {
 
 func TestCrumbHealthNonDirectoryRemainsAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sid-file")
-	if err := os.WriteFile(path, []byte("not a directory"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("not a directory"), 0o600))
 	if _, _, err := crumbHealth(path); err == nil {
 		t.Fatal("crumbHealth returned nil for a non-directory probe target")
 	}
@@ -361,9 +340,7 @@ func TestCrumbHealthMissingDirectoryIsEmpty(t *testing.T) {
 func TestDoctorUnopenableDatabaseIsAFailureRowNotTheEnd(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
 	blocked := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(blocked, []byte("x"), 0o600))
 	// Both resolutions doctor reads — the store's own and the runtime's — name the unopenable path.
 	runtime.Paths.CacheDB = filepath.Join(blocked, "pfm-cache.db")
 	t.Setenv(paths.EnvCacheDB, runtime.Paths.CacheDB)

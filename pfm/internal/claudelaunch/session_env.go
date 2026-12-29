@@ -108,7 +108,7 @@ func (launch Launch) PaneEnv() (env []string, pathWords string) {
 var sessionEnvNames = []string{envFunctionHooks, envAutoCompactWindow, envAnthropicSmallFastModel}
 
 // SessionEnv returns the plugin values, each its effective value under claude (the claude.settings
-// laid over the shipped defaults, EffectiveSettings), and the launch shell and PATH (ShellEnv) for a
+// laid over the shipped defaults, EffectiveSettings), and the launch shell and PATH (ShellEnvThrough) for a
 // passthrough Claude session. A variable claude sets to null is left out.
 func SessionEnv(claude map[string]any) []string {
 	return sessionEnvThrough(claude, paths.OSEnv{}.Lookup, nil)

@@ -11,10 +11,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// TestPluginLinked: the registry lives where Herdr 0.9.5 writes it, under
-// XDG_CONFIG_HOME when set, else ~/.config, wherever HERDR_CONFIG_PATH puts
-// config.toml; a registry that is not a regular file, a FIFO too, is a named
-// error at once, never a hang.
+// Registry under XDG_CONFIG_HOME else ~/.config (not HERDR_CONFIG_PATH); a FIFO errors, never hangs.
 func TestPluginLinked(t *testing.T) {
 	for _, tc := range []struct {
 		name, registry string
@@ -54,19 +51,13 @@ func TestPluginLinked(t *testing.T) {
 				t.Fatalf("HerdrPluginRegistry = %s; want %s", got, path)
 			}
 			if tc.registry != "" || tc.fifo {
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(filepath.Dir(path), 0o700))
 			}
 			if tc.registry != "" {
-				if err := os.WriteFile(path, []byte(tc.registry), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(path, []byte(tc.registry), 0o600))
 			}
 			if tc.fifo {
-				if err := syscall.Mkfifo(path, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, syscall.Mkfifo(path, 0o600))
 			}
 			type answer struct {
 				linked bool

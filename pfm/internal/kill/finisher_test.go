@@ -70,6 +70,16 @@ type screenTmux struct {
 	typing                string
 	events                []string
 	targets               []pfmcall.Target
+	processEvents         bool // the read of the pane's process is an event too
+}
+
+func (tmux *screenTmux) PaneProcess(ctx context.Context, socketPath, paneID string) (int, error) {
+	if tmux.processEvents {
+		tmux.mutex.Lock()
+		tmux.events = append(tmux.events, "process")
+		tmux.mutex.Unlock()
+	}
+	return tmux.fakeTmux.PaneProcess(ctx, socketPath, paneID)
 }
 
 func (tmux *screenTmux) CaptureScreen(_ context.Context, target pfmcall.Target) (string, error) {
@@ -334,9 +344,13 @@ func TestFinisherTypesExitOnlyAfterTheTurnAndConfirmsTheExitDialog(t *testing.T)
 			},
 		},
 		{
-			name:       "idle chat with no background work",
-			tmux:       &screenTmux{fakeTmux: &fakeTmux{existsFor: 1}, screen: []string{idleFrame}},
-			wantEvents: []string{"capture", "capture", "line /exit", "capture"},
+			// The pane's process is read ahead of the frames that prove the
+			// composer empty, never between them and the typed command.
+			name: "idle chat with no background work",
+			tmux: &screenTmux{
+				fakeTmux: &fakeTmux{existsFor: 1}, screen: []string{idleFrame}, processEvents: true,
+			},
+			wantEvents: []string{"process", "capture", "capture", "line /exit", "capture"},
 		},
 		{
 			name:       "turn still running at the bound",

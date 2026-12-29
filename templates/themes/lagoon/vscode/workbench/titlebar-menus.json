@@ -11,11 +11,9 @@
   "menu.foreground": "#cee9ea",
   "menu.selectionBackground": "#0064a873",
   "menu.selectionBorder": "#00000000",
-  "menu.selectionForeground": "#eafefd",
   "menu.separatorBackground": "#2f525a",
   "menubar.selectionBackground": "#99bec21f",
   "menubar.selectionBorder": "#00000000",
-  "menubar.selectionForeground": "#eafefd",
   "titleBar.border": "#021117",
   "window.activeBorder": "#00cbb866",
   "window.inactiveBorder": "#244046"

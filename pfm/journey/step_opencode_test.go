@@ -5,6 +5,7 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
@@ -54,6 +55,76 @@ func opencodeRename(c *harness.Ctx, s State) State {
 	})
 	fleetConsistent(c, s)
 	return s
+}
+
+// opencodeCall: from a plain terminal the owner calls the OpenCode chat by its name; pfm says the chat
+// has it, the answer paints there, and OpenCode's own store holds exactly
+// that one prompt and its answer. Then he leaves a draft in the chat's message box and calls again:
+// the chat answers that call too and the draft stays; he deletes it.
+func opencodeCall(c *harness.Ctx, s State) State {
+	term, owner := c.Terminal(s.Term), c.Terminal(s.Term+"-owner")
+	owner.WaitFor(prompt)
+	pong := c.Unique("pong")
+	message := directive(turnStep(pong))
+	out, errs, code := typedRun(c, owner, "call",
+		"pfm chat call --allow-unsigned "+s.Name+" "+shellQuote(message))
+	receipt := callReceipt(s.Name)
+	if code != 0 || !receipt.MatchString(strings.TrimSuffix(out, "\n")) || errs != unsignedFromOwner {
+		c.Failf("pfm chat call %s: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, stderr %q",
+			s.Name, code, out, errs, receipt, unsignedFromOwner)
+	}
+	term.WaitFor("⏺ " + pong)
+	held := opencodeTexts(c, s)
+	if want := []entry{{"user", message + unsignedFooter}, {"assistant", pong}}; !slices.Equal(held, want) {
+		c.Failf("%s's stored messages after one call = %+v, want %+v", s.Name, held, want)
+	}
+
+	draft, over := c.Unique("draft"), c.Unique("over")
+	term.Type(draft)
+	term.WaitFor("┃  " + draft)
+	out, errs, code = typedRun(c, owner, "draft-call",
+		"pfm chat call --allow-unsigned "+s.Name+" "+shellQuote(directive(turnStep(over))))
+	if code != 0 || !receipt.MatchString(strings.TrimSuffix(out, "\n")) || errs != unsignedFromOwner {
+		c.Failf(
+			"pfm chat call %s over a draft: exit %d, stdout %q, stderr %q; want exit 0, stdout matching %s, stderr %q",
+			s.Name,
+			code,
+			out,
+			errs,
+			receipt,
+			unsignedFromOwner,
+		)
+	}
+	held = append(held, entry{"user", directive(turnStep(over)) + unsignedFooter}, entry{"assistant", over})
+	c.Poll(s.Name+"'s store holding the call over the draft", func() (bool, string) {
+		got := opencodeTexts(c, s)
+		return slices.Equal(got, held), fmt.Sprintf("%+v\nwant %+v", got, held)
+	})
+	term.WaitScreen("the OpenCode message box keeping the draft "+draft+" after the call", func(screen string) bool {
+		return strings.Contains(screen, "┃  "+draft)
+	})
+	for range draft {
+		term.Press(harness.Backspace)
+	}
+	term.WaitScreen("the OpenCode message box empty", func(screen string) bool {
+		return !strings.Contains(screen, draft)
+	})
+	fleetConsistent(c, s)
+	return s
+}
+
+// opencodeTexts is every text OpenCode's store holds for the branch's chat, in order.
+func opencodeTexts(c *harness.Ctx, s State) []entry {
+	out := read(c, "sqlite3", "-cmd", ".timeout 5000", s.Home+"/.local/share/opencode/opencode.db",
+		"select json_group_array(json_object('role', role, 'text', text)) from ("+
+			"select json_extract(m.data, '$.role') role, json_extract(p.data, '$.text') text "+
+			"from part p join message m on m.id = p.message_id where p.session_id = '"+s.Chat.Session+
+			"' order by p.time_created)")
+	var texts []entry
+	if err := json.Unmarshal([]byte(out), &texts); err != nil {
+		c.Failf("OpenCode's stored texts of %s: %v:\n%s", s.Chat.Session, err, out)
+	}
+	return texts
 }
 
 // opencodeEnd: the owner quits OpenCode; its chat, seat and engine are gone from the branch's socket.

@@ -1,7 +1,6 @@
 package professor
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -243,13 +242,11 @@ func runProjectPin(args []string, stdout, stderr io.Writer, runtime config.Runti
 		if err == nil {
 			err = errBaselineNotFound
 		}
-		fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-		return 1
+		return updateFailed(stderr, "pin", "%v", err)
 	}
 	report, err := buildProjectReport(root, runtime.Paths.Home)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-		return 1
+		return updateFailed(stderr, "pin", "%v", err)
 	}
 	selected := locals
 	skipped := 0
@@ -267,26 +264,21 @@ func runProjectPin(args []string, stdout, stderr io.Writer, runtime config.Runti
 	if *templateFlag != "" {
 		template, err := safeTemplateRelative(*templateFlag)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-			return 1
+			return updateFailed(stderr, "pin", "%v", err)
 		}
 		local, err := safeProjectRelative(selected[0])
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-			return 1
+			return updateFailed(stderr, "pin", "%v", err)
 		}
 		if _, exists := report.Baseline.Files[local]; exists {
-			fmt.Fprintf(stderr, "pfm update pin: %s already has a pin\n", local)
-			return 1
+			return updateFailed(stderr, "pin", "%s already has a pin", local)
 		}
 		if err := requireReadableLocal(root, local); err != nil {
-			fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-			return 1
+			return updateFailed(stderr, "pin", "%v", err)
 		}
 		hash, err := HashTemplate(filepath.Join(report.Store.Templates, filepath.FromSlash(template)))
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-			return 1
+			return updateFailed(stderr, "pin", "%v", err)
 		}
 		report.Baseline.Files[local] = FilePin{
 			Template:     template,
@@ -302,13 +294,11 @@ func runProjectPin(args []string, stdout, stderr io.Writer, runtime config.Runti
 		for _, value := range named {
 			local, err := safeProjectRelative(value)
 			if err != nil {
-				fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-				return 1
+				return updateFailed(stderr, "pin", "%v", err)
 			}
 			pin, exists := report.Baseline.Files[local]
 			if !exists {
-				fmt.Fprintf(stderr, "pfm update pin: %s has no pin; use --template for a new adoption\n", local)
-				return 1
+				return updateFailed(stderr, "pin", "%s has no pin; use --template for a new adoption", local)
 			}
 			// An unreadable file costs its own pin only; the rest still save.
 			if err := requireReadableLocal(root, local); err != nil {
@@ -324,8 +314,7 @@ func runProjectPin(args []string, stdout, stderr io.Writer, runtime config.Runti
 			}
 			if *unkeep {
 				if err := dropKeep(&pin, local); err != nil {
-					fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-					return 1
+					return updateFailed(stderr, "pin", "%v", err)
 				}
 			}
 			pin.TemplateHash = hash
@@ -338,14 +327,12 @@ func runProjectPin(args []string, stdout, stderr io.Writer, runtime config.Runti
 	if len(selected) != 0 {
 		report.Baseline.Blueprint = BlueprintPin{Version: report.Store.Version, SHA: report.Store.SHA}
 		if err := Save(root, report.Baseline); err != nil {
-			fmt.Fprintf(stderr, "pfm update pin: %v\n", err)
-			return 1
+			return updateFailed(stderr, "pin", "%v", err)
 		}
 	}
 	fmt.Fprintf(stdout, "pinned %d file(s) at %s\n", len(selected), report.Store.SHA)
 	if skipped != 0 {
-		fmt.Fprintf(stderr, "pfm update pin: %d file(s) skipped unreadable; nothing was written for them\n", skipped)
-		return 1
+		return updateFailed(stderr, "pin", "%d file(s) skipped unreadable; nothing was written for them", skipped)
 	}
 	return 0
 }
@@ -366,30 +353,25 @@ func runProjectDrop(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			err = errBaselineNotFound
 		}
-		fmt.Fprintf(stderr, "pfm update drop: %v\n", err)
-		return 1
+		return updateFailed(stderr, "drop", "%v", err)
 	}
 	baseline, err := Load(root)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update drop: %v\n", err)
-		return 1
+		return updateFailed(stderr, "drop", "%v", err)
 	}
 	for i, value := range locals {
 		local, err := safeProjectRelative(value)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update drop: %v\n", err)
-			return 1
+			return updateFailed(stderr, "drop", "%v", err)
 		}
 		if _, exists := baseline.Files[local]; !exists {
-			fmt.Fprintf(stderr, "pfm update drop: %s has no pin\n", local)
-			return 1
+			return updateFailed(stderr, "drop", "%s has no pin", local)
 		}
 		delete(baseline.Files, local)
 		locals[i] = local
 	}
 	if err := Save(root, baseline); err != nil {
-		fmt.Fprintf(stderr, "pfm update drop: %v\n", err)
-		return 1
+		return updateFailed(stderr, "drop", "%v", err)
 	}
 	fmt.Fprintf(stdout, "dropped %d pin(s)\n", len(locals))
 	return 0
@@ -409,68 +391,56 @@ func runProjectAdopt(args []string, stdout, stderr io.Writer, runtime config.Run
 	}
 	root, found, err := ResolveProjectRoot(*rootFlag)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update adopt: %v\n", err)
-		return 1
+		return updateFailed(stderr, "adopt", "%v", err)
 	}
 	var baseline Baseline
 	if found {
 		baseline, err = Load(root)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update adopt: %v\n", err)
-			return 1
+			return updateFailed(stderr, "adopt", "%v", err)
 		}
 	} else {
 		start := strings.TrimSpace(*rootFlag)
 		if start == "" {
 			start, err = os.Getwd()
 			if err != nil {
-				fmt.Fprintf(stderr, "pfm update adopt: resolve current directory: %v\n", err)
-				return 1
+				return updateFailed(stderr, "adopt", "resolve current directory: %v", err)
 			}
 		}
 		root, err = filepath.Abs(start)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update adopt: resolve project root %s: %v\n", start, err)
-			return 1
+			return updateFailed(stderr, "adopt", "resolve project root %s: %v", start, err)
 		}
 		baseline = Baseline{Version: BaselineVersion, Files: make(map[string]FilePin)}
 	}
 	store, err := ResolveStore(root, runtime.Paths.Home)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update adopt: %v\n", err)
-		return 1
+		return updateFailed(stderr, "adopt", "%v", err)
 	}
 	plan, err := planInitCopies(store)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update adopt: %v\n", err)
-		return 1
+		return updateFailed(stderr, "adopt", "%v", err)
 	}
 	ref := strings.TrimSpace(*atFlag)
 	usingAt := ref != ""
 	var sha, version string
 	if usingAt {
 		if store.SHA == UnknownSelfHostedSHA {
-			fmt.Fprintf(stderr, "pfm update adopt: --at requires a git blueprint clone; %s has no .git\n", store.Root)
-			return 1
+			return updateFailed(stderr, "adopt", "--at requires a git blueprint clone; %s has no .git", store.Root)
 		}
 		shaOut, errText, gitErr := adoptGit(store.runner, store.Root, "rev-parse", "--short", ref+"^{commit}")
 		if gitErr != nil {
-			fmt.Fprintf(stderr, "pfm update adopt: %v\n", adoptGitFailure("resolve --at "+ref, gitErr, errText))
-			return 1
+			return updateFailed(stderr, "adopt", "%v", adoptGitFailure("resolve --at "+ref, gitErr, errText))
 		}
 		sha = strings.TrimSpace(shaOut)
 		versionOut, errText, gitErr := adoptGit(store.runner, store.Root, "show", ref+":VERSION")
 		if gitErr != nil {
-			fmt.Fprintf(
-				stderr,
-				"pfm update adopt: %v\n",
+			return updateFailed(stderr, "adopt", "%v",
 				adoptGitFailure(
 					"resolve --at "+ref+": a blueprint ref without VERSION is not a blueprint",
 					gitErr,
 					errText,
-				),
-			)
-			return 1
+				))
 		}
 		version = strings.TrimSpace(versionOut)
 	} else {
@@ -508,7 +478,7 @@ func runProjectAdopt(args []string, stdout, stderr io.Writer, runtime config.Run
 				absentAtRef++
 				continue
 			}
-			hash = fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+			hash = hashBytes(raw)
 		} else {
 			hash, err = HashTemplate(entry.source)
 			if err != nil {
@@ -530,8 +500,7 @@ func runProjectAdopt(args []string, stdout, stderr io.Writer, runtime config.Run
 		baseline.Blueprint = BlueprintPin{Version: version, SHA: sha}
 	}
 	if err := Save(root, baseline); err != nil {
-		fmt.Fprintf(stderr, "pfm update adopt: %v\n", err)
-		return 1
+		return updateFailed(stderr, "adopt", "%v", err)
 	}
 	fmt.Fprintf(stdout, "professor: %s  blueprint %s\n", root, store.Root)
 	if pinned > 0 {
@@ -587,20 +556,17 @@ func runProjectIgnore(args []string, stdout, stderr io.Writer, runtime config.Ru
 		if err == nil {
 			err = errBaselineNotFound
 		}
-		fmt.Fprintf(stderr, "pfm update ignore: %v\n", err)
-		return 1
+		return updateFailed(stderr, "ignore", "%v", err)
 	}
 	baseline, err := Load(root)
 	if err != nil {
-		fmt.Fprintf(stderr, "pfm update ignore: %v\n", err)
-		return 1
+		return updateFailed(stderr, "ignore", "%v", err)
 	}
 	templates := make([]string, 0, len(values))
 	for _, value := range values {
 		template, err := safeTemplateRelative(value)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update ignore: %v\n", err)
-			return 1
+			return updateFailed(stderr, "ignore", "%v", err)
 		}
 		templates = append(templates, template)
 	}
@@ -612,8 +578,7 @@ func runProjectIgnore(args []string, stdout, stderr io.Writer, runtime config.Ru
 	if *undo {
 		for _, template := range templates {
 			if !ignored[template] {
-				fmt.Fprintf(stderr, "pfm update ignore: %s is not ignored\n", template)
-				return 1
+				return updateFailed(stderr, "ignore", "%s is not ignored", template)
 			}
 		}
 		changed = len(templates)
@@ -623,33 +588,25 @@ func runProjectIgnore(args []string, stdout, stderr io.Writer, runtime config.Ru
 	} else {
 		store, err := ResolveStore(root, runtime.Paths.Home)
 		if err != nil {
-			fmt.Fprintf(stderr, "pfm update ignore: %v\n", err)
-			return 1
+			return updateFailed(stderr, "ignore", "%v", err)
 		}
 		for _, template := range templates {
 			templatePath := filepath.Join(store.Templates, filepath.FromSlash(template))
 			info, statErr := os.Stat(templatePath)
 			if errors.Is(statErr, fs.ErrNotExist) {
-				fmt.Fprintf(stderr, "pfm update ignore: %s does not exist upstream\n", template)
-				return 1
+				return updateFailed(stderr, "ignore", "%s does not exist upstream", template)
 			} else if statErr != nil {
-				fmt.Fprintf(stderr, "pfm update ignore: UNREADABLE %s: %v\n", templatePath, statErr)
-				return 1
+				return updateFailed(stderr, "ignore", "UNREADABLE %s: %v", templatePath, statErr)
 			}
 			if info.IsDir() {
-				fmt.Fprintf(stderr, "pfm update ignore: %s is a directory, not a template file\n", template)
-				return 1
+				return updateFailed(stderr, "ignore", "%s is a directory, not a template file", template)
 			}
 			if locals := findPinsByTemplate(baseline, template); len(locals) != 0 {
 				joined := strings.Join(locals, ", ")
-				fmt.Fprintf(
-					stderr,
-					"pfm update ignore: %s is pinned by %s; pfm update drop %s first\n",
+				return updateFailed(stderr, "ignore", "%s is pinned by %s; pfm update drop %s first",
 					template,
 					joined,
-					joined,
-				)
-				return 1
+					joined)
 			}
 		}
 		for _, template := range templates {
@@ -666,8 +623,7 @@ func runProjectIgnore(args []string, stdout, stderr io.Writer, runtime config.Ru
 	sort.Strings(result)
 	baseline.Ignored = result
 	if err := Save(root, baseline); err != nil {
-		fmt.Fprintf(stderr, "pfm update ignore: %v\n", err)
-		return 1
+		return updateFailed(stderr, "ignore", "%v", err)
 	}
 	if *undo {
 		fmt.Fprintf(stdout, "un-ignored %d template(s)\n", changed)

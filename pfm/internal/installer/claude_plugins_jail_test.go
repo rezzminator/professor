@@ -18,6 +18,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
@@ -42,9 +43,7 @@ func recordedPIDs(t *testing.T, path string) []int {
 func TestClaudePluginCommandTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	home := t.TempDir()
 	account := filepath.Join(home, ".cc", "1") // not the store: the command then carries CLAUDE_CONFIG_DIR
-	if err := os.MkdirAll(account, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDirs(t, account)
 	// The fake claude records its own pid and a backgrounded tail's pid under
 	// the account dir (the one path the command's environment carries), then
 	// hangs, the way a stuck plugin command does.
@@ -67,6 +66,7 @@ func TestClaudePluginCommandTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	installer := &engine{options: Options{
 		Home: home, ConfigDir: account, ClaudeBinary: binary, Stdout: &out,
 		ClaudePlugins: pfmconfig.DefaultClaudePlugins(),
+		retired:       &retired.Lists{}, // read lists: unread ones run no plugin command
 	}, apply: true, claudePluginTimer: fake}
 	finished := make(chan error, 1)
 	go func() { finished <- installer.ensureClaudePlugins(context.Background()) }()

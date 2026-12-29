@@ -33,8 +33,8 @@ const emptyMCPPayload = `{"mcpServers":{}}`
 
 // renderMCPPayload is the --mcp-config file body the machine config asks for,
 // nil when it registers no server.
-func renderMCPPayload(home string, machine pfmconfig.Config) ([]byte, error) {
-	mcp := mcpConfig(home, machine)
+func renderMCPPayload(machine pfmconfig.Config) ([]byte, error) {
+	mcp := mcpConfig(machine)
 	if len(mcp) == 0 {
 		return nil, nil
 	}
@@ -81,7 +81,7 @@ func RefreshMCPFiles(args []string, home string, machine pfmconfig.Config) error
 	if len(owned) == 0 {
 		return nil
 	}
-	payload, err := renderMCPPayload(home, machine)
+	payload, err := renderMCPPayload(machine)
 	if err != nil {
 		return err
 	}

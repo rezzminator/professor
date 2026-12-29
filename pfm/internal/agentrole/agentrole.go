@@ -7,7 +7,7 @@
 // for the caller to fold into the launch prompt, or an error naming exactly
 // what went wrong.
 //
-// Everything here runs before spawn.Run. A half-born seat with no
+// Everything here runs before a chat is started. A half-born seat with no
 // constitution is the exact failure this package exists to prevent, so every
 // failure path returns an error instead of an empty string: an unknown role,
 // a directory that could not be read, a role file that could not be parsed,
@@ -28,61 +28,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/codexprompt"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
-
-// RefreshSeatPrompt re-resolves the marker role, atomically rewrites its
-// prompt file, and returns the engine-ready prompt channel.
-func RefreshSeatPrompt(engine pfmengine.ID, sidDir, socket, pane, cwd, home string) (string, error) {
-	harnessPath, harnessFound, err := ReadHarnessPromptRecord(sidDir, socket, pane)
-	if err != nil {
-		return "", err
-	}
-	var harnessBody string
-	if harnessFound {
-		if engine != pfmengine.Claude {
-			return "", fmt.Errorf(
-				"agent role: seat %s records harness prompt %s, which only a claude seat carries",
-				socket,
-				harnessPath,
-			)
-		}
-		if _, harnessBody, err = LoadHarnessPrompt(harnessPath); err != nil {
-			return "", fmt.Errorf("agent role: seat %s was launched on a harness prompt: %w", socket, err)
-		}
-	}
-	role, _, path, found, err := ReadSeatPrompt(sidDir, socket, pane)
-	if err != nil {
-		return "", err
-	}
-	if !found {
-		if harnessFound {
-			return harnessPath, nil
-		}
-		persona, err := workbench.ForLaunch(cwd, home, engine, workbench.Resume)
-		if err != nil {
-			return "", err
-		}
-		if persona.Applies() {
-			if engine == pfmengine.Claude {
-				return persona.Prompt, nil
-			}
-			return persona.Body, nil
-		}
-		return "", nil
-	}
-	body, constitution, err := ResolveSeatPrompt(engine, role, cwd, home, harnessBody)
-	if err != nil {
-		return "", err
-	}
-	if err := writeSeatPromptFile(sidDir, path, body); err != nil {
-		return "", err
-	}
-	if engine == pfmengine.Claude {
-		return path, nil
-	}
-	return constitution, nil
-}
 
 // artifactKind is which subdirectory and file extension carry a role's
 // constitution for one engine.

@@ -3,7 +3,6 @@ package hostcheck
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -27,30 +26,26 @@ func settingsFixture(t *testing.T, env Env, path string) {
 	writeFile(t, path, string(raw))
 }
 
+const leftoverTail = " — pfm supplies its own hooks and status lines through --settings at launch, " +
+	"so these entries are leftovers of an earlier install"
+
+// leftoverRow is pfm-settings' finding: path carries items.
+func leftoverRow(path, items string) Row {
+	return block("pfm-settings", path, "carries pfm's "+items+leftoverTail,
+		"remove "+items+" from "+path+
+			" (each hook entry running that command and each named key; keep every other entry)")
+}
+
 func TestPFMSettings(t *testing.T) {
 	env := fixtureEnv(t)
 	path := filepath.Join(env.Store, "settings.json")
 	settingsFixture(t, env, path)
 	for _, id := range []int{2, 1} {
-		dir := config.DefaultAccountDir(env.Home, id)
-		makeDir(t, dir)
-		if err := os.Symlink(path, filepath.Join(dir, "settings.json")); err != nil {
-			t.Fatal(err)
-		}
+		symlink(t, path, filepath.Join(config.DefaultAccountDir(env.Home, id), "settings.json"))
 	}
 	env.Accounts = append(env.Accounts, config.Account{ID: 2, ConfigDir: config.DefaultAccountDir(env.Home, 2)})
 	t.Run("status-line", func(t *testing.T) {
-		assertRows(
-			t,
-			detect(t, "pfm-settings", env),
-			Row{
-				Block,
-				"pfm-settings",
-				path,
-				"carries pfm's statusLine — pfm supplies its own hooks and status lines through --settings at launch, so these entries are leftovers of an earlier install",
-				"remove statusLine from " + path + " (each hook entry running that command and each named key; keep every other entry)",
-			},
-		)
+		assertRows(t, detect(t, "pfm-settings", env), leftoverRow(path, "statusLine"))
 	})
 	t.Run("unreadable-continues", func(t *testing.T) {
 		env := fixtureEnv(t)
@@ -60,17 +55,7 @@ func TestPFMSettings(t *testing.T) {
 		settingsFixture(t, env, other)
 		rows := detect(t, "pfm-settings", env)
 		assertUnreadable(t, rows[:1], "pfm-settings", path, syscall.EISDIR)
-		assertRows(
-			t,
-			rows[1:],
-			Row{
-				Block,
-				"pfm-settings",
-				other,
-				"carries pfm's statusLine — pfm supplies its own hooks and status lines through --settings at launch, so these entries are leftovers of an earlier install",
-				"remove statusLine from " + other + " (each hook entry running that command and each named key; keep every other entry)",
-			},
-		)
+		assertRows(t, rows[1:], leftoverRow(other, "statusLine"))
 	})
 	t.Run("malformed-file", func(t *testing.T) {
 		env := fixtureEnv(t)
@@ -86,38 +71,20 @@ func TestPFMSettings(t *testing.T) {
 		path := filepath.Join(env.Store, "settings.json")
 		command := env.Home + "/private-ledger-hook"
 		writeFile(t, path, fmt.Sprintf(`{"hooks":{"SessionStart":[{"hooks":[{"command":%q}]}]}}`, command))
-		ledger := filepath.Join(installer.ManagedRoot(env.Home), "settings-hook-ownership.json")
-		writeFile(
-			t,
-			ledger,
-			fmt.Sprintf(
-				`{"version":1,"hooks":[{"path":%q,"event":"SessionStart","matcher":"","command":%q,"count":1}]}`,
-				path,
-				command,
-			),
-		)
+		writeFile(t, filepath.Join(installer.ManagedRoot(env.Home), "settings-hook-ownership.json"), fmt.Sprintf(
+			`{"version":1,"hooks":[{"path":%q,"event":"SessionStart","matcher":"","command":%q,"count":1}]}`,
+			path, command))
 		assertRows(t, detect(t, "pfm-settings", env))
 	})
 	t.Run("hook-edit", func(t *testing.T) {
 		env := fixtureEnv(t)
 		path := filepath.Join(env.Store, "settings.json")
 		command := env.Home + "/.local/bin/pfm internal launcher-repair"
-		writeFile(
-			t,
-			path,
-			fmt.Sprintf(
-				`{"hooks":{"SessionStart":[{"hooks":[{"command":%q},{"command":"pfm internal clear-hide"},{"command":"operator-hook"}]}]},"statusLine":{"command":"pfm statusline"}}`,
-				command,
-			),
-		)
+		writeFile(t, path, fmt.Sprintf(`{"hooks":{"SessionStart":[{"hooks":[{"command":%q},`+
+			`{"command":"pfm internal clear-hide"},{"command":"operator-hook"}]}]},`+
+			`"statusLine":{"command":"pfm statusline"}}`, command))
 		items := fmt.Sprintf(`hook %q, hook "pfm internal clear-hide", statusLine`, command)
-		assertRows(t, detect(t, "pfm-settings", env), Row{
-			Block,
-			"pfm-settings",
-			path,
-			"carries pfm's " + items + " — pfm supplies its own hooks and status lines through --settings at launch, so these entries are leftovers of an earlier install",
-			"remove " + items + " from " + path + " (each hook entry running that command and each named key; keep every other entry)",
-		})
+		assertRows(t, detect(t, "pfm-settings", env), leftoverRow(path, items))
 	})
 }
 
@@ -125,50 +92,31 @@ func TestOwnershipLedgerUnreadable(t *testing.T) {
 	env := fixtureEnv(t)
 	path := filepath.Join(installer.ManagedRoot(env.Home), "settings-hook-ownership.json")
 	writeFile(t, path, "{")
-	rows := detect(t, "pfm-settings", env)
-	if got, want := strings.ReplaceAll(
-		fmt.Sprintf("%+v", rows),
-		env.Home,
-		"{home}",
-	), "[{Severity:BLOCK Check:pfm-settings Path:{home}/.local/share/pfm/install/settings-hook-ownership.json Problem:UNREADABLE {home}/.local/share/pfm/install/settings-hook-ownership.json: decode ownership ledger: unexpected end of JSON input Fix:make {home}/.local/share/pfm/install/settings-hook-ownership.json readable to you, then rerun}]"; got != want {
-		t.Fatalf("rows = %q, want %q", got, want)
-	}
+	assertRows(t, detect(t, "pfm-settings", env), block("pfm-settings", path,
+		"UNREADABLE "+path+": decode ownership ledger: unexpected end of JSON input",
+		"make "+path+" readable to you, then rerun"))
+}
+
+func foreignRow(env Env, path string) Row {
+	return warn("third-party-mcp", path, "mcpServers.foreign is declared outside pfm",
+		"move it to mcp.thirdParty.foreign in "+env.ConfigPath+", then remove mcpServers.foreign from "+path)
 }
 
 func TestThirdPartyMCP(t *testing.T) {
+	const declared = `{"mcpServers":{"foreign":{"command":"invented"}}}`
 	env := fixtureEnv(t)
 	path := filepath.Join(env.Accounts[0].ConfigDir, ".claude.json")
-	writeFile(t, path, `{"mcpServers":{"foreign":{"command":"invented"}}}`)
-	assertRows(
-		t,
-		detect(t, "third-party-mcp", env),
-		Row{
-			Warn,
-			"third-party-mcp",
-			path,
-			"mcpServers.foreign is declared outside pfm",
-			"move it to mcp.thirdParty.foreign in " + env.ConfigPath + ", then remove mcpServers.foreign from " + path,
-		},
-	)
+	writeFile(t, path, declared)
+	assertRows(t, detect(t, "third-party-mcp", env), foreignRow(env, path))
 	t.Run("unreadable-continues", func(t *testing.T) {
 		env := fixtureEnv(t)
 		path := filepath.Join(env.Accounts[0].ConfigDir, ".claude.json")
 		makeDir(t, path)
 		other := filepath.Join(env.Home, ".claude.json")
-		writeFile(t, other, `{"mcpServers":{"foreign":{"command":"invented"}}}`)
+		writeFile(t, other, declared)
 		rows := detect(t, "third-party-mcp", env)
 		assertUnreadable(t, rows[:1], "third-party-mcp", path, syscall.EISDIR)
-		assertRows(
-			t,
-			rows[1:],
-			Row{
-				Warn,
-				"third-party-mcp",
-				other,
-				"mcpServers.foreign is declared outside pfm",
-				"move it to mcp.thirdParty.foreign in " + env.ConfigPath + ", then remove mcpServers.foreign from " + other,
-			},
-		)
+		assertRows(t, rows[1:], foreignRow(env, other))
 	})
 	t.Run("malformed", func(t *testing.T) {
 		env := fixtureEnv(t)

@@ -150,8 +150,8 @@ func pfmRestartNoRestore(c *harness.Ctx, s State) State {
 	}
 	for _, chat := range s.Chats {
 		stop := regexp.MustCompile(`(?m)^stop +\d+ +chats +claude ` + regexp.QuoteMeta(chat.Name) + ` session ` +
-			regexp.QuoteMeta(chat.Session) + `\n.*\n +stop: +Herdr pane.close of the proved seat; verified: ` +
-			`the seat is retired; not brought back$`)
+			regexp.QuoteMeta(chat.Session) + `\n.*\n +stop: +crosschat end: closes it and ` +
+			`confirms it is gone; not brought back$`)
 		if !stop.MatchString(plan.Stdout) {
 			c.Failf(
 				"pfm restart --dry-run --no-restore plans no end of %s (%s):\n%s",

@@ -1,24 +1,22 @@
-// Package spawn births a chat: Run (spawn.go) in tmux (tmux.go, types.go, socket.go, seat.go) or Herdr (herdr.go
-// births its tab; herdr_place.go files it under its place's workspace, herdr_place_chat.go one chat's space move,
-// herdr_workspaces.go lists, creates and relabels those; birth_space.go the space a new chat inherits; retire.go
-// retires a replaced seat), as backend.go chooses;
-// launcher.go and rename_proof.go drive an engine's start and name, trust_dialog.go and untrusted_folder.go its
-// folder trust prompt, service_scope_command.go moves a chat server out of the user service that asked for it.
+// Package spawn holds what pfm does around the start of a chat crosschat starts: backend.go chooses the terminal;
+// tmux.go makes a chat server of the tmux server a chat was started in (AdoptServer), types.go, socket.go and seat.go
+// its spec, name and seat; herdr.go reserves the seat of the Herdr pane a chat was started in, herdr_place.go files a
+// chat under its place's workspace, herdr_workspaces.go lists, creates and relabels those, herdr_focus.go tells
+// whether a person looks at one, birth_space.go is the space a new chat inherits, retire.go retires a replaced seat;
+// launcher.go, spawn.go, untrusted_folder.go and rename_proof.go rename a running Codex thread; engine_binary.go
+// resolves the absolute engine path a seat's recipe holds, herdr_open_place.go tells whether a stored chat opens in
+// the pane it is asked from.
 package spawn
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
@@ -44,8 +42,6 @@ const (
 	codexRenameTitle   = "Rename thread"
 	codexRenameEmpty   = "Thread name cannot be empty."
 	codexRenameDone    = "Session renamed to"
-	codexTrustQuestion = "Do you trust the contents of this directory?"
-	codexTrustYes      = "1. Yes, continue"
 
 	// modalClearKeys is how many BSpace presses clear the rename field. Codex
 	// PRE-FILLS it with the thread's current name, so typing straight into it
@@ -88,211 +84,7 @@ const (
 	// renameClockSlack widens the proof window below the rename's start, so a
 	// ledger timestamp truncated or stamped a hair early still counts.
 	renameClockSlack = time.Second
-
-	// promptSubmitTries is how many times the launch prompt's Enter is re-sent
-	// before delivery is called unproven — the same lesson confirmPresses
-	// carries, applied to the message that MATTERS. A rename that silently
-	// fails leaves a working chat with a poor name; a prompt whose Enter is
-	// swallowed leaves a chat that costs a seat, answers nothing, and reports
-	// success. One unverified keystroke is not a delivery.
-	promptSubmitTries = 4
-
-	// composerNeedleMax bounds the fingerprint taken from a prompt's first
-	// line: long enough not to collide with a placeholder hint, short enough
-	// to survive a composer that wraps or elides.
-	composerNeedleMax = 48
 )
-
-// Run creates the detached session and, for Codex, drives its rename UI. The
-// session is left running in every case a chat exists: a rename that could not
-// be completed is a warning on a live chat, never a reason to kill it.
-func Run(
-	ctx context.Context,
-	tmux Tmux,
-	request Request,
-) (Result, error) {
-	if err := naming.ValidateLabel(request.Name); err != nil {
-		return Result{}, err
-	}
-	if tmux == nil {
-		return Result{}, errors.New("spawn requires a tmux client")
-	}
-	if request.Socket == "" || request.Run == "" || request.CWD == "" {
-		return Result{}, errors.New("spawn requires a socket, command and directory")
-	}
-	if request.CodexHome != "" {
-		if err := pfmconfig.CodexLoginError(request.CodexHome); err != nil {
-			return Result{}, err
-		}
-	}
-	launcher, err := LauncherFor(request.Engine)
-	if err != nil {
-		return Result{}, err
-	}
-	timings := request.Timings.orDefaults()
-	trace := newTracer(request.Trace, clock.Real.Now())
-	window := WindowName(request.Name)
-	spec := SessionSpec{
-		Socket:  request.Socket,
-		Session: request.Socket,
-		Window:  window,
-		// The exact name; WindowName above is its clipped, tmux-safe form.
-		ChatName:          request.Name,
-		ChatNameAutomatic: request.NameAutomatic,
-		CWD:               request.CWD,
-		Run:               request.Run,
-		Binary:            request.Binary,
-		Width:             request.Width,
-		Height:            request.Height,
-	}
-	if spec.Width <= 0 {
-		spec.Width = 220
-	}
-	if spec.Height <= 0 {
-		spec.Height = 50
-	}
-	// The door is opened before the server is born: a chat nobody can read
-	// is never left behind.
-	door, target, err := tmux.Pane(request.Socket, spec.Session)
-	if err != nil {
-		return Result{}, err
-	}
-	if err := tmux.NewSession(ctx, spec); err != nil {
-		return Result{}, err
-	}
-
-	result := Result{
-		Socket:  request.Socket,
-		Session: spec.Session,
-		Window:  window,
-		Name:    request.Name,
-	}
-	if err := recordSpawnSeat(ctx, request); err != nil {
-		result.Warnings = append(result.Warnings, fmt.Sprintf("tmux chat exists; persist seat: %v", err))
-	}
-	trace.step("session %s created, running: %s", spec.Session, request.Run)
-	boot, err := waitForBoot(ctx, door, target, timings)
-	if err != nil {
-		return result, err
-	}
-	trace.step("booted | %s", screen(boot))
-	if pfmengine.ClaudeTrustDialog(boot) {
-		trace.step("held at the folder-trust dialog: nothing typed or pressed")
-		result.TrustHeld = true
-		return result, nil
-	}
-	// Nothing is typed until a composer is on screen and STAYS there. A
-	// startup overlay swallows every keystroke sent to it — that is how a
-	// chat ended up unnamed AND unprompted, with its "/rename" and its first
-	// prompt both eaten by a hooks-review modal.
-	warning, renameErr := launcher.Rename(ctx, door, target, request.Name, timings, trace)
-	if renameErr != nil {
-		return result, renameErr
-	}
-	guardWarning, err := untrustedFolderGuard(ctx, door, request, target)
-	if err != nil {
-		return result, err
-	}
-	if guardWarning != "" {
-		result.Warnings = append(result.Warnings, guardWarning)
-	}
-	result.Named = warning == ""
-	if warning != "" {
-		result.Warnings = append(result.Warnings, warning)
-		capture, captureErr := door.CaptureScreen(ctx, target)
-		if captureErr != nil || !launcher.ComposerReady(capture) {
-			return result, nil
-		}
-	}
-	if request.PromptOnCommandLine {
-		result.Prompted = request.Prompt != ""
-		return result, nil
-	}
-	if request.Prompt == "" {
-		return result, nil
-	}
-	// An overlay can arrive at any moment during startup (MCP notices land
-	// asynchronously), so the composer is re-confirmed before the prompt is
-	// typed, exactly as it was before the rename.
-	if !waitForComposer(ctx, door, target, timings, trace, launcher.ComposerReady) {
-		result.Warnings = append(
-			result.Warnings,
-			"a startup screen is holding the chat — the first prompt was not "+
-				"delivered; attach it and clear the screen by hand",
-		)
-		return result, nil
-	}
-	err = submitPrompt(ctx, door, target, request.Prompt, timings, trace)
-	promptGuard, guardErr := untrustedFolderGuard(ctx, door, request, target)
-	if guardErr != nil {
-		return result, guardErr
-	}
-	if promptGuard != "" && promptGuard != guardWarning {
-		result.Warnings = append(result.Warnings, promptGuard)
-	}
-	if err != nil {
-		result.Warnings = append(
-			result.Warnings,
-			fmt.Sprintf("the first prompt was not delivered: %v", err),
-		)
-		return result, nil
-	}
-	result.Prompted = true
-	trace.step("prompt submitted")
-	return result, nil
-}
-
-// waitForBoot returns once the pane has drawn something and stopped changing,
-// which is the only readiness signal both engines share. A capture error means
-// the session is gone — the chat died at birth, and saying so beats reporting
-// a socket nothing is listening on. Cancellation still takes precedence when
-// it kills the context-bound capture command.
-func waitForBoot(
-	ctx context.Context,
-	door pfmcall.Screen,
-	target pfmcall.Target,
-	timings Timings,
-) (string, error) {
-	deadline := timings.clock().Now().Add(timings.Boot)
-	previous := ""
-	settled := false
-	for {
-		capture, err := door.CaptureScreen(ctx, target)
-		if err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return "", ctxErr
-			}
-			return "", fmt.Errorf(
-				"the chat died at birth on socket %s: %w",
-				filepath.Base(target.SocketPath),
-				err,
-			)
-		}
-		trimmed := strings.TrimSpace(capture)
-		if trimmed != "" && trimmed == previous {
-			if settled {
-				return capture, nil
-			}
-			settled = true
-		} else {
-			settled = false
-		}
-		previous = trimmed
-		if timings.clock().Now().After(deadline) {
-			if trimmed == "" {
-				return "", fmt.Errorf(
-					"the chat drew nothing within %s on socket %s",
-					timings.Boot,
-					filepath.Base(target.SocketPath),
-				)
-			}
-			return capture, nil
-		}
-		if err := timings.sleep(ctx, timings.Poll); err != nil {
-			return "", err
-		}
-	}
-}
 
 // composerReady reports whether a capture shows an idle composer.
 func composerReady(capture string) bool {
@@ -322,29 +114,17 @@ func composerReady(capture string) bool {
 	return false
 }
 
-// waitForCodexComposer returns once the composer is drawn, dismissing startup
-// overlays along the way. Most overlays dismiss with Escape, but Codex
-// 0.149's directory-trust dialog makes Escape quit the whole TUI; its exact
-// affirmative row is accepted with Enter, and 0.159's "Trust this folder?" by
-// its option key (startupOverlayKey). A key is sent only once the screen
-// has stopped changing, so a slow paint is never mistaken for a stuck modal.
+// waitForCodexComposer returns once the composer is drawn, dismissing an
+// overlay along the way with Escape. A dialog only the person may answer, a
+// folder trust question first of all, ends the wait with nothing pressed. The
+// key is sent only once the screen has stopped changing, so a slow paint is
+// never mistaken for a stuck modal.
 func waitForCodexComposer(
 	ctx context.Context,
 	door pfmcall.Screen,
 	target pfmcall.Target,
 	timings Timings,
 	trace tracer,
-) bool {
-	return waitForComposer(ctx, door, target, timings, trace, composerReady)
-}
-
-func waitForComposer(
-	ctx context.Context,
-	door pfmcall.Screen,
-	target pfmcall.Target,
-	timings Timings,
-	trace tracer,
-	ready func(string) bool,
 ) bool {
 	deadline := timings.clock().Now().Add(timings.Boot)
 	previous := ""
@@ -353,12 +133,7 @@ func waitForComposer(
 	for {
 		capture, err := door.CaptureScreen(ctx, target)
 		switch {
-		case err == nil && pfmengine.ClaudeTrustDialog(capture):
-			// Trust precedes readiness: Claude's launcher may already be ready,
-			// but this dialog's Enter and Escape both select "No, exit".
-			trace.step("held at the folder-trust dialog: nothing pressed | %s", screen(capture))
-			return false
-		case err == nil && ready(capture):
+		case err == nil && composerReady(capture):
 			held++
 			if held >= pfmcall.ComposerHoldReads {
 				trace.step("composer held %d reads | %s", held, screen(capture))
@@ -368,15 +143,15 @@ func waitForComposer(
 			// An overlay: dismiss it once the screen has stopped changing, so
 			// a half-drawn frame is never mistaken for a stuck modal.
 			held = 0
-			if codexFolderUntrusted(capture) && codexFolderTrustKey(capture) == "" {
+			if codexFolderUntrusted(capture) {
 				trace.step("untrusted folder: nothing pressed | %s", screen(capture))
 				return false
 			}
 			trimmed := strings.TrimSpace(capture)
 			if trimmed != "" && trimmed == previous && dismissals < startupEscapes {
-				key := startupOverlayKey(capture)
-				trace.step("overlay %d dismissed with %s | %s", dismissals+1, key, screen(capture))
-				_ = door.SendKey(ctx, target, key)
+				if !pressStartupOverlay(ctx, door, target, capture, dismissals+1, trace) {
+					return false
+				}
 				dismissals++
 				previous = ""
 			} else {
@@ -615,104 +390,6 @@ func confirmWait(timings Timings) time.Duration {
 		wait = timings.Poll * 2
 	}
 	return wait
-}
-
-// submitPrompt pastes the launch prompt and PROVES it left the composer.
-//
-// The prompt travels as ONE bracketed paste, never as typed keystrokes: Codex
-// (0.159) reads a typed burst as a paste of its own, holds the burst's tail
-// until the next key arrives and turns every Enter inside that window into a
-// newline, so a typed brief sat in the composer however many Enters followed
-// it. A bracketed paste reaches the composer whole, as text or as its
-// "[Pasted Content N chars]" placeholder, and the next Enter submits it.
-//
-// The pause between the paste and the Enter is what keeps a TUI from
-// receiving the newline before it has processed the text — the same gap
-// chat.sh leaves when it injects. The re-sends after it are what keep a
-// dropped newline from passing as a delivery: an engine still finishing its
-// MCP boot reads its input in bursts, and the burst that carries a lone Enter
-// is the one it misses.
-func submitPrompt(
-	ctx context.Context,
-	door pfmcall.Screen,
-	target pfmcall.Target,
-	text string,
-	timings Timings,
-	trace tracer,
-) error {
-	if err := door.SendPaste(ctx, target, text); err != nil {
-		return err
-	}
-	needle := composerNeedle(text)
-	step := Timings{Poll: timings.Poll, Step: confirmWait(timings), Clock: timings.Clock}
-	if !pollCapture(ctx, door, target, step, func(capture string) bool {
-		return composerHolds(capture, needle)
-	}) {
-		// Not fatal on its own: a composer that elides or re-wraps what it was
-		// given can kill the fingerprint. It is recorded because it makes the
-		// difference between "the Enter was dropped" and "the text never
-		// arrived" readable after the fact.
-		trace.step("the composer never showed the prompt")
-	}
-	for press := 0; press < promptSubmitTries; press++ {
-		if err := timings.sleep(ctx, timings.Typed); err != nil {
-			return err
-		}
-		if err := door.SendKey(ctx, target, "Enter"); err != nil {
-			return err
-		}
-		if pollCapture(ctx, door, target, step, func(capture string) bool {
-			return composerReleased(capture, needle)
-		}) {
-			trace.step("prompt left the composer on press %d", press+1)
-			return nil
-		}
-		trace.step("submit press %d did not take", press+1)
-	}
-	return fmt.Errorf(
-		"the composer still holds it after %d attempts to submit",
-		promptSubmitTries,
-	)
-}
-
-// composerNeedle is the fingerprint of a prompt as the composer would draw it:
-// its first line, whitespace-collapsed and clipped. The FIRST line, because a
-// multi-line prompt puts every later line below the composer's own marker,
-// where this test cannot see it.
-func composerNeedle(text string) string {
-	first := text
-	if index := strings.IndexAny(first, "\r\n"); index >= 0 {
-		first = first[:index]
-	}
-	return naming.ClipRunes(flattenComposerText(first), composerNeedleMax)
-}
-
-// composerHolds reports whether the composer — the LAST line starting with
-// the composer glyph, below every submitted turn Codex keeps on screen — still
-// carries the prompt: its fingerprint, or the placeholder a long paste
-// collapses into.
-func composerHolds(capture, needle string) bool {
-	if needle == "" {
-		return false
-	}
-	line := pfmcall.LastComposerLine(capture)
-	if line == "" {
-		return false
-	}
-	return strings.Contains(flattenComposerText(line), needle) ||
-		pfmcall.HasPastePlaceholder(line)
-}
-
-// composerReleased is the submit proof: an idle composer row is on screen
-// and it no longer holds the prompt. A screen with no composer row proves
-// nothing — a draft taller than the pane pushes the row off the top, and
-// reading that as "submitted" is what let a typed-but-unsent brief pass.
-func composerReleased(capture, needle string) bool {
-	return pfmcall.ComposerRowShown(capture) && !composerHolds(capture, needle)
-}
-
-func flattenComposerText(value string) string {
-	return strings.Join(strings.Fields(value), " ")
 }
 
 // clearComposer erases text this package typed but will not submit, so an

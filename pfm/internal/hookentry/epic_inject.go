@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -54,11 +53,9 @@ var epicInjectWindowName = func(ctx context.Context, identity resolve.Identity) 
 	return (pfmcall.TmuxCaller{}).WindowName(ctx, identity.SocketPath, target)
 }
 
-// EpicInject is the UserPromptSubmit hook that carries text into a prompt's
-// context: a native reload's --then message it could not type, on the reborn
-// chat's first prompt (reload.ClaimThen), and an epic manifest once per
-// session and epic name. It fails open, so a step past promptHookDeadline lets
-// the prompt through.
+// EpicInject is the UserPromptSubmit hook that carries an epic manifest into a
+// prompt's context, once per session and epic name. It fails open, so a step past
+// promptHookDeadline lets the prompt through.
 func EpicInject(stdin io.Reader, stdout, stderr io.Writer) (exitCode int) {
 	return RunPromptHook("pfm internal epic-inject", stdout, stderr, 0,
 		func(ctx context.Context, step func(string), stdout, stderr io.Writer) int {
@@ -82,20 +79,7 @@ func epicInjectBody(ctx context.Context, step func(string), stdin io.Reader, std
 		return 0
 	}
 	manifest := epicContext(ctx, step, identity, payload, stderr)
-	// The claim removes the stored follow-up, so it is the last step, inside
-	// a commit span that ends once its text is in the hook's output.
-	step("claim reload --then message")
-	var contexts []string
-	if end, open := deps.BeginCommit(ctx); open {
-		defer end()
-		if message := reloadThenContext(ctx, identity, payload, stderr); message != "" {
-			contexts = append(contexts, reloadThenNotTyped+message)
-		}
-	}
-	if manifest != "" {
-		contexts = append(contexts, manifest)
-	}
-	if len(contexts) == 0 {
+	if manifest == "" {
 		return 0
 	}
 	response := struct {
@@ -105,7 +89,7 @@ func epicInjectBody(ctx context.Context, step func(string), stdin io.Reader, std
 		} `json:"hookSpecificOutput"`
 	}{}
 	response.HookSpecificOutput.HookEventName = "UserPromptSubmit"
-	response.HookSpecificOutput.AdditionalContext = strings.Join(contexts, "\n\n")
+	response.HookSpecificOutput.AdditionalContext = manifest
 	encoded, err := json.Marshal(response)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm internal epic-inject: encode context: %v\n", err)

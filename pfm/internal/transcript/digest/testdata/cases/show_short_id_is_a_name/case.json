@@ -3,5 +3,7 @@
   "show",
   "abc"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

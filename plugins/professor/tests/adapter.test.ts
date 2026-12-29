@@ -78,6 +78,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
       },
     },
     env: { get: async (name: string) => ({ HOME: home } as Record<string, string>)[name] },
+    store: { get: async () => undefined, set: async () => ({ isSet: true, version: 1 }), keys: async () => [], delete: async () => {} },
     session: { id: async () => 'sess-1', cwd: async () => SESSION_CWD, info: async () => ({ transcriptPath: TRANSCRIPT }) },
     process: {
       run: async (argv: string[], options?: { cwd?: string }) => {
@@ -160,9 +161,10 @@ describe('the agent list', () => {
     expect(eng.filters).toEqual([
       ['ui.render', { component: 'Pane', requestId: 'pfm-menu' }], ['ui.message', undefined], ['ui.scroll', undefined], ['ui.close', { id: 'pfm-menu' }],
       ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
-      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }], ['prompt.submit', undefined], ['turn.complete', undefined],
+      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }],
+      ['classic.SessionStart', { source: ['clear', 'resume', 'fork'] }], ['prompt.submit', undefined], ['turn.complete', undefined],
       ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
-      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', undefined],
+      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', { messages: { role: ['user', 'assistant'] } }],
       ['classic.SubagentStart', undefined], ['classic.SubagentStop', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
     ]);
     expect(await eng.drawList(80)).toEqual([
@@ -371,12 +373,14 @@ describe('hooks of every feature failing for one cause', () => {
     await eng.caughtAt('classic.SubagentStart', { agent_id: 'a4', agent_type: 'planner' }, cause);
     await eng.caughtAt('prompt.attachment {"type":"nested_memory"}', { type: 'nested_memory', text: 'Contents of x:\n\nBody.', agentId: 'a1' }, cause);
     await eng.caughtAt('tool.call', { tool: 'Bash', agentId: 'a2' }, cause);
+    // A runaway's line waits on the store's answer about this chat's own reload.
+    for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
   };
 
   it('shows one line and one count line for another plugin\'s runaway, logs each failure as no fault of its own, and warns once', async () => {
     const eng = engine();
     await failAll(eng, runaway('some-plugin'));
-    const fixed = `${ended('some-plugin')}; fix: update some-plugin, or disable it with /plugin until it is fixed`;
+    const fixed = `${ended('some-plugin')}; this chat reloads its plugins by itself`;
     expect(eng.screen).toEqual([fixed]);
     for (const timer of eng.afters.splice(0)) timer.fn();
     expect(eng.screen).toEqual([fixed, 'professor: 6 more failures of the same cause within 30 s, each written to errors.jsonl (some-plugin ran away in the hooks worker)']);
@@ -398,7 +402,7 @@ describe('hooks of every feature failing for one cause', () => {
     const eng = engine();
     await failAll(eng, runaway('professor'));
     for (const timer of eng.afters.splice(0)) timer.fn();
-    expect(eng.screen).toEqual([ended('professor'), 'professor: 6 more failures of the same cause within 30 s, each written to errors.jsonl (professor ran away in the hooks worker)']);
+    expect(eng.screen).toEqual([`${ended('professor')}; this chat reloads its plugins by itself`, 'professor: 6 more failures of the same cause within 30 s, each written to errors.jsonl (professor ran away in the hooks worker)']);
     const rows = await eng.rows();
     expect(rows.filter((r) => r.file === 'errors.jsonl').map((r) => r.row.event).sort()).toEqual(['hook-threw', 'hook-threw', 'hook-threw', 'hook-threw', 'hook-threw', 'hook-threw', 'menu-draw-failed']);
     expect(rows.filter((r) => r.row.event === 'hooks-worker-ended')).toEqual([]);

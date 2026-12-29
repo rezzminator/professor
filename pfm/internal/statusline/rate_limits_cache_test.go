@@ -136,23 +136,13 @@ func TestMissingMainWindowsUseUsageCacheWithoutReconfirmingIt(t *testing.T) {
 				case "legacy-future", "future":
 					stamp = now.Add(24 * time.Hour)
 				}
-				if err := os.Chtimes(path, stamp, stamp); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(path, stamp, stamp))
 			}
 			if tc.state == "null-resets" {
 				path := usagehook.CachePath(usagehook.UsageCacheDir(runtime.CacheDir, runtime.UID), 2)
 				body, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(
-					path,
-					[]byte(strings.ReplaceAll(string(body), `"resets_at":""`, `"resets_at":null`)),
-					0o600,
-				); err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
+				writeFile(t, path, strings.ReplaceAll(string(body), `"resets_at":""`, `"resets_at":null`))
 			}
 			if tc.state == "backoff-controls" {
 				record.Backoff.Message = "provider \x1b[2J\r failure"
@@ -163,26 +153,18 @@ func TestMissingMainWindowsUseUsageCacheWithoutReconfirmingIt(t *testing.T) {
 			}
 			if tc.state == "unreadable" || tc.state == "codex-unreadable" {
 				path := usagehook.CachePath(usagehook.UsageCacheDir(runtime.CacheDir, runtime.UID), 2)
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(filepath.Clean(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
+				must(t, os.MkdirAll(filepath.Clean(path), 0o700))
 			}
 			if tc.state == "broken" {
 				path := usagehook.CachePath(usagehook.UsageCacheDir(runtime.CacheDir, runtime.UID), 2)
-				if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, "{")
 			}
 			var warnings strings.Builder
 			runtime.Warn = &warnings
 			raw := []byte(`{"model":{"id":"claude-opus-4"}` + tc.rates + `}`)
 			got, err := Render(context.Background(), raw, runtime)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			plain := stripANSICodes(got)
 			if (tc.state == "empty-resets" || tc.state == "null-resets") && strings.Contains(plain, "↻") {
 				t.Fatalf("unknown reset must not render countdown: %q", plain)
@@ -229,9 +211,7 @@ func TestMissingMainWindowsUseUsageCacheWithoutReconfirmingIt(t *testing.T) {
 				now,
 				time.Minute,
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			switch {
 			case tc.name == "partial zero wins":
 				if !found || usage.FiveHour.Utilization == nil || *usage.FiveHour.Utilization != 0 ||
@@ -306,16 +286,10 @@ func TestAFrozenPayloadYieldsToANewerReadingOfItsWindow(t *testing.T) {
 						"seven_day": map[string]any{"used_percentage": tc.used, "resets_at": tc.reset.Unix()},
 					},
 				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := os.MkdirAll(runtime.RateLimitDir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, err)
+				must(t, os.MkdirAll(runtime.RateLimitDir, 0o700))
 				live := filepath.Join(runtime.RateLimitDir, "acct-2.live.json")
-				if err := os.WriteFile(live, body, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(live, body, 0o600))
 			case "cache":
 				fetched := now.Add(-5 * time.Minute)
 				writeFableCacheRecord(t, runtime.CacheDir, runtime.UID, 2, usagehook.CacheRecord{
@@ -334,22 +308,16 @@ func TestAFrozenPayloadYieldsToANewerReadingOfItsWindow(t *testing.T) {
 				now.Add(time.Hour).Unix(), tc.payloadUsed, tc.payloadReset.Unix(),
 			)
 			got, err := Render(context.Background(), []byte(raw), runtime)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if plain := stripANSICodes(got); !strings.Contains(plain, "7d-used:"+tc.want) {
 				t.Fatalf("want 7d-used:%s in %q", tc.want, plain)
 			}
 			body, err := os.ReadFile(filepath.Join(runtime.RateLimitDir, "acct-2.frozen.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			var own struct {
 				Windows map[string]rateWindow `json:"windows"`
 			}
-			if err := json.Unmarshal(body, &own); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(body, &own))
 			if seven, ok := own.Windows["seven_day"]; ok && seven.UsedPercentage != float64(tc.payloadUsed) {
 				t.Fatalf("this seat's snapshot recorded a borrowed 7d reading: %+v", seven)
 			}
@@ -380,16 +348,12 @@ func TestARedrawOfAnUnchangedPayloadKeepsItsConfirmationTime(t *testing.T) {
 			t.Fatal(err)
 		}
 		body, err := os.ReadFile(filepath.Join(runtime.RateLimitDir, "acct-2.frozen.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		var own struct {
 			TS      int64                 `json:"ts"`
 			Windows map[string]rateWindow `json:"windows"`
 		}
-		if err := json.Unmarshal(body, &own); err != nil {
-			t.Fatal(err)
-		}
+		must(t, json.Unmarshal(body, &own))
 		if seven := own.Windows["seven_day"]; seven.UsedPercentage != 61 {
 			t.Fatalf("at %s the snapshot's own 7d reading is %+v, want this seat's 61%%", at, seven)
 		}
@@ -414,12 +378,8 @@ func TestARedrawOfAnUnchangedPayloadKeepsItsConfirmationTime(t *testing.T) {
 			"seven_day": map[string]any{"used_percentage": 89, "resets_at": week.Unix()},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runtime.RateLimitDir, "acct-2.live.json"), sibling, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(runtime.RateLimitDir, "acct-2.live.json"), sibling, 0o600))
 	if got := draw(later.Add(time.Minute), frozen); got != start.Unix() {
 		t.Fatalf("adopting a sibling's 7d re-stamped ts=%d, want %d", got, start.Unix())
 	}
@@ -437,9 +397,7 @@ func TestSiblingSnapshotReadingsSurviveAnUnreadableSibling(t *testing.T) {
 	weeklyCache(&runtime, quotaCodexCache, time.Minute)
 	var warn bytes.Buffer
 	runtime.Warn = &warn
-	if err := os.MkdirAll(runtime.RateLimitDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(runtime.RateLimitDir, 0o700))
 	week := quotaNow.Add(3*24*time.Hour + 3*time.Hour + 5*time.Minute)
 	sibling, err := json.Marshal(map[string]any{
 		"acct": 2, "config_dir": runtime.ConfigDir, "ts": quotaNow.Add(-time.Minute).Unix(),
@@ -447,15 +405,9 @@ func TestSiblingSnapshotReadingsSurviveAnUnreadableSibling(t *testing.T) {
 			"seven_day": map[string]any{"used_percentage": 89, "resets_at": week.Unix()},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runtime.RateLimitDir, "acct-2.live.json"), sibling, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(runtime.RateLimitDir, "acct-2.torn.json"), []byte(`{`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(runtime.RateLimitDir, "acct-2.live.json"), sibling, 0o600))
+	writeFile(t, filepath.Join(runtime.RateLimitDir, "acct-2.torn.json"), `{`)
 	lines := renderQuotaLines(t, runtime, quotaPayload())
 	if got := stripANSICodes(
 		lines[2],

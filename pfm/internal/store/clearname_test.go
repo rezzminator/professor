@@ -19,27 +19,19 @@ import (
 
 func TestClearNameOverlaySurvivesIndexAndYieldsToRename(t *testing.T) {
 	db, err := OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 	const id = "22222222-2222-4222-8222-222222222222"
 	fresh, err := naming.ClearSuccessorName("Desk", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	name := naming.ClearName{Inherited: "Desk", Name: fresh}
-	if err := db.state.PutClearName(ctx, id, name, 1); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.state.PutClearName(ctx, id, name, 1))
 	for _, current := range []string{"Desk", fresh, "Desk", "Manual"} {
-		if err := db.UpsertTranscript(
+		must(t, db.UpsertTranscript(
 			ctx,
 			Transcript{UUID: id, Path: "/fixture/successor.jsonl", CustomTitle: current, Size: 10, PromptCount: 1},
-		); err != nil {
-			t.Fatal(err)
-		}
+		))
 		got, found, err := db.Transcript(ctx, id)
 		want := current
 		if current == "Desk" && !name.Confirmed {
@@ -60,9 +52,7 @@ func TestClearNameOverlaySurvivesIndexAndYieldsToRename(t *testing.T) {
 
 func TestClearNameReservesSmallestFreeStoredNumber(t *testing.T) {
 	db, err := OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 	for _, row := range []Transcript{
@@ -71,19 +61,13 @@ func TestClearNameReservesSmallestFreeStoredNumber(t *testing.T) {
 		{UUID: "occupied-four", Path: "/fixture/four", AITitle: "INTEGRATION #4"},
 		{UUID: "prompt-name", Path: "/fixture/seven", FirstPrompt: "INTEGRATION #7"},
 	} {
-		if err := db.UpsertTranscript(ctx, row); err != nil {
-			t.Fatal(err)
-		}
+		must(t, db.UpsertTranscript(ctx, row))
 	}
-	if err := db.UpsertCxName(ctx, CxName{ID: "codex", ThreadName: "INTEGRATION #5"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.state.PutSeat(
+	must(t, db.UpsertCxName(ctx, CxName{ID: "codex", ThreadName: "INTEGRATION #5"}))
+	must(t, db.state.PutSeat(
 		ctx,
 		fleetdb.Seat{SeatID: "other-seat", SessionID: "other", Backend: "tmux", State: "live", Name: "INTEGRATION #6"},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	const id = "22222222-2222-4222-8222-222222222222"
 	name, err := db.ReserveClearName(ctx, id, "INTEGRATION")
 	if err != nil || name.Name != "INTEGRATION #3" {
@@ -99,12 +83,10 @@ func TestClearNameReservesSmallestFreeStoredNumber(t *testing.T) {
 	}
 	// Only the successor itself is excluded from the occupied-name lookup.
 	const ownID = "44444444-4444-4444-8444-444444444444"
-	if err := db.UpsertTranscript(
+	must(t, db.UpsertTranscript(
 		ctx,
 		Transcript{UUID: ownID, Path: "/fixture/self", CustomTitle: "Own #2"},
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	own, err := db.ReserveClearName(ctx, ownID, "Own")
 	if err != nil || own.Name != "Own #2" {
 		t.Fatalf("successor counted its own stale title: %+v err=%v", own, err)
@@ -117,9 +99,7 @@ func TestClearNameReservesSmallestFreeStoredNumber(t *testing.T) {
 
 func TestClearNameLookupFailureReservesNothing(t *testing.T) {
 	db, err := OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 	if _, err := db.db.ExecContext(ctx, "ALTER TABLE cx_names RENAME TO unavailable_names"); err != nil {
@@ -144,19 +124,13 @@ func TestClearNameLookupFailureReservesNothing(t *testing.T) {
 
 func TestSeedClearTranscriptKeepsConcurrentIndexData(t *testing.T) {
 	db, err := OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = db.Close() }()
 	ctx := context.Background()
 	const id = "22222222-2222-4222-8222-222222222222"
 	indexed := Transcript{UUID: id, Path: "/fixture/indexed", CustomTitle: "Manual", Size: 55, PromptCount: 3}
-	if err := db.UpsertTranscript(ctx, indexed); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.SeedClearTranscript(ctx, Transcript{UUID: id, Path: "/fixture/stale"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.UpsertTranscript(ctx, indexed))
+	must(t, db.SeedClearTranscript(ctx, Transcript{UUID: id, Path: "/fixture/stale"}))
 	got, found, err := db.Transcript(ctx, id)
 	if err != nil || !found || got != indexed {
 		t.Fatalf("seed overwrote indexed data: %+v found=%v err=%v", got, found, err)
@@ -167,27 +141,17 @@ func TestClearNameDiagnosticReadsNeverWrite(t *testing.T) {
 	testjail.Fleet(t)
 	ctx := context.Background()
 	db, err := Open()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	const id = "22222222-2222-4222-8222-222222222222"
 	decision := naming.ClearName{Inherited: "Desk", Name: "Desk #2"}
-	if err := db.state.PutClearName(ctx, id, decision, 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.UpsertTranscript(
+	must(t, db.state.PutClearName(ctx, id, decision, 1))
+	must(t, db.UpsertTranscript(
 		ctx,
 		Transcript{UUID: id, Path: "/fixture/renamed", CustomTitle: "Manual"},
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	))
+	must(t, db.Close())
 	readOnly, err := OpenWithoutMigrating(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = readOnly.Close() }()
 	got, found, err := readOnly.Transcript(ctx, id)
 	if err != nil || !found || got.CustomTitle != "Manual" {
@@ -207,23 +171,15 @@ func TestClearNameDegradedDiagnosticKeepsCachedTranscripts(t *testing.T) {
 	testjail.Fleet(t)
 	ctx := context.Background()
 	db, err := Open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.UpsertTranscript(
+	must(t, err)
+	must(t, db.UpsertTranscript(
 		ctx,
 		Transcript{UUID: "cached", Path: "/fixture/cached", CustomTitle: "Desk"},
-	); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	))
+	must(t, db.Close())
 	t.Setenv(paths.EnvStateDB, filepath.Join(t.TempDir(), "absent.db"))
 	readOnly, err := OpenWithoutMigrating(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	defer func() { _ = readOnly.Close() }()
 	if readOnly.SharedDegraded() == nil {
 		t.Fatal("missing shared-state diagnosis was hidden")
@@ -245,9 +201,7 @@ func TestClearNameReservationsAreUniqueAcrossCaches(t *testing.T) {
 	for i := range databases {
 		t.Setenv(paths.EnvCacheDB, filepath.Join(root, fmt.Sprintf("cache-%d.db", i)))
 		db, err := Open()
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		databases[i] = db
 		t.Cleanup(func() { _ = db.Close() })
 	}
@@ -282,14 +236,21 @@ func TestClearNameReservationsAreUniqueAcrossCaches(t *testing.T) {
 	}
 }
 
+// onlyListed reads through Transcripts, whose one row is the transcript under test.
+func onlyListed(ctx context.Context, db *Store) (Transcript, error) {
+	all, err := db.Transcripts(ctx)
+	if len(all) != 1 {
+		return Transcript{}, fmt.Errorf("transcripts=%+v err=%v, want the one cached", all, err)
+	}
+	return all[0], err
+}
+
 // A successor name pfm cannot read or confirm costs only the overlay: the
 // transcript stays listed on its engine title and the store warns once.
 func TestClearNameUnreadableKeepsTheTranscript(t *testing.T) {
 	const id = "22222222-2222-4222-8222-222222222222"
 	fresh, err := naming.ClearSuccessorName("Desk", id)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, test := range []struct {
 		name      string
 		title     string
@@ -319,13 +280,7 @@ func TestClearNameUnreadableKeepsTheTranscript(t *testing.T) {
 			breakName: func(_ context.Context, db *Store) error {
 				return db.state.Close()
 			},
-			read: func(ctx context.Context, db *Store) (Transcript, error) {
-				all, err := db.Transcripts(ctx)
-				if len(all) != 1 {
-					return Transcript{}, fmt.Errorf("transcripts=%+v err=%v, want the one cached", all, err)
-				}
-				return all[0], err
-			},
+			read:      onlyListed,
 			wantTitle: "Desk",
 			warning: "WARNING: pfm could not read the successor names; transcripts show their own titles: " +
 				"acquire clear names connection: sql: database is closed\n",
@@ -342,13 +297,7 @@ func TestClearNameUnreadableKeepsTheTranscript(t *testing.T) {
 					"CREATE TRIGGER refuse_confirm BEFORE UPDATE ON meta BEGIN SELECT RAISE(FAIL,'confirm refused'); END")
 				return errors.Join(err, state.Close())
 			},
-			read: func(ctx context.Context, db *Store) (Transcript, error) {
-				all, err := db.Transcripts(ctx)
-				if len(all) != 1 {
-					return Transcript{}, fmt.Errorf("transcripts=%+v err=%v, want the one cached", all, err)
-				}
-				return all[0], err
-			},
+			read:      onlyListed,
 			wantTitle: fresh,
 			warning: "WARNING: pfm could not confirm the clear title of transcript " + id +
 				": write clear name " + id + ": constraint failed: confirm refused (1811)\n",
@@ -365,12 +314,8 @@ func TestClearNameUnreadableKeepsTheTranscript(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := db.state.PutClearName(ctx, id, naming.ClearName{Inherited: "Desk", Name: fresh}, 1); err != nil {
-				t.Fatal(err)
-			}
-			if err := test.breakName(ctx, db); err != nil {
-				t.Fatal(err)
-			}
+			must(t, db.state.PutClearName(ctx, id, naming.ClearName{Inherited: "Desk", Name: fresh}, 1))
+			must(t, test.breakName(ctx, db))
 			got, err := test.read(ctx, db)
 			if err != nil || got.UUID != id || got.CustomTitle != test.wantTitle {
 				t.Fatalf("transcript=%+v err=%v, want %s titled %q", got, err, id, test.wantTitle)

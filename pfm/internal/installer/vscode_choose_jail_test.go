@@ -18,9 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// fakePfm is the pfm the Choose Theme command finds at ~/.local/bin/pfm in a
-// test: a script that logs its arguments and answers `theme list --json` and
-// `theme use` with the given output and exit codes.
+// fakePfm is the pfm the Choose Theme command finds at ~/.local/bin/pfm in a test.
 type fakePfm struct {
 	list       string
 	listStderr string
@@ -31,8 +29,7 @@ type fakePfm struct {
 	absent bool
 }
 
-// chooseWindow is the window the command runs in: remoteName "" a local one,
-// kind where the extension host runs (1 UI, 2 Workspace), 0 left unset.
+// chooseWindow is the window the command runs in.
 type chooseWindow struct {
 	remoteName string
 	kind       int
@@ -54,9 +51,8 @@ type chooseRun struct {
 	Contexts [][]any `json:"contexts"`
 }
 
-// runVSCodeChooseTheme runs the professor.chooseTheme handler in a local
-// window (pick the quick-pick label chosen, "" a cancel) over a fake pfm, and
-// returns what the extension showed and the argument line of every pfm run.
+// runVSCodeChooseTheme runs the professor.chooseTheme handler in a local window (pick the quick-pick label chosen,
+// "" a cancel) over a fake pfm, and returns what the extension showed and the argument line of every pfm run.
 func runVSCodeChooseTheme(t *testing.T, pick string, pfm fakePfm) (chooseRun, []string) {
 	t.Helper()
 	return runVSCodeChooseThemeIn(t, chooseWindow{}, pick, pfm)
@@ -69,15 +65,11 @@ func runVSCodeChooseThemeIn(t *testing.T, window chooseWindow, pick string, pfm 
 	bin := filepath.Join(home, ".local", "bin")
 	data := filepath.Join(home, "fake-pfm")
 	for _, dir := range []string{bin, data} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.MkdirAll(dir, 0o700))
 	}
 	files := map[string]string{"list.out": pfm.list, "list.err": pfm.listStderr, "use.err": pfm.useStderr}
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(data, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(data, name), []byte(content), 0o600))
 	}
 	script := fmt.Sprintf(`#!/bin/sh
 printf '%%s\n' "$*" >> "$HOME/fake-pfm/calls.log"
@@ -89,16 +81,12 @@ echo "fake pfm: unexpected arguments: $*" >&2
 exit 64
 `, pfm.listExit, pfm.useExit)
 	if !pfm.absent {
-		if err := testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700))
 	}
 	scenario, err := json.Marshal(map[string]any{
 		"remoteName": window.remoteName, "extensionKind": window.kind, "pick": pick,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	output := runVSCodeExtensionDriverAt(t, "choose", home, []string{"PROFESSOR_CHOOSE_SCENARIO=" + string(scenario)})
 	var run chooseRun
 	if err := json.Unmarshal(output, &run); err != nil {
@@ -122,8 +110,7 @@ const chooseThemeList = `{"current":"dark","themes":[
  {"name":"dark","value":"dark","title":"dark","kind":"builtin","current":true},
  {"name":"light","value":"light","title":"light","kind":"builtin","current":false}],"errors":[]}`
 
-// chooseThemeListColliding has a custom theme whose stem is a built-in id:
-// only its value names it, the bare name being the built-in.
+// chooseThemeListColliding has a custom theme whose stem is a built-in id.
 const chooseThemeListColliding = `{"current":"dark","themes":[
  {"name":"dark","value":"custom:dark","title":"Dark Custom","kind":"custom","current":false},
  {"name":"dark","value":"dark","title":"dark","kind":"builtin","current":true}],"errors":[]}`
@@ -133,11 +120,7 @@ const chooseThemeListWithErrors = `{"current":"dark","themes":[
  "errors":[{"path":"~/.claude-b/themes","error":"permission denied"},
   {"path":"~/.claude-c/settings.json","error":"invalid JSON"}]}`
 
-// TestVSCodeChooseThemeRunsPfmListThenUseInALocalWindow: the command lists the
-// themes through `pfm theme list --json`, sets the picked one through
-// `pfm theme use {value}` (the one token naming exactly the picked theme)
-// and says so; a cancel runs nothing more; every
-// failure reaches the user in pfm's own words, never silently.
+// TestVSCodeChooseThemeRunsPfmListThenUseInALocalWindow.
 func TestVSCodeChooseThemeRunsPfmListThenUseInALocalWindow(t *testing.T) {
 	t.Parallel()
 	const listCall, useCall = "theme list --json", "theme use custom:dusk"
@@ -222,10 +205,7 @@ func TestVSCodeChooseThemeRunsPfmListThenUseInALocalWindow(t *testing.T) {
 	}
 }
 
-// TestVSCodeChooseThemeOffersTheCurrentThemeFirstAndMarksMissingOnes: the
-// quick pick has one item per theme, titled by the theme's title and
-// described by its value; the current theme comes first and says so; a theme
-// an account lacks says where it is missing.
+// TestVSCodeChooseThemeOffersTheCurrentThemeFirstAndMarksMissingOnes.
 func TestVSCodeChooseThemeOffersTheCurrentThemeFirstAndMarksMissingOnes(t *testing.T) {
 	t.Parallel()
 	run, _ := runVSCodeChooseTheme(t, "", fakePfm{list: chooseThemeList})
@@ -254,10 +234,7 @@ func TestVSCodeChooseThemeOffersTheCurrentThemeFirstAndMarksMissingOnes(t *testi
 	}
 }
 
-// TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn: a remote
-// window whose extension host has no pfm, or one the extension serves from
-// the UI side, refuses with a message and executes nothing; the manifest
-// shows the command in a local window or where pfm runs.
+// TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn.
 func TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -279,8 +256,7 @@ func TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn(t *testing.
 				len(run.QuickPicks),
 			)
 		}
-		// A window served from the client's side also says once, at activation, that it paints
-		// nothing; the command's own refusal is the one naming Choose Theme.
+		// A window served from the client's side also says once, at activation, that it paints nothing.
 		var refusals int
 		for _, message := range run.Messages {
 			if message.Kind == "warning" && strings.Contains(message.Message, "Choose Theme") {
@@ -300,9 +276,7 @@ func TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn(t *testing.
 	}
 
 	raw, err := embeddedAssets.ReadFile("assets/" + vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var manifest struct {
 		Contributes struct {
 			Commands []struct {
@@ -317,9 +291,7 @@ func TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn(t *testing.
 			} `json:"menus"`
 		} `json:"contributes"`
 	}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(raw, &manifest))
 	titled := false
 	for _, command := range manifest.Contributes.Commands {
 		titled = titled || command.Command == "professor.chooseTheme" && command.Title == "Professor: Choose Theme"
@@ -340,9 +312,7 @@ func TestVSCodeChooseThemeNeverRunsPfmInARemoteWindowPfmDoesNotRunIn(t *testing.
 	}
 }
 
-// TestVSCodeChooseThemeRunsInARemoteWindowWhosePfmIsHere: on a Linux host
-// driven through Remote-SSH the extension host runs pfm, so the command lists
-// and sets the theme there as in a local window.
+// TestVSCodeChooseThemeRunsInARemoteWindowWhosePfmIsHere.
 func TestVSCodeChooseThemeRunsInARemoteWindowWhosePfmIsHere(t *testing.T) {
 	t.Parallel()
 	run, calls := runVSCodeChooseThemeIn(t, chooseWindow{"ssh-remote", 2}, "Dusk", fakePfm{list: chooseThemeList})
@@ -354,39 +324,10 @@ func TestVSCodeChooseThemeRunsInARemoteWindowWhosePfmIsHere(t *testing.T) {
 	}
 }
 
-// vscodeExtensionDriverJS stubs the 'vscode' module (Module._load
-// interception, the documented way to inject a require-time fake with no
-// package on disk) and drives the real embedded extension.js through
-// activate() -> registerTerminalProfileProvider -> provideTerminalProfile(),
-// the same call chain VS Code itself makes when a Professor terminal opens.
-// Its mode (argv[3]) picks the output: "profile" prints the provided terminal
-// profile; "route" runs the handlers activate() registered for the
-// professor.newChatTerminal command and VS Code's own
-// workbench.action.terminal.new (the + button, Ctrl+Shift+`) and prints every
-// command they executed; "choose" runs the professor.chooseTheme handler for
-// the window the JSON in PROFESSOR_CHOOSE_SCENARIO describes (its remote name,
-// the extension host's kind, the quick-pick label the user picks, if any) and
-// prints whether the command was registered, every quick pick shown, every
-// message shown and every setContext activate ran. Activate's own commands
-// are cleared before a handler runs, so "route" prints the handlers' alone.
-// "promptLint" opens the prompt file PROFESSOR_PROMPT_LINT_SCENARIO describes (its path
-// under HOME, its text, settings over package.json's defaults) in the active
-// editor (lensClick: in no active editor, the command the file's CodeLens
-// carries, run with the arguments it carries), runs the professor.promptLint
-// handler (runs times; secondClick clicks again while the first runs;
-// editDuringRun edits the text then; cancelOnStart cancels the progress once the
-// fake pfm has said through the started FIFO that its run is held;
-// cancelLensOnStart fires the extension's lens refresh interval by hand then and
-// runs the command the running lens carries) and prints
-// the messages, the professor-prompt-lint diagnostics left, every progress shown,
-// the quick fixes offered over the whole file (after editBeforeFix appends to
-// that 1-based line), every setContext, the lenses the file had before the
-// run (lensIdle), mid-run when cancelLensOnStart is set (lensRunning) and
-// after it (lensAfter), the selector the lens provider registered for and how
-// many times it announced a change (lensFires); globsAfter sets
-// professor.promptLint.globs before the run and announces the change, printing
-// the lens announcements it caused (globsFires) and the lenses after it
-// (lensAfterGlobs).
+// vscodeExtensionDriverJS stubs the 'vscode' module (Module._load interception, the documented way to inject a
+// require-time fake with no package on disk) and drives the real embedded extension.js through activate() ->
+// registerTerminalProfileProvider -> provideTerminalProfile(), the same call chain VS Code itself makes when a
+// Professor terminal opens.
 const vscodeExtensionDriverJS = `
 const Module = require('module');
 const fs = require('fs');
@@ -658,20 +599,17 @@ if (mode === 'route') {
 }
 `
 
-// runVSCodeExtensionDriverAt is runVSCodeExtensionDriver with the HOME the
-// extension sees (theme.js reads ~/.local/state/pfm/theme, choose.js runs
-// ~/.local/bin/pfm) and extra environment.
+// runVSCodeExtensionDriverAt is runVSCodeExtensionDriver with the HOME the extension sees (theme.js reads
+// ~/.local/state/pfm/theme, choose.js runs ~/.local/bin/pfm) and extra environment.
 func runVSCodeExtensionDriverAt(t *testing.T, mode, home string, env []string) []byte {
 	t.Helper()
 	extensionPath, err := filepath.Abs(filepath.Join("assets", "vscode", "professor", "extension.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return runVSCodeExtensionDriverFrom(t, extensionPath, mode, home, env)
 }
 
-// runVSCodeExtensionDriverFrom is runVSCodeExtensionDriverAt over the
-// extension.js at extensionPath, a staged copy beside files the embed lacks.
+// runVSCodeExtensionDriverFrom is runVSCodeExtensionDriverAt over the extension.js at extensionPath, a staged copy
+// beside files the embed lacks.
 func runVSCodeExtensionDriverFrom(t *testing.T, extensionPath, mode, home string, env []string) []byte {
 	t.Helper()
 	node, err := exec.LookPath("node")
@@ -683,9 +621,7 @@ func runVSCodeExtensionDriverFrom(t *testing.T, extensionPath, mode, home string
 	}
 
 	driverPath := filepath.Join(t.TempDir(), "driver.js")
-	if err := os.WriteFile(driverPath, []byte(vscodeExtensionDriverJS), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, driverPath, vscodeExtensionDriverJS)
 
 	command := exec.CommandContext(testwait.Context(t), node, driverPath, extensionPath, mode)
 	command.Env = append(append(os.Environ(), "HOME="+home), env...)

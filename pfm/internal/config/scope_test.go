@@ -22,13 +22,13 @@ func TestMachineScopeKeys(t *testing.T) {
 		{"settings not an object", `{"claude":{"settings":["x"]}}`, "config {path}: claude.settings: not a JSON object (json: cannot unmarshal array into Go value of type map[string]interface {})"},
 		{"settings hooks not an object", `{"claude":{"settings":{"hooks":[]}}}`, `config {path}: claude.settings: "hooks" is not a JSON object`},
 		{"settings reserved env", `{"claude":{"settings":{"env":{"CODEX_HOME":"/x"}}}}`, "config {path}: claude.settings.env.CODEX_HOME is set by pfm itself on launch"},
-		{"account settings", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":{}}}]}`, "config {path}: accounts[0].settings is machine-wide: set claude.settings"},
+		{"account settings not an object", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":"x"}}]}`, "config {path}: accounts[0].claude.settings: not a JSON object (json: cannot unmarshal string into Go value of type map[string]interface {})"},
+		{"account settings env not an object", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":{"env":[]}}}]}`, `config {path}: accounts[0].claude.settings: "env" is not a JSON object`},
+		{"account settings reserved env", `{"accounts":[{"id":1,"configDir":"~/one","claude":{"settings":{"env":{"PFM_HOME":"/x"}}}}]}`, "config {path}: accounts[0].claude.settings.env.PFM_HOME is set by pfm itself on launch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), FileName)
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			loaded, err := Load(path, t.TempDir(), nil)
 			want := strings.ReplaceAll(tc.want, "{path}", path)
 			if tc.want != "" {
@@ -38,15 +38,13 @@ func TestMachineScopeKeys(t *testing.T) {
 				// ReadMachineScope validates the scope keys alone; an account block is Load's.
 				if _, err := ReadMachineScope(
 					path,
-				); tc.name != "account settings" &&
+				); !strings.HasPrefix(tc.name, "account settings") &&
 					(err == nil || err.Error() != want) {
 					t.Fatalf("ReadMachineScope error = %v, want %q", err, want)
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			scope, err := ReadMachineScope(path)
 			if err != nil || !reflect.DeepEqual(scope, loaded.Scope()) {
 				t.Fatalf("ReadMachineScope = %#v, %v; Load's scope %#v", scope, err, loaded.Scope())
@@ -71,12 +69,8 @@ func TestMachineScopeKeys(t *testing.T) {
 				}
 			}
 			encoded, err := Marshal(loaded, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, encoded, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
+			must(t, os.WriteFile(path, encoded, 0o600))
 			if again, err := ReadMachineScope(path); err != nil || !reflect.DeepEqual(again, wantScope) {
 				t.Fatalf("scope after a Marshal round trip = %#v, %v", again, err)
 			}
@@ -131,14 +125,10 @@ func TestReadProjectScope(t *testing.T) {
 			root := t.TempDir()
 			path := PathIn(root)
 			if tc.content != "" {
-				if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			}
 			if tc.legacy {
-				if err := os.WriteFile(filepath.Join(root, RetiredProjectFile), []byte(`{}`), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(filepath.Join(root, RetiredProjectFile), []byte(`{}`), 0o600))
 			}
 			scope, warnings, err := ReadProjectScope(root, filepath.Join(t.TempDir(), FileName))
 			replace := strings.NewReplacer("{path}", path, "{root}", root).Replace
@@ -171,13 +161,9 @@ func TestReadProjectScope(t *testing.T) {
 func TestReadProjectScopeOfTheMachineFile(t *testing.T) {
 	root := t.TempDir()
 	content := `{"version":2,"theme":"x","envs":{"TEAM_MODE":"strict"}}`
-	if err := os.WriteFile(PathIn(root), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(PathIn(root), []byte(content), 0o600))
 	link := filepath.Join(t.TempDir(), FileName)
-	if err := os.Symlink(PathIn(root), link); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(PathIn(root), link))
 	for _, machine := range []string{PathIn(root), link} {
 		scope, warnings, err := ReadProjectScope(root, machine)
 		if err != nil || !reflect.DeepEqual(scope, Scope{Path: PathIn(root)}) || len(warnings) != 0 {
@@ -186,9 +172,7 @@ func TestReadProjectScopeOfTheMachineFile(t *testing.T) {
 	}
 	// A project file linking to the machine file is the machine's too.
 	linked := t.TempDir()
-	if err := os.Symlink(PathIn(root), PathIn(linked)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(PathIn(root), PathIn(linked)))
 	if scope, warnings, err := ReadProjectScope(linked, PathIn(root)); err != nil ||
 		!reflect.DeepEqual(scope, Scope{Path: PathIn(linked)}) || len(warnings) != 0 {
 		t.Fatalf("linked project file: ReadProjectScope = %#v, %q, %v; want an empty scope", scope, warnings, err)
@@ -203,12 +187,8 @@ func TestReadProjectScopeOfTheMachineFile(t *testing.T) {
 func TestReadProjectScopeRefusesALink(t *testing.T) {
 	root := t.TempDir()
 	target := filepath.Join(t.TempDir(), "elsewhere.json")
-	if err := os.WriteFile(target, []byte(`{}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, PathIn(root)); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(target, []byte(`{}`), 0o600))
+	must(t, os.Symlink(target, PathIn(root)))
 	_, _, err := ReadProjectScope(root, "")
 	if want := "config " + PathIn(root) + ": not a regular file"; err == nil || err.Error() != want {
 		t.Fatalf("error = %v, want %q", err, want)

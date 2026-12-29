@@ -352,6 +352,7 @@ func sharedEntryFix(store, path, name string) string {
 		"commands",
 		"skills",
 		"rules",
+		"scripts",
 		"themes":
 		// diff's own errors join its output, so an unreadable file stops the rm too.
 		// diff alone judges the merge: BSD cp -n exits 1 for every file it skips.

@@ -133,7 +133,7 @@ func scanThemes(env Env) (themeScan, error) {
 		scan.choices = append(scan.choices, choice)
 	}
 	names := []string{autoTheme}
-	for name := range builtinThemes {
+	for name := range builtinThemes() {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -259,7 +259,7 @@ func (choice ThemeChoice) Typed() string { return typedName(choice) }
 // typedName is how a user names a theme: its Name, or its Value when a
 // custom stem shares its Name with a built-in (that one needs `custom:`).
 func typedName(choice ThemeChoice) string {
-	if _, builtin := builtinThemes[choice.Name]; choice.Kind == KindCustom && (builtin || choice.Name == autoTheme) {
+	if _, builtin := builtinThemes()[choice.Name]; choice.Kind == KindCustom && (builtin || choice.Name == autoTheme) {
 		return choice.Value
 	}
 	return choice.Name

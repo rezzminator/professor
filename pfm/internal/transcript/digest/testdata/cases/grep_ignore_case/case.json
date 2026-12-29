@@ -6,5 +6,7 @@
   "--grep",
   "FAIL E1"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

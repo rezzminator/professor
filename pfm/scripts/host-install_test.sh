@@ -23,6 +23,11 @@ fi
 ln -s ../versions/new/engine-sync "$link.next"
 mv -f "$link.next" "$link"
 ES
+cat > "$T/repo/pfm/scripts/install-crosschat.sh" <<'CC'
+#!/bin/bash
+[ "${PFM_CC_RC:-0}" = 0 ] || exit "$PFM_CC_RC"
+echo "$1" > "$PFM_CC_RECORD"
+CC
 cat > "$T/bin/go" <<'GO'
 #!/bin/bash
 if [ "$1" = env ]; then echo fixture; exit 0; fi
@@ -37,20 +42,23 @@ chmod +x "$out"
 GO
 chmod +x "$T/bin/go"
 export PATH="$T/bin:$PATH" ENGINE_SYNC_HOME="$T/es"
-for row in 'engine-sync:0:0:13' 'build:7:0:0' 'check:0:11:0' 'success:0:0:0'; do
-  IFS=: read -r label build_rc check_rc es_rc <<< "$row"
+for row in 'engine-sync:0:0:13:0' 'build:7:0:0:0' 'check:0:11:0:0' 'crosschat:0:0:0:5' 'success:0:0:0:0'; do
+  IFS=: read -r label build_rc check_rc es_rc cc_rc <<< "$row"
+  rm -f "$T/crosschat-record"
   rm -f "$T/es/bin/engine-sync"
   ln -s ../versions/old/engine-sync "$T/es/bin/engine-sync"
-  out=$(PFM_ES_RC="$es_rc" PFM_BUILD_RC="$build_rc" PFM_CHECK_RC="$check_rc" make -s -f "$ROOT/Makefile" host-install     REPO="$T/repo" BIN="$HOME/bin/pfm" ENGINE_SYNC_SRC="$T/checkout" 2>&1); rc=$?
+  out=$(PFM_CC_RECORD="$T/crosschat-record" PFM_CC_RC="$cc_rc" PFM_ES_RC="$es_rc" PFM_BUILD_RC="$build_rc" PFM_CHECK_RC="$check_rc" make -s -f "$ROOT/Makefile" host-install     REPO="$T/repo" BIN="$HOME/bin/pfm" ENGINE_SYNC_SRC="$T/checkout" CROSSCHAT_SRC="$T/crosschat" 2>&1); rc=$?
   link=$(readlink "$T/es/bin/engine-sync")
   if [ "$label" = engine-sync ]; then
     if [ "$rc" != 0 ] && [ "$link" = ../versions/old/engine-sync ]; then ok 'a refused engine-sync install stops the pfm swap';
     else bad 'refused engine-sync installation' "rc=$rc link=$link" "$out"; fi
   elif [ "$label" = success ]; then
-    if [ "$rc" = 0 ] && [ "$link" = ../versions/new/engine-sync ]; then ok 'successful pfm swap keeps the new engine-sync link';
+    if [ "$rc" = 0 ] && [ "$link" = ../versions/new/engine-sync ] && [ "$(cat "$T/crosschat-record")" = "$T/crosschat" ]; then
+      ok 'successful pfm swap keeps the new engine-sync link and installs crosschat';
     else bad 'successful transaction' "rc=$rc link=$link" "$out"; fi
   else
-    if [ "$rc" != 0 ] && [ "$link" = ../versions/old/engine-sync ] && [[ $out == *'restored engine-sync stable link'* ]]; then
+    if [ "$rc" != 0 ] && [ "$link" = ../versions/old/engine-sync ] && [[ $out == *'restored engine-sync stable link'* ]] &&
+      [ ! -e "$T/crosschat-record" ] && [ ! -e "$HOME/bin/pfm" ]; then
       ok "a refused pfm $label restores the previous engine-sync stable link"
     else bad "refused pfm $label transaction" "rc=$rc link=$link" "$out"; fi
   fi

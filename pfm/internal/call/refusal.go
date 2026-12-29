@@ -1,10 +1,13 @@
 package call
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
-// Refusal is a chat function's refusal as both of its doors answer it: `pfm chat {verb}` prints Message on its
-// verb's stderr line and exits Code; the chat MCP tool returns a receipt of Status, Code and Message. Each
-// refusal is worded here once, so the two doors can never word one refusal two ways.
+// Refusal is a chat function's refusal: `pfm chat {verb}` prints Message on its verb's stderr line and exits
+// Code. Each refusal is worded here once, so two verbs can never word one refusal two ways.
 type Refusal struct {
 	Status  string
 	Code    int
@@ -47,22 +50,6 @@ func NotRunning(name string) Refusal {
 	return Refusal{Status: StatusDead, Code: CodeDead, Message: fmt.Sprintf("%q is not running", name)}
 }
 
-// DeadChat refuses a call into a dead chat whose transcript holds no turn to resume, naming how to revive it.
-func DeadChat(name, engine, session string) Refusal {
-	return Refusal{Status: StatusDead, Code: CodeDead, Message: fmt.Sprintf(
-		"%q is dead (engine %s, session %s); revive it with: pfm chat open %s", name, engine, session, name,
-	)}
-}
-
-// DeadResumable refuses a live delivery into a dead chat whose transcript takes a resumed turn: only `pfm chat call`
-// from a shell appends it.
-func DeadResumable(name string) Refusal {
-	return Refusal{Status: StatusDead, Code: CodeDead, Message: fmt.Sprintf(
-		"%q is dead; `pfm chat call %s` from a shell appends the message to its transcript, "+
-			"or revive it with: pfm chat open %s", name, name, name,
-	)}
-}
-
 // NotAnswered refuses a last answer of a chat whose transcript holds none yet.
 func NotAnswered(name string) Refusal {
 	return Refusal{Status: StatusNotAnswered, Code: CodeDead, Message: fmt.Sprintf("%q has not answered yet", name)}
@@ -85,4 +72,67 @@ func ExitRefusal(code int, message string) (Refusal, bool) {
 		return Refusal{Status: StatusDead, Code: code, Message: message}, true
 	}
 	return Refusal{}, false
+}
+
+// RefuseMessage refuses, before any chat is asked for, what a call never sends: a /compact, an empty
+// message, or a then steer that is empty or a /compact; false is a message fit to send.
+func RefuseMessage(message string, then []string) (Result, bool) {
+	if refusal, compacts := refuseCompact(message); compacts {
+		return refusal, true
+	}
+	if message == "" {
+		return refuseEmpty(), true
+	}
+	return refuseSteers(then)
+}
+
+func refuseEmpty() Result { return refused(CodeUndelivered, "refusing to call an empty message") }
+
+func refuseSteers(then []string) (Result, bool) {
+	for _, steer := range then {
+		if strings.TrimSpace(steer) == "" {
+			return refused(CodeUndelivered, "ERROR: a then steer must be non-empty"), true
+		}
+		if isCompactCommand(steer) {
+			return refused(
+				CodeUndelivered,
+				"ERROR: a then steer must not itself start with /compact — compact-steering-into-compact recurses and loses the thread. pfm never types a compaction: Claude compacts through the handoff-compaction plugin, Codex and OpenCode through their own auto-compaction. Nothing was typed.",
+			), true
+		}
+	}
+	return Result{}, false
+}
+
+// refuseCompact refuses a message that is a /compact command; false is any other message.
+func refuseCompact(message string) (Result, bool) {
+	if !isCompactCommand(message) {
+		return Result{}, false
+	}
+	return refused(
+		CodeUndelivered,
+		"ABORT: /compact is never called — pfm never types a compaction: "+
+			"Claude compacts through the handoff-compaction plugin, Codex and OpenCode "+
+			"through their own auto-compaction. Nothing was typed.",
+	), true
+}
+
+// RefuseUnsigned refuses a message no sender could be named for (ErrUnsigned).
+func RefuseUnsigned() Result { return refused(CodeUndelivered, unsignedError().Error()) }
+
+// ErrUnsigned is call's refusal of a message no sender could be derived for. The recipient of an
+// unsigned message is asked to act on an instruction from nobody, and only the sender, told here,
+// can still repair the identity.
+var ErrUnsigned = errors.New("refusing to send an UNSIGNED message")
+
+// unsignedError is the refusal's text: why no sender could be derived, and what to do about it.
+func unsignedError() error {
+	return fmt.Errorf(
+		"%w: this process derived no identity of its own, so the recipient "+
+			"would be asked to act on an instruction from nobody. If this ran "+
+			"DETACHED (setsid/nohup/disowned), that is why: detaching severs "+
+			"the process chain the handle is recovered from. Send from the "+
+			"chat itself, state the identity (%s=$(pfm whoami) %s=<label> "+
+			"<command>), or pass --allow-unsigned to send it anyway",
+		ErrUnsigned, SenderSessionEnv, SenderLabelEnv,
+	)
 }

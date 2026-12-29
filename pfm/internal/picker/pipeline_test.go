@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -756,9 +757,9 @@ func TestPickerWorkbenchRefreshWalkErrors(t *testing.T) {
 		updates,
 		refreshDependencies{
 			newIndexer: func(*store.Store) (indexRunner, error) { return &immediateIndexRunner{}, nil },
-			discover: func(ctx context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError) {
-				benches, _ := workbench.Discover(ctx, roots)
-				return benches, []workbench.WalkError{fault}
+			discover: func(ctx context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError, error) {
+				benches, _, err := workbench.Discover(ctx, roots)
+				return benches, []workbench.WalkError{fault}, err
 			},
 			// The loop the first pass starts arms its cadence on this clock,
 			// which nothing moves: the test reads only the first snapshot.
@@ -805,7 +806,9 @@ func TestPickerWorkbenchRefreshNamesUnresolvableRoot(t *testing.T) {
 	if err := os.Symlink(".professor", filepath.Join(looped, ".professor")); err != nil {
 		t.Fatal(err)
 	}
-	none := func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError) { return nil, nil }
+	none := func(context.Context, []string) ([]workbench.Bench, []workbench.WalkError, error) {
+		return nil, nil, nil
+	}
 	if err := refreshWorkbenches(context.Background(), scanRequest{RepoRoots: []string{looped}}, none); err != nil {
 		t.Fatal(err)
 	}
@@ -833,6 +836,22 @@ func TestPickerWorkbenchRefreshCachesDeletedDirectory(t *testing.T) {
 	if len(faults) != 1 || faults[0].Root != "." || faults[0].Path != "." ||
 		!strings.Contains(faults[0].Error(), "read workbench discovery directory") {
 		t.Fatalf("cached faults = %#v; want one naming the unreadable discovery directory", faults)
+	}
+
+	// A walk that finished is saved even when the picker left meanwhile.
+	leaving, leave := context.WithCancel(context.Background())
+	if err := os.Remove(paths.WorkbenchCache(values)); err != nil {
+		t.Fatal(err)
+	}
+	err = refreshWorkbenches(leaving, scanRequest{RepoRoots: []string{root}},
+		func(_ context.Context, roots []string) ([]workbench.Bench, []workbench.WalkError, error) {
+			found, faults, err := workbench.Discover(context.Background(), roots)
+			leave()
+			return found, faults, err
+		})
+	saved, _, readErr := workbench.ReadCache(paths.WorkbenchCache(values))
+	if err != nil || readErr != nil || !reflect.DeepEqual(saved, benches) {
+		t.Fatalf("cache after a whole walk as the picker left = %#v, %v, %v; want %#v", saved, err, readErr, benches)
 	}
 
 	// A picker on its way out stops the walk, and the cache keeps the last whole one.
@@ -872,5 +891,50 @@ func TestIsDirectorySeparatesNoPlaceFromAFailedLook(t *testing.T) {
 		if got != test.want || (err != nil) != test.wantErr {
 			t.Errorf("%s: isDirectory = %t, %v; want %t, error %t", test.name, got, err, test.want, test.wantErr)
 		}
+	}
+}
+
+// The first refresh pass composes from the load the first frame handed it: the
+// handed chat is in the opening snapshot though the index never held it.
+func TestPickerFirstPassComposesFromTheHandedLoad(t *testing.T) {
+	root := jailTest(t)
+	database, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := database.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
+	ctx, cancel := context.WithCancel(testwait.Context(t))
+	defer cancel()
+	updates := make(chan ui.Snapshot, 1)
+	var stderr bytes.Buffer
+	go streamFleetRefreshesWith(ctx, database, scanRequest{
+		View: compose.AllView,
+		indexed: &fleet.Data{Transcripts: []store.Transcript{{
+			UUID: "handed", Path: filepath.Join(root, "handed.jsonl"), Size: 1, PromptCount: 1, CustomTitle: "HANDED",
+		}}},
+	}, fleet.PrintWarn(&stderr), &stderr, updates, refreshDependencies{
+		newIndexer: func(*store.Store) (indexRunner, error) { return &immediateIndexRunner{}, nil },
+		clock:      clock.NewFake(time.Unix(1_800_000_000, 0)),
+	})
+	var names []string
+	select {
+	case snapshot := <-updates:
+		for _, row := range snapshot.Rows {
+			if row.ID == "handed" {
+				names = append(names, row.Name)
+			}
+		}
+	case <-ctx.Done():
+		t.Fatalf("no opening snapshot: %s", stderr.String())
+	}
+	cancel()
+	for range updates {
+	}
+	if want := []string{"HANDED"}; !slices.Equal(names, want) {
+		t.Fatalf("opening snapshot names %q for the handed chat, want %q (%s)", names, want, stderr.String())
 	}
 }

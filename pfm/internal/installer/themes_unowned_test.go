@@ -10,10 +10,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/themesync"
 )
 
-// TestUnownedShippedThemesNamesEveryShippedThemeInstallLeftAlone proves a
-// shipped theme counts as unowned through either of its files, an owned or
-// absent one never does, and a host with no clone listing says it could not
-// compare rather than "none".
+// TestUnownedShippedThemesNamesEveryShippedThemeInstallLeftAlone proves a shipped theme counts as unowned through
+// either of its files, an owned or absent one never does, and a host with no clone listing says it could not compare
+// rather than "none".
 func TestUnownedShippedThemesNamesEveryShippedThemeInstallLeftAlone(t *testing.T) {
 	home := t.TempDir()
 	if _, err := UnownedShippedThemes(home); !errors.Is(err, fs.ErrNotExist) {

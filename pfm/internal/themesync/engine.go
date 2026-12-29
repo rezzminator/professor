@@ -40,9 +40,11 @@ type session struct {
 	// error that stopped the run before any surface was written.
 	source      SurfaceResult
 	serverCount int
-	origin      *flipOrigin
-	offsets     map[string]float64
-	applied     bool
+	// tmuxListed are the chat servers this run's apply listed; nil until it applied the tmux surface.
+	tmuxListed []string
+	origin     *flipOrigin
+	offsets    map[string]float64
+	applied    bool
 	// force is a forced sync: surfaces with a live reload run it unchanged.
 	force bool
 }
@@ -634,29 +636,6 @@ func Off(ctx context.Context, env Env) (report Report, err error) {
 		sess.state.OffPending = sess.state.OffPending || row.Verdict == VerdictError
 	}
 	return sess.report(rows), sess.persist()
-}
-
-// LogOnce records the line a follower run printed so the same failure on the
-// next run stays silent; "" clears it (a clean run). It reports whether the
-// line is new, so the caller prints only then.
-func LogOnce(env Env, line string) (fresh bool, err error) {
-	store, release, err := beginActive(env)
-	if errors.Is(err, errInert) {
-		return true, nil
-	}
-	if err != nil {
-		return true, err
-	}
-	defer func() { err = errors.Join(err, release()) }()
-	state, found, err := store.load()
-	if err != nil || !found {
-		return true, err
-	}
-	if state.LastLog == line {
-		return false, nil
-	}
-	state.LastLog = line
-	return true, store.save(state)
 }
 
 // ApplyTmuxServer puts the current theme on one chat server (capturing each

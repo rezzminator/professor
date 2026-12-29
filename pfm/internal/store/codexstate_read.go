@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,14 +28,20 @@ type codexStateRead struct {
 // changed (sqlitedb.ChangeStamp); a store with no stamp is read every time. The
 // stamp is taken before the read, so a commit racing it costs the next caller a
 // read, never a miss. The threads are shared: never written.
-func cachedCodexState(ctx context.Context, file string) ([]CodexThread, error) {
+func cachedCodexState(ctx context.Context, database *Store, file string) ([]CodexThread, error) {
 	stamp := sqlitedb.ChangeStamp(file)
 	if held, found := codexStateReads.Load(file); found && stamp != "" {
 		if read, ok := held.(codexStateRead); ok && read.stamp == stamp {
 			return read.threads, nil
 		}
 	}
-	threads, err := readCodexState(ctx, file)
+	threads, saved := database.savedCodexState(ctx, file, stamp)
+	var err error
+	if !saved {
+		if threads, err = readCodexState(ctx, file); err == nil {
+			database.saveCodexState(ctx, file, stamp, threads)
+		}
+	}
 	if err == nil && stamp != "" {
 		codexStateReads.Store(file, codexStateRead{stamp: stamp, threads: threads})
 	}
@@ -86,12 +93,6 @@ func readCodexState(ctx context.Context, file string) (threads []CodexThread, re
 	if err != nil {
 		return nil, fmt.Errorf("query Codex state store %q: %w", file, err)
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close Codex state rows %q: %w", file, err))
-		}
-	}()
-
 	threads = make([]CodexThread, 0)
 	// One row Codex wrote in a shape pfm cannot read costs that row, never
 	// the generation: the count and the first cause are named once.
@@ -103,50 +104,52 @@ func readCodexState(ctx context.Context, file string) (threads []CodexThread, re
 				"path", file, "count", unreadable, obs.FieldErr, firstUnreadable.Error())
 		}
 	}()
-	for rows.Next() {
-		var thread CodexThread
-		var threadSource, title, firstUserMessage, preview string
-		var archived, updatedAt, recencyAt, tokensUsed int64
-		if err := rows.Scan(
-			&thread.ID,
-			&thread.CWD,
-			&thread.CreatedAt,
-			&thread.Source,
-			&threadSource,
-			&archived,
-			&thread.RolloutPath,
-			&thread.Name,
-			&title,
-			&firstUserMessage,
-			&preview,
-			&updatedAt,
-			&recencyAt,
-			&tokensUsed,
-		); err != nil {
-			if unreadable == 0 {
-				firstUnreadable = err
+	err = sqlitedb.Each(rows, fmt.Sprintf("iterate Codex state store %q", file),
+		fmt.Sprintf("close Codex state rows %q", file), func(rows *sql.Rows) error {
+			var thread CodexThread
+			var threadSource, title, firstUserMessage, preview string
+			var archived, updatedAt, recencyAt, tokensUsed int64
+			if err := rows.Scan(
+				&thread.ID,
+				&thread.CWD,
+				&thread.CreatedAt,
+				&thread.Source,
+				&threadSource,
+				&archived,
+				&thread.RolloutPath,
+				&thread.Name,
+				&title,
+				&firstUserMessage,
+				&preview,
+				&updatedAt,
+				&recencyAt,
+				&tokensUsed,
+			); err != nil {
+				if unreadable == 0 {
+					firstUnreadable = err
+				}
+				unreadable++
+				return nil
 			}
-			unreadable++
-			continue
-		}
-		if thread.ID == "" {
-			continue
-		}
-		thread.UserThread = threadSource == "user"
-		thread.Archived = archived != 0
-		// Codex seeds title with the first prompt verbatim, so any difference
-		// is the owner's own rename. An empty title is Codex's own blank, not
-		// a name.
-		thread.Renamed = title != "" && title != firstUserMessage
-		thread.Title = strings.TrimSpace(title)
-		thread.FirstPrompt = firstNonEmptyText(firstUserMessage, title, preview)
-		thread.Prompted = thread.FirstPrompt != "" || tokensUsed > 0
-		thread.ActivityAt = max(thread.CreatedAt, max(updatedAt, recencyAt))
-		thread.StateFile = file
-		threads = append(threads, thread)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate Codex state store %q: %w", file, err)
+			if thread.ID == "" {
+				return nil
+			}
+			thread.UserThread = threadSource == "user"
+			thread.Archived = archived != 0
+			// Codex seeds title with the first prompt verbatim, so any difference
+			// is the owner's own rename. An empty title is Codex's own blank, not
+			// a name.
+			thread.Renamed = title != "" && title != firstUserMessage
+			thread.Title = strings.TrimSpace(title)
+			thread.FirstPrompt = firstNonEmptyText(firstUserMessage, title, preview)
+			thread.Prompted = thread.FirstPrompt != "" || tokensUsed > 0
+			thread.ActivityAt = max(thread.CreatedAt, max(updatedAt, recencyAt))
+			thread.StateFile = file
+			threads = append(threads, thread)
+			return nil
+		})
+	if err != nil {
+		return nil, err
 	}
 	return threads, nil
 }

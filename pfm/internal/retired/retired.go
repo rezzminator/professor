@@ -2,6 +2,8 @@
 // earlier Professor shipped that pfm still recognises, reports or removes. The
 // lists live in one JSON file in the clone, read at run time, so a retirement
 // is an edit to that file with no rebuild.
+//
+// chat_server.go: the stdio chat server a chat an older pfm started still holds, answering where its tools went.
 package retired
 
 import (

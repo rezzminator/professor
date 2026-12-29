@@ -13,13 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 )
 
-// TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape
-// pins issue #24 9c: the canonical PFM profile carried no icon/color while
-// the extension shipped beside it defines 15 cycling icons and 6 colours for
-// its own contributed profile. A settings file already holding today's
-// icon-less shape (owned) is upgraded to carry both on the next apply, and
-// an operator-edited profile still relinquishes exactly as any other legacy
-// upgrade would.
+// TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape pins issue #24 9c.
 func TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape(t *testing.T) {
 	t.Parallel()
 	home := vscodeLawHome(t)
@@ -35,8 +29,8 @@ func TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape(t
 	})
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 	}); err != nil {
 		t.Fatal(err)
@@ -51,31 +45,24 @@ func TestVSCodeCanonicalProfileCarriesIconAndColourAndUpgradesTheIconlessShape(t
 
 	ownershipPath := filepath.Join(home, ".local", "share", "pfm", "install", vscodeOwnershipName)
 	owned, err := os.ReadFile(ownershipPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var document vscodeOwnershipDocument
-	if err := json.Unmarshal(owned, &document); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(owned, &document))
 	if len(document.Files) != 1 || !document.Files[0].ProfileOwned {
 		t.Fatalf("ownership was not kept through the icon/colour upgrade: %#v", document)
 	}
 
-	// An operator edit after this upgrade still relinquishes, same as every
-	// other profile field.
+	// An operator edit after this upgrade still relinquishes, same as every other profile field.
 	edited := strings.Replace(
 		readFixture(t, settings),
 		`"color": "terminal.ansiMagenta"`,
 		`"color": "terminal.ansiGreen"`,
 		1,
 	)
-	if err := os.WriteFile(settings, []byte(edited), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, settings, edited)
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &bytes.Buffer{},
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 	}); err != nil {
 		t.Fatal(err)
@@ -109,9 +96,7 @@ func TestVSCodeProfileShapesPinned(t *testing.T) {
 		}
 		for i, literal := range literals {
 			var want map[string]any
-			if err := json.Unmarshal([]byte(literal), &want); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(literal), &want))
 			if !reflect.DeepEqual(vscodeLegacyProfiles[i], want) {
 				t.Errorf("legacy %d=%#v want %#v", i, vscodeLegacyProfiles[i], want)
 			}
@@ -137,7 +122,7 @@ func TestVSCodeDevelopEraProfileUpgrade(t *testing.T) {
 				Path: settings, Platform: "linux", ProfileOwned: owned, DefaultOwned: true,
 			})
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t), Mode: ModeApply, Home: home,
+				ConfigPath: testConfigPath(t), Mode: ModeApply, Home: home,
 				Runner: &fakeRunner{}, Stdout: &bytes.Buffer{}, VSCode: !owned,
 				PrimaryConfigDir: filepath.Join(home, "primary"),
 				vscodePlatform:   "linux", vscodeSettingsPaths: []string{settings},
@@ -145,9 +130,7 @@ func TestVSCodeDevelopEraProfileUpgrade(t *testing.T) {
 				t.Fatalf("develop-era profile upgrade refused: %v", err)
 			}
 			doc, err := decodeJSONCObject([]byte(readFixture(t, settings)))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if got := doc["terminal.integrated.profiles.linux"].(map[string]any)["PFM"]; !reflect.DeepEqual(
 				got,
 				vscodeProfile(),
@@ -162,14 +145,7 @@ func TestVSCodeDevelopEraProfileUpgrade(t *testing.T) {
 	}
 }
 
-// TestVSCodeReclaimsARelinquishedPostM8ProfileUnderVSCode pins the 2026-10-03
-// host: the PFM profile pfm itself wrote after M8 added icon/color while the
-// identity env still held three names was never registered as a legacy
-// shape, so the upgrade that grew the env to five names read it as an
-// operator edit and relinquished it, and every later `pfm install --vscode`
-// refused it as "not PFM-owned" — the very command doctor printed as the fix.
-// That shape, relinquished in the ledger, must be reclaimed under --vscode:
-// rewritten to canonical, owned again, and CLAUDE_CONFIG_DIR written beside it.
+// TestVSCodeReclaimsARelinquishedPostM8ProfileUnderVSCode pins the 2026-10-03 host.
 func TestVSCodeReclaimsARelinquishedPostM8ProfileUnderVSCode(t *testing.T) {
 	t.Parallel()
 	home := vscodeLawHome(t)
@@ -187,8 +163,8 @@ func TestVSCodeReclaimsARelinquishedPostM8ProfileUnderVSCode(t *testing.T) {
 
 	var output bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, VSCode: true,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, VSCode: true,
 		PrimaryConfigDir: primary,
 		vscodePlatform:   "linux", vscodeSettingsPaths: []string{settings},
 	}); err != nil {
@@ -196,18 +172,12 @@ func TestVSCodeReclaimsARelinquishedPostM8ProfileUnderVSCode(t *testing.T) {
 	}
 
 	document, err := decodeJSONCObject([]byte(readFixture(t, settings)))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	profiles, _ := document["terminal.integrated.profiles.linux"].(map[string]any)
 	canonicalRaw, err := json.Marshal(vscodeProfile())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var canonical any
-	if err := json.Unmarshal(canonicalRaw, &canonical); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(canonicalRaw, &canonical))
 	if !reflect.DeepEqual(profiles[vscodeProfileName], canonical) {
 		t.Fatalf("profile not rewritten to canonical:\ngot  %#v\nwant %#v", profiles[vscodeProfileName], canonical)
 	}

@@ -1,114 +1,158 @@
 package chatrouter
 
 import (
-	"context"
-	"slices"
+	"cmp"
+	"fmt"
+	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/action"
-	"github.com/rezzminator/professor/pfm/internal/agentrole"
-	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/fleet"
-	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/naming"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// LaunchDoors are runRun's own resolvers, which live with pfm's command line: the project directory
-// of a requested --cwd, and the engine and account of --engine and --account.
-type LaunchDoors struct {
-	Dir           func(requested string) (string, error)
-	EngineAccount func(
-		engine string, account int, machine pfmconfig.Config, primaryClaude int, envs ...paths.Env,
-	) (pfmengine.ID, int, error)
+// LaunchInput is one chat to start, its engine, account and folder already chosen.
+type LaunchInput struct {
+	Engine    pfmengine.ID
+	Account   int
+	Directory string
+	Name      string // "" is a chat without a name
+	Automatic bool   // pfm picked Name, no person did
+	Cache1H   *bool  // nil is the account's own
+	Model     string
+	Effort    string
+	// PromptChannel is the system prompt in place of the fleet's and the workbench's: a file for Claude, the
+	// text for the others.
+	PromptChannel string
+	// Parent is the session of the chat that starts this one, BranchOf the session it is a fork of.
+	Parent, BranchOf string
+	// Resumed starts a stored conversation again, or forks one: the workbench's persona for a resumed chat.
+	Resumed bool
+	// Space is the Herdr space the chat is born in, kept for every later start.
+	Space string
+	// Terminal is spawn.BackendTmux or BackendHerdr.
+	Terminal string
 }
 
-// ResolveLaunch resolves `chat new`'s pfm-only inputs the way runRun does, with the same doors, into
-// crosschat's general terms: the engine and account, the project directory, the account's home, and
-// the binary, environment and engine arguments of pfm's own launch plan (its cache mode, harness
-// prompt, model, effort and launch defaults), less the session id and name crosschat sets itself.
-// ok false keeps the birth in pfm: a Herdr birth, a workbench (its engine pick, name pool and
-// persona), OpenCode, --account or --cache (pfm's launch record carries them to its later readers,
-// keyed by the session id pfm picks, and crosschat picks its own), or any input pfm's own run would
-// refuse, so pfm says why.
-func ResolveLaunch(ctx context.Context, parsed Parsed, runtime pfmconfig.Runtime, doors LaunchDoors) (Launch, bool) {
-	if parsed.Has("account") || parsed.Has("cache") {
-		return Launch{}, false
+// Launch is pfm's full launch line in crosschat's general terms.
+type Launch struct {
+	Engine    pfmengine.ID
+	Directory string
+	Moved     bool     // Directory stands in for the chat's own, which is gone
+	Home      string   // the account's engine home, "" for an engine without one
+	Bin       string   // pfm's launcher (SeatRecipe)
+	Model     string   // crosschat's own flags, so a later reload replaces them
+	Effort    string   //
+	Env       []string // K=V
+	Args      []string // the engine's arguments pfm adds
+	Warnings  []string
+}
+
+// launch is input resolved by pfm's own planner: its cache mode, fleet or workbench prompt, plugins, settings
+// layers, model and effort, less the session id, the name and the prompt, which crosschat sets itself. A
+// UsageError is a request its engine does not take; any other error a machine that cannot start it.
+func (verbs Verbs) launch(input LaunchInput) (Launch, error) {
+	launch, recipe, err := verbs.plan(input)
+	if err != nil {
+		return Launch{}, err
 	}
-	backend := parsed.Value("backend")
-	if backend == "" {
-		backend = runtime.Config.Chat.Backend
+	if launch.Bin, err = writeSeatLauncher(verbs.Runtime.Paths, verbs.Runtime.Config); err != nil {
+		return Launch{}, err
 	}
-	switch backend {
-	case spawn.BackendTmux:
-	case spawn.BackendAuto:
-		birth, err := pfmchat.BirthBackend(ctx, "cli.new", backend)
-		if err != nil || birth.Backend != spawn.BackendTmux {
-			return Launch{}, false
+	if launch.Env, err = recipe.environ(launch.Env); err != nil {
+		return Launch{}, err
+	}
+	return launch, nil
+}
+
+// plan is launch before its launcher: the launch line, less its Bin, and the recipe the launcher runs it by.
+func (verbs Verbs) plan(input LaunchInput) (Launch, SeatRecipe, error) {
+	machine, values := verbs.Runtime.Config, verbs.Runtime.Paths
+	mode := workbench.New
+	if input.Resumed {
+		mode = workbench.Resume
+	}
+	persona, warnings, err := action.LaunchPersona(input.Directory, values.Home, input.Engine, mode)
+	if err != nil {
+		return Launch{}, SeatRecipe{}, UsageError{err}
+	}
+	launch := Launch{Engine: input.Engine, Directory: input.Directory}
+	channel := input.PromptChannel
+	if channel == "" && persona.Applies() {
+		channel = persona.Body
+		if input.Engine == pfmengine.Claude {
+			channel = persona.Prompt
 		}
-	default:
-		return Launch{}, false
 	}
-	resolved := runtime.Paths
-	directory, err := doors.Dir(resolved.ExpandHomeDir(parsed.Value("cwd")))
-	if err != nil {
-		return Launch{}, false
+	if input.Engine != pfmengine.OpenCode { // OpenCode's plan reads the persona again and reports it
+		launch.Warnings = warnings
 	}
-	if _, found, err := workbench.Nearest(directory); err != nil || found {
-		return Launch{}, false
+	if input.Engine == pfmengine.Codex {
+		launch.Warnings = append(launch.Warnings, action.PersonaMirror(persona, input.Engine, values.Home, nil)...)
 	}
-	fleetPrimary, err := fleet.PrimaryAccountOrImplicit(resolved, runtime.Config)
-	if err != nil {
-		return Launch{}, false
-	}
-	engine, selected, err := doors.EngineAccount(parsed.Value("engine"), 0, runtime.Config, fleetPrimary,
-		paths.OSEnv{})
-	if err != nil || engineName(engine) == "" || engine == pfmengine.OpenCode {
-		return Launch{}, false
-	}
-	persona, _, err := action.LaunchPersona(directory, resolved.Home, engine, workbench.New)
-	if err != nil || persona.Applies() || persona.ModelOr("") != "" || persona.EffortOr("") != "" {
-		return Launch{}, false
-	}
-	harnessPath, _, err := agentrole.LoadHarnessPromptFor(engine, parsed.Value("harness-prompt"))
-	if err != nil {
-		return Launch{}, false
-	}
-	name := parsed.Value(keyName)
-	if name == "" && len(parsed.Positional) > 0 {
-		name = parsed.Positional[0]
-	}
-	if naming.ValidateLabel(name) != nil {
-		return Launch{}, false
-	}
-	// pfm's model and effort, resolved and checked as runRun does (a Codex tier to its model id), reach
-	// crosschat inside the engine arguments.
 	plan, err := action.HeadlessRun(action.HeadlessRequest{
-		Engine: engine, Name: name, CWD: directory, PromptChannel: harnessPath,
-		Model: parsed.Value(keyModel), Effort: parsed.Value("effort"),
+		Engine: input.Engine, Name: cmp.Or(input.Name, naming.Unnamed), CWD: input.Directory, PromptChannel: channel,
+		Model: persona.ModelOr(input.Model), Effort: persona.EffortOr(input.Effort),
 		Envs: persona.Envs, ClaudeSettings: persona.ClaudeSettings,
-		Home: resolved.Home, PrimaryAccount: selected, Config: runtime.Config,
+		Home: values.Home, PrimaryAccount: input.Account, Cache1H: input.Cache1H, Config: machine,
 	})
-	if err != nil || plan.SeatRun == nil {
-		return Launch{}, false
+	if err != nil {
+		return Launch{}, SeatRecipe{}, UsageError{err}
 	}
-	launch := Launch{
-		Engine: engineName(engine), Directory: directory, Bin: plan.SeatRun.Binary,
-		Terminal: spawn.BackendTmux, Env: append(slices.Clone(plan.SeatRun.Env), terminalOwnedEnv()...),
-		Args: withoutOwnArgs(plan.SeatRun.Args),
+	if plan.SeatRun == nil {
+		return Launch{}, SeatRecipe{}, fmt.Errorf("%s has no launch plan", input.Engine)
 	}
-	if engine == pfmengine.Claude {
-		if found, ok := runtime.Config.Account(selected); ok {
-			launch.Home = found.ConfigDir
+	launch.Warnings = append(launch.Warnings, plan.Warnings...)
+	launch.Args = plan.SeatRun.Args
+	if input.Name == "" { // the launcher of an unnamed Claude chat puts the flag back without a name
+		launch.Args = claudelaunch.RefreshRemoteControl(launch.Args, false, "")
+	}
+	launch.Args, launch.Model, launch.Effort = splitOwnArgs(launch.Args)
+	if input.Engine != pfmengine.OpenCode {
+		if launch.Home, err = machine.RosterHome(input.Engine, input.Account); err != nil {
+			return Launch{}, SeatRecipe{}, err
 		}
-	} else if found, ok := runtime.Config.CodexAccountByID(selected); ok {
-		launch.Home = found.Home
 	}
-	return launch, true
+	if err := spawn.EngineReachable(verbs.Runner, plan.SeatRun.Binary); err != nil {
+		return Launch{}, SeatRecipe{}, err
+	}
+	launch.Env = plan.SeatRun.Env
+	return launch, SeatRecipe{
+		Engine:     input.Engine,
+		Binary:     plan.SeatRun.Binary,
+		Name:       input.Name,
+		Automatic:  input.Automatic,
+		Terminal:   input.Terminal,
+		CostLedger: plan.SeatRun.CostLedger,
+		Unset:      plan.SeatRun.Unset,
+		Parent:     input.Parent,
+		BranchOf:   input.BranchOf,
+		Space:      input.Space,
+	}, nil
+}
+
+// flags are launch as the flags `new`, `branch` and `reload` share; its Args are their words after "--".
+func (launch Launch) flags() map[string]any {
+	flags := map[string]any{"bin": launch.Bin, flagEnv: launch.Env}
+	for name, value := range map[string]string{
+		"home": launch.Home, keyModel: launch.Model, flagEffort: launch.Effort,
+	} {
+		if value != "" {
+			flags[name] = value
+		}
+	}
+	return flags
+}
+
+// reloadFlags are flags, with the folder of a chat that had to move.
+func (launch Launch) reloadFlags() map[string]any {
+	flags := launch.flags()
+	if launch.Moved {
+		flags["directory"] = launch.Directory
+	}
+	return flags
 }
 
 // engineName is crosschat's name for engine (the spelling a person types), "" for one pfm does not know.
@@ -120,30 +164,32 @@ func engineName(engine pfmengine.ID) string {
 	return descriptor.LongName
 }
 
-// ownArgs are the engine flags crosschat sets itself on a new chat, each with its value.
-var ownArgs = []string{claudelaunch.FlagSessionID, "--name", "-n"}
+// codexEffortKey is how pfm's plan spells a Codex effort, after -c.
+const codexEffortKey = "model_reasoning_effort="
 
-// withoutOwnArgs is pfm's planned engine arguments less ownArgs.
-// terminalOwnedEnv is what a chat started in crosschat's terminal adds to pfm's plan: pfm's Claude
-// launcher runs the binary in place (crosschat owns the terminal, so pfm never moves the chat into a
-// seat of its own), and the launching chat's Herdr pane identity is blanked, so the new chat never
-// reports as that pane.
-func terminalOwnedEnv() []string {
-	env := []string{claudelaunch.LaunchPassThroughEnv + "=1"}
-	for _, name := range herdr.PaneEnv() {
-		env = append(env, name+"=")
-	}
-	return env
-}
-
-func withoutOwnArgs(args []string) []string {
-	kept := make([]string, 0, len(args))
+// splitOwnArgs is pfm's planned engine arguments less those crosschat sets itself on a chat, with the model
+// and effort among them.
+func splitOwnArgs(args []string) (kept []string, model, effort string) {
 	for index := 0; index < len(args); index++ {
-		if slices.Contains(ownArgs, args[index]) {
-			index++
+		value := ""
+		if index+1 < len(args) {
+			value = args[index+1]
+		}
+		switch flag := args[index]; {
+		case flag == claudelaunch.FlagSessionID, flag == "--name", flag == "-n":
+		case flag == "--model":
+			model = value
+		case flag == "--effort":
+			effort = value
+		case flag == "-c" && strings.HasPrefix(value, codexEffortKey):
+			effort = strings.Trim(strings.TrimPrefix(value, codexEffortKey), `"`)
+		case strings.HasPrefix(flag, "-") && value != "" && !strings.HasPrefix(value, "-"):
+			kept = append(kept, flag, value)
+		default:
+			kept = append(kept, flag)
 			continue
 		}
-		kept = append(kept, args[index])
+		index++
 	}
-	return kept
+	return kept, model, effort
 }

@@ -105,24 +105,18 @@ func TestInstrumentLineGivesUpPartsAsTheTerminalNarrows(t *testing.T) {
 		runtime := parityRuntime(t)
 		runtime.Columns = tc.columns
 		var data input
-		if err := json.Unmarshal([]byte(`{"session_id":"session-1","model":{"id":"gpt-6.1-sol-fast[1m]"},`+
+		must(t, json.Unmarshal([]byte(`{"session_id":"session-1","model":{"id":"gpt-6.1-sol-fast[1m]"},`+
 			`"cost":{"total_cost_usd":1.5,"total_duration_ms":492000},"context_window":{"context_window_size":1000000,`+
-			`"used_percentage":16.5,"current_usage":{"input_tokens":165000}}}`), &data); err != nil {
-			t.Fatal(err)
-		}
+			`"used_percentage":16.5,"current_usage":{"input_tokens":165000}}}`), &data))
 		data.TranscriptPath = filepath.Join(runtime.Home, "main.jsonl")
 		// 82,500 of 500,000 tokens is 16.5%: one cell of the gauge's eight.
 		turn := `{"type":"assistant","message":{"model":"gpt-6.1-sol","usage":{"input_tokens":32500,` +
 			`"cache_read_input_tokens":50000}}}` + "\n"
-		if err := os.WriteFile(data.TranscriptPath, []byte(turn), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, data.TranscriptPath, turn)
 		// The step before this render read 79,500 tokens, the newest cell growing by 3,000, or 82,500, at rest.
 		before := `[{"at":1799999995000,"tokens":` + strconv.FormatInt(tc.before, 10) + `}]`
 		readings := filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1")
-		if err := os.WriteFile(readings, []byte(before), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, readings, before)
 		_, line := instrumentLine(runtime, data, "", runtime.now())
 		if got := stripANSICodes(line); got != tc.want {
 			t.Errorf("at %d columns, %d tokens before, line = %q, want %q", tc.columns, tc.before, got, tc.want)
@@ -201,24 +195,18 @@ func TestContextColumnWritesTheStripsFigures(t *testing.T) {
 func TestInstrumentLineOfAnUnmeasuredContextAddsNoReading(t *testing.T) {
 	runtime := parityRuntime(t)
 	var data input
-	if err := json.Unmarshal([]byte(`{"session_id":"session-1","model":{"id":"gpt-6.1-sol-fast[1m]"},`+
-		`"context_window":{"used_percentage":12}}`), &data); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal([]byte(`{"session_id":"session-1","model":{"id":"gpt-6.1-sol-fast[1m]"},`+
+		`"context_window":{"used_percentage":12}}`), &data))
 	readings := filepath.Join(runtime.CacheDir, "cc-sl-pulse-session-1")
 	const before = `[{"at":1799999990000,"tokens":4000}]`
-	if err := os.WriteFile(readings, []byte(before), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, readings, before)
 	_, line := instrumentLine(runtime, data, "", runtime.now())
 	const want = "🟢 ▰▱▱▱▱▱▱▱ ··············· 12%      ?/500.0K │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools │ 💾–"
 	if got := stripANSICodes(line); got != want {
 		t.Errorf("line = %q, want %q", got, want)
 	}
 	body, err := os.ReadFile(readings)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(body) != before {
 		t.Errorf("%s holds %s, want it left as %s", readings, body, before)
 	}

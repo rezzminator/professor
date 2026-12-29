@@ -54,12 +54,11 @@ func runReap(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 	}
 
 	resolved := runtime.Paths
-	configDirs := runtime.Config.ClaudeConfigDirs()
 	ctx := context.Background()
 	runner, err := reap.New(reap.Dependencies{
 		Paths:          resolved,
 		Config:         runtime.Config,
-		Busy:           reap.NewClaudeAgentsConfigured(resolved, runtime.Config.Claude.Binary, configDirs),
+		Busy:           chatVerbs(&runtime),
 		ClaudeBinary:   runtime.Config.Claude.Binary,
 		CodexBinary:    runtime.Config.Codex.Binary,
 		OpenCodeBinary: runtime.Config.OpenCode.Binary,

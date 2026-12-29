@@ -6,26 +6,26 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/agentlauncher"
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/crosschatsettings"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestWiredIndexListOpenAndDoctor(t *testing.T) {
-	testjail.TmuxServer(t)
 	root := jailTest(t)
-	t.Setenv(spawn.TestFreshSocketEnv, "cc-1700000000-1-1")
 	project := filepath.Join(root, "work", "project")
 	transcriptDir := filepath.Join(root, "claude", "project")
 	if err := os.MkdirAll(project, 0o700); err != nil {
@@ -65,27 +65,19 @@ func TestWiredIndexListOpenAndDoctor(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	readServer := holdClaudeOpen(t, root, "cc-1700000000-1-1")
-	if code := run([]string{"chat", "open", id}, &stdout, &stderr); code != 0 {
-		t.Fatalf("open code=%d stderr=%q", code, stderr.String())
-	}
-	if lines := strings.Count(stdout.String(), "\n"); lines != 1 {
-		t.Fatalf("open emitted %d lines: %q", lines, stdout.String())
-	}
-	if !strings.Contains(stdout.String(), "attach -t 'cc-1700000000-1-1'") {
-		t.Fatalf("open stdout=%q", stdout.String())
-	}
-	// The resume is born through the one chat-server creator: its window
-	// carries the engine's name, never one its pane command chose.
-	if run := readServer("#{pane_start_command}"); !strings.Contains(run, "--resume") || !strings.Contains(run, id) {
-		t.Fatalf("opened server runs %q, want the resume of %s", run, id)
-	}
-	if window := readServer("#{window_name}"); window != "Claude" {
-		t.Fatalf("opened window = %q, want Claude", window)
-	}
+	t.Run("open", func(t *testing.T) {
+		serveCrosschat(t, showsChat(id, "tmux:"+filepath.Join(root, "tmux", "cc-1700000000-1-1")+":%0"))
+		if code := run([]string{"chat", "open", id}, &stdout, &stderr); code != 0 {
+			t.Fatalf("open code=%d stderr=%q", code, stderr.String())
+		}
+		if want := "TMUX= tmux -L 'cc-1700000000-1-1' attach -t '%0'\n"; stdout.String() != want {
+			t.Fatalf("open stdout=%q, want %q", stdout.String(), want)
+		}
+	})
 	stdout.Reset()
 	stderr.Reset()
 	testjail.PinClaudeAsk(t, filepath.Join(root, "home"))
+	stageCrosschatWiring(t)
 	if code := run([]string{"doctor"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("doctor code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
@@ -98,6 +90,29 @@ func TestWiredIndexListOpenAndDoctor(t *testing.T) {
 	}
 }
 
+// stageCrosschatWiring leaves crosschat's settings and launchers as an install on this home's accounts does.
+func stageCrosschatWiring(t *testing.T) {
+	t.Helper()
+	runtime, err := pfmconfig.LoadRuntime("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := crosschatsettings.PartOf(paths.OSEnv{}, runtime.Paths, runtime.Config, runtime.Config.ImplicitAccount())
+	for name, path := range part.Launchers() {
+		engine, err := pfmengine.Parse(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launcher := chatrouter.EngineLauncher(agentlauncher.ExecTarget(runtime.Paths.Home), runtime.Config, engine)
+		if err := atomicfile.Write(path, launcher, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := part.Sync(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func writeJailedCodexAuth(t *testing.T, root string) {
 	t.Helper()
 	if err := os.WriteFile(
@@ -106,31 +121,6 @@ func writeJailedCodexAuth(t *testing.T, root string) {
 		0o600,
 	); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// Keep a fixture Claude pane (a screen under Claude's name) alive until cleanup.
-func holdClaudeOpen(t *testing.T, root, socket string) func(format string) string {
-	t.Helper()
-	managed := filepath.Join(root, "home", ".local", "share", "pfm", "install", "bin", "claude")
-	fixture := []byte("#!/bin/bash\nprintf 'fixture claude\\n'\n" + testwait.HoldAs("claude") + "\n")
-	if err := testjail.WriteExecutable(managed, fixture, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	socketPath := filepath.Join(root, "tmux", socket)
-	t.Cleanup(func() {
-		kill := exec.Command("tmux", "-S", socketPath, "kill-server")
-		kill.Env = append(os.Environ(), "TMUX=")
-		_ = kill.Run()
-	})
-	return func(format string) string {
-		read := exec.Command("tmux", "-S", socketPath, "display-message", "-p", "-t", socket, format)
-		read.Env = append(os.Environ(), "TMUX=")
-		output, err := read.Output()
-		if err != nil {
-			t.Fatalf("read the opened server %s: %v", socket, err)
-		}
-		return strings.TrimSpace(string(output))
 	}
 }
 
@@ -185,6 +175,7 @@ func TestDoctorNamesAnExistingButUnwiredPrePushGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(repository)
+	stageCrosschatWiring(t)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"doctor"}, &stdout, &stderr); code != 1 {
 		t.Fatalf("doctor code=%d, want warning exit\nstdout=%s\nstderr=%s", code, stdout.String(), stderr.String())

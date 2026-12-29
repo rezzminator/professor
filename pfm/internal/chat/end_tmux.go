@@ -12,7 +12,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/kill"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -38,7 +37,7 @@ const (
 // inside tmux, and only tmux's word that the server is dead clears its handles.
 func KillServer(ctx context.Context, resolved paths.Values, socket, paneID string) (err error) {
 	if filepath.IsAbs(socket) {
-		return errors.New("KillServer requires a tmux socket name; use EndResolved for a native Herdr seat")
+		return errors.New("KillServer requires a tmux socket name")
 	}
 	end := obs.Transition(ctx, "chat", "live", "ended", "KillServer")
 	defer func() { end(err) }()
@@ -109,19 +108,6 @@ func clearServerHandles(ctx context.Context, resolved paths.Values, socket strin
 	closeErr := shared.Close()
 	if clearErr != nil || closeErr != nil {
 		return fmt.Errorf("clear handles after ending %s: %w", socket, errors.Join(clearErr, closeErr))
-	}
-	return nil
-}
-
-// endTmux is the one tmux end: KillServer on the chat's pane, which returns nil
-// only once tmux says the server is dead. An unresponsive server is not proof
-// of an end.
-func endTmux(ctx context.Context, chat headless.Chat, values paths.Values) error {
-	if chat.Socket == "" {
-		return fmt.Errorf("chat %s has neither a Herdr seat nor a tmux socket to end", chat.ID)
-	}
-	if err := KillServer(ctx, values, chat.Socket, chat.Pane); err != nil {
-		return fmt.Errorf("end tmux server %s: %w", chat.Socket, err)
 	}
 	return nil
 }

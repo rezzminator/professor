@@ -12,7 +12,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-func TestAcceptsSeesALiveSocketAndRefusesADeadOne(t *testing.T) {
+// socketDir is a temporary directory short enough to hold a unix socket path.
+func socketDir(t *testing.T) string {
+	t.Helper()
 	directory, err := os.MkdirTemp(paths.TempRoot(), "acc")
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +24,11 @@ func TestAcceptsSeesALiveSocketAndRefusesADeadOne(t *testing.T) {
 			t.Logf("remove %q: %v", directory, err)
 		}
 	})
+	return directory
+}
+
+func TestAcceptsSeesALiveSocketAndRefusesADeadOne(t *testing.T) {
+	directory := socketDir(t)
 	path := filepath.Join(directory, "s")
 	listener, err := net.Listen("unix", path)
 	if err != nil {
@@ -44,15 +51,7 @@ func TestAcceptsSeesALiveSocketAndRefusesADeadOne(t *testing.T) {
 // TestNothingListens: only a missing file and a socket that refuses are
 // "nothing listens"; every other answer leaves the question to tmux.
 func TestNothingListens(t *testing.T) {
-	directory, err := os.MkdirTemp(paths.TempRoot(), "nl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(directory); err != nil {
-			t.Logf("remove %q: %v", directory, err)
-		}
-	})
+	directory := socketDir(t)
 	listen := func(name string) *net.UnixListener {
 		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(directory, name), Net: "unix"})
 		if err != nil {

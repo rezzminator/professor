@@ -6,43 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/compose"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
-
-// TestSeatTargetKeepsACodexScopedLookupOnCodex pins the requiredEngine
-// narrowing (resolve cxwin, call --engine): two live seats share a name
-// across engines, and a Codex-scoped lookup lands on the Codex seat, addressed
-// under the jailed tmux directory.
-func TestSeatTargetKeepsACodexScopedLookupOnCodex(t *testing.T) {
-	memoryFleet(t)
-	const name = "same name"
-	rows := []compose.Row{
-		{ID: "claude-id", Name: name, Kind: compose.LiveClaude, Socket: "cc-1-2-3", PaneID: "%1"},
-		{ID: "codex-id", Name: name, Kind: compose.LiveCodex, Socket: "cx-1-2-3", PaneID: "%2"},
-	}
-	target, code, detail, err := seatTarget(resolvedPaths(t), liveSeats(rows, string(pfmengine.Codex)), name)
-	resolved, resolveErr := paths.Resolve()
-	if resolveErr != nil {
-		t.Fatal(resolveErr)
-	}
-	if err != nil || code != 0 || detail != "" || target.ID != "codex-id" ||
-		target.SocketPath != filepath.Join(resolved.TmuxDir, "cx-1-2-3") || target.Pane != "%2" {
-		t.Fatalf("seatTarget(codex)=(%+v,%d,%q,%v), want the Codex seat", target, code, detail, err)
-	}
-	if _, code, detail, err := seatTarget(
-		resolvedPaths(t),
-		liveSeats(rows, ""),
-		name,
-	); err != nil || code != pfmcall.CodeAmbiguous ||
-		detail == "" {
-		t.Fatalf("seatTarget(any engine)=(%d,%q,%v), want the collision refused as ambiguous", code, detail, err)
-	}
-}
 
 // TestLiveSeatsNeverAnswerForAKilledOrResumableRow is the reverse lookup the
 // delivery footer is built from: the caller's live seat answers with its name,
@@ -67,7 +35,7 @@ func TestLiveSeatsNeverAnswerForAKilledOrResumableRow(t *testing.T) {
 		},
 		{ID: "resume-only", Name: "Resume", Kind: compose.ResumeClaude, Socket: "cc-2"},
 	}
-	seats := RosterCandidates(liveSeats(rows, ""))
+	seats := RosterCandidates(liveSeats(rows))
 	if name, found := resolve.ResolveRosterSeat(
 		seats,
 		resolve.Identity{ID: "5a3bb7cb-258d"},
@@ -78,19 +46,10 @@ func TestLiveSeatsNeverAnswerForAKilledOrResumableRow(t *testing.T) {
 	if name, found := resolve.ResolveRosterSeat(seats, resolve.Identity{ID: "resume-only"}); found || name != "" {
 		t.Fatalf("sender name (resumable) = (%q,%t), want not found", name, found)
 	}
-	if _, code, _, err := seatTarget(
-		resolvedPaths(t),
-		liveSeats(rows, ""),
-		"LUNA:ORCHESTRATOR (old)",
-	); err != nil ||
-		code != pfmcall.CodeUnknown {
-		t.Fatalf("killed seat by name = code %d err %v, want a roster miss", code, err)
-	}
 }
 
-// TestNameResolverReportsAScanFailureNotAMiss pins the root law at the roster
-// rung: a fleet that could not be read is an error with CodeUndelivered —
-// never CodeUnknown, which would send call on to guess from raw panes.
+// TestNameResolverReportsAScanFailureNotAMiss pins the root law at the sender
+// name: a fleet that could not be read is an error, never "not in the roster".
 func TestNameResolverReportsAScanFailureNotAMiss(t *testing.T) {
 	root := testjail.Fleet(t)
 	blocker := filepath.Join(root, "blocker")
@@ -99,14 +58,6 @@ func TestNameResolverReportsAScanFailureNotAMiss(t *testing.T) {
 	}
 	t.Setenv(paths.EnvCacheDB, filepath.Join(blocker, "index.db"))
 	resolver := NameResolver{}
-	if _, code, _, err := resolver.ResolveName(
-		context.Background(),
-		"anyone",
-		"",
-	); err == nil ||
-		code != pfmcall.CodeUndelivered {
-		t.Fatalf("ResolveName over an unreadable fleet = code %d err %v, want CodeUndelivered and the error", code, err)
-	}
 	if _, found, err := resolver.SenderName(
 		context.Background(),
 		resolve.Identity{ID: "x", Session: "cc-x"},
@@ -116,52 +67,13 @@ func TestNameResolverReportsAScanFailureNotAMiss(t *testing.T) {
 	}
 }
 
-func resolvedPaths(t *testing.T) paths.Values {
-	t.Helper()
-	resolved, err := paths.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resolved
-}
-
-// TestSeatTargetAddressesTheRuntimesTmuxDirectoryOnly pins where a roster seat
-// is dialed: under the resolver's own tmux directory (the one its scan read),
-// not whatever the process environment resolves to, and never outside it — a
-// socket that is not one bare name is refused, not joined.
-func TestSeatTargetAddressesTheRuntimesTmuxDirectoryOnly(t *testing.T) {
-	memoryFleet(t)
-	values := paths.Values{TmuxDir: filepath.Join(t.TempDir(), "runtime-tmux")}
-	seat := func(socket string) []compose.Row {
-		return []compose.Row{{ID: "id", Name: "seat", Kind: compose.LiveClaude, Socket: socket, PaneID: "%1"}}
-	}
-	target, code, _, err := seatTarget(values, seat("cc-1-2-3"), "seat")
-	if err != nil || code != 0 || target.SocketPath != filepath.Join(values.TmuxDir, "cc-1-2-3") {
-		t.Fatalf("seatTarget = (%+v, %d, %v); want the socket under the runtime's tmux dir", target, code, err)
-	}
-	for _, socket := range []string{"../escape", "/tmp/elsewhere", "nested/name"} {
-		if _, code, _, err := seatTarget(values, seat(socket), "seat"); err == nil || code != pfmcall.CodeUndelivered {
-			t.Fatalf("seatTarget(socket %q) = (%d, %v); want it refused as undeliverable", socket, code, err)
-		}
-	}
-}
-
-func TestRosterKeepsNativeReservationBeforePanePublication(t *testing.T) {
-	memoryFleet(t)
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
+func TestLiveSeatsKeepsANativeReservationBeforePanePublication(t *testing.T) {
 	rows := []compose.Row{{
 		Backend: "herdr", SeatID: "birth-seat", ID: "provisional-session",
-		Kind: compose.LiveClaude, Name: "new-chat", Socket: filepath.Join(t.TempDir(), "herdr.sock"),
+		Kind: compose.LiveClaude, Name: "new-chat", Socket: "/tmp/jail/herdr.sock",
 		SessionName: "new-chat", // compose's native SessionName is a label, never a pane address.
 	}}
-	target, code, detail, err := rosterTarget(resolvedPaths(t), rows, "", "new-chat")
-	if err != nil || code != 0 || target.SeatID != "birth-seat" || target.Pane != "" {
-		t.Fatalf(
-			"native reservation before pane publication: target=%+v code=%d detail=%q err=%v",
-			target,
-			code,
-			detail,
-			err,
-		)
+	if seats := liveSeats(rows); len(seats) != 1 || seats[0].SeatID != "birth-seat" {
+		t.Fatalf("liveSeats = %#v, want the reservation kept", seats)
 	}
 }

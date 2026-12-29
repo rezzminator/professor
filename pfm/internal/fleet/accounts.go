@@ -2,12 +2,16 @@ package fleet
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/crosschatsettings"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -57,12 +61,29 @@ func PrimaryAccountOrImplicit(values paths.Values, machine pfmconfig.Config) (in
 }
 
 // SetPrimaryAccount validates the operator-facing roster before committing
-// the fleet DB row and statusline mirror as one reported operation.
+// the fleet DB row, the statusline mirror and the default of crosschat's
+// settings, which install wrote, as one reported operation.
 func SetPrimaryAccount(values paths.Values, machine pfmconfig.Config, account int) error {
 	if _, found := machine.Account(account); !found {
 		return fmt.Errorf("primary account %d is not in the configured roster", account)
 	}
-	return fleetdb.SetClaudePrimaryAccount(context.Background(), values, account, clock.Real.Now().Unix())
+	if err := fleetdb.SetClaudePrimaryAccount(
+		context.Background(), values, account, clock.Real.Now().Unix(),
+	); err != nil {
+		return err
+	}
+	part := crosschatsettings.PartOf(paths.OSEnv{}, values, machine, account)
+	if _, err := os.Stat(part.Path); errors.Is(err, fs.ErrNotExist) {
+		return nil // pfm install has written none yet
+	}
+	if _, err := part.Sync(); err != nil {
+		return fmt.Errorf(
+			"primary account %d is set, but chats the chat tools start keep the old one: %w",
+			account,
+			err,
+		)
+	}
+	return nil
 }
 
 // CurrentSocket is the tmux socket name of the calling process's own server

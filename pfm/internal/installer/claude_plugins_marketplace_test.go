@@ -125,12 +125,8 @@ func TestClaudePluginMarketplaceGaps(t *testing.T) {
 				known[name] = map[string]any{"source": source}
 			}
 			raw, _ := json.Marshal(known)
-			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file, raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			makeDirs(t, filepath.Dir(file))
+			must(t, os.WriteFile(file, raw, 0o600))
 			gaps, err := ClaudePluginMarketplaceGaps(store, targets)
 			for index := range test.want {
 				test.want[index].Problem = strings.ReplaceAll(test.want[index].Problem, "{file}", file)
@@ -149,12 +145,8 @@ func TestClaudePluginMarketplaceGaps(t *testing.T) {
 	t.Run("unparsable record", func(t *testing.T) {
 		store := t.TempDir()
 		file := filepath.Join(store, "plugins", "known_marketplaces.json")
-		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		makeDirs(t, filepath.Dir(file))
+		must(t, os.WriteFile(file, []byte("{"), 0o600))
 		if _, err := ClaudePluginMarketplaceGaps(store, []ClaudePluginTarget{local}); err == nil ||
 			!strings.Contains(err.Error(), file) {
 			t.Fatalf("got %v, want an error naming %s", err, file)
@@ -171,11 +163,11 @@ func writeMarketplaceClone(t *testing.T, names, withCheckout []string) string {
 	for _, name := range names {
 		entries = append(entries, map[string]any{"name": name, "source": "./plugins/" + name + "/plugins/" + name})
 	}
-	raw, err := json.Marshal(map[string]any{"name": "professor", "plugins": entries})
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, filepath.Join(clone, ".claude-plugin", "marketplace.json"), string(raw))
+	writeJSONFile(
+		t,
+		filepath.Join(clone, ".claude-plugin", "marketplace.json"),
+		map[string]any{"name": "professor", "plugins": entries},
+	)
 	for _, name := range withCheckout {
 		writePluginCheckout(t, filepath.Join(clone, "plugins"), name)
 	}
@@ -190,11 +182,7 @@ func bareList(names ...string) []pfmconfig.ClaudePlugin {
 	return list
 }
 
-// TestClaudePluginBuildWithMarketplacePlugins: a checkout host reads the
-// source clone's marketplace: unset claude.plugins becomes every plugin it
-// lists, an explicit list stays and the rest are Unlisted; a release and a
-// build with no clone are untouched; a list that cannot be read is an error
-// beside the unchanged build, never an empty list.
+// A marketplace list that cannot be read is an error, never an empty list.
 func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
 	names := []string{"handoff-compaction", "engine-sync", "callmeter", "thinking-harder", "example-plugin"}
 	clone := writeMarketplaceClone(t, names, nil)
@@ -293,11 +281,7 @@ func TestClaudePluginBuildWithMarketplacePlugins(t *testing.T) {
 	}
 }
 
-// simulateClaude plays the claude CLI's own writes for the fake runner in the
-// account dir it runs on: an install enables the id in settings.json (through
-// its link) and records it installed, a directory marketplace's plugin with a
-// snapshot of its copy at its version; a directory marketplace add records the
-// marketplace under the name its manifest gives, re-pointing a known one.
+// simulateClaude plays the claude CLI's install and marketplace add writes for the fake runner.
 func simulateClaude(t *testing.T, runner *pluginRunner) {
 	t.Helper()
 	readJSON := func(path string) map[string]any {
@@ -368,14 +352,7 @@ func simulateClaude(t *testing.T, runner *pluginRunner) {
 	}
 }
 
-// TestEnsureClaudePluginsFromCheckoutMarketplacePlugins: a checkout-host install puts every
-// plugin the source clone's marketplace lists on {name}@professor from the one
-// pfm-owned professor-dev marketplace, which lists each checkout copy.
-// claude.plugins is the enabled set: a listed plugin is enabled; an unlisted
-// one is installed and kept disabled. Unset, the default list is the enabled
-// set, exactly as when the key names it. A
-// professor marketplace registered from GitHub is re-pointed at the copies,
-// never removed, and every option value stays.
+// claude.plugins is the enabled set; an unlisted marketplace plugin is installed disabled.
 func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 	names := []string{"handoff-compaction", "engine-sync", "callmeter", "thinking-harder"}
 	defaultNames := make([]string, 0, len(pfmconfig.DefaultClaudePlugins())+1)
@@ -425,6 +402,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				"god-speed@professor":          true,
 				"engine-sync@professor":        true,
 				"flights@professor":            true,
+				"crosschat@professor":          true,
 				"professor@professor":          true,
 				"callmeter@professor":          false,
 			},
@@ -453,31 +431,22 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 					`"pluginConfigs":{"handoff-compaction@professor":{"options":{"ceilingNative":true}},`+
 					`"callmeter@professor":{"options":{"x":1}}}}`,
 			)
-			if err := os.Symlink(store, filepath.Join(first, "settings.json")); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(store, filepath.Join(first, "settings.json")))
 			writeInstalledPlugins(t, first, "handoff-compaction@professor", "callmeter@professor")
 			writeFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"),
 				`{"professor":{"source":{"source":"github","repo":"rezzminator/professor"}}}`)
-			if err := inst.ensureClaudePlugins(context.Background()); err != nil {
-				t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
-			}
+			mustEnsure(t, inst)
 			if test.preview {
 				for _, name := range []string{"engine-sync", "thinking-harder"} {
 					want := "  change  disable " + name + "@professor in "
-					if !strings.Contains(out.String(), want) {
-						t.Fatalf("preview lacks %q:\n%s", want, out.String())
-					}
+					wantIn(t, out.String(), want)
 				}
 				return
 			}
 			if got, want := pluginArgvs(runner), test.wantCalls(marketplace); !reflect.DeepEqual(got, want) {
 				t.Fatalf("calls\n got %q\nwant %q\n%s", got, want, out.String())
 			}
-			var settings map[string]any
-			if err := json.Unmarshal([]byte(readFixture(t, store)), &settings); err != nil {
-				t.Fatal(err)
-			}
+			settings := readJSONFile[map[string]any](t, store)
 			if !reflect.DeepEqual(settings["enabledPlugins"], test.wantEnabled) {
 				t.Fatalf("enabledPlugins = %v, want %v\n%s", settings["enabledPlugins"], test.wantEnabled, out.String())
 			}
@@ -495,10 +464,8 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				t.Fatalf("marketplaces left foreign: %v %v", gaps, err)
 			}
 			var manifest claudeplugin.Marketplace
-			if err := json.Unmarshal([]byte(readFixture(t,
-				filepath.Join(marketplace, ".claude-plugin", "marketplace.json"))), &manifest); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal([]byte(readFixture(t,
+				filepath.Join(marketplace, ".claude-plugin", "marketplace.json"))), &manifest))
 			if manifest.Name != "professor" || len(manifest.Plugins) != len(names) {
 				t.Fatalf("manifest = %+v, want professor listing %v", manifest, names)
 			}
@@ -517,20 +484,12 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 						": claude.plugins does not list thinking-harder\n",
 				)
 			}
-			for _, line := range lines {
-				if !strings.Contains(out.String(), line) {
-					t.Fatalf("missing %q:\n%s", line, out.String())
-				}
-			}
+			wantIn(t, out.String(), lines...)
 		})
 	}
 }
 
-// TestEnsureClaudePluginsFailsAListedPluginLeftOff: a checkout-host install fails a
-// plugin claude.plugins lists that has no checkout, and after an applied one a
-// listed plugin not installed from its checkout copy and enabled, each a FAIL
-// naming the plugin, the account dir and each cause, never a quiet skip. A dry
-// run and a plugin left right fail nothing.
+// A listed plugin left off is a FAIL naming its causes, never a quiet skip.
 func TestEnsureClaudePluginsFailsAListedPluginLeftOff(t *testing.T) {
 	const name = "handoff-compaction"
 	dev := ownID(name)
@@ -593,11 +552,7 @@ func TestEnsureClaudePluginsFailsAListedPluginLeftOff(t *testing.T) {
 	}
 }
 
-// TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled: an unlisted
-// marketplace plugin found enabled is disabled; one with no checkout is never
-// installed from GitHub while its enabled id is still disabled, and a
-// professor marketplace the add does not re-point is a failure naming what the
-// remove would delete, never reported ensured.
+// A marketplace the add does not re-point is a failure, never reported ensured.
 func TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -622,10 +577,7 @@ func TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled(t *testing.T) 
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			home, binary, first, second := pluginFixture(t)
-			runner := &pluginRunner{}
-			var out bytes.Buffer
-			inst := pluginEngine(home, binary, first, second, runner, &out, true)
+			inst, runner, out, home, first := stagePlugins(t)
 			inst.options.ClaudePluginsFromCheckout = true
 			names := []string{"handoff-compaction", "callmeter"}
 			withCheckout := names
@@ -646,15 +598,11 @@ func TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled(t *testing.T) 
 			if test.foreign {
 				professor = "/elsewhere/professor-dev"
 			}
-			known, err := json.Marshal(map[string]any{
+			writeJSONFile(t, filepath.Join(first, "plugins", "known_marketplaces.json"), map[string]any{
 				"professor": map[string]any{"source": map[string]any{"source": "directory", "path": professor}},
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"), string(known))
-			err = inst.ensureClaudePlugins(context.Background())
-			replace := strings.NewReplacer("{first}", first, "{second}", second, "{home}", home)
+			err := inst.ensureClaudePlugins(context.Background())
+			replace := strings.NewReplacer("{first}", first, "{home}", home)
 			if want := replace.Replace(test.wantErr); want == "" && err != nil ||
 				want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 				t.Fatalf("err = %v, want %q\n%s", err, want, out.String())
@@ -673,20 +621,12 @@ func TestEnsureClaudePluginsFromCheckoutUnlistedPluginLeftEnabled(t *testing.T) 
 			if test.foreign && strings.Contains(out.String(), "  ok      claude plugin callmeter@professor") {
 				t.Fatalf("callmeter reported ensured while its marketplace points elsewhere:\n%s", out.String())
 			}
-			if strings.Contains(out.String(), "kept disabled") {
-				t.Fatalf("callmeter reported kept disabled while enabled:\n%s", out.String())
-			}
+			wantNotIn(t, out.String(), "kept disabled")
 		})
 	}
 }
 
-// TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace: a release build
-// installing a plugin of ours from GitHub first refreshes the professor
-// marketplace Claude Code already knows, once per pass; a failed refresh is a
-// warning, and the install that then fails names the refresh as its repair,
-// not the claude.plugins entry; a disabled install record of any older
-// version is brought current before the install enables it, and an update
-// that fails leaves it disabled.
+// A known marketplace is stale until refreshed; an old disabled record is updated before enabling.
 func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
 	notListed := `plugin "thinking-harder" not found in marketplace "professor"`
 	for _, test := range []struct {
@@ -775,18 +715,16 @@ func TestEnsureClaudePluginsRefreshesAKnownProfessorMarketplace(t *testing.T) {
 				writeFixture(t, filepath.Join(first, "settings.json"),
 					`{"enabledPlugins":{"thinking-harder@professor":false}}`)
 				installPath := filepath.Join(first, "plugins", "cache", "professor", "thinking-harder", test.disabled)
-				if err := os.MkdirAll(installPath, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				raw, err := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{
-					"thinking-harder@professor": []any{
-						map[string]any{"scope": "user", "installPath": installPath, "version": test.disabled},
-					},
-				}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				writeFixture(t, filepath.Join(first, "plugins", "installed_plugins.json"), string(raw))
+				makeDirs(t, installPath)
+				writeJSONFile(
+					t,
+					filepath.Join(first, "plugins", "installed_plugins.json"),
+					map[string]any{"version": 2, "plugins": map[string]any{
+						"thinking-harder@professor": []any{
+							map[string]any{"scope": "user", "installPath": installPath, "version": test.disabled},
+						},
+					}},
+				)
 			}
 			runner := &pluginRunner{fail: map[string]string{}}
 			for _, argv := range test.fail {

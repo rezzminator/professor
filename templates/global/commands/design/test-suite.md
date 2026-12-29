@@ -123,11 +123,11 @@ Each shape is a rule in the project's linter, or one small script where the lint
 
 A rule gives the agent writing a test this project's own answer at the file it is writing. `test-rules.md § Why three carriers`
 
-- Which: one per concern where a writer who knows how to test still goes wrong here, because the project has its own answer: its door, its fake, its command, its owner's decision. Each names its evidence: an escape, a refused shape's violation count, a decision of this run. No evidence, no rule; a small project may get one, or `none — <reason>`. A rule never restates what already reaches the writer: the always-on testing rule, the testing manual, another rule.
+- Which: one per concern where a writer who knows how to test still goes wrong here, because the project has its own answer: its door, its fake, its command, its owner's decision. Each names its evidence: an escape, a refused shape's violation count, a decision of this run. No evidence, no rule; a small project may get one, or `none — <reason>`. A rule never restates what already reaches the writer: the flights code rule its builder carries, the orientation file, another rule.
 - Kinds: waits, reach of a tier, live steps, surface contract, protected measurement, OS doors, hand runs; an open list, never a quota. When each is placed, on which files, and what it holds: `test-rules.md § Kinds`
-- Shape: it opens on the moment of the mistake. One list, in this order: the right call, copyable; one `✗ <what the writer was about to type> → ✓ <what to write>` item per mistake; limits and exemptions; last, the guard's command and the lines review alone holds. Reasons and long mechanism go to the testing manual or the design document. `test-rules.md § A filled rule`
+- Shape: it opens on the moment of the mistake. One list, in this order: the right call, copyable; one `✗ <what the writer was about to type> → ✓ <what to write>` item per mistake; limits and exemptions; last, the guard's command and the lines review alone holds. Reasons and long mechanism go to the design document. `test-rules.md § A filled rule`
 - Guard: a refused shape or a § Checks row wherever a check can hold the law.
-- Placement: `/law:rules` § Placing a rule from a design. The pointer line of a rule on test files goes in the testing manual's Where a test lives section; of a rule on product files, in the orientation file.
+- Placement: `/law:rules` § Placing a rule from a design.
 
 ## Layout
 
@@ -279,7 +279,7 @@ The checks stop accident, laziness and the pull toward green, not forgery. Every
 
 ## Hand-off
 
-The design is reviewed before anything is built: a trunk off the owner's commonest day, a chain that should fork, a branch reading what it does not own, a step acting through an internal entry, an escape with no step, a check whose broken state would read as PASS. The project's testing manual carries the per-change duty under its Suite duties section (a feature lands with its watched-red step or test; an escape's fix with its assertion per Breadth), the refused shapes under What not to test and each rule's pointer line under Where a test lives; a law only the design document holds is not in force. Whether a rule works is read later from history: `test-rules.md § Reading the effect`
+The design is reviewed before anything is built: a trunk off the owner's commonest day, a chain that should fork, a branch reading what it does not own, a step acting through an internal entry, an escape with no step, a check whose broken state would read as PASS. The project's testing rule, `.claude/rules/{project}-testing.md`, carries the per-change duty (a feature lands with its watched-red step or test; an escape's fix with its assertion per Breadth) and the refused shapes no check holds, the orientation file each rule's pointer line; a law only the design document holds is not in force. Whether a rule works is read later from history: `test-rules.md § Reading the effect`
 
 In a project installed from this blueprint, a flights foreman builds the suite in Build order, one per branch on the fork; the flights lander runs the blocking commands, the touched branch while it fixes and the whole tree in its full gate, and does the reviewer's reading. Elsewhere the owner assigns the build, the runs and the review.
 

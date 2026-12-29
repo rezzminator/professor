@@ -136,27 +136,6 @@ func directories(dir string) (found []string, errs []error) {
 	return found, errs
 }
 
-// ResolveHistory is chat history's lookup of sid: FindHistory over the Claude pools, then, when no pool
-// holds it, FindCodexHistory over the Codex homes, since a Codex thread id names a rollout, never a pool
-// file. Found nowhere, the error is FindHistory's.
-func ResolveHistory(ctx context.Context, pools, codexHomes []string, slug, sid string) (string, error) {
-	path, err := FindHistory(pools, slug, sid)
-	if !errors.Is(err, ErrNoHistory) {
-		return path, err
-	}
-	rollout, codexErr := FindCodexHistory(ctx, codexHomes, sid)
-	if codexErr != nil {
-		return "", codexErr
-	}
-	if rollout == "" {
-		return "", err
-	}
-	return rollout, nil
-}
-
-// ErrNoHistory marks FindHistory's miss: no pool holds the sid.
-var ErrNoHistory = errors.New("no Claude transcript")
-
 // FindCodexHistory is the newest-mtime Codex rollout, across each Codex home's sessions and
 // archived_sessions trees, whose thread id starts with sid; "" when none does. A place the walk could
 // not look is an error, never a miss.

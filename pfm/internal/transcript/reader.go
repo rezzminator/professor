@@ -56,8 +56,7 @@ const foldMaxLine = metaMaxLine / 2
 // next write shows it. A Reader is not safe for concurrent use; the zero
 // Reader is ready to use, and the nil Reader reads whole every time.
 type Reader struct {
-	cursors   map[cursorKey]*cursor
-	stateOnly bool
+	cursors map[cursorKey]*cursor
 }
 
 type cursorKey struct {
@@ -87,9 +86,6 @@ type cursor struct {
 func (reader *Reader) Read(ctx context.Context, path, engine string, maxBytes int) (Reading, error) {
 	if reader == nil {
 		return ReadNewest(ctx, path, engine, maxBytes)
-	}
-	if reader.stateOnly {
-		return newestReading(ctx, path, engine, maxBytes, false)
 	}
 	key := cursorKey{path: path, engine: engine, maxBytes: maxBytes}
 	info, err := os.Stat(path)
@@ -202,8 +198,8 @@ func resumable(file *os.File, info os.FileInfo, known *cursor) (bool, error) {
 	if known == nil || !os.SameFile(known.file, info) || info.Size() < known.offset || known.offset == 0 {
 		return false, nil
 	}
-	held := make([]byte, len(known.anchor))
-	if _, err := file.ReadAt(held, known.offset-int64(len(known.anchor))); err != nil {
+	held, err := anchorAt(file, known.offset)
+	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return false, nil
 		}
@@ -273,9 +269,5 @@ func scannedLine(line []byte) []byte {
 // capped at maxBytes when it is positive.
 func parseCapped(line []byte, engine string, maxBytes int) (Entry, bool) {
 	entry, ok := Parse(line, engine)
-	if ok && maxBytes > 0 {
-		entry.Text = Truncate(entry.Text, maxBytes)
-		entry.Input = Truncate(entry.Input, maxBytes)
-	}
-	return entry, ok
+	return capEntry(entry, maxBytes), ok
 }

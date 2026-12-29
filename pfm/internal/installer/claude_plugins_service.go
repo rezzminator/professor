@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
@@ -63,11 +62,11 @@ func (installer *engine) refreshPluginService(
 			nil,
 		)
 	}
-	document, err := claudeplugin.ReadSettings(run.settingsPath)
+	document, err := readClaudeSettings(run.settingsPath)
 	if err != nil {
 		return err
 	}
-	installs, err := claudeplugin.ReadInstalls(run.dir)
+	installs, err := readClaudeInstalls(run.dir)
 	if err != nil {
 		return err
 	}
@@ -76,12 +75,7 @@ func (installer *engine) refreshPluginService(
 	}
 	source := target.Checkout
 	if !target.Local {
-		source = installs[target.ID][0].InstallPath
-		for _, install := range installs[target.ID] {
-			if install.Scope == "user" {
-				source = install.InstallPath
-			}
-		}
+		source = userInstallPath(installs[target.ID])
 	}
 	version, err := goPluginCheckoutVersion(source)
 	if err != nil {

@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// A pane's workspace label comes from the live lists; a pane the server does
-// not list is named, never an empty label.
+// The label comes from the live lists; an unlisted pane is named, never an empty label.
 func TestPaneWorkspaceLabelReadsTheLiveWorkspace(t *testing.T) {
 	fake := serveHerdr(t, map[string]string{
 		"pane.list": `{"type":"pane_list","panes":[` +

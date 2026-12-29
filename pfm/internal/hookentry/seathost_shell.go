@@ -2,6 +2,7 @@ package hookentry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -22,11 +24,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/loginshell"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
 // seatEndKeepsShell reports whether ended's engine end leaves its pane to the
-// user's shell: a clean exit with no end or reload pending whose chat was
+// user's shell: a clean exit with no end pending whose chat was
 // neither killed nor ended by `/exit d` or `/exit e` (exitclose.Closes, which
 // reads the history of the config dir the engine ran with, from the
 // supervisor's birth on: an earlier run's prompt was typed under another
@@ -40,7 +41,7 @@ func seatEndKeepsShell(
 	stderr io.Writer,
 	home string,
 ) (run fleetdb.SeatRun, keep bool) {
-	if ended.EndPending || ended.ReloadPending || status != 0 || faulted {
+	if ended.EndPending || status != 0 || faulted {
 		return run, false
 	}
 	env := os.Environ()
@@ -75,34 +76,17 @@ func seatShell(
 	stderr io.Writer,
 	runtime config.Runtime,
 ) (code int, kept bool) {
-	unlock, err := fleetdb.LockSeat(ctx, runtime.Paths, fleetdb.ConversationIdentity(ended.SessionID, ended.SeatID))
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal seat-host: lock ended seat %s: %v\n", ended.SeatID, err)
-		return 0, false
-	}
-	retired := false
-	current, found, err := db.Seat(ctx, ended.SeatID)
-	switch {
-	case err != nil:
-		fmt.Fprintf(stderr, "pfm internal seat-host: read ended seat: %v\n", err)
-	case !found || current.EndPending || current.ReloadPending || !sameSeatHost(current, host):
-	default:
-		if err := spawn.RetireHerdrSeatRecords(ctx, db, runtime.Paths.SIDDir, current.SeatID); err != nil {
-			fmt.Fprintf(stderr, "pfm internal seat-host: retire ended seat %s: %v\n", current.SeatID, err)
-		} else {
-			retired = true
-		}
-	}
-	if err := unlock(); err != nil {
-		fmt.Fprintf(stderr, "pfm internal seat-host: unlock ended seat %s: %v\n", ended.SeatID, err)
-	}
+	retired := retireEndedSeat(ctx, db, host, ended, stderr, runtime)
 	if !retired {
 		return 0, false
 	}
-	if !seatHostLeadsSession() {
-		return 0, true
+	if seatHostLeadsSession() {
+		return seatLoginShell(ctx, cwd, stderr), true
 	}
-	return seatLoginShell(ctx, cwd, stderr), true
+	if file := (paths.OSEnv{}).Get(paths.EnvCrosschatScreenThen); file != "" && seatParentLeadsSession() {
+		leaveLoginShell(ctx, file, cwd, stderr)
+	}
+	return 0, true
 }
 
 // seatHostLeadsSession reports whether the seat host leads its own session,
@@ -124,12 +108,56 @@ var seatAccountShell = func(ctx context.Context) (string, error) {
 // seatShellCleared are the variables the seat host's environment carries that
 // the user's shell must not: the ended engine's status, and the first-prompt
 // request that would open the picker over the shell the user returned to.
-var seatShellCleared = []string{paths.EnvSeatHostEnd, "PFM_AUTO_OPEN", "CC_AUTO_OPEN", "VSCODE_AUTO_CC", "PWD", "SHELL"}
+var seatShellCleared = []string{
+	paths.EnvSeatHostEnd,
+	paths.EnvCrosschatScreenThen,
+	"PFM_AUTO_OPEN",
+	"CC_AUTO_OPEN",
+	"VSCODE_AUTO_CC",
+	"PWD",
+	"SHELL",
+}
 
-// seatLoginShell replaces the seat host with the account's login shell (SHELL,
-// then /bin/sh, when the lookup fails) in cwd, the chat's folder (where it
-// stays when cwd is gone); it returns only when the exec failed.
+// seatParentLeadsSession reports whether the seat host's parent leads its session: crosschat's Codex screen
+// wrapper as a pane's own command; a seam so a test can play either.
+var seatParentLeadsSession = func() bool {
+	sid, err := unix.Getsid(0)
+	return err == nil && sid == os.Getppid()
+}
+
+// seatLoginShell replaces the seat host with the account's login shell in cwd;
+// it returns only when the exec failed.
 func seatLoginShell(ctx context.Context, cwd string, stderr io.Writer) int {
+	shell := loginShellIn(ctx, cwd, stderr)
+	err := LaunchExec(shell.Path, shell.Argv, shell.Env)
+	fmt.Fprintf(stderr, "pfm internal seat-host: exec login shell %s: %v\n", shell.Path, err)
+	return 1
+}
+
+// screenThen is the program crosschat's Codex screen wrapper gives its terminal to after the screen
+// (crosschat's CROSSCHAT_SCREEN_THEN file).
+type screenThen struct {
+	Path string   `json:"path"`
+	Argv []string `json:"argv"`
+	Env  []string `json:"env"`
+	Dir  string   `json:"dir"`
+}
+
+// leaveLoginShell leaves in file the login shell the wrapper above the seat host becomes: it, not the seat
+// host, is the pane's own command, so the pane would end with it.
+func leaveLoginShell(ctx context.Context, file, cwd string, stderr io.Writer) {
+	raw, err := json.Marshal(loginShellIn(ctx, cwd, stderr))
+	if err == nil {
+		err = atomicfile.Write(file, raw, 0o600)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm internal seat-host: leave the login shell for this pane: %v\n", err)
+	}
+}
+
+// loginShellIn is the account's login shell (SHELL, then /bin/sh, when the lookup fails) in cwd, the chat's
+// folder, which it enters (the shell stays where it is when cwd is gone).
+func loginShellIn(ctx context.Context, cwd string, stderr io.Writer) screenThen {
 	shell, err := seatAccountShell(ctx)
 	if err == nil && shell == "" {
 		err = errors.New("the account has no login shell")
@@ -142,15 +170,16 @@ func seatLoginShell(ctx context.Context, cwd string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pfm internal seat-host: login shell lookup: %v; using %s\n", err, shell)
 	}
 	set := []string{"SHELL=" + shell}
+	dir := ""
 	if cwd != "" {
 		if err := os.Chdir(cwd); err != nil {
 			fmt.Fprintf(stderr, "pfm internal seat-host: open the shell in %s: %v\n", cwd, err)
 		} else {
-			set = append(set, "PWD="+cwd)
+			set, dir = append(set, "PWD="+cwd), cwd
 		}
 	}
-	env := seatEnvironment(os.Environ(), set, seatShellCleared)
-	err = LaunchExec(shell, []string{"-" + filepath.Base(shell)}, env)
-	fmt.Fprintf(stderr, "pfm internal seat-host: exec login shell %s: %v\n", shell, err)
-	return 1
+	return screenThen{
+		Path: shell, Argv: []string{"-" + filepath.Base(shell)},
+		Env: seatEnvironment(os.Environ(), set, seatShellCleared), Dir: dir,
+	}
 }

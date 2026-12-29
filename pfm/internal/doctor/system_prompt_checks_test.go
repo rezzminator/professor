@@ -2,7 +2,6 @@ package doctor
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,18 +63,11 @@ func TestDoctorSystemPromptRows(t *testing.T) {
 			prompt := ""
 			if test.built || test.clone {
 				clone := t.TempDir()
-				if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-					t.Fatal(err)
-				}
+				must(t, paths.WriteSourceRepoMarker(home, clone))
 				prompt = paths.GeneratedHarnessPromptIn(clone, pfmengine.Claude)
 			}
 			if test.built {
-				if err := os.MkdirAll(filepath.Dir(prompt), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(prompt, []byte("fleet prompt\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, prompt, "fleet prompt\n")
 			}
 			machine := config.Config{
 				Claude:   config.ClaudePrefs{SystemPrompt: test.mode, SystemPromptDefault: test.isDefault},

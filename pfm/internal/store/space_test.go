@@ -40,9 +40,7 @@ func TestChatSpacesTieGoesToTheRecordUnderTheChatsOwnKey(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			database, err := OpenMemory()
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			t.Cleanup(func() { _ = database.Close() })
 			ctx := context.Background()
 			if test.root != "" {
@@ -53,23 +51,15 @@ func TestChatSpacesTieGoesToTheRecordUnderTheChatsOwnKey(t *testing.T) {
 				}
 				for _, transcript := range chain {
 					transcript.Path = "/fixture/" + transcript.UUID + ".jsonl"
-					if err := database.UpsertTranscript(ctx, transcript); err != nil {
-						t.Fatal(err)
-					}
+					must(t, database.UpsertTranscript(ctx, transcript))
 				}
 				for id, space := range map[string]string{test.root: "glass", test.tail: "epic"} {
-					if err := database.Shared().SetSpace(ctx, id, space, 5); err != nil {
-						t.Fatal(err)
-					}
+					must(t, database.Shared().SetSpace(ctx, id, space, 5))
 				}
 			}
 			if test.seat.SeatID != "" {
-				if err := database.Shared().PutSeat(ctx, test.seat); err != nil {
-					t.Fatal(err)
-				}
-				if err := database.Shared().SetSpace(ctx, test.seat.SessionID, "deep", 5); err != nil {
-					t.Fatal(err)
-				}
+				must(t, database.Shared().PutSeat(ctx, test.seat))
+				must(t, database.Shared().SetSpace(ctx, test.seat.SessionID, "deep", 5))
 			}
 			got, err := database.ChatSpaces(ctx)
 			if err != nil || !reflect.DeepEqual(got, test.want) {

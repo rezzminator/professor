@@ -3,6 +3,7 @@ package themesync
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // builtinThemes is Claude Code 2.1.301's six built-in themes, reduced to the
@@ -11,14 +12,14 @@ import (
 // resolves to dark, Claude's own default branch (D10). Re-extract after a
 // Claude release that changes built-in colours: the extraction command sits in
 // the flight's research file claude-2.1.301-builtin-themes.json.
-var builtinThemes = parseBuiltinThemes(builtinSource)
+var builtinThemes = sync.OnceValue(func() map[string]map[string]string { return parseBuiltinThemes(builtinSource) })
 
 // builtinDefault is the theme an unknown or absent value resolves to.
 const builtinDefault = "dark"
 
 // parseBuiltinThemes reads the embedded `theme token colour` rows. The source
 // is data compiled into the binary, so a malformed row is a build defect and
-// panics at start-up, where builtin_test.go catches it.
+// panics at its first use, where builtin_test.go catches it.
 func parseBuiltinThemes(source string) map[string]map[string]string {
 	themes := map[string]map[string]string{}
 	for _, row := range strings.Split(strings.TrimSpace(source), "\n") {

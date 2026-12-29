@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/enginesync"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
+
+// engineSyncSubject names engine-sync in the doctor rows it reports and in those about its own files.
+const engineSyncSubject = "engine-sync"
 
 // ReportEngineSyncVersions diagnoses competing plugin and stable-link writers without changing them. The
 // two-versions row names the Claude seats (the store and accountDirs) that run the plugin unpinned; with every
@@ -28,12 +30,13 @@ func ReportEngineSyncVersions(
 	accountDirs []string,
 	runner deps.Runner,
 ) (warnings, failures int) {
+	rows := doctorRows{w: w}
 	stable := enginesync.StablePath(env, home)
 	if _, err := os.Stat(stable); errors.Is(err, fs.ErrNotExist) {
-		return 0, 0
+		return rows.warnings, rows.failures
 	} else if err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync state=FAIL inspect stable %s: %v\n", stable, err)
-		return 0, 1
+		rows.fail(engineSyncSubject, "inspect stable %s: %v", stable, err)
+		return rows.warnings, rows.failures
 	}
 	probe := func(binary string) (string, error) {
 		selected := &paths.MapEnv{HomeDir: home, Values: map[string]string{enginesync.EnvBin: binary}}
@@ -41,17 +44,17 @@ func ReportEngineSyncVersions(
 	}
 	stableVersion, err := probe(stable)
 	if err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync state=FAIL %v\n", err)
-		return 0, 1
+		rows.fail(engineSyncSubject, "%v", err)
+		return rows.warnings, rows.failures
 	}
 	versions := filepath.Join(enginesync.DataHome(env, home), "versions")
 	entries, err := os.ReadDir(versions)
 	if errors.Is(err, fs.ErrNotExist) {
-		return 0, 0
+		return rows.warnings, rows.failures
 	}
 	if err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync state=FAIL inspect cache %s: %v\n", versions, err)
-		return 0, 1
+		rows.fail(engineSyncSubject, "inspect cache %s: %v", versions, err)
+		return rows.warnings, rows.failures
 	}
 	cachedVersions := map[string]string{}
 	for _, entry := range entries {
@@ -59,9 +62,8 @@ func ReportEngineSyncVersions(
 			continue
 		}
 		if _, err := enginesync.CompareVersions(entry.Name(), entry.Name()); err != nil {
-			fmt.Fprintf(w, "doctor: engine-sync state=WARN cache %s not probed: %v\n",
+			rows.warn(engineSyncSubject, "cache %s not probed: %v",
 				filepath.Join(versions, entry.Name()), err)
-			warnings++
 			continue
 		}
 		binary := filepath.Join(versions, entry.Name(), "engine-sync")
@@ -70,8 +72,7 @@ func ReportEngineSyncVersions(
 			continue
 		}
 		if err != nil {
-			fmt.Fprintf(w, "doctor: engine-sync state=FAIL inspect cache %s: %v\n", binary, err)
-			failures++
+			rows.fail(engineSyncSubject, "inspect cache %s: %v", binary, err)
 			continue
 		}
 		if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
@@ -79,72 +80,67 @@ func ReportEngineSyncVersions(
 		}
 		version, err := probe(binary)
 		if err != nil {
-			fmt.Fprintf(w, "doctor: engine-sync state=FAIL cache %s: %v\n", binary, err)
-			failures++
+			rows.fail(engineSyncSubject, "cache %s: %v", binary, err)
 			continue
 		}
 		cachedVersions[entry.Name()] = version
 		order, err := enginesync.CompareVersions(stableVersion, version)
 		if err != nil {
-			fmt.Fprintf(w, "doctor: engine-sync state=FAIL %v\n", err)
-			failures++
+			rows.fail(engineSyncSubject, "%v", err)
 			continue
 		}
 		if order < 0 {
-			fmt.Fprintf(
-				w,
-				"doctor: engine-sync state=WARN stable link moved backwards: stable %s at %s, cached %s at %s — start a new Claude session so the engine-sync plugin wrapper moves the stable link forward; inspect any FORCE=1 downgrade\n",
+			rows.warn(
+				engineSyncSubject,
+				"stable link moved backwards: stable %s at %s, cached %s at %s — start a new Claude session so the engine-sync plugin wrapper moves the stable link forward; inspect any FORCE=1 downgrade",
 				stableVersion,
 				stable,
 				version,
 				binary,
 			)
-			warnings++
 		}
 	}
 	repo, cloned, err := RecordedGlobalClone(home)
 	if err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync state=FAIL resolve plugin clone: %v\n", err)
-		return warnings, failures + 1
+		rows.fail(engineSyncSubject, "resolve plugin clone: %v", err)
+		return rows.warnings, rows.failures
 	}
 	if !cloned {
-		return warnings, failures
+		return rows.warnings, rows.failures
 	}
 	manifest := filepath.Join(repo, "plugins", "engine-sync", "plugins", "engine-sync", ".claude-plugin", "plugin.json")
 	data, err := os.ReadFile(manifest)
 	if errors.Is(err, fs.ErrNotExist) {
-		return warnings, failures
+		return rows.warnings, rows.failures
 	}
 	if err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync state=FAIL read plugin manifest %s: %v\n", manifest, err)
-		return warnings, failures + 1
+		rows.fail(engineSyncSubject, "read plugin manifest %s: %v", manifest, err)
+		return rows.warnings, rows.failures
 	}
 	var plugin struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(data, &plugin); err != nil {
-		fmt.Fprintf(w, "doctor: engine-sync state=FAIL parse plugin manifest %s: %v\n", manifest, err)
-		return warnings, failures + 1
+		rows.fail(engineSyncSubject, "parse plugin manifest %s: %v", manifest, err)
+		return rows.warnings, rows.failures
 	}
 	cached, exists := cachedVersions[plugin.Version]
 	if !exists || cached == stableVersion {
-		return warnings, failures
+		return rows.warnings, rows.failures
 	}
-	unpinned, seatFailures := unpinnedEngineSyncSeats(w, stable, append([]string{ClaudeStore(home)}, accountDirs...))
-	failures += seatFailures
+	unpinned := unpinnedEngineSyncSeats(&rows, stable, append([]string{ClaudeStore(home)}, accountDirs...))
 	if len(unpinned) != 0 {
-		fmt.Fprintf(
-			w,
-			"doctor: engine-sync state=WARN two versions can write the same roots: stable %s at %s; plugin cache %s at %s; seats running the plugin without ENGINE_SYNC_BIN on the stable binary: %s — set ENGINE_SYNC_BIN to the stable binary for the plugin seat or disable that seat on this development host\n",
+		rows.warn(
+			engineSyncSubject,
+			"two versions can write the same roots: stable %s at %s; plugin cache %s at %s; seats running the plugin without ENGINE_SYNC_BIN on the stable binary: %s — set ENGINE_SYNC_BIN to the stable binary for the plugin seat or disable that seat on this development host",
 			stableVersion,
 			stable,
 			cached,
 			filepath.Join(versions, plugin.Version, "engine-sync"),
 			strings.Join(unpinned, ", "),
 		)
-		warnings++
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }
 
 // unpinnedEngineSyncSeats names each seat whose settings.json enables an
@@ -156,7 +152,7 @@ func ReportEngineSyncVersions(
 // judged once; a missing file enables nothing; one that is not a regular file,
 // or cannot be read or parsed, is a FAIL row naming it, and the other seats are
 // still judged.
-func unpinnedEngineSyncSeats(w io.Writer, stable string, seats []string) (unpinned []string, failures int) {
+func unpinnedEngineSyncSeats(rows *doctorRows, stable string, seats []string) (unpinned []string) {
 	resolved, resolveErr := filepath.EvalSymlinks(stable)
 	isStable := func(bin string) bool {
 		if filepath.Clean(bin) == filepath.Clean(stable) {
@@ -178,22 +174,9 @@ func unpinnedEngineSyncSeats(w io.Writer, stable string, seats []string) (unpinn
 			continue
 		}
 		seen[physical] = true
-		// A FIFO or device would block the read below; a stat error other than
-		// absence is the reader's to report.
-		if info, err := os.Stat(path); err == nil && !info.Mode().IsRegular() {
-			fmt.Fprintf(
-				w,
-				"doctor: engine-sync state=FAIL seat settings %s: not a regular file (%s)\n",
-				path,
-				info.Mode().Type(),
-			)
-			failures++
-			continue
-		}
-		document, err := claudeplugin.ReadSettings(path)
+		document, err := readClaudeSettings(path)
 		if err != nil {
-			fmt.Fprintf(w, "doctor: engine-sync state=FAIL seat settings: %v\n", err)
-			failures++
+			rows.fail(engineSyncSubject, "seat settings: %v", err)
 			continue
 		}
 		if !engineSyncPluginEnabled(document) {
@@ -209,7 +192,7 @@ func unpinnedEngineSyncSeats(w io.Writer, stable string, seats []string) (unpinn
 			unpinned = append(unpinned, fmt.Sprintf("%s (%s=%v%s)", path, enginesync.EnvBin, value, unresolved))
 		}
 	}
-	return unpinned, failures
+	return unpinned
 }
 
 // engineSyncPluginEnabled reports whether document's enabledPlugins turns on

@@ -131,10 +131,9 @@ func liveSockets(panes []gather.ProbePane) []string {
 }
 
 // convergeChatServerOptions is the ONE place an EXISTING live server is
-// brought onto pfmconfig.ChatServerOptions — the list the one chat-server
-// creator (spawn.TmuxSpawner.NewSession) applies at birth — so a server that
-// predates a policy change, one a scheduler outage left behind, or one born
-// before its door went through the creator converges on the next scheduled
+// brought onto pfmconfig.ChatServerOptions — the list the one door that
+// makes a server a chat's (spawn.TmuxAdopter.AdoptServer) applies at its start — so a server that
+// predates a policy change, or one a scheduler outage left behind, converges on the next scheduled
 // name-sync. A HOST-owned title policy contributes no title option, so a host
 // that owns its own OSC title keeps it; automatic-rename off is never gated.
 //

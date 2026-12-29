@@ -1,24 +1,42 @@
-// Package chatrouter hands pfm's chat verbs and chat MCP tools to crosschat when the chat.router
-// switch says crosschat; with the switch at pfm (the default) nothing here runs.
+// Package chatrouter is pfm's side of crosschat, the engine under `pfm chat`:
+// a verb pfm moved onto it asks crosschat and answers in pfm's own types, codes and words.
 //
 // Entry points:
-//   - Pick (this file): the switch (PFM_CHAT_ROUTER over chat.router) and crosschat's binary
-//     (CROSSCHAT_BIN, else chat.crosschat_bin, else crosschat on PATH).
-//   - Router.Ask (this file): the one MCP client door: `crosschat mcp` over stdio, one tool call.
+//   - NewVerbs (verbs.go): Verbs, the chat verbs one command calls: Last, Capture, Keys.
+//   - Verbs.Call (call.go): one message, signed or refused, kept in the comms ledger.
+//   - Verbs.Status (reading.go), Whoami, Resolve (whoami.go), Chats (chats.go), Stream, Watch (reading_follow.go),
+//     Read, History, Recover, Save, Transcript (transcripts.go): the reads.
+//     A name crosschat does not know is found before a read streams it (resolve.go).
+//   - Verbs.Find (find.go): the Claude transcripts holding an excerpt.
+//   - Verbs.Name, Kill, Unkill, End, Exit (acting.go): a chat named or closed.
+//   - Verbs.Ask (acting_ask.go): a message whose answer is awaited.
+//   - Verbs.ScheduleSet, ScheduleList, ScheduleRemove (acting_schedule.go): timed messages.
+//   - Verbs.FireSchedules (acting_move.go): the due ones fired, pfm's stored ones moved over first.
+//   - Verbs.Reload (reload.go): the account, cache, model and effort of a reload in crosschat's terms.
+//   - Verbs.BusySessions (busy.go): the sessions with a turn running, the busy probe of `pfm reap`.
+//   - Verbs.New (birth.go; birth_prompt.go: what its prompt came to), Branch (birth_branch.go): a chat started.
+//   - Verbs.Typed (birth_typed.go): a chat a person starts by typing its engine, in the terminal it is typed in.
+//   - Verbs.PlanSeat (seat_plan.go): the launch line of a chat crosschat starts by its own settings.
+//   - Verbs.Open, Switch (birth_open.go), Space (birth_space.go): a chat put before a person, or filed.
+//   - LocateCrosschat (this file): the crosschat binary, or the one error naming the fix.
+//   - Router.connect, conn.ask (this file): the one MCP client door, `crosschat mcp` over stdio.
 //   - Router.Run (this file): the command line door, for what MCP cannot carry (an attach, a stream).
 //
-// Both doors hand crosschat's exit 4 (no such chat) and 9 (no terminal it drives) back to pfm,
-// crosschat's output dropped.
-//
-// request.go: RequestFor and Request.Argv, the one mapping of a parsed verb to crosschat's tool call.
-// rules.go: the verb table (which pfm flags and positionals crosschat expresses, under which keys)
-// and ParseVerb, a pfm chat verb's arguments read by its rule.
-// fill.go: the keys of new (pfm's resolved launch), call, ask and schedule.
-// launch.go: ResolveLaunch, `chat new`'s pfm-only inputs resolved by pfm's own doors into crosschat's terms.
-// command.go: Command, a pfm chat command line run through crosschat, printed in pfm's shapes.
+// acting_schedule_unseen.go: ScheduleList's mark of a fire since the chat was last opened.
+// background_agent.go: whether a chat is a Claude background agent, and its open through the agent opener.
+// birth_trust.go: whether a new Codex chat's folder is already trusted or refused.
+// chats_lost.go: which ended chats went with their Herdr pane; chats_servers.go: every terminal server asked at once.
+// killed.go: pfm's kill ledger kept true to crosschat's kills, and the chats a schedule wakes.
+// live.go: each running chat's state and unseen schedule fire, for the picker's rows.
+// seat.go: the pane of tmux or Herdr a chat's terminal is, as a person names it.
+// shown.go: the shell line that shows an opened chat.
+// reload_args.go: the words of `pfm chat reload`.
+// request.go: Request, one crosschat verb as a tool call or a command line.
 // shapes.go: crosschat's JSON read into pfm's own shapes (ls rows, last, call result, schedule).
-// verbs.go: Verbs, the decorator around the MCP server's typed chat verbs.
-// fake.go: FakeCrosschat, crosschat's MCP server played in-process behind deps.FakeRunner for tests.
+// launch.go: Launch, pfm's full launch line in crosschat's terms.
+// seat_args.go: the words crosschat and a caller spell for an engine, read apart for that plan.
+// seat_recipe.go: SeatRecipe, what a new chat's launcher is handed, and the launcher program itself.
+// fake.go: FakeCrosschat, crosschat's MCP server played in-process behind deps.Runner for tests (fake_usage.go: the flags it takes).
 package chatrouter
 
 import (
@@ -28,145 +46,206 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
-// The environment variables that override the switch and the binary for one command.
-const (
-	EnvRouter = "PFM_CHAT_ROUTER"
-	EnvBin    = "CROSSCHAT_BIN"
-)
+// EnvBin names a crosschat build to run in place of the installed one.
+const EnvBin = "CROSSCHAT_BIN"
 
 // VerbsCapability is the experimental client capability that makes crosschat's MCP server list every
 // request/response verb as a tool, beside the tools it lists to a model.
 const VerbsCapability = "crosschat/verbs"
 
-// The crosschat exit codes that hand the command back to pfm: no such chat, and a verb that needs a
-// terminal crosschat does not drive.
+// crosschat's exit codes that pfm words itself.
 const (
+	codeFailed     = 1
+	codeUsage      = 2 // or an ambiguous address
+	codeNotRunning = 3
 	codeNoSuchChat = 4
 	codeNoTerminal = 9
+)
+
+// A crosschat that is not there, or cannot be executed, is what `pfm install` puts in place; one that runs and
+// fails is what it keeps, so only a rebuild replaces it.
+const (
+	fixMissing = "install it with `pfm install --yes`"
+	fix        = "install it with `make -C pfm host-install` in the Professor clone"
 )
 
 // Router reaches crosschat: Bin through Runner.
 type Router struct {
 	Bin    string
 	Runner deps.Runner
+	getenv func(string) string // the environment pfm itself runs in
+	// Env is laid over this process's environment for crosschat: where it starts chats.
+	Env []string
+	// Outlives starts crosschat outside the user service that runs pfm, so a tmux server it starts survives
+	// that service.
+	Outlives bool
 }
 
-// Pick reads the switch: on false is pfm's own code; on true carries the crosschat binary found.
-// A switch at crosschat with no binary found is an error naming both fixes, never pfm's code.
-func Pick(getenv func(string) string, chat pfmconfig.ChatConfig, runner deps.Runner) (Router, bool, error) {
-	router := chat.Router
-	if override := getenv(EnvRouter); override != "" {
-		router = override
+// command is argv and its environment (nil this process's own) as router starts them.
+func (router Router) command(args ...string) (argv, environ []string, err error) {
+	argv = append([]string{router.Bin}, args...)
+	if router.Env == nil && !router.Outlives {
+		return argv, nil, nil
 	}
-	switch router {
-	case "", pfmconfig.DefaultChatRouter:
-		return Router{}, false, nil
-	case pfmconfig.ChatRouterCrosschat:
-	default:
-		return Router{}, false, fmt.Errorf("chat router %q is neither %s nor %s",
-			router, pfmconfig.DefaultChatRouter, pfmconfig.ChatRouterCrosschat)
+	environ = paths.ApplyEnv(os.Environ(), nil, router.Env)
+	if !router.Outlives {
+		return argv, environ, nil
 	}
-	bin := getenv(EnvBin)
-	if bin == "" {
-		bin = chat.CrosschatBin
-	}
-	if bin == "" {
-		bin = "crosschat"
-	}
-	found, err := runner.LookPath(bin)
+	scoped, err := servicemanager.ScopeArgv(servicemanager.Native(), router.getenv, router.Runner.LookPath, argv)
 	if err != nil {
-		return Router{}, false, fmt.Errorf(
-			"chat router is crosschat but no crosschat binary was found (%v): set %s or chat.crosschat_bin "+
-				"to it, or set the router back to pfm (%s=pfm or chat.router \"pfm\")", err, EnvBin, EnvRouter)
+		return nil, nil, err
 	}
-	return Router{Bin: found, Runner: runner}, true, nil
+	if len(scoped) > len(argv) {
+		environ = servicemanager.WithoutInvocationID(environ)
+	}
+	return scoped, environ, nil
 }
 
-// fallsThrough reports whether crosschat's exit code hands the command to pfm's own code.
-func fallsThrough(code int) bool { return code == codeNoSuchChat || code == codeNoTerminal }
+// LocateCrosschat is the crosschat pfm runs: $CROSSCHAT_BIN, else the installed one (paths.CrosschatBinary).
+func LocateCrosschat(env paths.Env, runner deps.Runner) (Router, error) {
+	bin := env.Get(EnvBin)
+	if bin == "" {
+		home, err := env.Home()
+		if err != nil {
+			return Router{}, fmt.Errorf("find crosschat: %w", err)
+		}
+		bin = paths.CrosschatBinary(env, home)
+	}
+	if err := paths.ExecutableFile(bin); err != nil {
+		return Router{}, fmt.Errorf("crosschat is not usable at %s: %w — %s", bin, err, fixMissing)
+	}
+	return Router{Bin: bin, Runner: runner, getenv: env.Get}, nil
+}
 
 // Answer is one crosschat tool result.
 type Answer struct {
 	Exit int
-	// Text is what crosschat's command line prints for the verb; Failed (the result's isError) makes
-	// it the error line.
-	Text   string
-	Failed bool
+	// Text is what crosschat's command line prints for the verb, its error line when it failed.
+	Text string
 	// JSON is the structured content's result: the verb's own JSON (nil when it has none).
 	JSON json.RawMessage
 }
 
-// Ask calls request's tool on `crosschat mcp`, declaring VerbsCapability; fellThrough is exit 4 or
-// 9, the answer dropped.
-func (router Router) Ask(ctx context.Context, request Request) (answer Answer, fellThrough bool, err error) {
-	var errs bytes.Buffer
-	process, err := router.Runner.Start(ctx, []string{router.Bin, "mcp"},
-		deps.StartOptions{StdinPipe: true, StdoutPipe: true, Stderr: &errs, WaitDelay: serverExitWait})
-	if err != nil {
-		return Answer{}, false, fmt.Errorf("start %s mcp: %w", router.Bin, err)
-	}
-	answer, err = callTool(ctx, process, request)
-	if err != nil {
-		if killErr := process.Kill(); killErr != nil {
-			err = errors.Join(err, fmt.Errorf("stop %s mcp: %w", router.Bin, killErr))
-		}
-		_ = process.Wait() // reaped only; the call's own error is the answer
-		if tail := strings.TrimSpace(errs.String()); tail != "" {
-			err = fmt.Errorf("%w (crosschat: %s)", err, tail)
-		}
-		return Answer{}, false, fmt.Errorf("crosschat tool %s: %w", request.Tool, err)
-	}
-	// The server's exit after its client closed says nothing about an answer already read.
-	_ = process.Wait()
-	if fallsThrough(answer.Exit) {
-		return Answer{}, true, nil
-	}
-	return answer, false, nil
+// conn is one running `crosschat mcp`; every question of one pfm verb shares it.
+type conn struct {
+	bin     string
+	process deps.Process
+	session *mcp.ClientSession
+	errs    *bytes.Buffer
+	// stopped is a server broken has already killed and reaped.
+	stopped bool
 }
 
 // serverExitWait bounds how long Wait holds `crosschat mcp`'s pipes once it exited, so a child of
 // the server still holding them never hangs an answered call.
 const serverExitWait = 5 * time.Second
 
-// callTool is one MCP session over process's stdio: initialize, the tool call, close.
-func callTool(ctx context.Context, process deps.Process, request Request) (Answer, error) {
-	stdin, err := process.StdinPipe()
+// connect starts `crosschat mcp` and opens a session declaring VerbsCapability.
+func (router Router) connect(ctx context.Context) (*conn, error) {
+	server := &conn{bin: router.Bin, errs: &bytes.Buffer{}}
+	argv, environ, err := router.command("mcp")
 	if err != nil {
-		return Answer{}, fmt.Errorf("stdin: %w", err)
+		return nil, err
 	}
-	stdout, err := process.StdoutPipe()
+	server.process, err = router.Runner.Start(
+		ctx,
+		argv,
+		deps.StartOptions{
+			Env:        environ,
+			StdinPipe:  true,
+			StdoutPipe: true,
+			Stderr:     server.errs,
+			WaitDelay:  serverExitWait,
+		},
+	)
 	if err != nil {
-		return Answer{}, fmt.Errorf("stdout: %w", err)
+		if cut := cutShort(ctx, "start"); cut != nil {
+			return nil, cut
+		}
+		return nil, fmt.Errorf("start %s mcp: %w — %s", router.Bin, err, fix)
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "pfm-chat-router", Version: "1"}, &mcp.ClientOptions{
+	stdin, err := server.process.StdinPipe()
+	if err != nil {
+		return nil, server.broken(ctx, "stdin", err)
+	}
+	stdout, err := server.process.StdoutPipe()
+	if err != nil {
+		return nil, server.broken(ctx, "stdout", err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "pfm", Version: "1"}, &mcp.ClientOptions{
 		Capabilities: &mcp.ClientCapabilities{Experimental: map[string]any{VerbsCapability: map[string]any{}}},
 	})
-	session, err := client.Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
+	server.session, err = client.Connect(ctx, &mcp.IOTransport{Reader: stdout, Writer: stdin}, nil)
 	if err != nil {
-		return Answer{}, fmt.Errorf("initialize: %w", err)
+		return nil, server.broken(ctx, "initialize", err)
 	}
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: request.Tool, Arguments: request.Args})
-	if closeErr := session.Close(); err == nil && closeErr != nil {
-		return Answer{}, fmt.Errorf("close: %w", closeErr)
+	return server, nil
+}
+
+// cutShort is the failure of a step pfm itself stopped waiting for, nil while ctx still runs: it says nothing of
+// crosschat, so it names no fix.
+func cutShort(ctx context.Context, step string) error {
+	if ctx.Err() == nil {
+		return nil
 	}
-	if err != nil {
-		return Answer{}, err
+	return fmt.Errorf("pfm stopped waiting for crosschat: %s: %w", step, ctx.Err())
+}
+
+// broken stops a crosschat that did not answer and says so with what it printed, unless pfm cut the call short; no
+// question follows it.
+func (server *conn) broken(ctx context.Context, step string, err error) error {
+	cut := cutShort(ctx, step) // read before the stop below: a cancel during it is not why the step failed
+	if killErr := server.process.Kill(); killErr != nil {
+		err = errors.Join(err, fmt.Errorf("stop it: %w", killErr))
 	}
-	return readAnswer(result)
+	_ = server.process.Wait() // reaped only; the step's own error is the answer
+	server.stopped = true
+	if cut != nil {
+		return cut
+	}
+	if tail := strings.TrimSpace(server.errs.String()); tail != "" {
+		err = fmt.Errorf("%w (it printed: %s)", err, tail)
+	}
+	return fmt.Errorf("crosschat at %s is broken: %s: %w — %s", server.bin, step, err, fix)
+}
+
+// close ends the server; how it exits says nothing about the answers already read.
+func (server *conn) close() {
+	if server.stopped {
+		return
+	}
+	if server.session.Close() != nil {
+		_ = server.process.Kill()
+	}
+	_ = server.process.Wait()
+}
+
+// ask calls request's tool. An error is a crosschat that did not answer, never a verb that failed.
+func (server *conn) ask(ctx context.Context, request Request) (Answer, error) {
+	result, err := server.session.CallTool(ctx, &mcp.CallToolParams{Name: request.Tool, Arguments: request.Args})
+	if err == nil {
+		var answer Answer
+		if answer, err = readAnswer(result); err == nil {
+			return answer, nil
+		}
+	}
+	return Answer{}, server.broken(ctx, "tool "+request.Tool, err)
 }
 
 // readAnswer reads a tool result: its text, and its structured content, which must carry exit.
 func readAnswer(result *mcp.CallToolResult) (Answer, error) {
-	answer := Answer{Failed: result.IsError}
+	var answer Answer
 	var text strings.Builder
 	for _, content := range result.Content {
 		if part, ok := content.(*mcp.TextContent); ok {
@@ -191,27 +270,31 @@ func readAnswer(result *mcp.CallToolResult) (Answer, error) {
 }
 
 // Run runs request as crosschat's command line, its stdio passed through: a verb MCP cannot carry
-// (an attach hands this terminal over, a stream follows). Its stdout goes out as it comes; stderr is
-// held, so a fall-through drops it (an attach or stream that fails before printing anything).
+// (an attach hands this terminal over, a stream follows). It returns crosschat's exit code.
 func (router Router) Run(
 	ctx context.Context, request Request, stdin io.Reader, stdout, stderr io.Writer,
-) (code int, fellThrough bool, err error) {
-	var held bytes.Buffer
-	argv := append([]string{router.Bin}, request.Argv()...)
-	process, err := router.Runner.Start(ctx, argv, deps.StartOptions{Stdin: stdin, Stdout: stdout, Stderr: &held})
+) (int, error) {
+	argv, environ, err := router.command(request.Argv()...)
 	if err != nil {
-		return 1, false, fmt.Errorf("start crosschat %s: %w", router.Bin, err)
+		return codeFailed, err
+	}
+	process, err := router.Runner.Start(ctx, argv,
+		deps.StartOptions{Env: environ, Stdin: stdin, Stdout: stdout, Stderr: stderr})
+	if err != nil {
+		if cut := cutShort(ctx, "start"); cut != nil {
+			return codeFailed, cut
+		}
+		return codeFailed, fmt.Errorf("start %s: %w — %s", router.Bin, err, fix)
 	}
 	if waitErr := process.Wait(); waitErr != nil {
-		if code = deps.ExitCode(waitErr); code < 0 {
-			return 1, false, fmt.Errorf("crosschat %s: %w", router.Bin, waitErr)
+		code := deps.ExitCode(waitErr)
+		if code < 0 {
+			if cut := cutShort(ctx, "tool "+request.Tool); cut != nil {
+				return codeFailed, cut // the cancel itself ended crosschat
+			}
+			return codeFailed, fmt.Errorf("%s %s: %w", router.Bin, request.Tool, waitErr)
 		}
+		return code, nil
 	}
-	if fallsThrough(code) {
-		return code, true, nil
-	}
-	if _, err := stderr.Write(held.Bytes()); err != nil {
-		return 1, false, fmt.Errorf("write crosschat errors: %w", err)
-	}
-	return code, false, nil
+	return 0, nil
 }

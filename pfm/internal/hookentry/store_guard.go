@@ -1,7 +1,6 @@
 package hookentry
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -51,17 +50,8 @@ type storeGuardHookInput struct {
 // override on a chat whose own CLAUDE_CONFIG_DIR
 // already is the store changes nothing and passes in silence.
 func StoreGuard(input io.Reader, stdout, stderr io.Writer) int {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal store-guard: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook storeGuardHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal store-guard: decode hook payload (fail-open): %v\n", err)
+	hook, _, ok := readHookPayload[storeGuardHookInput]("pfm internal store-guard", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	command := hook.ToolInput.Command
@@ -86,9 +76,7 @@ func StoreGuard(input io.Reader, stdout, stderr io.Writer) int {
 	}
 	parts := parsed["store-guard"]
 	if storeGuardDenies(parts, store, home, hook.Cwd, storeGuardClaudeWord.MatchString(command), stderr) {
-		if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(storeGuardDeny)); err != nil {
-			return 1
-		}
+		return writeDeny("", stdout, stderr, storeGuardDeny)
 	}
 	return 0
 }
@@ -217,12 +205,4 @@ func storeGuardResolve(value, home, cwd string) (string, bool) {
 func storeGuardInStore(store, dir string) bool {
 	dir, store = strings.ToLower(dir), strings.ToLower(store)
 	return dir == store || strings.HasPrefix(dir, store+string(filepath.Separator))
-}
-
-// preToolUseDenyResponse builds the PreToolUse deny hookSpecificOutput
-// payload shared by every PreToolUse deny hook in this package.
-func preToolUseDenyResponse(reason string) map[string]any {
-	return map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName": preToolUseEvent, "permissionDecision": "deny", "permissionDecisionReason": reason,
-	}}
 }

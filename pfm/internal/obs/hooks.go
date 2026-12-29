@@ -49,11 +49,16 @@ func Hook(ctx context.Context, name string, stdout, stderr io.Writer) (io.Writer
 			if exitCode == 129 && (name == "seat-host" || name == "claude-launch" || name == "launch") {
 				decision, level = "interrupted", slog.LevelInfo
 			}
-			// The status line's source daemon steps aside for its successor on
-			// every upgrade and config edit: a handover, not a failure. 75 is
-			// binwatch.ExitReplaced, whose tests import this package.
-			if exitCode == 75 && name == "statusline-source" {
+			// The status line's source daemon and the chat memory service step
+			// aside for their successor on every upgrade, the first on a config
+			// edit too: a handover, not a failure. 75 is binwatch.ExitReplaced,
+			// whose tests import this package.
+			if exitCode == 75 && (name == "statusline-source" || name == "chat-memory") {
 				decision, level = "replaced", slog.LevelInfo
+			}
+			// 1 is exit-close's answer that the shell stays (exitclose.TerminalVerb).
+			if exitCode == 1 && name == "exit-close" {
+				decision, level = "stay", slog.LevelInfo
 			}
 			if decision == "error" || decision == "replaced" {
 				reason = complaint.lastLine()

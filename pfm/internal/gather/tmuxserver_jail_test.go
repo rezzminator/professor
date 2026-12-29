@@ -214,6 +214,16 @@ func probeDoorsAskTheKernelFirst(t *testing.T) {
 			if !errors.Is(err, ErrServerGone) || err.Error() != want {
 				t.Errorf("ListPanes() = %v, want %q", err, want)
 			}
+			want = "read tmux option " + filepath.Base(socket) + " set-titles: no tmux server on socket"
+			_, err = client.ShowGlobalOption(ctx, filepath.Base(socket), "set-titles")
+			if !errors.Is(err, ErrServerGone) || err.Error() != want {
+				t.Errorf("ShowGlobalOption() = %v, want %q", err, want)
+			}
+			want = "read tmux options of " + filepath.Base(socket) + ": no tmux server on socket"
+			_, err = client.ShowGlobalOptions(ctx, filepath.Base(socket), []string{"set-titles"})
+			if !errors.Is(err, ErrServerGone) || err.Error() != want {
+				t.Errorf("ShowGlobalOptions() = %v, want %q", err, want)
+			}
 		})
 	}
 	// TmuxRead runs the registered tmux, so its proof is the error alone: the

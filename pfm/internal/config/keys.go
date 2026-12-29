@@ -81,8 +81,7 @@ func Keys() []KeyDefault {
 		{keyTheme, "default"},
 		{"chat.backend", DefaultChatBackend},
 		{"chat.herdrTabStatus", DefaultHerdrTabStatus},
-		{"chat.router", DefaultChatRouter},
-		{"chat.crosschat_bin", nil},
+		{KeyChatMemoryLimitGB, nil},
 		{KeyHerdrKeys, nil},
 		// herdr.settings defaults to pfm's shipped Herdr settings (the installer's herdrSettingsDefault),
 		// whose test holds the example's value to them.
@@ -117,8 +116,6 @@ func Keys() []KeyDefault {
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},
 		{"tmux.titles.enabled", true},
 		{"nameSync.interval", DefaultNameSyncInterval.String()},
-		{"mcp.servers.chat.enabled", false},
-		{"mcp.http.port", DefaultMCPPort},
 		{"mcp.thirdParty", map[string]any{}},
 		{"ask.engine", pfmengine.MustLookup(pfmengine.Codex).LongName},
 		{"ask.claude.model", "claude-haiku-4-5"},

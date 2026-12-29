@@ -22,23 +22,15 @@ func TestClaudeStoreChecks(t *testing.T) {
 			home := t.TempDir()
 			store := installer.ClaudeStore(home)
 			account := config.DefaultAccountDir(home, 1)
-			if err := os.MkdirAll(account, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, account)
 			for _, entry := range installer.StoreEntries {
 				path := filepath.Join(store, entry.Name)
 				if entry.Dir {
-					if err := os.MkdirAll(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					mkdir(t, path)
 				} else {
-					if err := os.WriteFile(path, []byte(entry.Seed), 0o600); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.WriteFile(path, []byte(entry.Seed), 0o600))
 				}
-				if err := os.Symlink(path, filepath.Join(account, entry.Name)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(path, filepath.Join(account, entry.Name)))
 			}
 			link := filepath.Join(account, "agents")
 			want, failures := accountLinksOK()+"\n", 0
@@ -46,12 +38,8 @@ func TestClaudeStoreChecks(t *testing.T) {
 			case "ok":
 			case "broken":
 				path := filepath.Join(store, "agents")
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte("file"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
+				must(t, os.WriteFile(path, []byte("file"), 0o600))
 				want, failures = fmt.Sprintf(
 					"store: %s broken: a file where a directory belongs — remove %s, then run pfm install --yes\n",
 					path,
@@ -59,26 +47,18 @@ func TestClaudeStoreChecks(t *testing.T) {
 				), 1
 			case "store-missing":
 				path := filepath.Join(store, "CLAUDE.md")
-				if err := os.Remove(path); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(path))
 				want, failures = "store: "+path+" missing — run pfm install\n", 1
 			case "account-missing", "account-store", "unreadable-account":
-				if err := os.RemoveAll(account); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.RemoveAll(account))
 				switch scenario {
 				case "account-missing":
 					want, failures = fmt.Sprintf("account: 1 %s missing — run pfm install\n", account), 1
 				case "account-store":
-					if err := os.Symlink(store, account); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Symlink(store, account))
 					want = ""
 				case "unreadable-account":
-					if err := os.Symlink(account, account); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Symlink(account, account))
 					want, failures = fmt.Sprintf(
 						"account: 1 %s UNREADABLE error=stat %s: %s\n",
 						account,
@@ -87,24 +67,16 @@ func TestClaudeStoreChecks(t *testing.T) {
 					), 1
 				}
 			case "unreadable-store":
-				if err := os.RemoveAll(store); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(store, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.RemoveAll(store))
+				must(t, os.WriteFile(store, nil, 0o600))
 				want, failures = "", len(installer.StoreEntries)
 				for _, entry := range installer.StoreEntries {
 					path := filepath.Join(store, entry.Name)
 					want += fmt.Sprintf("store: %s UNREADABLE error=lstat %s: %s\n", path, path, syscall.ENOTDIR)
 				}
 			case "account-not-dir":
-				if err := os.RemoveAll(account); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(account, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.RemoveAll(account))
+				must(t, os.WriteFile(account, nil, 0o600))
 				want, failures = fmt.Sprintf(
 					"account: 1 %s is a file, not a directory — mv %s %s.bak, then run pfm install\n",
 					account,
@@ -112,9 +84,7 @@ func TestClaudeStoreChecks(t *testing.T) {
 					account,
 				), 0 // host-check account-entry-real owns this failure count
 			default:
-				if err := os.Remove(link); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(link))
 				switch scenario {
 				case "link-missing":
 					want, failures = "account-link: "+link+" missing — run pfm install\n", 1
@@ -124,13 +94,9 @@ func TestClaudeStoreChecks(t *testing.T) {
 						target = filepath.Join(store, "old", "agents")
 					}
 					if scenario == "foreign" {
-						if err := os.MkdirAll(target, 0o700); err != nil {
-							t.Fatal(err)
-						}
+						mkdir(t, target)
 					}
-					if err := os.Symlink(target, link); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Symlink(target, link))
 					want, failures = fmt.Sprintf(
 						"account-link: %s points at %s, want %s — run pfm install\n",
 						link,
@@ -145,9 +111,7 @@ func TestClaudeStoreChecks(t *testing.T) {
 						), 0
 					}
 				case "real":
-					if err := os.Mkdir(link, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Mkdir(link, 0o700))
 					want = ""
 				}
 			}
@@ -178,31 +142,21 @@ func TestClaudeStoreChecksSymlinkedAccount(t *testing.T) {
 				"dangling":     filepath.Join(home, "gone"),
 			}[scenario]
 			for _, dir := range []string{filepath.Dir(account), filepath.Join(store, "projects")} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, dir)
 			}
 			for _, entry := range installer.StoreEntries {
 				path := filepath.Join(store, entry.Name)
 				if entry.Dir {
-					if err := os.MkdirAll(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					mkdir(t, path)
 				} else if err := os.WriteFile(path, []byte(entry.Seed), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				if scenario == "outside" {
-					if err := os.MkdirAll(target, 0o700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.Symlink(path, filepath.Join(target, entry.Name)); err != nil {
-						t.Fatal(err)
-					}
+					mkdir(t, target)
+					must(t, os.Symlink(path, filepath.Join(target, entry.Name)))
 				}
 			}
-			if err := os.Symlink(target, account); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(target, account))
 			want, failures := map[string]string{
 				"outside":      accountLinksOK() + "\n",
 				"inside-store": "",
@@ -226,16 +180,17 @@ func TestClaudeStoreChecksSymlinkedAccount(t *testing.T) {
 
 func TestDoctorInstalledHomeAccountLinks(t *testing.T) {
 	root := jailTest(t)
-	runtime, err := config.LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtime := mustValue(config.LoadRuntime(""))(t)
 	wantDir := config.DefaultAccountDir(filepath.Join(root, "home"), 1)
 	if len(runtime.Config.Accounts) != 1 || runtime.Config.Accounts[0].ConfigDir != wantDir {
 		t.Fatalf("accounts=%+v want=%s", runtime.Config.Accounts, wantDir)
 	}
 	var out bytes.Buffer
-	if warnings, failures := printHostChecks(&out, runtime, time.Now()); warnings != 0 || failures != 0 {
+	if warnings, failures := printHostRows(
+		&out,
+		hostcheck.EnvFor(runtime, time.Now()),
+	); warnings != 0 ||
+		failures != 0 {
 		t.Fatalf("host warnings=%d failures=%d output=%q", warnings, failures, out.String())
 	}
 	if got := printClaudeStoreChecks(&out, runtime); got != 0 {

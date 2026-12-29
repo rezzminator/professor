@@ -5,7 +5,6 @@ package mockengine
 import (
 	"encoding/json"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/mockengine/control/controltest"
@@ -45,7 +44,7 @@ func TestSessionEndRunsOnEveryPaneExit(t *testing.T) {
 				}
 			}
 			pane := fix.startTUI(row.engine, args, nil)
-			pane.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, composer) })
+			pane.see(composer)
 			switch row.exit {
 			case "command":
 				pane.typeLine("/exit")
@@ -57,11 +56,9 @@ func TestSessionEndRunsOnEveryPaneExit(t *testing.T) {
 				pane.cancel()
 			}
 			controltest.Release(t, hold)
-			if code := pane.waitExit(); code != 0 {
-				t.Fatalf("exit code = %d, want 0; stderr=%q", code, pane.stderr.String())
-			}
+			pane.wantExit(0)
 			got := readFile(t, record)
-			lines := strings.Split(strings.TrimSpace(got), "\n")
+			lines := lines(got)
 			if len(lines) != 1 {
 				t.Fatalf("SessionEnd ran %d times, want 1; record %s: %q", len(lines), record, got)
 			}

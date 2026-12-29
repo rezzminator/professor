@@ -9,10 +9,7 @@ import (
 	"testing"
 )
 
-// herdrClaudeEntry is the SessionStart entry Herdr 0.9.5's
-// `herdr integration install claude` writes for dir. It copies
-// testjail.HerdrClaudeSettings' entry because testjail imports config, which
-// imports this package.
+// Herdr 0.9.5's SessionStart entry, copied from testjail: it imports config, which imports this package.
 func herdrClaudeEntry(dir string) string {
 	return herdrClaudeEntryRunning("bash '" + dir + "/hooks/herdr-agent-state.sh' session")
 }
@@ -23,18 +20,12 @@ func herdrClaudeEntryRunning(command string) string {
 		fmt.Sprintf("%q", command) + `,"timeout":10}]}`
 }
 
-// TestClaudeStoresGroupsDirsByPhysicalSettings is the store door's table: dirs
-// sharing one settings.json through symlinks are one store, the chosen dir
-// follows the single Herdr hook, and an unreadable file is an error, never none.
+// Dirs sharing settings.json by symlink are one store; chosen dir follows the hook; unreadable is an error.
 func TestClaudeStoresGroupsDirsByPhysicalSettings(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := got(filepath.EvalSymlinks(t.TempDir()))(t)
 	for _, tc := range []struct {
 		name string
-		// shared is the content of the store cc1 and cc2 link to; own is
-		// cc3's own settings.json ("" leaves it absent).
+		// shared: the settings.json cc1 and cc2 link to; own: cc3's ("" leaves it absent).
 		shared, own string
 		want        []ClaudeStore
 		wantErr     string
@@ -90,26 +81,18 @@ func TestClaudeStoresGroupsDirsByPhysicalSettings(t *testing.T) {
 			store := filepath.Join(base, "store", "settings.json")
 			fill := strings.NewReplacer("{root}", base, "{store}", store, "{cc1}", cc1, "{cc2}", cc2, "{cc3}", cc3)
 			for _, dir := range []string{cc1, cc2, cc3, filepath.Dir(store)} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.MkdirAll(dir, 0o700))
 			}
-			if err := os.WriteFile(store, []byte(fill.Replace(tc.shared)), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(store, []byte(fill.Replace(tc.shared)), 0o600))
 			for _, dir := range []string{cc1, cc2} {
-				if err := os.Symlink(store, filepath.Join(dir, claudeSettingsName)); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(store, filepath.Join(dir, claudeSettingsName)))
 			}
 			if tc.own != "" {
-				if err := os.WriteFile(
+				must(t, os.WriteFile(
 					filepath.Join(cc3, claudeSettingsName),
 					[]byte(fill.Replace(tc.own)),
 					0o600,
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 			}
 			got := ClaudeStores([]string{cc1, cc3, cc2, cc1})
 			if tc.wantErr != "" {
@@ -137,8 +120,7 @@ func TestClaudeStoresGroupsDirsByPhysicalSettings(t *testing.T) {
 	}
 }
 
-// The install argv and its shell line are one door doctor and the installer
-// share.
+// The install argv and its shell line are one door doctor and the installer share.
 func TestClaudeIntegrationCommand(t *testing.T) {
 	if got, want := ClaudeIntegrationArgv(
 		"/opt/herdr",

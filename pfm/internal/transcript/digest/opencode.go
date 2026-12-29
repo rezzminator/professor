@@ -27,13 +27,11 @@ import (
 // openCodeStoreFile is the store's file name, the one a locator's store part ends in.
 const openCodeStoreFile = "opencode.db"
 
-// OpenCode's own names this digest branches on: the tool part type, the
-// failed tool state and the file tools whose input it reads.
+// OpenCode's own names this digest branches on: the tool part type and the
+// failed tool state.
 const (
 	openCodeToolPart   = "tool"
 	openCodeStateError = "error"
-	openCodeReadTool   = "read"
-	openCodeEditTool   = "edit"
 )
 
 // openCodeSessionPrefix starts every OpenCode session id (its Identifier
@@ -377,47 +375,24 @@ func openCodeCall(n int, ts string, part *openCodePart) *event {
 	return ev
 }
 
-// openCodeTarget is what an OpenCode tool call acts on, as one line names it.
+var openCodeTargets = toolTargets{
+	shapes: map[string]targetShape{
+		"bash": commandTarget, "read": readTarget, "write": pathTarget, "edit": editTarget, "multiedit": pathTarget,
+		"grep": searchTarget, "glob": searchTarget, "list": searchTarget, "task": agentTarget,
+	},
+	path: func(input json.RawMessage) json.RawMessage { return member(input, "filePath") },
+	old:  "oldString", updated: "newString",
+	search: []string{"pattern", "path", "include"}, other: []string{"url", "query", "name"},
+}
+
+// openCodeTarget is what an OpenCode tool call acts on: a patch by its files.
 func openCodeTarget(name string, input json.RawMessage) string {
-	if !isObject(input) {
-		return stringOr(input, "None")
-	}
-	get := func(key string) json.RawMessage { return member(input, key) }
-	switch name {
-	case "bash":
-		return stringOr(get("command"), "")
-	case openCodeReadTool, "write", openCodeEditTool, "multiedit":
-		path := stringOr(get("filePath"), "")
-		if name == openCodeReadTool && (pyvalue.Bool(get("offset")) || pyvalue.Bool(get("limit"))) {
-			return path + " @" + stringOr(get("offset"), "1") + "+" + stringOr(get("limit"), "")
-		}
-		if name == openCodeEditTool {
-			old, updated := stringOr(get("oldString"), ""), stringOr(get("newString"), "")
-			return path + " (-" + strconv.Itoa(strings.Count(old, "\n")+1) + " +" +
-				strconv.Itoa(strings.Count(updated, "\n")+1) + " lines)"
-		}
-		return path
-	case "grep", "glob", "list":
-		var parts []string
-		for _, key := range []string{"pattern", "path", "include"} {
-			if pyvalue.Bool(get(key)) {
-				parts = append(parts, pyvalue.Str(get(key)))
-			}
-		}
-		return strings.Join(parts, " ")
-	case "task":
-		return stringOr(get("subagent_type"), "") + ": " + stringOr(get("description"), "")
-	case "apply_patch", "patch":
-		if patch := get("patchText"); patch != nil {
+	if (name == "apply_patch" || name == "patch") && isObject(input) {
+		if patch := member(input, "patchText"); patch != nil {
 			return codexTarget("apply_patch", patch)
 		}
 	}
-	for _, key := range []string{"url", "query", "name"} {
-		if pyvalue.Bool(get(key)) {
-			return pyvalue.Str(get(key))
-		}
-	}
-	return pyvalue.Dumps(input)
+	return openCodeTargets.target(name, input)
 }
 
 // openCodeAgents lists a session's child sessions, theirs included: each by

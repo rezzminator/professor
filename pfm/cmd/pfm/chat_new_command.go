@@ -12,15 +12,13 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/agentrole"
-	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleet"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/launchnotice"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -28,12 +26,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
-
-// Tests shorten spawn timings for synchronous fixtures; zero uses production defaults.
-var runSpawnTimings spawn.Timings
-
-// spawnTraceEnv turns on the spawn choreography trace on stderr.
-const spawnTraceEnv = "PFM_SPAWN_TRACE"
 
 // runRun starts an unfocused chat through the selected backend, carrying the
 // fleet's environment, account, cache, autonomy, and prompt policy.
@@ -98,8 +90,8 @@ func runRun(
 		flags.Usage()
 		return 2
 	}
-	launch, stdout, stderr := pfmchat.HoldForSwitch(*switchTo, stdout, stderr)
-	defer func() { code = launch.Finish(ctx, code, &runtime) }()
+	launch, stdout, stderr := holdForSwitch(*switchTo, stdout, stderr)
+	defer func() { code = launch.finish(ctx, code, runtime) }()
 	if *cache != "" && *cache != "1h" && *cache != "5m" {
 		fmt.Fprintln(stderr, "pfm chat new: --cache must be 1h or 5m")
 		return 2
@@ -172,10 +164,12 @@ func runRun(
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 2
 	}
-	if *switchTo && *name == "" {
-		return launch.Unnamed(flags, positional, engineName, directory, selectedAccount, birth)
+	unnamed := *switchTo && *name == ""
+	if refused := unnamedRefusal(flags, positional); unnamed && refused != "" {
+		fmt.Fprintf(stderr, "pfm chat new: --switch without --name takes no %s\n", refused)
+		return 2
 	}
-	if engineName == pfmengine.OpenCode && birth.Backend != spawn.BackendHerdr {
+	if engineName == pfmengine.OpenCode && !unnamed && birth.Backend != spawn.BackendHerdr {
 		fmt.Fprintln(stderr, "pfm chat new: OpenCode does not support headless chat")
 		return 2
 	}
@@ -186,28 +180,27 @@ func runRun(
 			fmt.Fprintf(stderr, "pfm chat new: %v\n", nameErr)
 			return 1
 		}
-		if !found {
+		if !found && !unnamed {
 			flags.Usage()
 			return 2
 		}
-		*name = auto.Name
-		ctx = pfmchat.WithWorkbenchNameReservation(ctx, auto)
+		if found {
+			*name = auto.Name
+			ctx = pfmchat.WithWorkbenchNameReservation(ctx, auto)
+		}
 	}
 	defer pfmchat.ReleaseUnusedWorkbenchName(ctx, *name, stderr)
-	persona, personaWarnings, err := action.LaunchPersona(directory, resolved.Home, engineName, workbench.New)
+	persona, _, err := action.LaunchPersona(directory, resolved.Home, engineName, workbench.New)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 2
-	}
-	if engineName != pfmengine.OpenCode { // OpenCode's plan reads the persona again and reports it
-		launchnotice.Print(stderr, "pfm chat new", personaWarnings)
 	}
 	harnessPath, harnessBody, err := agentrole.LoadHarnessPromptFor(engineName, *harnessPrompt)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 2
 	}
-	socket := spawn.FreshSocket(engineName)
+	terminal := chatrouter.FreshTerminal(birth, engineName)
 	if *role != "" && harnessPath == "" && !persona.Applies() {
 		policy := runtime.Config.EffectiveClaude(selectedAccount).SystemPrompt
 		if policyErr := agentrole.ValidateSeatPromptPolicy(engineName, policy); policyErr != nil {
@@ -221,16 +214,10 @@ func runRun(
 		return 2
 	}
 	promptChannel := harnessPath
-	if harnessPath == "" && persona.Applies() {
-		promptChannel = persona.Body
-		if engineName == pfmengine.Claude {
-			promptChannel = persona.Prompt
-		}
-	}
 	seatStateWritten := false
 	defer func() {
 		if seatStateWritten {
-			if removeErr := agentrole.RemoveSeatPrompt(resolved.SIDDir, socket, ""); removeErr != nil {
+			if removeErr := agentrole.RemoveSeatPrompt(resolved.SIDDir, terminal.Socket, ""); removeErr != nil {
 				fmt.Fprintf(stderr, "pfm chat new: clean up unused seat prompt state: %v\n", removeErr)
 			}
 		}
@@ -243,12 +230,12 @@ func runRun(
 			fmt.Fprintf(stderr, "pfm chat new: %v\n", composeErr)
 			return 2
 		}
-		seatPromptPath, pathErr := agentrole.SeatPromptPath(resolved.SIDDir, socket, "")
+		seatPromptPath, pathErr := agentrole.SeatPromptPath(resolved.SIDDir, terminal.Socket, "")
 		if pathErr != nil {
 			fmt.Fprintf(stderr, "pfm chat new: %v\n", pathErr)
 			return 2
 		}
-		if writeErr := agentrole.WriteSeatPrompt(resolved.SIDDir, socket, "", seatPrompt); writeErr != nil {
+		if writeErr := agentrole.WriteSeatPrompt(resolved.SIDDir, terminal.Socket, "", seatPrompt); writeErr != nil {
 			fmt.Fprintf(stderr, "pfm chat new: %v\n", writeErr)
 			return 2
 		}
@@ -260,99 +247,33 @@ func runRun(
 		}
 	}
 	seatStateWritten = seatStateWritten || harnessPath != ""
-	if err := agentrole.WriteHarnessPromptRecord(resolved.SIDDir, socket, "", harnessPath); err != nil {
+	if err := agentrole.WriteHarnessPromptRecord(resolved.SIDDir, terminal.Socket, "", harnessPath); err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 2
 	}
-	if engineName == pfmengine.Codex {
-		launchnotice.Print(stderr, "pfm chat new", action.PersonaMirror(persona, engineName, resolved.Home, nil))
+	request := chatrouter.NewRequest{
+		LaunchInput: chatrouter.LaunchInput{
+			Engine: engineName, Account: selectedAccount, Directory: directory, Name: *name, Automatic: poolName,
+			Cache1H: cache1H, Model: *model, Effort: *effort, PromptChannel: promptChannel,
+			Parent: parentChatID(env),
+		},
+		Terminal: terminal, Prompt: prompt, Await: *await && prompt != "", Timeout: *timeout, Settle: *settle,
+		Attach: *attach, Clock: clk,
 	}
-	plan, err := action.HeadlessRun(action.HeadlessRequest{
-		Engine:        engineName,
-		Name:          *name,
-		CWD:           directory,
-		Prompt:        prompt,
-		PromptChannel: promptChannel,
-		Model:         persona.ModelOr(*model),
-		Effort:        persona.EffortOr(*effort), Envs: persona.Envs, ClaudeSettings: persona.ClaudeSettings,
-		Home:           resolved.Home,
-		PrimaryAccount: selectedAccount,
-		Cache1H:        cache1H,
-		Config:         runtime.Config,
-	})
-	if err != nil {
+	if *progress {
+		request.Progress = stderr
+	}
+	born, err := chatVerbs(&runtime).New(ctx, request)
+	launch.chat = born.ChatID
+	if err = pfmchat.CommitWorkbenchLaunch(ctx, err == nil, *name, err); err != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-		return 2
-	}
-	var progressOut io.Writer
-	if *progress && *await {
-		progressOut = stderr
-	}
-	awaitOptions := headless.AwaitOptions{
-		Grace:    launchGrace,
-		Settle:   time.Duration(*settle) * time.Second,
-		Timeout:  time.Duration(*timeout) * time.Second,
-		Progress: progressOut,
-		Clock:    clk,
-	}
-	if birth.Backend == spawn.BackendHerdr {
-		if launch.Seat, code = pfmchat.BirthHerdr(
-			ctx,
-			birth,
-			plan,
-			&runtime,
-			*name,
-			prompt,
-			*await,
-			*attach,
-			stdout,
-			stderr,
-			awaitOptions,
-		); launch.Seat.SeatID != "" {
-			seatStateWritten = false
+		if usage := (chatrouter.UsageError{}); errors.As(err, &usage) {
+			return 2
 		}
-		return code
-	}
-	if plan.Record != nil {
-		if err := fleetdb.RecordLaunch(ctx, resolved, *plan.Record, clk.Now().Unix()); err != nil {
-			fmt.Fprintf(stderr, "pfm: record launch %s: %v\n", plan.Record.SessionID, err)
-		}
-	}
-
-	// PFM_SPAWN_TRACE records TUI input, screens, and dismissed overlays.
-	var trace io.Writer
-	if env.Get(spawnTraceEnv) != "" {
-		trace = stderr
-	}
-	titles := runtime.Config.Tmux.Titles
-	result, err := spawn.Run(ctx, spawn.TmuxSpawner{
-		TmuxDir: resolved.TmuxDir,
-		Titles:  &titles,
-	}, spawn.Request{
-		SessionID:     pfmchat.LaunchSessionID(plan.Record),
-		Trace:         trace,
-		Engine:        engineName,
-		Name:          *name,
-		NameAutomatic: poolName,
-		Socket:        socket,
-		CWD:           directory,
-		Run:           plan.Run,
-		Binary:        plan.Binary, CodexHome: plan.CodexHome,
-		Prompt:              prompt,
-		PromptOnCommandLine: plan.PromptOnCommandLine,
-		Width:               action.HeadlessWidth,
-		Height:              action.HeadlessHeight,
-		Timings:             runSpawnTimings,
-	})
-	launch.Socket = result.Socket
-	if err = pfmchat.CommitWorkbenchLaunch(ctx, result.Socket != "", *name, err); err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
 		return 1
 	}
-	for _, warning := range result.Warnings {
-		fmt.Fprintf(stderr, "pfm chat new: %s\n", warning)
-	}
-	plan.Report(stderr, "pfm chat new")
+	seatStateWritten = false // the live chat keeps its seat prompt state
+	launchnotice.Print(stderr, "pfm chat new", born.Launch.Warnings)
 	// With --await the reply owns stdout, so the launch summary steps aside:
 	// `answer=$(pfm chat new --await …)` must be the answer and
 	// nothing else.
@@ -360,53 +281,49 @@ func runRun(
 	if *await {
 		summary = stderr
 	}
-	printRunResult(summary, engineName, result)
-	seatStateWritten = false // the live chat keeps its seat prompt state
-	unnamed := !result.Named
-	if unnamed {
-		pfmchat.RecordVerb(context.Background(), "new", 1)
-		if result.TrustHeld {
-			fmt.Fprintf(stderr, "pfm chat new: %s\n", result.TrustRefusal(*name, directory))
-			return codeUndelivered
-		}
-	} else {
-		pfmchat.RecordVerb(context.Background(), "new", 0)
+	printBorn(summary, engineName, *name, born)
+	pfmchat.RecordVerb(context.Background(), "new", 0)
+	if code = reportFirstTurn(born, *name, *await, time.Duration(*timeout)*time.Second, stdout, stderr); code != 0 {
+		return code
 	}
-	spawnedAt := clk.Now()
-	parent := parentChatID(ctx, env)
-	state := fleetdb.OpenSharedState(context.Background(), resolved)
-	if parent != "" {
-		if err := registerDetachedChild(state, parent, result.Socket, spawnedAt.Unix()); err != nil {
-			fmt.Fprintf(
-				stderr,
-				"pfm chat new: WARNING: chat is live but could not be registered for parent-close cleanup: %v\n",
-				err,
-			)
+	if !*attach {
+		return 0
+	}
+	launchnotice.Pause(stderr, "pfm chat new", born.Launch.Warnings)
+	if line := born.Line(resolved); line != "" {
+		if err := action.Dispatch(stdout, line); err != nil {
+			fmt.Fprintf(stderr, "pfm chat new: attach: %v\n", err)
+			return spawn.FailureCode(err) // a tmux client refused in a Herdr pane answers 10
 		}
 	}
-	// Record the full socket path so paneKey matches live rows. Result.Socket
-	// is only a tmux session name; ReceiverPane stays unset because Result does
-	// not prove a pane id.
-	if err := state.RecordComms(context.Background(), fleetdb.CommsEvent{
-		AtNS: spawnedAt.UnixNano(), Kind: fleetdb.KindSpawn, SenderSession: parent,
-		Target: *name, ReceiverSocket: filepath.Join(resolved.TmuxDir, result.Socket), Message: prompt,
-	}); err != nil {
-		fmt.Fprintf(stderr, "pfm: comms ledger: %v\n", err)
+	return 0
+}
+
+// reportFirstTurn prints what a launch's first turn came to, the answer of an awaited one on stdout, and is
+// the launch's exit code.
+func reportFirstTurn(
+	born chatrouter.Born, name string, await bool, timeout time.Duration, stdout, stderr io.Writer,
+) int {
+	var refusal pfmchat.Refusal
+	switch {
+	case errors.As(born.TurnErr, &refusal):
+		fmt.Fprintf(stderr, "pfm chat new: %s\n", refusal.Message)
+		return refusal.Code
+	case born.Turn.Error != "":
+		message := fmt.Sprintf("%s's first turn ended on an API error (%s)", name, born.Turn.Error)
+		if reply := strings.Join(strings.Fields(born.Turn.Answer), " "); reply != "" {
+			message += ": " + reply
+		}
+		fmt.Fprintf(stderr, "pfm chat new: %s — the model server refused the prompt; attach it and look: "+
+			"pfm chat open %q\n", message, name)
+		return codeTurnError
+	case await:
+		return reportTurn(born.Turn, born.TurnErr, "run", name, timeout, false, stdout, stderr)
+	case born.TurnErr != nil:
+		fmt.Fprintf(stderr, "pfm chat new: %v\n", born.TurnErr)
+		return 1
 	}
-	if err := state.Close(); err != nil {
-		fmt.Fprintf(stderr, "pfm: comms ledger: close shared state: %v\n", err)
-	}
-	code = 0
-	if prompt != "" {
-		code = awaitLaunch(ctx, *name, *await, awaitOptions, result, stdout, stderr, clk, runtime)
-	}
-	if code == 0 {
-		code = attachRunResult(*attach, plan.Warnings, result, stdout, stderr)
-	}
-	if code == 0 && unnamed {
-		return 1 // the unconfirmed name, signalled once the chat is registered and answered
-	}
-	return code
+	return 0
 }
 
 func resolveRunEngineAccount(
@@ -471,245 +388,9 @@ func resolveRunEngineIDAccount(
 	return id, account, nil
 }
 
-func parentChatID(ctx context.Context, env paths.Env) string {
-	if self, ok := pfmchat.ScopedSelf(ctx); ok {
-		return self.ID
-	}
+func parentChatID(env paths.Env) string {
 	_, id := resolve.CallerEnvironmentFrom(env).EngineSession()
 	return id
-}
-
-func registerDetachedChild(state *fleetdb.Store, parent, socket string, createdAt int64) error {
-	if state.Degraded() != nil {
-		return state.Degraded()
-	}
-	return state.AddChild(
-		context.Background(),
-		fleetdb.KindNew,
-		parent,
-		socket,
-		createdAt,
-	)
-}
-
-func attachRunResult(attach bool, warnings []string, result spawn.Result, stdout, stderr io.Writer) int {
-	if !attach {
-		return 0
-	}
-	launchnotice.Pause(stderr, "pfm chat new", warnings)
-	if err := action.Dispatch(stdout, action.AttachLine(result.Socket, result.Session)); err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: attach: %v\n", err)
-		return spawn.FailureCode(err) // a tmux client refused in a Herdr pane answers 10
-	}
-	return 0
-}
-
-// launchGrace is how long a chat that was just created is allowed to be
-// missing from a fleet scan before the wait calls it gone. Naming, indexing
-// and the engine's first write all have to happen first.
-//
-// launchProofWindow bounds the delivery proof. It is not a wait for the
-// ANSWER — only for the engine's own record of having been asked — so it is
-// short enough that a script does not hang on it.
-//
-// Both are variables so a test can drive the refusal path in seconds instead
-// of minutes; nothing outside a test changes them.
-//
-// launchReplyWindow bounds the reply watch after delivery: long enough for a
-// model server that refuses the request outright (a 400 comes back at once)
-// to have said so, short enough that a healthy launch still busy thinking
-// costs a script only seconds. Silence past it is a chat at work, not a
-// failure.
-var (
-	launchGrace       = 45 * time.Second
-	launchProofWindow = 90 * time.Second
-	launchReplyWindow = 10 * time.Second
-)
-
-// awaitLaunch proves the launch prompt reached the model, that the model
-// server did not refuse it, and — with --await — brings back the answer.
-//
-// A prompt that was typed is not a prompt that was delivered: the keystrokes
-// can go into a startup overlay, a modal, or an engine that dropped the Enter,
-// and every one of those looks like success from the sending end. The engine's
-// own transcript is the proof, and this refuses to report a delivery it cannot
-// find there. A prompt that was delivered is not one the model took either:
-// a model server refusing every request leaves the chat in state error with
-// a synthetic reply, so the first reply is read before the launch is called
-// good.
-func awaitLaunch(
-	ctx context.Context,
-	name string,
-	await bool,
-	options headless.AwaitOptions,
-	result spawn.Result,
-	stdout, stderr io.Writer,
-	clk clock.Clock,
-	runtimes ...commandRuntime,
-) int {
-	handle := (headless.Chat{Socket: result.Socket, Name: name}).Handle()
-	if await {
-		turn, err := headless.Await(ctx, chatResolver(handle, runtimes...), options)
-		if turn.Refused(err) {
-			fmt.Fprintf(stderr, "pfm chat new: %s\n", turnErrorMessage(name, turn, result))
-			return codeTurnError
-		}
-		return reportTurn(turn, err, "run", name, options.Timeout, false, stdout, stderr)
-	}
-	turn, err := headless.Await(
-		ctx,
-		chatResolver(handle, runtimes...),
-		deliveryProofOptions(options, launchProofWindow),
-	)
-	if errors.Is(err, headless.ErrTrustDialog) {
-		return reportTurn(turn, err, "new", name, options.Timeout, false, stdout, stderr)
-	}
-	if turn.Delivered {
-		return watchFirstReply(ctx, name, handle, options, result, stderr, runtimes...)
-	}
-	outcome := retryLaunchPrompt(ctx, handle, stderr, clk, runtimes...)
-	if outcome == pfmcall.RescueTrustHeld {
-		fmt.Fprintf(stderr, "pfm chat new: %s\n", result.TrustRefusal(name, ""))
-		return codeUndelivered
-	}
-	if outcome == pfmcall.RescueKeysPressed {
-		rescued, _ := headless.Await(
-			ctx,
-			chatResolver(handle, runtimes...),
-			rescueProofOptions(options),
-		)
-		if rescued.Delivered {
-			fmt.Fprintf(
-				stderr,
-				"pfm chat new: %s left the prompt unsent in the composer; "+
-					"dismissed the overlay, pressed Enter, and the model "+
-					"recorded it\n",
-				name,
-			)
-			return watchFirstReply(ctx, name, handle, options, result, stderr, runtimes...)
-		}
-	}
-	fmt.Fprintf(
-		stderr,
-		"pfm chat new: %s never recorded the prompt — it was typed but "+
-			"the model was never asked (a dismiss-and-Enter retry did not "+
-			"land it either); attach it and look: tmux -L %s attach -t %s\n",
-		name,
-		result.Socket,
-		result.Session,
-	)
-	if err != nil && !errors.Is(err, headless.ErrAwaitTimeout) {
-		fmt.Fprintf(stderr, "pfm chat new: %v\n", err)
-	}
-	return codeUndelivered
-}
-
-// watchFirstReply reads the chat's first reply to a delivered launch prompt
-// and answers with the launch's exit code: 0 for a reply or a chat still at
-// work when the window closes, non-zero for a refused turn, a chat that died
-// before replying, or a reply that could not be read.
-func watchFirstReply(
-	ctx context.Context,
-	name, handle string,
-	options headless.AwaitOptions,
-	result spawn.Result,
-	stderr io.Writer,
-	runtimes ...commandRuntime,
-) int {
-	turn, err := headless.Await(ctx, chatResolver(handle, runtimes...), replyWatchOptions(options))
-	code, message := firstReplyVerdict(name, turn, err, result)
-	if code != 0 {
-		fmt.Fprintf(stderr, "pfm chat new: %s\n", message)
-	}
-	return code
-}
-
-// replyWatchOptions re-reads the transcript from the launch frontier, so a
-// refusal written in the same breath as the prompt's own record is seen too.
-func replyWatchOptions(options headless.AwaitOptions) headless.AwaitOptions {
-	watch := options
-	watch.StopOnDelivery = false
-	watch.StopOnReply = true
-	watch.Timeout = launchReplyWindow
-	return watch
-}
-
-// firstReplyVerdict judges the reply watch. Silence is not a failure — a
-// model thinking, or a chat still booting, has written nothing yet — but a
-// watch that could not read the chat is never a success.
-func firstReplyVerdict(name string, turn headless.Turn, err error, result spawn.Result) (int, string) {
-	switch {
-	case turn.Refused(err):
-		return codeTurnError, turnErrorMessage(name, turn, result)
-	case err == nil, errors.Is(err, headless.ErrAwaitTimeout):
-		return 0, ""
-	case errors.Is(err, headless.ErrTrustDialog):
-		return codeUndelivered, err.Error()
-	case errors.Is(err, headless.ErrChatGone):
-		return codeDeadChat, fmt.Sprintf("%s received its prompt and died before replying", name)
-	default:
-		return 1, fmt.Sprintf(
-			"%s received its prompt, but its first reply could not be read: %v", name, err,
-		)
-	}
-}
-
-func turnErrorMessage(name string, turn headless.Turn, result spawn.Result) string {
-	message := fmt.Sprintf("%s's first turn ended on an API error (%s)", name, turn.Error)
-	if reply := strings.Join(strings.Fields(turn.Answer), " "); reply != "" {
-		message += ": " + reply
-	}
-	return message + fmt.Sprintf(
-		" — the model server refused the prompt; attach it and look: tmux -L %s attach -t %s",
-		result.Socket,
-		result.Session,
-	)
-}
-
-// launchRescueWindow bounds the second proof wait. The prompt is already in
-// the composer by this point, so the model answers as soon as the Enter lands
-// or never — a short window either way.
-var launchRescueWindow = 30 * time.Second
-
-// launchRescueSettle separates the dismiss from the submit. A TUI that eats
-// the first Enter eats a second one sent in the same instant.
-var launchRescueSettle = 500 * time.Millisecond
-
-func rescueProofOptions(options headless.AwaitOptions) headless.AwaitOptions {
-	return deliveryProofOptions(options, launchRescueWindow)
-}
-
-func deliveryProofOptions(options headless.AwaitOptions, timeout time.Duration) headless.AwaitOptions {
-	proof := options
-	proof.StopOnDelivery = true
-	proof.Timeout = timeout
-	return proof
-}
-
-// retryLaunchPrompt retries a launch prompt sitting typed-but-unsent
-// (pfmcall.RescueLaunchPrompt) and reports what it did, not whether the model
-// answered — the caller re-proves that against the engine's own transcript.
-func retryLaunchPrompt(
-	ctx context.Context,
-	handle string,
-	stderr io.Writer,
-	clk clock.Clock,
-	runtimes ...commandRuntime,
-) pfmcall.RescueOutcome {
-	chat, found, err := pfmchat.Resolve(ctx, handle, io.Discard, firstRuntime(runtimes))
-	if err != nil || !found || !chat.Live {
-		return pfmcall.RescueNotSent
-	}
-	socketPath, err := chatSocketPath(chat.Socket)
-	if err != nil {
-		return pfmcall.RescueNotSent
-	}
-	pane := chatPaneTarget(chat.Pane, chat.Session, chat.Socket)
-	outcome, err := pfmcall.RescueLaunchPrompt(ctx, pfmcall.TmuxCaller{}, socketPath, pane, clk, launchRescueSettle)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm chat new: %s: dismiss-and-Enter retry: %v\n", handle, err)
-	}
-	return outcome
 }
 
 // runPrompt takes the launch prompt from a file or from the command line,
@@ -754,32 +435,17 @@ func runDir(requested string) (string, error) {
 	return directory, nil
 }
 
-func printRunResult(
-	stdout io.Writer,
-	engineName pfmengine.ID,
-	result spawn.Result,
-) {
-	state := "named"
-	if !result.Named {
-		state = "UNNAMED"
+// printBorn is a launch's summary: the engine, name and place of the chat, and how to attach to it.
+func printBorn(stdout io.Writer, engine pfmengine.ID, name string, born chatrouter.Born) {
+	if born.Seat.Backend == spawn.BackendHerdr {
+		fmt.Fprintf(stdout, "%s\t%s\therdr\t%s\t%s\tstarting\n", engine, name, born.Seat.SocketPath, born.Seat.Pane)
+		return
 	}
 	listing := "listed"
-	if naming.LabelKilled(result.Name) {
+	if naming.LabelKilled(name) {
 		listing = "killed by its " + naming.KillPrefix + " name"
 	}
-	fmt.Fprintf(
-		stdout,
-		"%s\t%s\t%s\t%s\t%s\n",
-		engineName,
-		result.Name,
-		result.Socket,
-		state,
-		listing,
-	)
-	fmt.Fprintf(
-		stdout,
-		"attach: tmux -L %s attach -t %s\n",
-		result.Socket,
-		result.Session,
-	)
+	socket := filepath.Base(born.Seat.SocketPath)
+	fmt.Fprintf(stdout, "%s\t%s\t%s\tnamed\t%s\n", engine, name, socket, listing)
+	fmt.Fprintf(stdout, "attach: tmux -L %s attach -t %s\n", socket, socket)
 }

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -62,19 +63,16 @@ func reapJail(t *testing.T) string {
 	t.Setenv("PFM_CODEX_ROOT", filepath.Join(root, "codex"))
 	t.Setenv("PFM_CACHE_DB", filepath.Join(root, "pfm-cache.db"))
 	t.Setenv("PFM_STATE_DB", filepath.Join(root, "shared.db"))
-	t.Setenv("PFM_TMUX_CONF", "/dev/null")
 	// The reaper reads the REAL /proc here on purpose: the jail's panes are
 	// real processes, and the non-chat guard is only proved by a real process
 	// tree. Reading /proc mutates nothing.
 	t.Setenv(paths.EnvProcRoot, paths.SystemProcRoot())
-	// A stub `claude agents --json` keeps the busy probe answering. Without an
+	// A crosschat that lists no chat keeps the busy probe answering. Without an
 	// answer the sweep fails closed and would kill nothing — which would make
 	// this fixture pass for the wrong reason.
-	stub := filepath.Join(root, "bin", "claude")
-	if err := testjail.WriteExecutable(stub, []byte("#!/bin/sh\necho '[]'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", filepath.Join(root, "bin")+":"+os.Getenv("PATH"))
+	serveCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": []any{}}}
+	})
 	t.Setenv("TMUX", "")
 	return root
 }

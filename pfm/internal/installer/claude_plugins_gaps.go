@@ -12,7 +12,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
@@ -43,7 +42,7 @@ func ClaudePluginGaps(
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("%w at %s", ErrClaudeSettingsAbsent, path)
 	}
-	document, err := claudeplugin.ReadSettings(path)
+	document, err := readClaudeSettings(path)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +147,7 @@ func retiredListedGap(name, successor string) ClaudePluginGap {
 // file means none is installed; a file that cannot be read or parsed returns
 // its error, never an answer.
 func ClaudePluginsNotInstalled(configDir string, targets []ClaudePluginTarget) ([]string, error) {
-	record, err := claudeplugin.ReadInstalls(configDir)
+	record, err := readClaudeInstalls(configDir)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +173,7 @@ func ClaudePluginsNotInstalled(configDir string, targets []ClaudePluginTarget) (
 // when id has no record. A record that cannot be read returns its error, never
 // an answer.
 func ClaudePluginRecordedVersions(configDir, id string) ([]string, error) {
-	record, err := claudeplugin.ReadInstalls(configDir)
+	record, err := readClaudeInstalls(configDir)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +204,7 @@ func ClaudePluginsUnresolved(configDir string, targets []ClaudePluginTarget) (ma
 	if len(candidates) == 0 {
 		return nil, nil
 	}
-	document, err := claudeplugin.ReadSettings(filepath.Join(configDir, "settings.json"))
+	document, err := readClaudeSettings(filepath.Join(configDir, "settings.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +212,7 @@ func ClaudePluginsUnresolved(configDir string, targets []ClaudePluginTarget) (ma
 	if err != nil {
 		return nil, err
 	}
-	known, err := claudeplugin.KnownMarketplaceNames(configDir)
+	known, err := recordedMarketplaceNames(configDir)
 	if err != nil {
 		return nil, err
 	}

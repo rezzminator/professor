@@ -8,13 +8,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
 func readMCPFile(path string) ([]byte, bool, error) {
@@ -242,43 +240,4 @@ func acquireClaudeMCPLock(name string) error {
 		return fmt.Errorf("acquire Claude MCP lock %s after stale-lock retry: %w", name, err)
 	}
 	return nil
-}
-
-// enabledMCPNames lists one registration per enabled family.
-func enabledMCPNames(servers map[string]bool) []string {
-	var names []string
-	for _, family := range []string{chatName} {
-		if servers[family] {
-			names = append(names, pfmconfig.MCPRegistrationName(family))
-		}
-	}
-	return names
-}
-
-func mcpFamilyStdioArgs(name string) []string {
-	return append(append([]string(nil), mcpStdioArgs...), "--family", strings.TrimSuffix(name, "-professor"))
-}
-
-func isFamilyRegistration(name string) bool {
-	return name == pfmconfig.MCPRegistrationName(chatName)
-}
-
-func mcpFamilyBinary(home string) string {
-	return filepath.Join(home, ".local", "bin", "pfm")
-}
-
-// codexStdioBody is the body pfm writes under a Codex [mcp_servers.<name>]
-// table — `command = "<bin>"` and `args = ["mcp", "serve", "--stdio",
-// "--family", "<family>"]` as the TOML encoder renders them — so the writer and
-// the strip agree byte for byte.
-func codexStdioBody(bin, name string) ([]string, error) {
-	body := make([]string, 0, 2)
-	for _, value := range []map[string]any{{configCommandKey: bin}, {configArgsKey: mcpFamilyStdioArgs(name)}} {
-		encoded, err := encodeCodexValues(value)
-		if err != nil {
-			return nil, err
-		}
-		body = append(body, strings.TrimSuffix(encoded, "\n"))
-	}
-	return body, nil
 }

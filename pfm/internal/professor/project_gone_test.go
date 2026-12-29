@@ -3,6 +3,7 @@ package professor
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -143,6 +144,48 @@ func TestProjectUpdatesReportsADeprecatedRuleCopy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestProjectUpdatesReportsADeprecatedWorktreeScript: a pinned copy of the
+// worktree script that moved machine-global reads DEPRECATED, its row naming
+// the settings file that takes the copy's values; the same file with no pin is
+// the project's own script, never a row.
+func TestProjectUpdatesReportsADeprecatedWorktreeScript(t *testing.T) {
+	const local = ".claude/scripts/worktree.sh"
+	project := deprecatedRuleFixture(t, false, "")
+	copied := filepath.Join(project, filepath.FromSlash(local))
+	if err := errors.Join(
+		os.MkdirAll(filepath.Dir(copied), 0o700),
+		os.WriteFile(copied, []byte("#!/bin/sh\n"), 0o600),
+	); err != nil {
+		t.Fatal(err)
+	}
+	// The report from its DEPRECATED count on, up to the legend every report with an open row ends in.
+	report := func() (int, string) {
+		var stdout bytes.Buffer
+		code := RunProjectUpdates(project, t.TempDir(), false, &stdout, nil)
+		_, rows, _ := strings.Cut(stdout.String(), "  LOCAL-DELETED 0\n")
+		rows, _, _ = strings.Cut(rows, "  every row ends in a verb;")
+		return code, rows
+	}
+	if code, rows := report(); code != 0 || rows != "  DEPRECATED    0\nclean\n" {
+		t.Fatalf("a project's own script: code=%d rows=%q, want clean", code, rows)
+	}
+	baseline, err := Load(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseline.Files[local] = FilePin{Template: "project/scripts/worktree.sh", TemplateHash: "old"}
+	if err := Save(project, baseline); err != nil {
+		t.Fatal(err)
+	}
+	want := "  DEPRECATED    1\n    " + local + "   project/scripts/worktree.sh — replaced by the machine-global script" +
+		" ~/.claude/scripts/worktree.sh, which reads this project's settings from .claude/scripts/worktree.conf — write the" +
+		" copy's values there, a commit proof as its check, a verb of its own as a verb line, and commit it with the deletion," +
+		" delete " + local + ", then pfm update drop " + local + "\n"
+	if code, rows := report(); code != 1 || rows != want {
+		t.Fatalf("a pinned copy: code=%d rows=%q, want %q", code, rows, want)
 	}
 }
 

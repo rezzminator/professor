@@ -3,5 +3,7 @@
   "locate",
   "{CLAUDE}"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

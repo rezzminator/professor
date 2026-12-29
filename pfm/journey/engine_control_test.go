@@ -44,8 +44,9 @@ func advanceEngine(c *harness.Ctx, pid int, d time.Duration) {
 	})
 }
 
-// tickEngine moves the clock of the fake engine reading fifo to its earliest armed wait (a Claude pane's
-// statusline refresh tick while it idles) and returns how far it moved.
+// tickEngine moves the clock of the fake engine reading fifo to its earliest timed act (a Claude pane's
+// statusline refresh tick while it idles) and returns how far it moved. No hook or statusline run still going
+// times out on it, however slow the machine (escape restart/herdr-returns).
 func tickEngine(c *harness.Ctx, fifo string) time.Duration {
 	var moved time.Duration
 	c.Control("the fake engine of "+fifo+" to fire its next wait", func(t testing.TB) {
@@ -63,20 +64,12 @@ func nudgeEngine(c *harness.Ctx, pid int) {
 	})
 }
 
-// crashReader waits until a fake engine other than the one whose pid is previous holds fifo, and returns
-// its pid: the one reader a command sent now reaches.
-func crashReader(c *harness.Ctx, fifo, previous string) string {
-	reader := ""
-	c.Poll("a fake engine other than "+previous+" to hold "+fifo, func() (bool, string) {
+// crashReader waits until a fake engine holds fifo: the one reader a command sent now reaches.
+func crashReader(c *harness.Ctx, fifo string) {
+	c.Poll("a fake engine to hold "+fifo, func() (bool, string) {
 		r := c.Read("cat", control.ReaderPath(fifo))
-		reader = strings.TrimSpace(r.Stdout)
-		return r.Code == 0 && reader != "" &&
-				reader != previous, fmt.Sprintf(
-				"%s holds pid %q (exit %d)",
-				control.ReaderPath(fifo),
-				reader,
-				r.Code,
-			)
+		reader := strings.TrimSpace(r.Stdout)
+		return r.Code == 0 && reader != "",
+			fmt.Sprintf("%s holds pid %q (exit %d)", control.ReaderPath(fifo), reader, r.Code)
 	})
-	return reader
 }

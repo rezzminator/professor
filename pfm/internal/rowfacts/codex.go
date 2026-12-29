@@ -70,15 +70,7 @@ func scanCodex(data []byte, tail *cachedFile, decided *bool) (settled bool) {
 }
 
 // readCodexTail reads one rollout's tail facts.
-func readCodexTail(path string) (cachedFile, error) {
-	var tail cachedFile
-	decided := false
-	err := scanTail(path, codexScanWidths, func(data []byte) bool { return scanCodex(data, &tail, &decided) })
-	if err != nil {
-		return cachedFile{}, err
-	}
-	return tail, nil
-}
+var readCodexTail = tailReader(codexScanWidths, scanCodex)
 
 // codexFacts is a Codex row's facts. A Codex sub-agent's thread is folded into
 // its parent's row by the fleet, so no agent count is read here: a Codex chat

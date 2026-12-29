@@ -13,10 +13,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-// TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt: each chat's step is the
-// chat package's own end (EndHow) under --no-restore, and otherwise too
-// unless Herdr's restore can bring it back, the reason named; a chat it can
-// is left for the Herdr server stop and verified back after the start.
+// TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt: under --no-restore each
+// chat is ended. Otherwise a chat no stop reaches is reloaded at its start, one
+// Herdr can restore is left for the Herdr server stop and verified back after
+// the start, and every other one is ended, the reason named.
 func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 	herdrChat := headless.Chat{
 		Engine: pfmengine.Claude, Name: "native", ID: "sess-native", Backend: spawn.BackendHerdr, SeatID: "seat-1",
@@ -32,9 +32,9 @@ func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 	otherServer := herdrChat
 	otherServer.Socket = "/run/other.sock"
 	const (
-		herdrEnd = "HERDR_END"
-		tmuxEnd  = "TMUX_END"
-		running  = `{"server":{"running":true,"socket":"/run/herdr.sock"}}`
+		ended   = "crosschat end: closes it and confirms it is gone; not brought back"
+		left    = "left running until the restart's starts, which reload it"
+		running = `{"server":{"running":true,"socket":"/run/herdr.sock"}}`
 	)
 	for _, row := range []struct {
 		name          string
@@ -50,52 +50,50 @@ func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 		launched      bool
 		stopHow       string
 		notBack       string
+		reloaded      bool
 	}{
 		{
 			name: "no restore ends a Herdr chat", noRestore: true, chat: herdrChat, onPath: true, status: running,
-			resume: true, stopHow: herdrEnd,
+			resume: true, stopHow: ended,
 		},
-		{name: "no restore ends a tmux chat", noRestore: true, chat: tmuxChat, stopHow: tmuxEnd},
+		{name: "no restore ends a tmux chat", noRestore: true, chat: tmuxChat, stopHow: ended},
 		{
-			name: "a tmux chat", chat: tmuxChat, stopHow: tmuxEnd,
-			notBack: "it runs in tmux, and only a chat in a Herdr pane comes back with Herdr's restore",
+			name: "a tmux chat", chat: tmuxChat, stopHow: left, reloaded: true,
 		},
 		{
-			name: "herdr not on PATH", chat: herdrChat, resume: true, stopHow: herdrEnd,
-			notBack: "herdr is not on PATH, so no Herdr server restarts",
+			name: "herdr not on PATH", chat: herdrChat, resume: true, stopHow: left, reloaded: true,
 		},
 		{
 			name: "herdr unresolvable", chat: herdrChat, lookErr: errors.New("permission denied"), resume: true,
-			stopHow: herdrEnd, notBack: "the Herdr server could not be read: resolve herdr: permission denied",
+			stopHow: ended, notBack: "the Herdr server could not be read: resolve herdr: permission denied",
 		},
 		{
-			name: "herdr status unreadable", chat: herdrChat, onPath: true, status: "", resume: true, stopHow: herdrEnd,
+			name: "herdr status unreadable", chat: herdrChat, onPath: true, status: "", resume: true, stopHow: ended,
 			notBack: "the Herdr server could not be read: herdr status --json: exit 1: no socket",
 		},
 		{
-			name: "no Herdr server", chat: herdrChat, onPath: true, resume: true, stopHow: herdrEnd,
-			status:  `{"server":{"running":false,"socket":""}}`,
-			notBack: "no Herdr server is running, so none restarts",
+			name: "no Herdr server", chat: herdrChat, onPath: true, resume: true, stopHow: left, reloaded: true,
+			status: `{"server":{"running":false,"socket":""}}`,
 		},
 		{
-			name: "another Herdr server", chat: otherServer, onPath: true, status: running, resume: true, stopHow: herdrEnd,
-			notBack: "it runs on Herdr server /run/other.sock, not /run/herdr.sock, the one this restart restarts",
+			name: "another Herdr server", chat: otherServer, onPath: true, status: running, resume: true, stopHow: left,
+			reloaded: true,
 		},
 		{
-			name: "Herdr restore off", chat: herdrChat, onPath: true, status: running, resume: false, stopHow: herdrEnd,
+			name: "Herdr restore off", chat: herdrChat, onPath: true, status: running, resume: false, stopHow: ended,
 			notBack: "Herdr's resume_agents_on_restore is off, so its pane would come back without the chat",
 		},
 		{
 			name: "Herdr restore unreadable", chat: herdrChat, onPath: true, status: running,
-			resumeErr: errors.New("parse config.toml: bare keys"), stopHow: herdrEnd,
+			resumeErr: errors.New("parse config.toml: bare keys"), stopHow: ended,
 			notBack: "whether Herdr resumes agents on restore could not be read: parse config.toml: bare keys",
 		},
 		{
-			name: "seat cannot resume", chat: herdrChat, onPath: true, status: running, resume: true, stopHow: herdrEnd,
+			name: "seat cannot resume", chat: herdrChat, onPath: true, status: running, resume: true, stopHow: ended,
 			notRestorable: "its seat seat-1 has an end pending", notBack: "its seat seat-1 has an end pending",
 		},
 		{
-			name: "seat unreadable", chat: herdrChat, onPath: true, status: running, resume: true, stopHow: herdrEnd,
+			name: "seat unreadable", chat: herdrChat, onPath: true, status: running, resume: true, stopHow: ended,
 			restorableErr: errors.New("database is locked"),
 			notBack:       "whether its seat can resume could not be read: database is locked",
 		},
@@ -144,10 +142,6 @@ func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 				t.Fatalf("plan holds %d units, want the one chat", len(finder.plan.Units))
 			}
 			unit := &finder.plan.Units[0]
-			want := map[string]string{
-				herdrEnd: "Herdr pane.close of the proved seat; verified: the seat is retired; not brought back",
-				tmuxEnd:  "tmux kill-server on pfm-cx-builder; verified: tmux says the server is dead; not brought back",
-			}[row.stopHow]
 			found := "fleet scan: tmux socket pfm-cx-builder pane %1"
 			if row.chat.Backend == spawn.BackendHerdr {
 				found = "fleet scan: Herdr seat seat-1"
@@ -158,9 +152,8 @@ func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 			if unit.FoundBy != found {
 				t.Fatalf("found by %q, want %q", unit.FoundBy, found)
 			}
-			if want == "" {
-				want = row.stopHow
-			} else if row.notBack != "" {
+			want := row.stopHow
+			if row.notBack != "" {
 				want += ": " + row.notBack
 			}
 			if unit.StopHow != want || unit.Chat.NotBack != row.notBack {
@@ -170,7 +163,23 @@ func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if row.stopHow != herdrEnd && row.stopHow != tmuxEnd {
+			if row.reloaded {
+				if stopped != "left running for its reload" || len(fleet.ended) != 0 || len(fleet.reloaded) != 0 ||
+					!unit.restarts() || !unit.StartsTogether {
+					t.Fatalf("a reloaded chat's stop %q, ended %v, reloaded %v, unit %+v",
+						stopped, fleet.ended, fleet.reloaded, unit)
+				}
+				wantStarted := "reload scheduled (not verified: a Herdr pane's process is not read)"
+				if row.chat.Backend != spawn.BackendHerdr {
+					wantStarted = "reloaded: the pane runs pid 101, not 100"
+				}
+				started, err := unit.Start(context.Background())
+				if err != nil || started != wantStarted || !slices.Equal(fleet.reloaded, []string{row.chat.ID}) {
+					t.Fatalf("reload start = %q, %v, reloaded %v; want %q", started, err, fleet.reloaded, wantStarted)
+				}
+				return
+			}
+			if row.stopHow == left || row.stopHow != ended {
 				wantStart := "Herdr restores pane w1:p2 and runs its resume, which reaches pfm chat open --restored; " +
 					"verified: seat seat-1 reads live on /run/herdr.sock with a new running seat host"
 				if stopped != "left running for the Herdr server stop" || len(fleet.ended) != 0 ||
@@ -189,6 +198,39 @@ func TestAChatUnitComesBackOnlyWhenHerdrCanRestoreIt(t *testing.T) {
 			}
 			if stopped != "ended" || !slices.Equal(fleet.ended, []string{row.chat.ID}) || unit.restarts() {
 				t.Fatalf("an ended chat: stop %q, ended %v, restarts %v", stopped, fleet.ended, unit.restarts())
+			}
+		})
+	}
+}
+
+// TestAReloadIsDoneOnlyOnceThePaneRunsANewProcess: a refused reload and a pane
+// that keeps its process are failures, never a chat brought back.
+func TestAReloadIsDoneOnlyOnceThePaneRunsANewProcess(t *testing.T) {
+	chat := headless.Chat{Engine: pfmengine.Codex, ID: "sess-build", Socket: "pfm-cx-builder", Pane: "%1"}
+	for _, row := range []struct {
+		name      string
+		reloadErr error
+		pidErr    error
+		keepsPID  bool
+		want      string
+	}{
+		{name: "refused", reloadErr: errors.New("the chat has a draft"), want: "the chat has a draft"},
+		{name: "panes unreadable", pidErr: errors.New("no server"), want: "read its pane's process before the reload: no server"},
+		{
+			name: "same process", keepsPID: true,
+			want: "reload scheduled, but its pane still runs pid 100 after 1m30s; reopen it by hand: pfm chat open sess-build",
+		},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			fleet := &fakeFleet{
+				reloadErr: map[string]error{chat.ID: row.reloadErr},
+				pidErr:    row.pidErr,
+				keepsPID:  row.keepsPID,
+			}
+			wait := &chatWait{tools: serviceTools{clock: newTickClock()}, fleet: fleet}
+			started, err := wait.reload(context.Background(), chat)
+			if started != "" || err == nil || err.Error() != row.want {
+				t.Fatalf("reload = %q, %v; want error %q", started, err, row.want)
 			}
 		})
 	}

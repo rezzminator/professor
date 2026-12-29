@@ -116,22 +116,21 @@ func TestOlderPFMDiscoversUpdateThenPickerLaunchesGuidedEngine(t *testing.T) {
 		moduleRoot,
 		oldPFM,
 		"./cmd/pfm",
-		"-tags",
-		"pfmfloor",
 		"-ldflags",
-		"-X main.version=v0.61.1",
+		"-X main.version=v0.61.1 "+testjail.BoundFloorLinkFlag,
 	); err != nil {
 		t.Fatalf("build older pfm: %v", err)
 	}
 
 	proof := filepath.Join(root, "engine-proof")
 	fakeCodex := "#!/bin/sh\n" +
+		"case \"$*\" in *'Professor v'*) ;; *) echo codex-cli 0.200.0; exit 0 ;; esac\n" + // pfm's own probes
 		// The proof lands whole (temp file, then rename): the test polls for a
 		// non-empty file and must never read it between the two writes.
 		"{ printf 'cwd=%s\\n' \"$PWD\"; printf 'args=%s\\n' \"$*\"; } > \"$PFM_UPDATE_LAUNCH_PROOF.tmp\"\n" +
 		"mv \"$PFM_UPDATE_LAUNCH_PROOF.tmp\" \"$PFM_UPDATE_LAUNCH_PROOF\"\n" +
 		testwait.Hold + "\n"
-	if err := testjail.WriteExecutable(filepath.Join(binDir, "cx"), []byte(fakeCodex), 0o700); err != nil {
+	if err := testjail.WriteExecutable(filepath.Join(binDir, "codex"), []byte(fakeCodex), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, engine := range []string{"opencode"} {
@@ -183,9 +182,10 @@ func TestOlderPFMDiscoversUpdateThenPickerLaunchesGuidedEngine(t *testing.T) {
 		"PFM_TMUX_DIR":             tmuxDir,
 		"PFM_PROC_ROOT":            filepath.Join(root, "proc"),
 		"PFM_CGROUP_ROOT":          filepath.Join(root, "cgroup"),
-		"PFM_TMUX_CONF":            "/dev/null",
 		"PFM_UPDATE_LATEST_URL":    server.URL,
 		"PFM_UPDATE_LAUNCH_PROOF":  proof,
+		"CROSSCHAT_BIN":            filepath.Join(filepath.Dir(os.Getenv(e2eMockEngineEnv)), "crosschat"),
+		"CROSSCHAT_HOME":           filepath.Join(root, "crosschat"),
 	})
 	for _, dir := range []string{
 		filepath.Join(root, "sid"), filepath.Join(root, "claude"),
@@ -245,7 +245,18 @@ func TestOlderPFMDiscoversUpdateThenPickerLaunchesGuidedEngine(t *testing.T) {
 	if err := sendUpdatePickerKey(secondSocket, environment, "Enter"); err != nil {
 		t.Fatal(err)
 	}
-	waitForUpdateE2EFile(t, "the update banner click to launch the selected engine", proof)
+	testwait.Until(t, "the update banner click to launch the selected engine", func() (bool, string) {
+		if info, err := os.Stat(proof); err == nil && info.Size() != 0 {
+			return true, ""
+		}
+		command := exec.Command("tmux", "-L", secondSocket, "capture-pane", "-p", "-J", "-S", "-200", "-t", "picker")
+		command.Env = environment
+		screen, err := command.CombinedOutput()
+		if strings.Contains(string(screen), "PFM_RC=") {
+			t.Fatalf("the picker ended before it launched the engine:\n%s", screen)
+		}
+		return false, fmt.Sprintf("no launch proof; screen (%v):\n%s", err, screen)
+	})
 	launched, err := os.ReadFile(proof)
 	if err != nil {
 		t.Fatal(err)

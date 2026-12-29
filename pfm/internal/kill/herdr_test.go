@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -402,7 +403,7 @@ func TestHerdrFinisherReusesComposerRatchet(t *testing.T) {
 	}
 }
 
-func TestHerdrConfirmDistinguishesAbsenceFromProbeFailure(t *testing.T) {
+func TestHerdrCloseDistinguishesAbsenceFromProbeFailure(t *testing.T) {
 	for _, test := range []struct {
 		name                 string
 		missingType          bool
@@ -444,30 +445,16 @@ func TestHerdrConfirmDistinguishesAbsenceFromProbeFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			tmux := &fakeTmux{}
-			manager, err := New(
-				database,
-				Dependencies{
-					Clock:           newFinisherStepClock(),
-					Paths:           jail.resolved(),
-					Tmux:            tmux,
-					ConfirmEvery:    time.Nanosecond,
-					ConfirmAttempts: 1,
-				},
+			client, native, err := targetClient(
+				context.Background(), database, tmux, jail.tmuxDir, jail.root,
+				Target{SocketPath: seat.HerdrSocket, PaneID: seat.HerdrPane}, io.Discard,
 			)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || !native {
+				t.Fatalf("native=%t err=%v, want the seat's Herdr client", native, err)
 			}
-			err = manager.ConfirmExit(
-				context.Background(),
-				Target{
-					Engine:     pfmengine.ID(seat.Engine),
-					ID:         seat.SessionID,
-					SocketPath: seat.HerdrSocket,
-					PaneID:     seat.HerdrPane,
-				},
-			)
+			err = client.KillPane(context.Background(), seat.HerdrSocket, seat.HerdrPane)
 			if (err != nil) != test.wantError {
-				t.Fatalf("ConfirmExit=%v wantError=%t", err, test.wantError)
+				t.Fatalf("KillPane=%v wantError=%t", err, test.wantError)
 			}
 			server.mu.Lock()
 			events := strings.Join(server.events, "\n")
@@ -494,7 +481,7 @@ func TestHerdrConfirmDistinguishesAbsenceFromProbeFailure(t *testing.T) {
 	}
 }
 
-func TestHerdrConfirmUnreachableIsNotGone(t *testing.T) {
+func TestHerdrProbeUnreachableIsNotGone(t *testing.T) {
 	jail := newKillJail(t)
 	database := jail.open(t)
 	server := newKillHerdr(t)
@@ -502,30 +489,15 @@ func TestHerdrConfirmUnreachableIsNotGone(t *testing.T) {
 	if err := os.Remove(server.socket); err != nil {
 		t.Fatal(err)
 	}
-	manager, err := New(
-		database,
-		Dependencies{
-			Clock:           newFinisherStepClock(),
-			Paths:           jail.resolved(),
-			Tmux:            &fakeTmux{},
-			ConfirmEvery:    time.Nanosecond,
-			ConfirmAttempts: 1,
-		},
+	client, native, err := targetClient(
+		context.Background(), database, &fakeTmux{}, jail.tmuxDir, jail.root,
+		Target{SocketPath: seat.HerdrSocket, PaneID: seat.HerdrPane}, io.Discard,
 	)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !native {
+		t.Fatalf("native=%t err=%v, want the seat's Herdr client", native, err)
 	}
-	err = manager.ConfirmExit(
-		context.Background(),
-		Target{
-			Engine:     pfmengine.ID(seat.Engine),
-			ID:         seat.SessionID,
-			SocketPath: seat.HerdrSocket,
-			PaneID:     seat.HerdrPane,
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "still alive") {
-		t.Fatalf("unreachable native socket treated gone: %v", err)
+	if exists, err := client.PaneExists(context.Background(), seat.HerdrSocket, seat.HerdrPane); err == nil {
+		t.Fatalf("unreachable native socket read as exists=%t without an error", exists)
 	}
 }
 
@@ -600,7 +572,7 @@ func TestHerdrFinisherProtectsGoneOrReownedPane(t *testing.T) {
 // F9: the optional native seat lookup cannot strand an explicitly resolved
 // tmux target when shared state is degraded; the failure must remain visible.
 func TestHerdrDegradedSeatStoreKeepsExplicitTmux(t *testing.T) {
-	for _, operation := range []string{"confirm tmux", "finish tmux", "kill tmux", "native", "ambiguous", "outside tmux dir", "tmux probe failure"} {
+	for _, operation := range []string{"finish tmux", "kill tmux", "native", "ambiguous", "outside tmux dir", "tmux probe failure"} {
 		t.Run(operation, func(t *testing.T) {
 			jail := newKillJail(t)
 			statePath := filepath.Join(jail.root, "broken-state.db")
@@ -652,47 +624,37 @@ func TestHerdrDegradedSeatStoreKeepsExplicitTmux(t *testing.T) {
 			}
 			spawner := &captureSpawner{}
 			dependencies := Dependencies{
-				Clock:           newFinisherStepClock(),
-				Paths:           jail.resolved(),
-				Tmux:            tmux,
-				Screen:          tmux,
-				Spawner:         spawner,
-				Log:             &warnings,
-				Refresher:       refreshFunc(func(context.Context) error { return nil }),
-				Delay:           time.Nanosecond,
-				PollEvery:       time.Nanosecond,
-				PollAttempts:    1,
-				IdleAttempts:    2,
-				ConfirmEvery:    time.Nanosecond,
-				ConfirmAttempts: 1,
+				Clock:        newFinisherStepClock(),
+				Paths:        jail.resolved(),
+				Tmux:         tmux,
+				Screen:       tmux,
+				Spawner:      spawner,
+				Log:          &warnings,
+				Refresher:    refreshFunc(func(context.Context) error { return nil }),
+				Delay:        time.Nanosecond,
+				PollEvery:    time.Nanosecond,
+				PollAttempts: 1,
+				IdleAttempts: 2,
 			}
-			if operation == "finish tmux" {
+			if operation == "kill tmux" {
+				manager, constructErr := New(database, dependencies)
+				if constructErr != nil {
+					t.Fatal(constructErr)
+				}
+				_, err = manager.Kill(
+					context.Background(),
+					Request{Engine: args.Engine, ID: args.ID, SocketName: args.SocketName, PaneID: args.PaneID},
+				)
+			} else {
 				finisher, constructErr := NewFinisher(database, dependencies)
 				if constructErr != nil {
 					t.Fatal(constructErr)
 				}
 				err = finisher.Run(context.Background(), args)
-			} else {
-				manager, constructErr := New(database, dependencies)
-				if constructErr != nil {
-					t.Fatal(constructErr)
-				}
-				if operation == "kill tmux" {
-					_, err = manager.Kill(
-						context.Background(),
-						Request{Engine: args.Engine, ID: args.ID, SocketName: args.SocketName, PaneID: args.PaneID},
-					)
-				} else {
-					err = manager.ConfirmExit(context.Background(), Target(args))
-				}
 			}
 			switch operation {
-			case "confirm tmux", "finish tmux", "kill tmux":
+			case "finish tmux", "kill tmux":
 				switch operation {
-				case "confirm tmux":
-					if err != nil {
-						t.Fatalf("degraded seat lookup broke explicit tmux confirmation: %v", err)
-					}
 				case "finish tmux":
 					if err == nil || !strings.Contains(err.Error(), "record post-exit kill: reassert shared kill") {
 						t.Fatalf("finisher lost baseline durable-write error: %v", err)

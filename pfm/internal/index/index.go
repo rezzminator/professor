@@ -11,6 +11,7 @@
 //   - opencode_rows.go: OpenCode's message and part rows, and the read-only store open.
 //   - opencode_schema.go: which OpenCode schema (1.x, 2.x) a store holds, the door every reader queries through;
 //     ProbeOpenCodeStore, doctor's read of it.
+//   - opencode_texts.go: the texts of named OpenCode sessions, which tell their windows apart.
 //   - opencode_v2.go: the OpenCode 2.x store's tables presented as 1.x's session, message and part.
 //   - parser_generation.go: when a newer parser reparses every file, and which process does.
 //   - source.go: the per-engine Source registry.

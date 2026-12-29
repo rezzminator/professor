@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // codexHerdrTimeoutSeconds bounds a Herdr reporter handler. Codex runs a
@@ -42,6 +45,47 @@ var codexHerdrHookRows = []struct {
 	{"SessionEnd", herdr.EventEnd, codexHerdrCappedTimeoutSeconds},
 }
 
+const codexCrosschatTimeoutSeconds = 10
+
+// codexCrosschatEvents are the events crosschat records a Codex chat's life
+// by, as its own plugin's hooks/codex-hooks.json lists them.
+var codexCrosschatEvents = []string{"SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "SessionEnd"}
+
+// codexCrosschatHooks is crosschat's handler of each of its events. Codex keeps
+// its own plugins, which pfm does not install into, so the handler runs the
+// stable crosschat; a host without one records nothing and says nothing.
+func codexCrosschatHooks(home string) []ExpectedHook {
+	binary := cmdparse.Quote(paths.CrosschatBinary(paths.OSEnv{}, home))
+	hooks := make([]ExpectedHook, 0, len(codexCrosschatEvents))
+	for _, event := range codexCrosschatEvents {
+		hooks = append(hooks, ExpectedHook{
+			Target:  hookTargetCodex,
+			Event:   event,
+			Command: "[ ! -x " + binary + " ] || " + binary + " hook codex",
+			Name:    chatEnginePlugin + "-" + event,
+		})
+	}
+	return hooks
+}
+
+// codexEventHooks is every handler pfm writes by event alone, with the timeout
+// codexEventTimeout gives it: the Herdr reporter's, then crosschat's.
+func codexEventHooks(home string) []ExpectedHook {
+	return append(codexHerdrHooks(home), codexCrosschatHooks(home)...)
+}
+
+// codexEventTimeout is the timeout of an event handler: its Herdr row's, or the
+// ten seconds crosschat's own plugin gives its handlers, under Codex's cap.
+func codexEventTimeout(hook ExpectedHook) int {
+	for _, row := range codexHerdrHookRows {
+		if row.event == hook.Event && (row.timeout == codexHerdrCappedTimeoutSeconds ||
+			!strings.HasPrefix(hook.Name, chatEnginePlugin)) {
+			return row.timeout
+		}
+	}
+	return codexCrosschatTimeoutSeconds
+}
+
 // codexHerdrHooks is the Herdr reporter handler of every Codex hook event a
 // pfm-wired hooks.json carries: no matcher (every SessionStart source, every
 // tool), the `--engine codex` spelling of herdr.HookCommand.
@@ -59,12 +103,12 @@ func codexHerdrHooks(home string) []ExpectedHook {
 	return hooks
 }
 
-// ensureCodexHerdrHooks appends every missing Herdr handler to the document,
+// ensureCodexEventHooks appends every missing event handler to the document,
 // sets each present one's timeout to its row's, and reports whether it wrote.
-func ensureCodexHerdrHooks(document map[string]any, home string) bool {
+func ensureCodexEventHooks(document map[string]any, home string) bool {
 	changed := false
-	for index, hook := range codexHerdrHooks(home) {
-		timeout := codexHerdrHookRows[index].timeout
+	for _, hook := range codexEventHooks(home) {
+		timeout := codexEventTimeout(hook)
 		if ensureCodexHook(document, hook, timeout) {
 			changed = true
 		}
@@ -108,7 +152,7 @@ func codexHookHandlers(document map[string]any, hook ExpectedHook) []map[string]
 	return found
 }
 
-// codexTimeoutDrift is an installed Herdr handler whose timeout is not the one
+// codexTimeoutDrift is an installed event handler whose timeout is not the one
 // pfm writes for its event.
 type codexTimeoutDrift struct {
 	hook ExpectedHook
@@ -116,13 +160,12 @@ type codexTimeoutDrift struct {
 	got  string
 }
 
-// codexHerdrTimeoutDrifts are the Herdr handlers of the document whose
-// timeout differs from their row's in codexHerdrHookRows, the writer's own
-// table: what `pfm install` would rewrite.
-func codexHerdrTimeoutDrifts(document map[string]any, home string) []codexTimeoutDrift {
+// codexEventTimeoutDrifts are the event handlers of the document whose
+// timeout differs from codexEventTimeout, the writer's own: what `pfm install` would rewrite.
+func codexEventTimeoutDrifts(document map[string]any, home string) []codexTimeoutDrift {
 	var drifts []codexTimeoutDrift
-	for index, hook := range codexHerdrHooks(home) {
-		want := codexHerdrHookRows[index].timeout
+	for _, hook := range codexEventHooks(home) {
+		want := codexEventTimeout(hook)
 		for _, handler := range codexHookHandlers(document, hook) {
 			if value := handler["timeout"]; !codexTimeoutIs(value, want) {
 				drifts = append(drifts, codexTimeoutDrift{hook: hook, want: want, got: codexTimeoutText(value)})
@@ -149,12 +192,12 @@ func codexTimeoutText(value any) string {
 }
 
 // codexOwnedHookKey reports whether key is a hook pfm owns in a Codex
-// hooks.json: the resume-unkill handler, a Herdr handler or the engine guard.
+// hooks.json: the resume-unkill handler, an event handler or the engine guard.
 func codexOwnedHookKey(key settingsHookKey, resumeUnkill ExpectedHook, home string) bool {
 	if key.Event == resumeUnkill.Event && key.Matcher == resumeUnkill.Matcher && key.Command == resumeUnkill.Command {
 		return true
 	}
-	for _, hook := range append(codexHerdrHooks(home), codexEngineGuardHook(home)) {
+	for _, hook := range append(codexEventHooks(home), codexEngineGuardHook(home)) {
 		if key.Event == hook.Event && key.Matcher == hook.Matcher && key.Command == hook.Command {
 			return true
 		}

@@ -3,6 +3,7 @@ package claudelaunch
 import (
 	"slices"
 	"strings"
+	"sync"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -91,6 +92,9 @@ const (
 
 // FlagSessionID is the Claude flag naming a new session's id, for a caller that strips it from a plan.
 const FlagSessionID = flagSessionID
+
+// FlagResume is the argument that names the conversation a Claude chat takes up again.
+const FlagResume = flagResume
 
 // statusLineDefault names pfm's own status line, run while claude.statusLine is unset.
 const statusLineDefault = "pfm-statusline"
@@ -199,8 +203,9 @@ func WithoutCodexToolShell(environ []string) []string {
 	})
 }
 
-// Knobs is the ordered inventory of values carried into a Claude launch.
-var Knobs = func() []Knob {
+// Knobs is the ordered inventory of values carried into a Claude launch, one slice every
+// caller reads and none writes.
+var Knobs = sync.OnceValue(func() []Knob {
 	rows := []Knob{
 		{
 			knobConfigDir,
@@ -295,7 +300,7 @@ var Knobs = func() []Knob {
 			knobStatusLine, WireSettings, knobStatusLine, SourceConfig, statusLineDefault,
 			"Show fleet status, or run the claude.statusLine command.",
 		},
-		Knob{knobMCP, WireFlag, flagMCPConfig, SourceMachineConfig, nil, "Attach enabled fleet MCP servers."},
+		Knob{knobMCP, WireFlag, flagMCPConfig, SourceMachineConfig, nil, "Attach the third-party MCP servers."},
 		Knob{
 			knobPermissionMode,
 			WireFlag,
@@ -311,9 +316,16 @@ var Knobs = func() []Knob {
 		Knob{knobFork, WireFlag, flagForkSession, SourceDoor, false, "Fork the resumed session."},
 		Knob{knobName, WireFlag, flagName, SourceDoor, nil, "Name the session."},
 	)
-}()
+})
 
 func Hygiene() []string { return append([]string(nil), hygiene...) }
+
+// HygieneFor is Hygiene and every variable another account's overlay sets (config.ForeignAccountEnv):
+// what a launch of account drops from its inherited environment. A Codex or OpenCode launch passes
+// account 0: every overlay is another's.
+func HygieneFor(machine pfmconfig.Config, account int) []string {
+	return append(Hygiene(), machine.ForeignAccountEnv(account)...)
+}
 
 func IdentityHygiene() []string {
 	return []string{
@@ -343,7 +355,7 @@ func EnvPrefixes() []string { return []string{"CLAUDE_", "ANTHROPIC_"} }
 // whichever process spawned it.
 func LaunchEnvNames() []string {
 	var names []string
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		switch {
 		case knob.Wire == WireEnv, knob.Wire == WireWrapperEnv:
 			names = append(names, knob.Target)

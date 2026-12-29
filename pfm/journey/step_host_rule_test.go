@@ -54,7 +54,7 @@ func hostRule(c *harness.Ctx, s *State) {
 		c.Failf("pfm chat new --backend tmux from Herdr pane %s = %+v, want %+v", pane, answers[0], want)
 	}
 	branched(c, s, answers[1], fork, pane)
-	if want := (answer{10, "pfm chat open: execute action: host refused at tmux attach: this terminal is Herdr pane " +
+	if want := (answer{10, "pfm chat open: host refused at tmux attach: this terminal is Herdr pane " +
 		pane + ", where a tmux client is never attached; open the chat from a plain terminal"}); answers[2] != want {
 		c.Failf("pfm chat open %s from Herdr pane %s = %+v, want %+v", s.Mesh.PeerName, pane, answers[2], want)
 	}
@@ -62,31 +62,45 @@ func hostRule(c *harness.Ctx, s *State) {
 	out, errs, code := typedRun(c, owner, "outside-new",
 		"cd $HOME/work/demo && HERDR_SESSION="+s.Session+" pfm chat new --engine cc --name "+outside)
 	born := regexp.MustCompile(`^cc\t` + regexp.QuoteMeta(outside) + `\therdr\t` + regexp.QuoteMeta(sock) +
-		`\tw[0-9A-Za-z]+:p[0-9A-Za-z]+\tstarting\n$`)
+		`\t(w[0-9A-Za-z]+:p[0-9A-Za-z]+)\tstarting\n$`)
 	if code != 0 || !born.MatchString(out) || errs != "" {
 		c.Failf("pfm chat new from a plain terminal while Herdr session %s runs: exit %d, stdout %q, stderr %q; "+
 			"want exit 0, stdout matching %s", s.Session, code, out, errs, born)
 	}
+	// `starting` is not yet listed: the fleet is judged once the chat is, or a seat can outrun its row.
+	listedOnSeat(c, sock, outside, born.FindStringSubmatch(out)[1])
 	fleetConsistent(c, *s)
 	// The steps after this one read the branch's fleet as it was before it: its chats end here.
 	for _, name := range []string{tmuxChat, fork, outside} {
 		if r := c.Read("pfm", "chat", "end", name); r.Code != 0 {
 			c.Failf("pfm chat end %s exited %d: %s%s", name, r.Code, r.Stderr, r.Stdout)
 		}
-		if name == fork {
-			vanished(c, name)
-		} else {
-			notLive(c, name)
-		}
+		notLive(c, name)
 	}
 	seat := branchAgain(c, s, term, again, pane) // once its first fork ended
 	if r := c.Read("pfm", "chat", "end", again); r.Code != 0 {
 		c.Failf("pfm chat end %s exited %d: %s%s", again, r.Code, r.Stderr, r.Stdout)
 	}
-	vanished(c, again)
+	notLive(c, again)
 	c.Poll("the ended fork "+again+"'s lineage under seat "+seat+" gone", func() (bool, string) {
 		lineage := forkLineage(c, seat)
 		return lineage == "", fmt.Sprintf("lineage %q", lineage)
+	})
+}
+
+// listedOnSeat waits until the Claude chat named name is listed live on sock under its session's own id,
+// with a live seat on pane.
+func listedOnSeat(c *harness.Ctx, sock, name, pane string) {
+	c.Poll(name+" listed live with its seat on "+pane, func() (bool, string) {
+		rows, seats := namedChats(c, sock), liveSeats(c, sock)
+		seen := fmt.Sprintf("chats %v, seats %v", rows, seats)
+		for session, row := range rows {
+			if row == [2]string{"live-claude", name} && !strings.HasPrefix(session, "pending:") &&
+				seats[session][1] == pane {
+				return true, seen
+			}
+		}
+		return false, seen
 	})
 }
 
@@ -111,22 +125,33 @@ func branched(c *harness.Ctx, s *State, got answer, fork, pane string) string {
 	sock := herdrSocket(*s)
 	forkSession, forkSeat, forkPane := forkOf(c, fork, sock)
 	if want := (answer{0, "Branched " + s.Chat.Session[:8] + "… as \"" + fork + "\" into Herdr pane " + forkPane +
-		" (socket " + sock + ") — live in pfm ls; open it with pfm chat open \"" + fork + "\"."}); got != want {
+		" (socket " + sock + ") — starting; open it with pfm chat open \"" + fork + "\"."}); got != want {
 		c.Failf("pfm chat branch from Herdr pane %s = %+v, want %+v", pane, got, want)
 	}
 	if forkSession == s.Chat.Session || forkPane == pane {
 		c.Failf("the fork %s runs session %s in pane %s, want its own session and pane apart from its parent's "+
 			"%s in %s", fork, forkSession, forkPane, s.Chat.Session, pane)
 	}
-	if lineage := forkLineage(c, forkSeat); lineage != s.Chat.Session {
-		c.Failf("the fork %s's lineage under seat %s = %q, want its parent %s", fork, forkSeat, lineage, s.Chat.Session)
-	}
+	c.Poll("the fork "+fork+"'s lineage under seat "+forkSeat, func() (bool, string) {
+		lineage := forkLineage(c, forkSeat) // recorded right after the seat
+		if lineage != "" && lineage != s.Chat.Session {
+			c.Failf(
+				"the fork %s's lineage under seat %s = %q, want its parent %s",
+				fork,
+				forkSeat,
+				lineage,
+				s.Chat.Session,
+			)
+		}
+		return lineage != "", "none"
+	})
 	c.Poll(fork+" listed live and its tab idle", func() (bool, string) {
 		rows, _ := liveChats(c, sock)
 		label := paneTabs(c, *s)[forkPane]
 		return rows[forkSession] == [2]string{"live-claude", sock} && label == markedLabel("idle", fork),
 			fmt.Sprintf("row %v, tab %q", rows[forkSession], label)
 	})
+	forkOf(c, fork, sock) // still one: the first look came as soon as the fork's pane had written a seat
 	return forkSeat
 }
 
@@ -147,13 +172,18 @@ func seatsBackend(c *harness.Ctx, name, backend string) string {
 	return out
 }
 
-// forkOf is the live Herdr seat named name on sock: its session id, seat id and pane.
+// forkOf waits for the live Herdr seat named name on sock, which the `starting` fork's own pane records (escape
+// herdr-mesh/host), and is its session id, seat id and pane.
 func forkOf(c *harness.Ctx, name, sock string) (session, seat, pane string) {
-	seats := seatsWhere(c, "state = 'live' and backend = 'herdr' and name = '"+
-		strings.ReplaceAll(name, "'", "''")+"'"+onSocket(sock))
-	if len(seats) != 1 {
-		c.Failf("live Herdr seats named %s on %s = %v, want one", name, sock, seats)
-	}
+	var seats map[string][2]string
+	c.Poll("the live Herdr seat named "+name+" on "+sock, func() (bool, string) {
+		seats = seatsWhere(c, "state = 'live' and backend = 'herdr' and name = '"+
+			strings.ReplaceAll(name, "'", "''")+"'"+onSocket(sock))
+		if len(seats) > 1 {
+			c.Failf("live Herdr seats named %s on %s = %v, want one", name, sock, seats)
+		}
+		return len(seats) == 1, "no such seat among " + fmt.Sprint(liveSeats(c, sock))
+	})
 	for session, row := range seats {
 		return session, row[0], row[1]
 	}

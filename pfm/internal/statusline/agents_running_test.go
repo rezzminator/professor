@@ -28,33 +28,21 @@ type fixtureAgent struct {
 func agentDir(t *testing.T, now time.Time, session []string, agents map[string]fixtureAgent) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "session.jsonl")
-	if err := os.WriteFile(path, []byte(strings.Join(session, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, strings.Join(session, "\n")+"\n")
 	dir := filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(dir, 0o700))
 	for id, agent := range agents {
 		journal := filepath.Join(dir, "agent-"+id+".jsonl")
 		if !agent.noJournal {
-			if err := os.WriteFile(journal, []byte(strings.Join(agent.lines, "\n")+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(journal, now.Add(-agent.quietFor), now.Add(-agent.quietFor)); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, journal, strings.Join(agent.lines, "\n")+"\n")
+			must(t, os.Chtimes(journal, now.Add(-agent.quietFor), now.Add(-agent.quietFor)))
 		}
 		if agent.meta == "" {
 			continue
 		}
 		meta := filepath.Join(dir, "agent-"+id+".meta.json")
-		if err := os.WriteFile(meta, []byte(agent.meta), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(meta, now.Add(-agent.metaAge), now.Add(-agent.metaAge)); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, meta, agent.meta)
+		must(t, os.Chtimes(meta, now.Add(-agent.metaAge), now.Add(-agent.metaAge)))
 	}
 	return path
 }
@@ -228,9 +216,7 @@ func TestRunningAgentsReadsItsMetaFile(t *testing.T) {
 		metaAge: 90 * time.Second,
 	}})
 	tasks, err := runningAgents(session, subagentNow, newTranscriptScans("", &bytes.Buffer{}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := []subagentTask{{
 		ID: "a", Model: "sonnet",
 		StartTime: subagentNow.Add(-90 * time.Second).UnixMilli(),
@@ -254,12 +240,8 @@ func TestRunningAgentsWithoutAnAgentsDirectory(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := os.MkdirAll(filepath.Join(dir, "file"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "file", "subagents"), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.MkdirAll(filepath.Join(dir, "file"), 0o700))
+			must(t, os.WriteFile(filepath.Join(dir, "file", "subagents"), nil, 0o600))
 			tasks, err := runningAgents(tc.session, subagentNow, newTranscriptScans("", &bytes.Buffer{}))
 			if got := strings.ReplaceAll(fmt.Sprint(tasks, " ", err), dir, "{dir}"); got != tc.want {
 				t.Errorf("runningAgents(%q) = %q, want %q", tc.session, got, tc.want)

@@ -12,7 +12,7 @@ func init() {
 	Register(Descriptor{
 		HerdrNativePrompt: true,
 		ID:                Claude, Name: "Claude Code", Short: "Claude", LongName: "claude",
-		Binary: "claude", BinaryPathHints: []string{"/claude/versions/"},
+		Binary: "claude", BinaryPathHints: []string{"/claude/versions/", "/@anthropic-ai/claude-code/bin/"},
 		SocketPrefix: "cc-",
 		SessionEnv:   "CLAUDE_CODE_SESSION_ID",
 		HomeEnv:      "CLAUDE_CONFIG_DIR",

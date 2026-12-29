@@ -35,6 +35,7 @@ func TestLastTurnIsTheNewestTurnRow(t *testing.T) {
 		{"compacted output", claude(`{"type":"user","repeatsCompactSummary":true,` + stamped + `}`), turn, pfmengine.Claude},
 		{"compact command", claude(`{"type":"user",` + stamped + `,"message":{"content":"<command-name>/compact</command-name>"}}`), turn, pfmengine.Claude},
 		{"reload command", claude(`{"type":"user",` + stamped + `,"message":{"content":"<command-name>/reload-plugins</command-name>"}}`), turn, pfmengine.Claude},
+		{"command message", claude(`{"type":"user",` + stamped + `,"message":{"content":"<command-message>init</command-message>"}}`), turn, pfmengine.Claude},
 		{"command output", claude(`{"type":"user",` + stamped + `,"message":{"content":"<local-command-stdout>Reloaded</local-command-stdout>"}}`), turn, pfmengine.Claude},
 		{"hook row", claude(`{"type":"user","rowSource":"hook",` + stamped + `}`), turn, pfmengine.Claude},
 		{"unmarked compaction", claude(`{"type":"user",` + stamped + `,"message":{"content":"[forward-compaction: facts] x"}}`), turn, pfmengine.Claude},
@@ -57,11 +58,7 @@ func TestLastTurnIsTheNewestTurnRow(t *testing.T) {
 				want = at.UnixNano()
 			}
 			path := writeTranscript(t, "chat.jsonl", testCase.content)
-			for name, reader := range map[string]*Reader{"whole": nil, "incremental": new(Reader), "state": StateReader()} {
-				// The state read takes the file's last turn row, not its newest.
-				if name == "state" && testCase.name == "older row after" {
-					continue
-				}
+			for name, reader := range map[string]*Reader{"whole": nil, "incremental": new(Reader)} {
 				reading, err := reader.Read(context.Background(), path, string(testCase.engine), TextCap)
 				if err != nil || reading.Meta.LastTurnUnixNS != want {
 					t.Fatalf("%s read of %s: LastTurnUnixNS = %d (error %v), want %d",
@@ -72,14 +69,16 @@ func TestLastTurnIsTheNewestTurnRow(t *testing.T) {
 	}
 }
 
-// A Codex turn begins at its task_started, however many rows follow.
+// A Codex turn begins at its task_started, however many rows follow and
+// whether or not the turn before it recorded an end.
 func TestCodexTurnStartsAtItsTaskStarted(t *testing.T) {
 	row := func(at, payload string) string {
 		return `{"type":"event_msg","timestamp":"2026-01-01T` + at + `Z","payload":{"type":"` + payload + `"}}` + "\n"
 	}
 	path := writeTranscript(t, "rollout.jsonl", row("00:00:00", "task_started")+row("00:00:01", "task_complete")+
+		row("00:30:00", "task_started")+row("00:30:01", "function_call")+
 		row("01:00:00", "task_started")+row("01:00:01", "user_message")+row("02:00:00", "function_call"))
-	for name, reader := range map[string]*Reader{"whole": nil, "incremental": new(Reader), "state": StateReader()} {
+	for name, reader := range map[string]*Reader{"whole": nil, "incremental": new(Reader)} {
 		reading, err := reader.Read(context.Background(), path, string(pfmengine.Codex), TextCap)
 		if got := reading.Meta.OpenTurnStart(); err != nil || got != "2026-01-01T01:00:00Z" {
 			t.Fatalf("%s read of %s: turn started %q (error %v), want 2026-01-01T01:00:00Z", name, path, got, err)

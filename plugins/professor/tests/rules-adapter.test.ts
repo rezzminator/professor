@@ -28,6 +28,14 @@ const FILES: Record<string, string> = {
 const LINKS = { '/u/.claude/rules/user-main.md': '/store/rules/user-main.md' };
 // What the engine puts in the shared context: every rule without paths, by real path, and CLAUDE.md.
 const SHARED = [`${ROOT}/CLAUDE.md`, '/store/rules/user-main.md', '/w/.claude/rules/parent.md', `${RULES}/agent.md`, `${RULES}/all.md`, `${RULES}/bad.md`, `${RULES}/main.md`, `${RULES}/sub/nested.md`];
+const CONVERSATION = [{ role: 'user', text: 'go', toolUses: [] }];
+/** A matcher node against a value as the engine narrows: an array value holds when some element matches, an array of wants is a one-of, an object a partial of an object. */
+const matches = (value: unknown, want: unknown): boolean => {
+  if (Array.isArray(value)) return value.some((item) => matches(item, want));
+  if (Array.isArray(want)) return want.some((one) => matches(value, one));
+  if (typeof want === 'object' && want !== null) return typeof value === 'object' && value !== null && Object.entries(want).every(([key, w]) => matches((value as Record<string, unknown>)[key], w));
+  return value === want;
+};
 
 // Claude Code's own shape: the plugin's name, the call, then the errno, with no `code`.
 function enoent(call: string, path: string): Error {
@@ -77,6 +85,7 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
         return (options.env ?? { HOME })[name];
       },
     },
+    store: { get: async () => undefined, set: async () => ({ isSet: true, version: 1 }), keys: async () => [], delete: async () => {} },
     session: {
       root: async () => { if (options.rootError !== undefined) throw new Error(options.rootError); return options.root ?? ROOT; },
       id: async () => 'sess-1',
@@ -126,9 +135,10 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
   const on = (name: string, matcherOrHook: unknown, maybeHook?: Hook) => {
     const hook = (maybeHook ?? matcherOrHook) as Hook;
     const matcher = maybeHook ? matcherOrHook as Record<string, unknown> : undefined;
-    const matches = (e: any) => matcher === undefined || Object.entries(matcher).every(([key, value]) => Array.isArray(value) ? value.includes(e?.[key]) : e?.[key] === value);
     const before = hooks.get(name);
-    const own: Hook = ($, e, next) => matches(e) ? hook($, e, next) : next(e);
+    // Claude Code refuses a compaction hook's `next` over an empty conversation.
+    const checked = (next: any) => name !== 'session.compact' ? next : Object.assign((passed: any) => passed.messages.length === 0 ? Promise.reject(new Error('next() passed an argument with an empty messages (a compaction leaves at least one)')) : next(passed), { signal: next?.signal });
+    const own: Hook = ($, e, next) => matcher === undefined || matches(e, matcher) ? hook($, e, checked(next)) : next(e);
     hooks.set(name, before === undefined ? own : ($, e, next) => before($, e, Object.assign((passed: unknown) => own($, passed, next), { signal: next?.signal })));
     return { catch: (handler: Hook) => { catches.set(name, handler); } };
   };
@@ -172,7 +182,7 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
     compact: async (agentId: string | undefined, how: 'native' | 'install' | 'skip' = 'native') => {
       let started: { additionalContext?: string[] } | undefined;
       const restart = async () => (await fire('classic.SessionStart', start(agentId), async () => ({}))) as { additionalContext?: string[] };
-      const result = await fire('session.compact', { trigger: 'auto', agentId, messages: [] }, async () => {
+      const result = await fire('session.compact', { trigger: 'auto', agentId, messages: CONVERSATION }, async () => {
         if (how === 'skip') return { skip: 'held' };
         if (how === 'native') started = await restart();
         return { messages: [{ role: 'user', text: 'Summary.', toolUses: [] }] };
@@ -325,8 +335,8 @@ describe('a session', () => {
     for (const word of ['AGENT-ONLY', 'PARENT-AGENT']) expect(agent).toContain(word);
     for (const word of ['MAIN-ONLY', 'USER-MAIN', 'NOT-PLANNER']) expect(agent).not.toContain(word);
     // Two overlapping compactions seen, their starts in the other order.
-    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, async () => ({ messages: [] }));
-    await eng.fire('session.compact', { trigger: 'auto', messages: [] }, async () => ({ messages: [] }));
+    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, async () => ({ messages: [] }));
+    await eng.fire('session.compact', { trigger: 'auto', messages: CONVERSATION }, async () => ({ messages: [] }));
     expect(await eng.restart()).not.toContain('AGENT-ONLY');
     expect(await eng.restart('a1')).not.toContain('MAIN-ONLY');
     const rows = await eng.rows();
@@ -341,8 +351,8 @@ describe('a session', () => {
     await eng.startAgent('a1', 'planner');
     const unseen = await eng.restart();
     for (const word of ['AGENT-ONLY', 'PARENT-AGENT', 'MAIN-ONLY', 'USER-MAIN', 'NOT-PLANNER']) expect(unseen).toContain(word);
-    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, async () => ({ messages: [] }));
-    await eng.fire('session.compact', { trigger: 'auto', messages: [] }, async () => ({ messages: [] }));
+    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, async () => ({ messages: [] }));
+    await eng.fire('session.compact', { trigger: 'auto', messages: CONVERSATION }, async () => ({ messages: [] }));
     for (const restart of [await eng.restart(), await eng.restart()]) expect(restart).toContain('AGENT-ONLY');
     // Paired again from the next compaction on.
     expect((await eng.compact('a1', 'install')).started).not.toContain('MAIN-ONLY');
@@ -364,7 +374,7 @@ describe('a session', () => {
     await eng.startMain();
     await eng.context(SHARED);
     await eng.startAgent('a1', 'planner');
-    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, async () => ({ messages: [] }));
+    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, async () => ({ messages: [] }));
     const seen = eng.aborting('classic.SessionStart', { source: 'compact' }, {});
     await seen.done;
     release();
@@ -418,6 +428,15 @@ describe('failing open', () => {
     expect(kept).not.toContain(`${RULES}/agent.md`);
   });
 
+  it('the compaction of an empty conversation reaches no hook and shows nothing', async () => {
+    const eng = engine();
+    await eng.fire('classic.SessionStart', { source: 'startup' }, async () => ({}));
+    const shown = [...eng.screen];
+    const answered = { skip: 'Not enough messages to compact.' };
+    await expect(eng.fire('session.compact', { trigger: 'manual', messages: [] }, async () => answered)).resolves.toEqual(answered);
+    expect(eng.screen).toEqual(shown);
+  });
+
   it('a failed session start gives main nothing and leaves its rules shared', async () => {
     const eng = engine();
     await eng.caught('classic.SessionStart', { source: 'startup' }, async () => ({}));
@@ -432,20 +451,20 @@ describe('failing open', () => {
     await eng.startAgent('a1', 'planner');
     const failed = async () => { throw new Error('reactive compaction did not settle ok'); };
     const compacted = async () => ({ messages: [] });
-    await expect(eng.caught('session.compact', { trigger: 'auto', messages: [] }, failed, true)).rejects.toThrow('reactive compaction did not settle ok');
-    await eng.caught('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, compacted);
+    await expect(eng.caught('session.compact', { trigger: 'auto', messages: CONVERSATION }, failed, true)).rejects.toThrow('reactive compaction did not settle ok');
+    await eng.caught('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, compacted);
     // Its own throw past a next(e) that settled (a result it cannot read), then the compaction outrunning its budget.
     const unreadable = async () => null;
-    await expect(eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, unreadable)).rejects.toThrow(TypeError);
-    expect(await eng.caught('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, unreadable, true)).toBeNull();
+    await expect(eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, unreadable)).rejects.toThrow(TypeError);
+    expect(await eng.caught('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, unreadable, true)).toBeNull();
     // A compaction that went ahead under a failed hook keeps its start paired.
-    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, compacted);
-    expect(await eng.caught('session.compact', { trigger: 'auto', agentId: 'a1', messages: [] }, compacted, true)).toEqual({ messages: [] });
+    await eng.fire('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, compacted);
+    expect(await eng.caught('session.compact', { trigger: 'auto', agentId: 'a1', messages: CONVERSATION }, compacted, true)).toEqual({ messages: [] });
     const agent = await eng.restart();
     expect(agent).toContain('AGENT-ONLY');
     expect(agent).not.toContain('MAIN-ONLY');
-    await eng.fire('session.compact', { trigger: 'auto', messages: [] }, compacted);
-    await eng.caught('session.compact', { trigger: 'auto', messages: [] }, compacted, true, 'timeout');
+    await eng.fire('session.compact', { trigger: 'auto', messages: CONVERSATION }, compacted);
+    await eng.caught('session.compact', { trigger: 'auto', messages: CONVERSATION }, compacted, true, 'timeout');
     const main = await eng.restart();
     expect(main).toContain('MAIN-ONLY');
     expect(main).not.toContain('AGENT-ONLY');
@@ -557,15 +576,19 @@ describe('failing open', () => {
     ]);
   });
 
-  it('says a hooks worker another plugin ended once on screen with its fix and once as a warning row, and one it ended itself once on screen', async () => {
+  it('says a hooks worker another plugin ended once on screen and once as a warning row, and one it ended itself once on screen', async () => {
     const eng = engine();
     const runaway = (plugin: string) => `${plugin} ignored its signal 2 times in a row: a runaway plugin in the hooks worker`;
     const ended = (plugin: string) => `professor: Claude Code ended its hooks worker because ${plugin} ignored its abort signal 2 times in a row; every professor hook in flight failed, each written to errors.jsonl`;
-    const warned = (plugin: string) => `${ended(plugin)}; fix: update ${plugin}, or disable it with /plugin until it is fixed`;
+    const warned = (plugin: string) => `${ended(plugin)}; this chat reloads its plugins by itself`;
+    // A runaway's line waits on the store's answer about this chat's own reload.
+    const flush = async () => { for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve)); };
     for (const agentId of ['a1', 'a2']) await eng.caught('prompt.attachment', { type: 'nested_memory', text: 'Contents of x:\n\nBody.', origin: 'engine', agentId }, async () => ({ text: 'kept' }), false, 'throw', runaway('some-plugin'));
+    await flush();
     expect(eng.screen).toEqual([warned('some-plugin')]);
     for (const agentId of ['a3', 'a4']) await eng.caught('classic.SubagentStart', { agent_id: agentId, agent_type: 'planner' }, async () => ({}), false, 'throw', runaway('professor'));
-    expect(eng.screen).toEqual([warned('some-plugin'), ended('professor')]);
+    await flush();
+    expect(eng.screen).toEqual([warned('some-plugin'), warned('professor')]);
     expect(eng.timers.map((timer) => timer.ms)).toEqual([30_000, 30_000]);
     for (const timer of eng.timers) timer.fn();
     expect(eng.screen.slice(2)).toEqual([

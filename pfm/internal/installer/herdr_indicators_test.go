@@ -25,6 +25,7 @@ type indicatorInstallKernel struct {
 	image   gather.FileID
 	listErr error
 	signals []syscall.Signal
+	home    string
 }
 
 func (k *indicatorInstallKernel) PIDs() ([]int, error) { return []int{4242}, k.listErr }
@@ -51,7 +52,7 @@ func (k *indicatorInstallKernel) ProcessIdentity(int) (gather.ProcessIdentity, e
 func (k *indicatorInstallKernel) Image(int) (gather.FileID, error) { return k.image, nil }
 func (k *indicatorInstallKernel) Environ(int) (map[string]string, error) {
 	return map[string]string{
-		"HERDR_SOCKET_PATH": "/fixture/herdr.sock", "HOME": "/fixture/home",
+		"HERDR_SOCKET_PATH": "/fixture/herdr.sock", "HOME": k.home,
 		paths.EnvInstallMark: indicatorInstallMark,
 	}, nil
 }
@@ -94,13 +95,8 @@ func (k *indicatorInstallKernel) signal(_ int, sig syscall.Signal) error {
 func TestInstallRefreshesStaleHerdrIndicators(t *testing.T) {
 	home := t.TempDir()
 	binary := filepath.Join(home, ".local", "bin", "pfm")
-	if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(binary, []byte("installed image"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	kernel := &indicatorInstallKernel{alive: true, image: gather.FileID{Device: 9, Inode: 7}}
+	writeFixture(t, binary, "installed image")
+	kernel := &indicatorInstallKernel{alive: true, image: gather.FileID{Device: 9, Inode: 7}, home: home}
 	runner := &deps.FakeRunner{}
 	runner.ScriptStart([]string{binary, "internal", "herdr-indicators"}, 5000, nil, nil)
 	dependencies := restart.Deps{
@@ -111,7 +107,7 @@ func TestInstallRefreshesStaleHerdrIndicators(t *testing.T) {
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
 		Mode: ModeApply, Home: home,
-		MCPConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
+		ConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
 		herdrIndicatorDeps: &dependencies,
 	})
 	if err != nil {
@@ -140,16 +136,9 @@ func TestInstallHerdrIndicatorConvergenceNoopsAndErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
 			binary := filepath.Join(home, ".local", "bin", "pfm")
-			if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(binary, []byte("installed image"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFixture(t, binary, "installed image")
 			image, err := gather.FileIDOf(binary)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			kernel := &indicatorInstallKernel{alive: true, image: image}
 			mode := ModeApply
 			switch name {
@@ -170,7 +159,7 @@ func TestInstallHerdrIndicatorConvergenceNoopsAndErrors(t *testing.T) {
 			var output bytes.Buffer
 			_, err = Run(context.Background(), Options{
 				Mode: mode, Home: home,
-				MCPConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
+				ConfigPath: testConfigPath(t), Runner: &fakeRunner{}, Stdout: &output,
 				herdrIndicatorDeps: &dependencies,
 			})
 			if name == "unreadable" {
@@ -194,9 +183,7 @@ func TestInstallOptionsWithFakeEnvStayInProcessJail(t *testing.T) {
 	options, err := normalizeInstallerOptions(
 		Options{Home: t.TempDir(), Env: &paths.MapEnv{}, StateDB: filepath.Join(t.TempDir(), "pfm.db")},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	// TestMain sets defaultProcRoot to the package jail; an armed unit run clears PFM_PROC_ROOT from
 	// the environment, so the package variable, not the variable's value, names the jail.
 	if options.ProcRoot == "/proc" || defaultProcRoot == "" || options.ProcRoot != defaultProcRoot {

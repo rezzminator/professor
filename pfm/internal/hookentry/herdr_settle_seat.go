@@ -84,7 +84,12 @@ func (reporter *herdrReporter) failOpen(payload herdrPayload, err error) {
 		err = errors.Join(err, reporter.settleSeatLater(payload))
 	}
 	const row = "pfm internal herdr-state %s: %v (fail-open)"
-	if reporter.carried && onlyStalls(err) {
+	// A pane Herdr no longer lists at the chat's end is a pane that closed.
+	closed := reporter.options.event == herdr.EventEnd &&
+		gather.EveryCause(err, func(cause error) bool { return errors.Is(cause, gather.ErrHerdrPaneAbsent) })
+	// A report typed by hand is a note only when nothing else failed beside it.
+	unrecorded := gather.EveryCause(err, func(cause error) bool { return errors.Is(cause, errNoSeatRecords) })
+	if closed || unrecorded || reporter.carried && onlyStalls(err) {
 		reporter.note(row, reporter.options.event, err)
 		return
 	}

@@ -45,6 +45,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,11 +58,15 @@ const door = "internal/testwait/testwait.go"
 // so a module of another name (arch-check's test fixture) is judged alike.
 const clockImport = "pfm/internal/clock"
 
+// sleepWord is the wait both a shell and a call spell.
+const sleepWord = "sleep"
+
 // fixtureWait is one spelling of door 11: its regexp's `spelling` group, then call, is what a
-// finding prints.
+// finding prints. Every match holds one of needs: a text with none is not matched at all.
 type fixtureWait struct {
-	re   *regexp.Regexp
-	call string
+	needs []string
+	re    *regexp.Regexp
+	call  string
 }
 
 // fixtureWaits are door 11's spellings, closed world. A shell `sleep N` or `timeout N` sits in
@@ -72,23 +77,37 @@ type fixtureWait struct {
 // outside this module and its shell words (SECONDS, timeout=, --max-time) read as data in a Go string.
 var fixtureWaits = []fixtureWait{
 	{
+		needs: []string{sleepWord, "timeout"},
 		re: regexp.MustCompile(
 			"(?m)(?:^|[\"'`;&|(]|\\b(?:then|do|else|exec))[ \\t]*(?P<spelling>sleep|timeout)[ \\t]+[0-9.]",
 		),
 	},
-	{re: regexp.MustCompile(`(?:^|[^A-Za-z0-9_.])(?P<spelling>(?:[A-Za-z_][A-Za-z0-9_]*\.)?sleep)[ \t]*\(`), call: "("},
 	{
+		needs: []string{sleepWord},
+		re:    regexp.MustCompile(`(?:^|[^A-Za-z0-9_.])(?P<spelling>(?:[A-Za-z_][A-Za-z0-9_]*\.)?sleep)[ \t]*\(`),
+		call:  "(",
+	},
+	{
+		needs: []string{"select.select"},
 		re: regexp.MustCompile(
 			`(?P<spelling>select\.select)[ \t]*\((?:[^],[]|\[[^]]*\])*(?:,(?:[^],[]|\[[^]]*\])*){3}`,
 		),
 		call: "(",
 	},
-	{re: regexp.MustCompile(`(?P<spelling>time\.(?:time|monotonic|perf_counter))[ \t]*\(`), call: "("},
-	{re: regexp.MustCompile(`(?P<spelling>set(?:Timeout|Interval))[ \t]*\(`), call: "("},
+	{
+		needs: []string{"time."},
+		re:    regexp.MustCompile(`(?P<spelling>time\.(?:time|monotonic|perf_counter))[ \t]*\(`),
+		call:  "(",
+	},
+	{
+		needs: []string{"setTimeout", "setInterval"},
+		re:    regexp.MustCompile(`(?P<spelling>set(?:Timeout|Interval))[ \t]*\(`),
+		call:  "(",
+	},
 }
 
 // argvWaits are the shell waits spelled as argv words, the command then its duration ("sleep", "30").
-var argvWaits = map[string]bool{"sleep": true, "timeout": true}
+var argvWaits = map[string]bool{sleepWord: true, "timeout": true}
 
 // argvDuration is a duration argv word: a number with an optional unit, or inf.
 var argvDuration = regexp.MustCompile(`^([0-9.]+[smhd]?|inf|infinity)$`)
@@ -342,6 +361,9 @@ func importNames(file *ast.File) map[string]string {
 func shellFindings(file string, first int, text string) []string {
 	var found []string
 	for _, wait := range fixtureWaits {
+		if !slices.ContainsFunc(wait.needs, func(need string) bool { return strings.Contains(text, need) }) {
+			continue
+		}
 		group := 2 * wait.re.SubexpIndex("spelling")
 		for _, at := range wait.re.FindAllStringSubmatchIndex(text, -1) {
 			line := first + strings.Count(text[:at[group]], "\n")

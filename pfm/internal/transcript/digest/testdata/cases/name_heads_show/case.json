@@ -3,5 +3,8 @@
   "show",
   "AUDIT DESK"
  ],
- "dirs": []
+ "homes": [
+  "base",
+  "two_named_sessions"
+ ]
 }

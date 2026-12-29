@@ -49,7 +49,7 @@ func TestFakeRunnerStartRecordsCallOnItsOwnLedger(t *testing.T) {
 	fake := &FakeRunner{}
 	if _, err := fake.Start(
 		context.Background(),
-		[]string{"pfm", "internal", "then"},
+		[]string{"pfm", "chat", "ls"},
 		StartOptions{Dir: "/repo", Detach: true},
 	); err != nil {
 		t.Fatalf("Start() error = %v", err)

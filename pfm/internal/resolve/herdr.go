@@ -199,7 +199,13 @@ func (identifier *Whoami) identifyHerdr(ctx context.Context, claim herdrClaim) (
 		return identity, fmt.Errorf("look up the caller: prove Herdr caller supervisor: %w", err)
 	}
 	if !owned {
-		return identity, fmt.Errorf("look up the caller: herdr caller seat %s supervisor is dead", seat.SeatID)
+		// A proved death: the pane's recorded chat is gone, so it reads as no chat. The row stays
+		// live until a scan, or a birth or rebind in the pane, retires it.
+		return identity, fmt.Errorf(
+			"%w: look up the caller: herdr caller seat %s supervisor is dead",
+			ErrNotRegistered,
+			seat.SeatID,
+		)
 	}
 	if proved.HerdrTerminalID != claim.terminal || proved.HerdrPane != identity.Pane ||
 		proved.HerdrWorkspace != identity.HerdrWorkspace {

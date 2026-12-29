@@ -1,7 +1,6 @@
 package installer
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -20,11 +19,7 @@ const claudeForeignSourceRefusal = `Cannot add marketplace "professor": its sour
 	`extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, ` +
 	`or change the entry.`
 
-// refuseForeignProfessorSource extends simulateClaude with what Claude Code
-// does with settings on `plugin marketplace add`: an add whose source kind
-// differs from the config dir's extraKnownMarketplaces.professor entry is
-// refused and changes nothing; any other add records its source in that entry
-// and in known_marketplaces.json.
+// refuseForeignProfessorSource adds Claude Code's refusal of a marketplace add of another source kind.
 func refuseForeignProfessorSource(t *testing.T, runner *pluginRunner) {
 	t.Helper()
 	simulateClaude(t, runner)
@@ -62,32 +57,16 @@ func refuseForeignProfessorSource(t *testing.T, runner *pluginRunner) {
 				return
 			}
 			known["professor"] = map[string]any{"source": source}
-			writeJSONFixture(t, knownPath, known)
+			writeJSONFile(t, knownPath, known)
 		}
 		if entry != nil {
 			entry["source"] = source
-			writeJSONFixture(t, settingsPath, settings)
+			writeJSONFile(t, settingsPath, settings)
 		}
 	}
 }
 
-func writeJSONFixture(t *testing.T, path string, document any) {
-	t.Helper()
-	raw, err := json.Marshal(document)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFixture(t, path, string(raw))
-}
-
-// TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource: a switch of
-// claude.pluginSource either way, on an account whose settings record the
-// professor marketplace from the other source, points that settings entry at
-// the new source before the add Claude Code would otherwise refuse, through
-// the account's settings.json link into the one file it names, keeping the
-// entry's other keys, and runs no `plugin marketplace remove`; an entry
-// already at the source is left as it is, and one in managed settings fails
-// the pass naming its file, with no add run.
+// Settings must point at the new source before the add, which Claude Code otherwise refuses.
 func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) {
 	directory := func(path string) map[string]any { return map[string]any{"source": "directory", "path": path} }
 	github := func(string) map[string]any {
@@ -145,10 +124,7 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			home, binary, first, second := pluginFixture(t)
-			runner := &pluginRunner{}
-			var out bytes.Buffer
-			inst := pluginEngine(home, binary, first, second, runner, &out, true)
+			inst, runner, out, home, first := stagePlugins(t)
 			inst.options.ClaudePluginsFromCheckout = test.fromCheckout
 			inst.options.SourceRepo = writeMarketplaceClone(
 				t,
@@ -161,21 +137,19 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 			dev := filepath.Join(home, ".local", "share", "professor-dev")
 			replace := strings.NewReplacer("{first}", first, "{dev}", dev, "{managed}", managed)
 			store := filepath.Join(home, ".claude", "settings.json")
-			writeJSONFixture(t, store, map[string]any{
+			writeJSONFile(t, store, map[string]any{
 				"enabledPlugins": map[string]any{"handoff-compaction@professor": true},
 				extraKnownMarketplacesKey: map[string]any{
 					"professor": map[string]any{"source": test.recorded(dev), "autoUpdate": true},
 				},
 			})
 			link := filepath.Join(first, "settings.json")
-			if err := os.Symlink(store, link); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.Symlink(store, link))
 			writeInstalledPlugins(t, first, "handoff-compaction@professor")
-			writeJSONFixture(t, filepath.Join(first, "plugins", "known_marketplaces.json"),
+			writeJSONFile(t, filepath.Join(first, "plugins", "known_marketplaces.json"),
 				map[string]any{"professor": map[string]any{"source": test.recorded(dev)}})
 			if test.managed != nil {
-				writeJSONFixture(t, filepath.Join(managed, "professor.json"), map[string]any{
+				writeJSONFile(t, filepath.Join(managed, "professor.json"), map[string]any{
 					extraKnownMarketplacesKey: map[string]any{"professor": map[string]any{"source": test.managed(dev)}},
 				})
 			}
@@ -192,10 +166,7 @@ func TestEnsureClaudePluginsSwitchesTheProfessorMarketplaceSource(t *testing.T) 
 				want != "" && !strings.Contains(out.String(), want) {
 				t.Fatalf("output lacks change line %q:\n%s", want, out.String())
 			}
-			var settings map[string]any
-			if err := json.Unmarshal([]byte(readFixture(t, store)), &settings); err != nil {
-				t.Fatal(err)
-			}
+			settings := readJSONFile[map[string]any](t, store)
 			want := map[string]any{"professor": map[string]any{"source": test.want(dev), "autoUpdate": true}}
 			if !reflect.DeepEqual(settings[extraKnownMarketplacesKey], want) {
 				t.Fatalf(

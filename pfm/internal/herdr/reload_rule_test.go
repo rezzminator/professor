@@ -94,26 +94,10 @@ func newReloadRig(t *testing.T) reloadRig {
 	return rig
 }
 
-func writeFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestReloadRuleStatesSyncAndRemove(t *testing.T) {
-	built, err := BuildReloadOverride([]byte(fixtureRemote))
-	if err != nil {
-		t.Fatal(err)
-	}
+	built := got(BuildReloadOverride([]byte(fixtureRemote)))(t)
 	other := "id = \"claude\"\nversion = 4\n\n[[rules]]\nid = \"a\"\nstate = \"idle\"\nregex = ['x']\n"
-	staleBuilt, err := BuildReloadOverride([]byte(other))
-	if err != nil {
-		t.Fatal(err)
-	}
+	staleBuilt := got(BuildReloadOverride([]byte(other)))(t)
 	for _, tc := range []struct {
 		name         string
 		remote       string

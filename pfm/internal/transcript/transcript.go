@@ -10,8 +10,8 @@
 // meta_claude.go folds a Claude record's prompts, model and usage into them.
 // derived.go reads the session a /clear successor was cleared from
 // (FileClearedFrom). newest.go reads a transcript's newest entry with its
-// facts (ReadNewest, StateReader); tail.go reads backward from the end;
-// backward.go folds a status's facts from there.
+// facts (ReadNewest); tail.go reads backward from the end;
+// backward.go reads a Codex rollout's newest turn's model and effort there.
 package transcript
 
 import (
@@ -489,27 +489,7 @@ func All(ctx context.Context, path, engine string) (entries []Entry, returnErr e
 	}
 }
 
-// Last returns the newest entry with the given role.
-func Last(entries []Entry, role string) (Entry, bool) {
-	for index := len(entries) - 1; index >= 0; index-- {
-		if entries[index].Role == role {
-			return entries[index], true
-		}
-	}
-	return Entry{}, false
-}
-
-// LastExchange isolates the newest human turn and every visible record that
-// followed it. The response may be empty or end in a tool call: callers use
-// that shape to label work as partial instead of pretending it was answered.
-func LastExchange(entries []Entry) (prompt, response []Entry, ok bool) {
-	for index := len(entries) - 1; index >= 0; index-- {
-		if entries[index].Role != RoleUser {
-			continue
-		}
-		prompt = append([]Entry(nil), entries[index])
-		response = append([]Entry(nil), entries[index+1:]...)
-		return prompt, response, true
-	}
-	return nil, nil, false
+// HistoryMessage is one message of `pfm chat history`, ready to print.
+type HistoryMessage struct {
+	Timestamp, Role, Text string
 }

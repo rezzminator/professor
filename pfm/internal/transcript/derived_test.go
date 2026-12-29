@@ -2,7 +2,9 @@ package transcript
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +41,15 @@ func TestFileClearedFrom(t *testing.T) {
 	var open *OpenError
 	if got, err := FileClearedFrom(missing); !errors.As(err, &open) || got != "" {
 		t.Fatalf("FileClearedFrom(%s) = %q, %v; want an open error", missing, got, err)
+	}
+}
+
+func writeHistory(t *testing.T, path string, lines ...string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

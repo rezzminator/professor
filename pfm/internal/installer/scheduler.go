@@ -10,7 +10,7 @@ import (
 )
 
 // scheduler is the service manager pfm's scheduled jobs (name-sync, the
-// schedule tick, the MCP daemon) run under: launchd agents on macOS, systemd
+// schedule tick, the status-line daemon) run under: launchd agents on macOS, systemd
 // user units on Linux. One binary carries both; schedulerFor picks one from a
 // servicemanager.Kind, Options.jobScheduler serves the host's by default, and a
 // test hands either kind to Run, so both install paths run on one host.
@@ -27,9 +27,6 @@ type scheduler interface {
 	// wire installs or refreshes the scheduled jobs; unitAssetChanged reports
 	// a staged systemd asset that changed this pass.
 	wire(ctx context.Context, installer *engine, unitAssetChanged bool)
-	// refreshMCPDaemon brings an already-running MCP daemon onto the build and
-	// config this pass landed, after the MCP wiring.
-	refreshMCPDaemon(ctx context.Context, installer *engine)
 	// unwireAgents unloads and removes the launch agents an uninstall retires
 	// before the agent launcher goes.
 	unwireAgents(ctx context.Context, installer *engine) error
@@ -109,14 +106,10 @@ func (launchdScheduler) wire(ctx context.Context, installer *engine, _ bool) {
 	installer.deferFailure(installer.ensureLaunchdLogDir())
 	installer.deferFailure(installer.wireLaunchAgent(ctx))
 	installer.deferFailure(installer.wireScheduleLaunchAgent(ctx))
-	installer.deferFailure(installer.wireMCPLaunchAgent(ctx))
+	installer.deferFailure(installer.retireChatAgent(ctx))
 	installer.deferFailure(installer.wireStatuslineLaunchAgent(ctx))
 	installer.deferFailure(installer.refreshThemeFollower(ctx))
 }
-
-// refreshMCPDaemon does nothing: wireMCPLaunchAgent already reloaded the
-// agent.
-func (launchdScheduler) refreshMCPDaemon(context.Context, *engine) {}
 
 func (launchdScheduler) unwireAgents(ctx context.Context, installer *engine) error {
 	if err := installer.unwireLaunchAgent(ctx); err != nil {
@@ -177,35 +170,24 @@ func (systemdScheduler) wire(ctx context.Context, installer *engine, unitAssetCh
 	if installer.apply && installer.options.schedulerGateUnprobed {
 		installer.skip(nameSyncGateUnprobedNote)
 	}
-	refreshStatusline := installer.planStatuslineUnit(ctx)
+	refreshServices := installer.planServiceUnits(ctx)
 	unitChanged, err := installer.wireUnits(ctx)
 	installer.deferFailure(err)
-	reload := unitAssetChanged || unitChanged
-	if !reload && installer.apply {
-		for _, unit := range []string{nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit, statuslineUnitName} {
+	changed := unitAssetChanged || unitChanged
+	enable := changed
+	if !enable && installer.apply {
+		for _, unit := range append(installer.stampedUnits(), nameSyncPathUnit, nameSyncTimerUnit, scheduleTimerUnit) {
 			state, err := fleetUnitState(ctx, installer.options.Runner, unit)
 			if err != nil || state != unitStateActive {
-				reload = true
+				enable = true
 				break
 			}
 		}
 	}
-	if reload {
-		installer.reloadUnits(ctx)
+	if enable {
+		installer.reloadUnits(ctx, changed)
 	}
-	installer.deferFailure(refreshStatusline(ctx))
-}
-
-// refreshMCPDaemon restarts the enabled daemon: a host build replaces the
-// binary without changing the unit file, and MCP client wiring can change
-// without changing either. enable --now leaves an already-running process
-// untouched, so the daemon restarts after its complete config/client
-// transaction has landed. A restart that does not come back fails the run
-// after every later step has landed, like a failed plugin install.
-func (systemdScheduler) refreshMCPDaemon(ctx context.Context, installer *engine) {
-	if installer.apply && installer.options.MCPEnabled[chatName] && installer.userManagerAvailable(ctx) {
-		installer.deferFailure(installer.restartMCPUnit(ctx))
-	}
+	installer.deferFailure(refreshServices(ctx))
 }
 
 func (systemdScheduler) unwireAgents(context.Context, *engine) error { return nil }

@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
@@ -13,45 +14,49 @@ const DefaultChatBackend = "auto"
 // DefaultHerdrTabStatus is the installed-version colored tab marker policy.
 const DefaultHerdrTabStatus = "emoji"
 
-// DefaultChatRouter keeps every chat verb on pfm's own code; ChatRouterCrosschat hands them to crosschat.
-const (
-	DefaultChatRouter   = "pfm"
-	ChatRouterCrosschat = "crosschat"
-)
-
-// ChatConfig selects the default birth backend and who runs the chat verbs.
+// ChatConfig selects the default birth backend.
 type ChatConfig struct {
 	Backend        string
 	HerdrTabStatus string
-	// Router is pfm (default) or crosschat; CrosschatBin is crosschat's binary, "" = crosschat on PATH.
-	Router       string
-	CrosschatBin string
+	// MemoryLimitGB is what the programs one chat starts may hold together, in GiB, its engine and its own pfm and
+	// crosschat programs apart; 0 is no limit.
+	MemoryLimitGB int
 }
+
+// KeyChatMemoryLimitGB names the memory limit of one chat's programs together, in GiB, RAM plus swap; null
+// or unset is no limit. internal/chatmemory enforces it, on Linux under a systemd user manager.
+const KeyChatMemoryLimitGB = "chat.memoryLimitGB"
+
+// valueOff is a setting turned off, as the file and `pfm config show` write it.
+const valueOff = "off"
+
+// maxChatMemoryLimitGB, a million GiB, keeps the limit in bytes far inside a 64-bit count.
+const maxChatMemoryLimitGB = 1_000_000
 
 type rawChat struct {
 	Backend        *string `json:"backend,omitempty"`
 	HerdrTabStatus *string `json:"herdrTabStatus,omitempty"`
-	Router         *string `json:"router,omitempty"`
-	CrosschatBin   *string `json:"crosschat_bin,omitempty"`
-	// RetiredHerdrTabPriority accepts old config files (the example shipped the
-	// key) under the strict decoder; it is never read or written.
+	MemoryLimitGB  *int    `json:"memoryLimitGB,omitempty"`
+	// The retired keys accept old config files (the example shipped them) under
+	// the strict decoder; they are never read or written.
 	RetiredHerdrTabPriority json.RawMessage `json:"herdrTabPriority,omitempty"`
+	RetiredRouter           json.RawMessage `json:"router,omitempty"`
+	RetiredCrosschatBin     json.RawMessage `json:"crosschat_bin,omitempty"`
 }
 
-// ChatSummary renders the resolved chat settings and their configuration sources; an empty
-// crosschat_bin is crosschat on PATH.
+// ChatSummary renders the resolved chat settings and their configuration sources.
 func (config Config) ChatSummary() string {
+	limit := valueOff
+	if config.Chat.MemoryLimitGB > 0 {
+		limit = strconv.Itoa(config.Chat.MemoryLimitGB)
+	}
 	return fmt.Sprintf(
-		"config chat.backend=%s (%s)\nconfig chat.herdrTabStatus=%s (%s)\n"+
-			"config chat.router=%s (%s)\nconfig chat.crosschat_bin=%s (%s)\n",
+		"config chat.backend=%s (%s)\nconfig chat.herdrTabStatus=%s (%s)\nconfig %s=%s (%s)\n",
 		config.Chat.Backend,
 		config.Source("chat.backend"),
 		config.Chat.HerdrTabStatus,
 		config.Source("chat.herdrTabStatus"),
-		config.Chat.Router,
-		config.Source("chat.router"),
-		config.Chat.CrosschatBin,
-		config.Source("chat.crosschat_bin"),
+		KeyChatMemoryLimitGB, limit, config.Source(KeyChatMemoryLimitGB),
 	)
 }
 
@@ -65,13 +70,8 @@ func marshalChat(config Config) map[string]any {
 	if config.Chat.HerdrTabStatus != DefaultHerdrTabStatus || config.Source("chat.herdrTabStatus") == SourceFile {
 		value["herdrTabStatus"] = config.Chat.HerdrTabStatus
 	}
-	// An older pfm refuses unknown keys, so the router keys are written only once set.
-	if (config.Chat.Router != "" && config.Chat.Router != DefaultChatRouter) ||
-		config.Source("chat.router") == SourceFile {
-		value["router"] = config.Chat.Router
-	}
-	if config.Chat.CrosschatBin != "" || config.Source("chat.crosschat_bin") == SourceFile {
-		value["crosschat_bin"] = config.Chat.CrosschatBin
+	if config.Chat.MemoryLimitGB > 0 {
+		value["memoryLimitGB"] = config.Chat.MemoryLimitGB
 	}
 	return value
 }
@@ -89,25 +89,23 @@ func applyChatAndAsk(result *Config, raw rawConfig) error {
 	}
 	if raw.Chat != nil && raw.Chat.HerdrTabStatus != nil {
 		switch *raw.Chat.HerdrTabStatus {
-		case DefaultHerdrTabStatus, "text", "off":
+		case DefaultHerdrTabStatus, "text", valueOff:
 			result.Chat.HerdrTabStatus = *raw.Chat.HerdrTabStatus
 			result.Sources["chat.herdrTabStatus"] = SourceFile
 		default:
 			return fmt.Errorf("config %s: chat.herdrTabStatus must be emoji, text or off", result.Path)
 		}
 	}
-	if raw.Chat != nil && raw.Chat.Router != nil {
-		switch *raw.Chat.Router {
-		case DefaultChatRouter, ChatRouterCrosschat:
-			result.Chat.Router = *raw.Chat.Router
-			result.Sources["chat.router"] = SourceFile
-		default:
-			return fmt.Errorf("config %s: chat.router must be pfm or crosschat", result.Path)
+	if raw.Chat != nil && raw.Chat.MemoryLimitGB != nil {
+		limit := *raw.Chat.MemoryLimitGB
+		if limit < 1 || limit > maxChatMemoryLimitGB {
+			return fmt.Errorf(
+				"config %s: %s must be a whole number of GB from 1 to %d, or null for no limit",
+				result.Path, KeyChatMemoryLimitGB, maxChatMemoryLimitGB,
+			)
 		}
-	}
-	if raw.Chat != nil && raw.Chat.CrosschatBin != nil {
-		result.Chat.CrosschatBin = *raw.Chat.CrosschatBin
-		result.Sources["chat.crosschat_bin"] = SourceFile
+		result.Chat.MemoryLimitGB = limit
+		result.Sources[KeyChatMemoryLimitGB] = SourceFile
 	}
 	if raw.Ask != nil {
 		if raw.Ask.Engine != nil {
@@ -137,5 +135,5 @@ func applyChatAndAsk(result *Config, raw rawConfig) error {
 
 // defaultChatConfig is the chat block of a machine config with nothing set.
 func defaultChatConfig() ChatConfig {
-	return ChatConfig{Backend: DefaultChatBackend, HerdrTabStatus: DefaultHerdrTabStatus, Router: DefaultChatRouter}
+	return ChatConfig{Backend: DefaultChatBackend, HerdrTabStatus: DefaultHerdrTabStatus}
 }

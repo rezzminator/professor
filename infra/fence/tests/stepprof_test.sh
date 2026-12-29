@@ -9,9 +9,6 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/../../../scripts/shtest.sh"
 SUT="${STEPPROF_SUT:-$(dirname -- "${BASH_SOURCE[0]}")/../stepprof.sh}"
 shtest_unset_gate_env # run nested under the gate's own stepprof wrapper, the suite starts from none of its knobs
 
-eq() { # eq <name> <expected> <actual>
-  if [[ $3 == "$2" ]]; then ok "$1"; else bad "$1" "expected: $2" "actual:   $3"; fi
-}
 has() { # has <name> <file> <ERE>: some line of the file matches
   if grep -Eq -- "$3" "$2" 2>/dev/null; then ok "$1"; else bad "$1" "no line matches: $3" "in $2: $(head -c 600 "$2" 2>&1)"; fi
 }

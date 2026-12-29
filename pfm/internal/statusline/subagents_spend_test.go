@@ -64,13 +64,9 @@ func TestReadTranscriptSpendBillsAResponseOncePerRequestID(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "agent-x.jsonl")
-			if err := os.WriteFile(path, []byte(strings.Join(row.lines, "\n")+"\n"), 0o600); err != nil {
-				t.Fatalf("write transcript: %v", err)
-			}
+			writeFile(t, path, strings.Join(row.lines, "\n")+"\n")
 			spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
-			if err != nil {
-				t.Fatalf("readTranscriptSpend: %v", err)
-			}
+			must(t, err)
 			if spend.in != row.in || spend.out != row.out || math.Abs(spend.usd-row.usd) > 1e-12 {
 				t.Fatalf(
 					"spend in/out/usd = %d/%d/%v, want %d/%d/%v",
@@ -160,13 +156,7 @@ func TestAgentFactsSpendCoversTheWholeTree(t *testing.T) {
 			session := nestedSession(t, tc.transcripts, tc.parents)
 			for _, id := range tc.tornMeta {
 				dir := filepath.Join(strings.TrimSuffix(session, ".jsonl"), "subagents")
-				if err := os.WriteFile(
-					filepath.Join(dir, "agent-"+id+".meta.json"),
-					[]byte(`{"agentTy`),
-					0o600,
-				); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, filepath.Join(dir, "agent-"+id+".meta.json"), `{"agentTy`)
 			}
 			got, warned := factsOfOne(t, session, parentTask)
 			if got != tc.want {
@@ -192,17 +182,11 @@ func TestAgentFactsSpendWithoutPrices(t *testing.T) {
 // pricing package: the same table yields the same dollars on both surfaces.
 func TestSpendAgreesWithPfmTokens(t *testing.T) {
 	pricesPath, err := filepath.Abs(filepath.Join("..", "tokens", "testdata", "fixtures", "model-cost.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	content, err := os.ReadFile(pricesPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	doc, err := pricing.DecodeDocument(content, pricesPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	prices := &pricing.Prices{Table: doc.Table()}
 	line := func(id, model string, input, output, read, write5m, write1h int) string {
 		return `{"type":"assistant","timestamp":"2026-09-21T05:00:00Z","cwd":"/w/demo","sessionId":"s1",` +
@@ -226,12 +210,7 @@ func TestSpendAgreesWithPfmTokens(t *testing.T) {
 			`{"type":"assistant","timestamp":"2026-09-21T05:00:00Z","cwd":"/w/demo","sessionId":"s1",`, 1),
 			"claude-sonnet-5-5", "claude-sonnet-5", 1),
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, strings.Join(lines, "\n")+"\n")
 	spend, err := readTranscriptSpend(path, prices, transcriptScans{})
 	if err != nil || spend.partial || spend.priced != 6 || spend.advisorUSD == 0 {
 		t.Fatalf("statusline spend = %+v, %v; want five priced responses and one priced advisor", spend, err)
@@ -248,9 +227,7 @@ func TestSpendAgreesWithPfmTokens(t *testing.T) {
 		t.Fatalf("pfm tokens exit %d: %s", code, stderr.String())
 	}
 	data, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var audit struct {
 		USD     map[string]float64 `json:"usd"`
 		Calls   int                `json:"calls"`
@@ -258,9 +235,7 @@ func TestSpendAgreesWithPfmTokens(t *testing.T) {
 			USD float64 `json:"usd"`
 		} `json:"advisor"`
 	}
-	if err := json.Unmarshal(data, &audit); err != nil {
-		t.Fatal(err)
-	}
+	must(t, json.Unmarshal(data, &audit))
 	total := 0.0
 	for _, usd := range audit.USD {
 		total += usd
@@ -293,13 +268,9 @@ func advisorResponse(advisorModel string) string {
 // the agent's spend, apart from the executor's own dollars.
 func TestReadTranscriptSpendPricesTheAdvisorAtItsOwnModel(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "agent-x.jsonl")
-	if err := os.WriteFile(path, []byte(advisorResponse("claude-opus-5-5")+"\n"), 0o600); err != nil {
-		t.Fatalf("write transcript: %v", err)
-	}
+	writeFile(t, path, advisorResponse("claude-opus-5-5")+"\n")
 	spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
-	if err != nil {
-		t.Fatalf("readTranscriptSpend: %v", err)
-	}
+	must(t, err)
 	executor := (4*2.0 + 1240*10.0 + 175106*0.2 + 1442*2.5) / 1e6
 	advisor := (177*4.0 + 1422*20.0 + 89334*5.0) / 1e6
 	if math.Abs(spend.advisorUSD-advisor) > 1e-12 || math.Abs(spend.usd-(executor+advisor)) > 1e-12 {
@@ -334,13 +305,9 @@ func TestReadTranscriptSpendPricesTheAdvisorAtItsOwnModel(t *testing.T) {
 func TestReadTranscriptSpendMarksAnUnpricedAdvisorAsAFloor(t *testing.T) {
 	for _, model := range []string{"claude-nonesuch-9", ""} {
 		path := filepath.Join(t.TempDir(), "agent-x.jsonl")
-		if err := os.WriteFile(path, []byte(advisorResponse(model)+"\n"), 0o600); err != nil {
-			t.Fatalf("write transcript: %v", err)
-		}
+		writeFile(t, path, advisorResponse(model)+"\n")
 		spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
-		if err != nil {
-			t.Fatalf("readTranscriptSpend: %v", err)
-		}
+		must(t, err)
 		executor := (4*2.0 + 1240*10.0 + 175106*0.2 + 1442*2.5) / 1e6
 		if !spend.partial || spend.advisorUSD != 0 || math.Abs(spend.usd-executor) > 1e-12 {
 			t.Errorf("advisor model %q: %+v; want a partial sum of the executor's %v", model, spend, executor)
@@ -360,13 +327,9 @@ func TestReadTranscriptSpendMarksAnUnknownIterationAsAFloor(t *testing.T) {
 		`{"input_tokens":1000,"output_tokens":100,"iterations":[` +
 		`{"input_tokens":900,"output_tokens":40,"type":"message","model":"claude-fable-5-1"},` +
 		`{"input_tokens":1000,"output_tokens":100,"type":"fallback_message","model":"claude-sonnet-5-5"}]}}}`
-	if err := os.WriteFile(path, []byte(line+"\n"), 0o600); err != nil {
-		t.Fatalf("write transcript: %v", err)
-	}
+	writeFile(t, path, line+"\n")
 	spend, err := readTranscriptSpend(path, testPrices(t), transcriptScans{})
-	if err != nil {
-		t.Fatalf("readTranscriptSpend: %v", err)
-	}
+	must(t, err)
 	if !spend.partial || spend.priced != 1 || math.Abs(spend.usd-(1000*2.0+100*10.0)/1e6) > 1e-12 {
 		t.Errorf("%+v; want the top level priced and the sum a floor", spend)
 	}
@@ -387,13 +350,9 @@ const (
 func useLedgerSample(t *testing.T) string {
 	t.Helper()
 	sample, err := os.ReadFile(filepath.Join("..", "costledger", "testdata", "sample-15.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ledgerSampleSession+".jsonl"), sample, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(dir, ledgerSampleSession+".jsonl"), sample, 0o600))
 	return dir
 }
 
@@ -480,13 +439,11 @@ func TestAgentFactsPricesRowsFromTheLedger(t *testing.T) {
 // transcript pricing; an advisor consulted by a ledger-priced agent stays its own "adv $X".
 func TestAgentFactsLedgerRowFallsBackAndKeepsTheAdvisor(t *testing.T) {
 	dir := useLedgerSample(t)
-	if err := costledger.Append(dir, costledger.Row{
+	must(t, costledger.Append(dir, costledger.Row{
 		RequestID: "req_adv", TS: "2026-10-09T18:40:00.000Z", SessionID: ledgerSampleSession, AgentID: "adv1",
 		QuerySource: "agent:builtin:general-purpose", Model: "claude-sonnet-5-5", InputTokens: 10, OutputTokens: 20,
 		CostUSDMicros: micros(1_000_000), Join: costledger.JoinLogSpan,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	session := nestedSession(t,
 		map[string][]string{"fresh": agentTranscriptLines, "adv1": {advisorResponse("claude-opus-5-5")}},
 		map[string]string{"fresh": "", "adv1": ""})
@@ -505,12 +462,10 @@ func TestAgentFactsLedgerRowFallsBackAndKeepsTheAdvisor(t *testing.T) {
 // tokens and tool calls: the ledger prices nothing of it, so it must not overwrite them with $0.00.
 func TestAgentFactsLedgerRowsWithoutCostKeepTheTranscriptPrice(t *testing.T) {
 	dir := useLedgerSample(t)
-	if err := costledger.Append(dir, costledger.Row{
+	must(t, costledger.Append(dir, costledger.Row{
 		RequestID: "req_null", TS: "2026-10-09T18:40:00.000Z", SessionID: ledgerSampleSession, AgentID: "fresh",
 		Model: "claude-opus-5-5", InputTokens: 10, OutputTokens: 20, Join: costledger.JoinSpan,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	session := nestedSession(t, map[string][]string{"fresh": agentTranscriptLines}, map[string]string{"fresh": ""})
 	got := ledgerFactLines(t, dir, ledgerSampleSession, session, "fresh")["fresh"]
 	if want := "Σ$0.01/2.0K/35/2│Opus 5.5│1 error│💾94%│⟲1"; got != want {
@@ -522,12 +477,10 @@ func TestAgentFactsLedgerRowsWithoutCostKeepTheTranscriptPrice(t *testing.T) {
 // ledger's tokens with unknown dollars: neither a manufactured $0.00 nor a row of "?".
 func TestAgentFactsCostlessLedgerRowsStandInForAnUnreadTranscript(t *testing.T) {
 	dir := useLedgerSample(t)
-	if err := costledger.Append(dir, costledger.Row{
+	must(t, costledger.Append(dir, costledger.Row{
 		RequestID: "req_ghost", TS: "2026-10-09T18:40:00.000Z", SessionID: ledgerSampleSession, AgentID: "ghost",
 		Model: "claude-opus-5-5", InputTokens: 10, OutputTokens: 20, Join: costledger.JoinSpan,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	session := nestedSession(t, map[string][]string{"fresh": agentTranscriptLines}, map[string]string{"fresh": ""})
 	got := ledgerFactLines(t, dir, ledgerSampleSession, session, "ghost")["ghost"]
 	if want := "Σ$?/10/20/?"; got != "Σ$?/10/20/?│Opus 5.5│💾!" {
@@ -648,17 +601,11 @@ func TestSessionSpendCountsAgentsWhoseMetaCannotBeRead(t *testing.T) {
 	const response = `{"type":"assistant","message":{"id":"%s","model":"claude-sonnet-5-5",` +
 		`"usage":{"input_tokens":1000,"output_tokens":100}}}`
 	session := nestedSession(t, map[string][]string{"c1": {fmt.Sprintf(response, "c-1")}}, map[string]string{"c1": ""})
-	if err := os.WriteFile(session, []byte(fmt.Sprintf(response, "m-1")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, session, fmt.Sprintf(response, "m-1")+"\n")
 	meta := filepath.Join(strings.TrimSuffix(session, ".jsonl"), "subagents", "agent-c1.meta.json")
-	if err := os.WriteFile(meta, []byte(`{"agentTy`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, meta, `{"agentTy`)
 	spend, err := sessionSpend(session, testPrices(t), nil, transcriptScans{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if spend.in != 2000 || spend.out != 200 || spend.priced != 2 || spend.partial {
 		t.Fatalf("spend = %s, want both transcripts' 2000 in and 200 out, priced, no floor", spendView(spend))
 	}

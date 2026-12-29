@@ -55,6 +55,8 @@ type Options struct {
 	// ClaudeBinary is the account's Claude Code binary, asked for its version
 	// (claudeCodeVersion) when a request is about to go out; empty means `claude`.
 	ClaudeBinary string
+	// loaded is the credential Evaluate read for this run (Options.credential).
+	loaded *credentials
 	// BypassBackoff, when set, is a caller's one authorized live retry: a
 	// fresh cache no longer answers, and neither does an active backoff whose
 	// replayed error it accepts (a credential failure the caller just repaired).
@@ -145,14 +147,8 @@ func DescribeWindows(keys []string) []WindowDescriptor {
 	return described
 }
 
-// NamedWindows returns only windows actually carried by the response. A zero
+// NamedWindowsAt returns only windows actually carried by the response. A zero
 // utilization pointer is still present and therefore remains visible.
-func (usage Usage) NamedWindows() []NamedWindow {
-	return usage.NamedWindowsAt(clock.Real.Now())
-}
-
-// NamedWindowsAt is the deterministic form used by samplers and renderers that
-// already own a clock.
 func (usage Usage) NamedWindowsAt(now time.Time) []NamedWindow {
 	windows := map[string]Window{
 		fiveHourKey: usage.FiveHour,
@@ -251,12 +247,14 @@ func Evaluate(ctx context.Context, options Options) (string, error) {
 	// Claude account seat, so the hook stays silent — but only for that
 	// reason. A keychain we failed to read is a different thing entirely and
 	// must surface rather than masquerade as "no account here".
-	if err := CredentialAvailable(ctx, options.ConfigDir); err != nil {
+	loaded, err := loadCredential(ctx, options.ConfigDir)
+	if err != nil {
 		if IsCredentialUnavailable(err) {
 			return "", nil
 		}
 		return "", err
 	}
+	options.loaded = &loaded
 	account, known := accountNumber(options.Home, options.ConfigDir, options.AccountDirs)
 	if !known {
 		fmt.Fprintf(options.Log, "pfm usage-hook: no account number for config dir %s; reporting it as account 1\n",

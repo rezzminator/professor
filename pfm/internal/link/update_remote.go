@@ -3,11 +3,11 @@ package link
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // Update states: how the remote side's update ended without an error.
@@ -32,7 +32,7 @@ const SkipLinksFlag = "--skip-links"
 // gitCommand is the git every clone step runs.
 const gitCommand = "git"
 
-var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var commitPattern = lazyregexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // Updater moves this machine's Professor clone to a commit and reinstalls: the remote side of
 // VerbUpdate. Runner is the exec seam (git, make and pfm all run through it).

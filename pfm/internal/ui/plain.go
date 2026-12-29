@@ -77,7 +77,7 @@ func RenderPlain(snapshot Snapshot) string {
 		}
 		parts := []string{
 			rowMarker(row.Kind) + " " +
-				clipRunesEllipsis(cleanField(row.Name), 30),
+				clipRunesEllipsis(cleanField(row.ShownName()), 30),
 		}
 		if badges := stripANSI(model.rowBadges(*row)); badges != "" {
 			parts = append(parts, badges)
@@ -109,7 +109,7 @@ func RenderTSV(snapshot Snapshot) string {
 			row.ID,
 			cleanField(row.Project),
 			cleanField(row.CWD),
-			cleanField(row.Name),
+			cleanField(row.ShownName()),
 			strconv.FormatInt(row.PromptCount, 10),
 			strconv.FormatInt(row.Size, 10),
 			strconv.FormatInt(row.ActivityNS, 10),
@@ -214,7 +214,7 @@ func newMenuRow(row compose.Row, kind, state string, hiddenAtMS int64) menuRow {
 	}
 	return menuRow{
 		ID: row.ID, Kind: kind, Engine: pfmengine.MustLookup(compose.EngineForKind(row.Kind)).LongName,
-		Project: cleanField(row.Project), CWD: cleanField(row.CWD), Name: cleanField(row.Name),
+		Project: cleanField(row.Project), CWD: cleanField(row.CWD), Name: cleanField(row.ShownName()),
 		Prompts: row.PromptCount, Activity: row.ActivityNS / 1e6, State: state, HiddenAt: hiddenAtMS,
 	}
 }

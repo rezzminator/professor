@@ -51,9 +51,7 @@ func TestInstallManagedCleanup(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			want := "  change  write " + path + "\n"
 			switch scenario {
 			case "correct":
@@ -138,9 +136,7 @@ func TestInstallManagedCleanupCachedSudo(t *testing.T) {
 			writeManaged:          func(string, []byte) error { return os.ErrPermission },
 		},
 	}
-	if err := installer.installManagedCleanup(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.installManagedCleanup(context.Background()))
 	if len(runner.calls) == 0 {
 		t.Fatal("sudo fallback did not run")
 	}
@@ -202,9 +198,7 @@ func TestInspectManagedCleanup(t *testing.T) {
 		})
 	}
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "pfm.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(filepath.Join(dir, "pfm.json"), 0o700))
 	if got := InspectManagedCleanup(dir, true, 36500); got.State != "unreadable" {
 		t.Fatalf("directory=%+v", got)
 	}
@@ -248,9 +242,7 @@ func TestInstallManagedCleanupTemporaryDirectoryFailure(t *testing.T) {
 			writeManaged:          func(string, []byte) error { return os.ErrPermission },
 		},
 	}
-	if err := installer.installManagedCleanup(
-		context.Background(),
-	); err == nil ||
+	if err := installer.installManagedCleanup(context.Background()); err == nil ||
 		!strings.Contains(err.Error(), "create managed-cleanup temporary directory:") {
 		t.Fatalf("err=%v", err)
 	}
@@ -269,7 +261,7 @@ func TestInstallManagedCleanupInRun(t *testing.T) {
 			options := Options{
 				Home:                  home,
 				Mode:                  ModeApply,
-				MCPConfigPath:         testConfigPath(t),
+				ConfigPath:            testConfigPath(t),
 				ManagedSettingsDir:    dir,
 				RequireManagedCleanup: true,
 				Runner:                &fakeRunner{manager: true, nameSyncIdle: true, failSudo: true},
@@ -412,9 +404,7 @@ func TestInstallManagedCleanupPrependPlugins(t *testing.T) {
 					ManagedSettingsDir: dir, RequireManagedCleanup: true, Stdout: &output,
 				},
 			}
-			if err := installer.installManagedCleanup(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, installer.installManagedCleanup(context.Background()))
 			want := strings.NewReplacer("{dir}", dir, "{root}", root).Replace(tc.output)
 			if output.String() != want {
 				t.Fatalf("output=%q want=%q", output.String(), want)

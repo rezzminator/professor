@@ -19,13 +19,15 @@ func TestUniqueNamesNeverRepeatInARun(t *testing.T) {
 	}
 }
 
-func TestArtifactLandsUnderTheNodesPathAndExpectIsKept(t *testing.T) {
+func TestArtifactLandsUnderTheNodesPathAndExpectAndKeepAreKept(t *testing.T) {
 	dir := t.TempDir()
-	var expected []string
+	var expected, kept []string
 	Run(t, Do("root", nil, Do("step", func(c *Ctx, in int) int {
 		c.Artifact("screen.txt", []byte("hello"))
 		c.Expect("ERROR seat gone")
 		expected = c.Expected()
+		c.Keep("step.out")
+		kept = c.Kept()
 		return in
 	})), 0, Hooks{Artifacts: dir})
 	file := filepath.Join(dir, "root", "step", "screen.txt")
@@ -35,6 +37,9 @@ func TestArtifactLandsUnderTheNodesPathAndExpectIsKept(t *testing.T) {
 	}
 	if len(expected) != 1 || expected[0] != "ERROR seat gone" {
 		t.Fatalf("Expected = %q, want [ERROR seat gone]", expected)
+	}
+	if len(kept) != 1 || kept[0] != "step.out" {
+		t.Fatalf("Kept = %q, want [step.out]", kept)
 	}
 	tsv, err := os.ReadFile(filepath.Join(dir, "timeline.tsv"))
 	if err != nil ||

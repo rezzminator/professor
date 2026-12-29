@@ -18,9 +18,7 @@ const stateStampLayout = "20060102-150405"
 func writeAgedFixture(t *testing.T, path string, mtime time.Time) {
 	t.Helper()
 	writeFixture(t, path, "fixture")
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Chtimes(path, mtime, mtime))
 }
 
 func stateExpiryEngine(home string, now time.Time, output *bytes.Buffer, apply bool) *engine {
@@ -90,9 +88,7 @@ func TestExpireStateBackups(t *testing.T) {
 			state := filepath.Join(home, ".local", "state", "pfm")
 			for _, tc := range cases {
 				writeAgedFixture(t, filepath.Join(state, tc.entry, tc.file), tc.mtime)
-				if err := os.Chtimes(filepath.Join(state, tc.entry), tc.mtime, tc.mtime); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Chtimes(filepath.Join(state, tc.entry), tc.mtime, tc.mtime))
 			}
 			var output bytes.Buffer
 			installer := stateExpiryEngine(home, now, &output, apply)

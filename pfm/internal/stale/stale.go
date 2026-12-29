@@ -1,7 +1,7 @@
 // Package stale finds, and sweeps, pfm processes still executing a binary an
 // install has since replaced. Replacing ~/.local/bin/pfm renames a new file
 // over the path; a process already running keeps the old image, so a days-old
-// picker or a chat's stdio MCP server keeps yesterday's behaviour while the
+// picker keeps yesterday's behaviour while the
 // binary on disk is today's. A process is stale when the file it executes is
 // not the file now at the binary's path — compared by device and inode, which
 // Linux reads from /proc/<pid>/exe and macOS from lsof, through
@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,10 +30,9 @@ import (
 type Process struct {
 	PID     int
 	Command string
-	// MCP is true for a chat MCP server (`pfm … mcp …`): sweeping one drops
-	// its session's chat tools until that session reconnects.
-	MCP                      bool
-	compatibleProxyCandidate bool
+	// ChatServer is true for a chat's stdio MCP server of a pfm that still had
+	// one: no install can start it again, so it runs until its chat ends.
+	ChatServer bool
 }
 
 // Scan is one pass over the process table: the stale processes, and every
@@ -86,8 +84,7 @@ func Find(table gather.ProcFS, binary string, probe gather.Probe) (Scan, error) 
 			scan.Stale = append(
 				scan.Stale,
 				Process{
-					PID: pid, Command: clipCommand(command), MCP: slices.Contains(argv, "mcp"),
-					compatibleProxyCandidate: compatibleProxyCommand(argv),
+					PID: pid, Command: clipCommand(command), ChatServer: chatServerCommand(argv),
 				},
 			)
 		}
@@ -95,7 +92,9 @@ func Find(table gather.ProcFS, binary string, probe gather.Probe) (Scan, error) 
 	return scan, nil
 }
 
-func compatibleProxyCommand(argv []string) bool {
+// chatServerCommand reports whether argv is `pfm mcp serve --stdio --family chat`,
+// under any --config.
+func chatServerCommand(argv []string) bool {
 	if len(argv) == 0 || filepath.Base(argv[0]) != "pfm" {
 		return false
 	}
@@ -109,127 +108,6 @@ func compatibleProxyCommand(argv []string) bool {
 	return (len(args) == 5 && slices.Equal(args[:4], []string{"mcp", "serve", "--stdio", "--family"}) && args[4] == "chat")
 }
 
-func compatibleProxyMarker(home string) string {
-	return filepath.Join(home, ".local", "state", "pfm", "mcp-proxy-compatible")
-}
-
-func compatibleProxyMarkerTarget(home string) (string, error) {
-	marker := compatibleProxyMarker(home)
-	target, err := filepath.EvalSymlinks(marker)
-	if errors.Is(err, os.ErrNotExist) {
-		return filepath.Clean(marker), nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("resolve compatible proxy marker %s: %w", marker, err)
-	}
-	return filepath.Clean(target), nil
-}
-
-// HoldCompatibleProxy marks this process as a stdio server an install does not
-// leave behind: a proxy that reconnects after the daemon and installed binary
-// are replaced, or an in-process server that moves onto the installed one.
-func HoldCompatibleProxy(home string) (*os.File, error) {
-	marker := compatibleProxyMarker(home)
-	if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
-		return nil, fmt.Errorf("create compatible proxy marker parent for %s: %w", marker, err)
-	}
-	handle, err := os.OpenFile(marker, os.O_CREATE|os.O_RDONLY, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("open compatible proxy marker %s: %w", marker, err)
-	}
-	return handle, nil
-}
-
-// ClassifyCompatibleProxies separates obsolete replaced-binary processes from
-// compatible stdio servers that hold the canonical marker descriptor. It only
-// reads descriptors and liveness; it does not signal or filter the scan.
-func ClassifyCompatibleProxies(
-	table gather.ProcFS,
-	procRoot string,
-	home string,
-	probe gather.Probe,
-	processes []Process,
-) ([]Process, []Process, error) {
-	marker, err := compatibleProxyMarkerTarget(home)
-	if err != nil {
-		return nil, nil, err
-	}
-	var sweepable, kept []Process
-	var census gather.ProcFDNames
-	var censusErr error
-	censusOpened := false
-	for _, process := range processes {
-		if !process.compatibleProxyCandidate {
-			sweepable = append(sweepable, process)
-			continue
-		}
-		links, err := table.FDLinks(process.PID)
-		if err != nil {
-			if errors.Is(probe(process.PID), syscall.ESRCH) {
-				continue
-			}
-			return nil, nil, fmt.Errorf(
-				"inspect descriptors for pid=%d %s against marker %s: %w",
-				process.PID, process.Command, marker, err,
-			)
-		}
-		if !censusOpened {
-			census, censusErr = descriptorCensus(procRoot)
-			censusOpened = true
-		}
-		if censusErr != nil {
-			return nil, nil, fmt.Errorf("inspect descriptor root %s: %w", procRoot, censusErr)
-		}
-		if census != nil {
-			names, readErr := census.FDNames(process.PID)
-			if readErr != nil {
-				if errors.Is(probe(process.PID), syscall.ESRCH) {
-					continue
-				}
-				return nil, nil, fmt.Errorf(
-					"verify descriptor census for pid=%d %s: %w", process.PID, process.Command, readErr,
-				)
-			}
-			read := make(map[int]bool, len(links))
-			for _, link := range links {
-				read[link.FD] = true
-			}
-			for _, name := range names {
-				fd, parseErr := strconv.Atoi(name)
-				if parseErr == nil && fd >= 0 && !read[fd] {
-					return nil, nil, fmt.Errorf(
-						"inspect descriptors for pid=%d %s: descriptor %d was not readable",
-						process.PID, process.Command, fd,
-					)
-				}
-			}
-		}
-		if slices.ContainsFunc(links, func(link gather.FDLink) bool {
-			return filepath.Clean(link.Target) == marker
-		}) {
-			kept = append(kept, process)
-		} else {
-			sweepable = append(sweepable, process)
-		}
-	}
-	return sweepable, kept, nil
-}
-
-// descriptorCensus is the table that lists every descriptor entry at
-// procRoot, or nil where no table can (macOS, a jail root never staged): the
-// census then adds nothing to the readable links.
-func descriptorCensus(procRoot string) (gather.ProcFDNames, error) {
-	table, err := gather.OpenProcFS(procRoot)
-	if errors.Is(err, gather.ErrNoProcRoot) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	census, _ := table.(gather.ProcFDNames)
-	return census, nil
-}
-
 // SweepStaleProcesses TERMs every stale process this install launched, KILLs
 // any still there after wait, then scans again and fails naming each survivor
 // — readback, not trust. It sweeps only against this install's own binary, so
@@ -240,8 +118,6 @@ func SweepStaleProcesses(
 	door gather.Door,
 	install gather.Install,
 	binary string,
-	procRoot string,
-	home string,
 	probe gather.Probe,
 	stdout io.Writer,
 	wait time.Duration,
@@ -253,12 +129,12 @@ func SweepStaleProcesses(
 			install.Binary,
 		)
 	}
-	sweep, err := planSweep(door.Procs, install, binary, procRoot, home, probe)
+	sweep, err := planSweep(door.Procs, install, binary, probe)
 	if err != nil {
 		return err
 	}
 	for _, process := range sweep.kept {
-		fmt.Fprintf(stdout, "sweep: KEEP pid=%d compatible stdio proxy\n", process.PID)
+		fmt.Fprintf(stdout, "sweep: KEEP pid=%d an old chat MCP server, which ends with its chat\n", process.PID)
 	}
 	for _, process := range sweep.foreign {
 		fmt.Fprintf(stdout, "sweep: KEEP pid=%d another install's process  %s\n", process.PID, process.Command)
@@ -275,7 +151,6 @@ func SweepStaleProcesses(
 		sweep.targets,
 		gather.Escalation{Term: wait, Kill: wait, Poll: wait / 10},
 	)
-	mcp := false
 	var failures []string
 	for index, result := range results {
 		process := sweep.processes[index]
@@ -291,15 +166,12 @@ func SweepStaleProcesses(
 			fmt.Fprintf(stdout, "sweep: SKIP pid=%d changed before TERM; not signalled\n", process.PID)
 		case result.Stopped == gather.StoppedKilled:
 			fmt.Fprintf(stdout, "sweep: KILL pid=%d (ignored TERM for %s)\n", process.PID, wait)
-			mcp = mcp || process.MCP
-		case result.Stopped == gather.StoppedOnTerm:
-			mcp = mcp || process.MCP
 		}
 	}
 	if len(failures) != 0 {
 		return fmt.Errorf("SWEEP-INCOMPLETE: still running a replaced binary: %s", strings.Join(failures, " "))
 	}
-	left, err := planSweep(door.Procs, install, binary, procRoot, home, probe)
+	left, err := planSweep(door.Procs, install, binary, probe)
 	if err != nil {
 		return fmt.Errorf("re-scan after signalling: %w", err)
 	}
@@ -310,15 +182,12 @@ func SweepStaleProcesses(
 		}
 		return fmt.Errorf("SWEEP-INCOMPLETE: still running a replaced binary: %s", strings.Join(pids, " "))
 	}
-	if mcp {
-		fmt.Fprintln(stdout, "sweep: a session whose chat MCP server was swept reconnects it with /mcp")
-	}
 	fmt.Fprintln(stdout, "sweep: done — no obsolete pfm process runs a replaced binary")
 	return nil
 }
 
 // sweepPlan is one discovery pass: the identified targets (processes[i] is
-// targets[i]), the compatible proxies kept, and the stale processes another
+// targets[i]), the old chat MCP servers kept, and the stale processes another
 // install launched, kept too.
 type sweepPlan struct {
 	targets   []gather.Target
@@ -327,16 +196,14 @@ type sweepPlan struct {
 	foreign   []Process
 }
 
-// planSweep scans for stale processes, keeps compatible proxies, and captures
-// each remaining one's identity. A process this install did not launch is
+// planSweep scans for stale processes, keeps the old chat MCP servers, and
+// captures each remaining one's identity. A process this install did not launch is
 // kept; one that exits mid-pass is skipped; any other unreadable answer fails
 // the pass before a signal is sent.
 func planSweep(
 	table gather.ProcFS,
 	install gather.Install,
 	binary string,
-	procRoot string,
-	home string,
 	probe gather.Probe,
 ) (sweepPlan, error) {
 	current, err := gather.FileIDOf(binary)
@@ -354,13 +221,13 @@ func planSweep(
 			strings.Join(scan.Unreadable, "; "),
 		)
 	}
-	sweepable, kept, err := ClassifyCompatibleProxies(table, procRoot, home, probe, scan.Stale)
-	if err != nil {
-		return sweepPlan{}, err
-	}
-	plan := sweepPlan{kept: kept}
+	plan := sweepPlan{}
 	check := staleCheck(table, install, current)
-	for _, process := range sweepable {
+	for _, process := range scan.Stale {
+		if process.ChatServer {
+			plan.kept = append(plan.kept, process)
+			continue
+		}
 		identity, err := gather.IdentifyProcess(table, process.PID)
 		if gather.IsGone(err) {
 			continue
@@ -446,8 +313,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		gather.NewDoor(gather.NewProcFS(resolved.ProcRoot)),
 		gather.InstallAt(resolved.Home),
 		binary,
-		resolved.ProcRoot,
-		resolved.Home,
 		gather.ProbeProcess,
 	)
 }
@@ -458,8 +323,6 @@ func runStale(
 	door gather.Door,
 	install gather.Install,
 	installed string,
-	procRoot string,
-	home string,
 	probe gather.Probe,
 ) int {
 	flags := flag.NewFlagSet("internal stale", flag.ContinueOnError)
@@ -475,7 +338,7 @@ func runStale(
 	}
 	binary := *binaryFlag
 	if *sweep {
-		if err := SweepStaleProcesses(door, install, binary, procRoot, home, probe, stdout, 3*time.Second); err != nil {
+		if err := SweepStaleProcesses(door, install, binary, probe, stdout, 3*time.Second); err != nil {
 			fmt.Fprintf(stderr, "pfm internal stale: %v\n", err)
 			return 1
 		}

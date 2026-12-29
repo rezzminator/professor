@@ -39,7 +39,9 @@ func herdrReturns(c *harness.Ctx, s State) State {
 		return live(s.Chats[0])
 	})
 	s.Chats[0].Seat = liveSeats(c, sock)[s.Chats[0].Session][0]
-	reloadInGrace(c, s, s.Chats[0])
+	delete(want, s.Chats[0].Pane)
+	s.Chats[0].Seat, s.Chats[0].Pane = reloadInGrace(c, s, s.Chats[0])
+	want[s.Chats[0].Pane] = markedLabel("idle", s.Chats[0].Name)
 	c.Poll("every chat live again by itself on its own pane", func() (bool, string) {
 		for _, chat := range s.Chats {
 			if ok, seen := live(chat); !ok {
@@ -114,8 +116,9 @@ func focusedPane(c *harness.Ctx, s State) string {
 
 // reloadInGrace: the moment the first resumed chat reads live, while Herdr may still read it unknown in its
 // startup grace, the owner aims `pfm chat reload` at its pane from the second terminal; the reload waits the
-// grace out instead of refusing, and the chat is back on its seat and session under a new engine.
-func reloadInGrace(c *harness.Ctx, s State, chat Chat) {
+// grace out instead of refusing, and the chat is back under its session with a new engine. It returns the seat and
+// pane the chat came back on.
+func reloadInGrace(c *harness.Ctx, s State, chat Chat) (seat, pane string) {
 	before := 0
 	for pid, session := range engines(processes(c)) {
 		if session == chat.Session {
@@ -136,7 +139,5 @@ func reloadInGrace(c *harness.Ctx, s State, chat Chat) {
 	})
 	s.Chat = chat
 	reloadRunDone(c, s)
-	if seat := liveSeats(c, herdrSocket(s))[chat.Session]; seat != [2]string{chat.Seat, chat.Pane} {
-		c.Failf("the seat of %s after the reload = %v, want %v", chat.Session, seat, [2]string{chat.Seat, chat.Pane})
-	}
+	return reloadedSeat(c, s, chat.Pane)
 }

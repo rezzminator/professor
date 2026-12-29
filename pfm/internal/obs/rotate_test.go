@@ -25,14 +25,8 @@ var segmentStart = time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
 func openLogAt(t *testing.T, path string, keep int, reduce bool, timing clock.Clock, stderr io.Writer) *rotator {
 	t.Helper()
 	writer, err := newRotator(path, keep, 1, reduce, timing, stderr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := writer.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	must(t, err)
+	t.Cleanup(func() { closeAndReport(t, writer) })
 	return writer
 }
 
@@ -53,9 +47,7 @@ func listDir(t *testing.T, dir string) []string {
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return string(content)
 }
 
@@ -66,9 +58,8 @@ func mustWrite(t *testing.T, writer io.Writer, record string) {
 	}
 }
 
-// TestRotatorRollsPastTheSegmentSize: the append that carries the segment past
-// its size closes it into pfm.segments/ under the time it closed; one that
-// reaches the size exactly, or stops a byte short, keeps it current.
+// Only an append carrying the segment PAST its size closes it, under the time
+// it closed.
 func TestRotatorRollsPastTheSegmentSize(t *testing.T) {
 	for _, tc := range []struct {
 		size     int
@@ -98,42 +89,9 @@ func TestRotatorRollsPastTheSegmentSize(t *testing.T) {
 	}
 }
 
-func TestOpenRotatingLogKeepsDiagnosticAppendsBounded(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "diagnostic.jsonl")
-	writer, err := OpenRotatingLog(path, 2, 1, io.Discard)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := strings.Repeat("r", 600*1024-1) + "\n"
-	for range 7 { // rolls after the 2nd, 4th and 6th; at the last, the 1st segment starts past 2 MiB
-		mustWrite(t, writer, record)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Dir(path)
-	if got := listDir(t, dir); strings.Join(got, ",") != "diagnostic.jsonl,diagnostic.jsonl.lock,diagnostic.segments" {
-		t.Fatalf("diagnostic folder = %v, want the current segment, its lock and its segments, nothing kept", got)
-	}
-	segments := listDir(t, filepath.Join(dir, "diagnostic.segments"))
-	if len(segments) != 2 {
-		t.Fatalf("diagnostic.segments = %v, want the two newest segments", segments)
-	}
-	for _, segment := range segments {
-		if got := len(readFile(t, filepath.Join(dir, "diagnostic.segments", segment))); got != 2*len(record) {
-			t.Fatalf("segment %s = %d bytes, want two records (%d)", segment, got, 2*len(record))
-		}
-	}
-	if got := len(readFile(t, path)); got != len(record) {
-		t.Fatalf("current segment = %d bytes, want one record", got)
-	}
-}
-
 func TestRotatorRefusesAnUnwritableDirectory(t *testing.T) {
 	blocked := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(blocked, []byte("x"), 0o600))
 	if _, err := newRotator(
 		filepath.Join(blocked, "log", "pfm.jsonl"),
 		3,
@@ -146,10 +104,8 @@ func TestRotatorRefusesAnUnwritableDirectory(t *testing.T) {
 	}
 }
 
-// TestRotatorAttachesToTheSegmentAnotherWriterOpened: a writer another process
-// rolled past appends at most reattachAfter longer to the closed segment —
-// whole and kept — and its next look, or the roll its stale offset asks for,
-// attaches it to the current one.
+// A writer another process rolled past appends at most reattachAfter longer to
+// the closed segment, then attaches to the current one.
 func TestRotatorAttachesToTheSegmentAnotherWriterOpened(t *testing.T) {
 	for _, tc := range []struct {
 		idle   time.Duration
@@ -189,8 +145,7 @@ func TestRotatorAttachesToTheSegmentAnotherWriterOpened(t *testing.T) {
 	}
 }
 
-// TestRotatorWritersSharingAHomeKeepEveryRecordWhole: writers racing on one
-// log lose no record and split none, and every closed segment passed the size.
+// Writers racing on one log lose and split no record.
 func TestRotatorWritersSharingAHomeKeepEveryRecordWhole(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	const writers, perWriter, recordSize = 4, 100, 20 * 1024
@@ -198,9 +153,7 @@ func TestRotatorWritersSharingAHomeKeepEveryRecordWhole(t *testing.T) {
 	failures := make(chan error, writers)
 	for index := range writers {
 		writer, err := newRotator(path, 10, 1, true, clock.NewFake(segmentStart), io.Discard)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		record := []byte(strings.Repeat(string(rune('a'+index)), recordSize-1) + "\n")
 		group.Add(1)
 		go func() {
@@ -240,18 +193,14 @@ func TestRotatorWritersSharingAHomeKeepEveryRecordWhole(t *testing.T) {
 	}
 }
 
-// TestRotatorReportsARollFailureAndRecovers: a roll that cannot close its
-// segment keeps the current one live, so no record is lost; the failure is
-// reported on stderr once inside the rate-limit window, and the first write
-// after the cause is gone rolls and announces the recovery.
+// A roll that cannot close its segment keeps it live, reports once, and
+// announces the recovery.
 func TestRotatorReportsARollFailureAndRecovers(t *testing.T) {
 	var stderr bytes.Buffer
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	first := openLogAt(t, path, 10, true, clock.NewFake(segmentStart), &stderr)
 	blocker := filepath.Join(filepath.Dir(path), "pfm.segments")
-	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(blocker, []byte("x"), 0o600))
 	record := strings.Repeat("r", 600*1024) + "\n"
 	for range 3 {
 		mustWrite(t, first, record)
@@ -264,9 +213,7 @@ func TestRotatorReportsARollFailureAndRecovers(t *testing.T) {
 	if stderr.String() != failure {
 		t.Fatalf("stderr = %q, want %q", stderr.String(), failure)
 	}
-	if err := os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Remove(blocker))
 	mustWrite(t, first, "after\n")
 	if want := failure + "pfm: activity log: writes to " + path + " recovered\n"; stderr.String() != want {
 		t.Fatalf("stderr = %q, want %q", stderr.String(), want)
@@ -276,17 +223,13 @@ func TestRotatorReportsARollFailureAndRecovers(t *testing.T) {
 	}
 }
 
-// TestRotatorReattachesPastAHandleThatIsAlreadyClosed: a handle closed under
-// the writer fails the write that meets it, reported, and is dropped: the next
-// write opens the path afresh.
+// A handle closed under the writer fails that write and is reopened by the next.
 func TestRotatorReattachesPastAHandleThatIsAlreadyClosed(t *testing.T) {
 	var stderr bytes.Buffer
 	timing := clock.NewFake(segmentStart)
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	writer := openLogAt(t, path, 10, true, timing, &stderr)
-	if err := writer.file.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writer.file.Close())
 	if _, err := writer.Write([]byte("lost\n")); err == nil {
 		t.Fatal("a write over a closed handle reported success")
 	}
@@ -301,9 +244,7 @@ func TestRotatorReattachesPastAHandleThatIsAlreadyClosed(t *testing.T) {
 	}
 }
 
-// BenchmarkRotatorWrite is one record's write through the activity log's
-// writer: a record the size of the live log's average (165 bytes), the
-// fleet's segment size, rolls included.
+// One record of the live log's average size, at the fleet's segment size.
 func BenchmarkRotatorWrite(b *testing.B) {
 	writer, err := newRotator(
 		filepath.Join(b.TempDir(), "log", "pfm.jsonl"),
@@ -329,19 +270,14 @@ func BenchmarkRotatorWrite(b *testing.B) {
 	}
 }
 
-// TestRotatorNeverWaitsForAnotherProcessToRoll: with the roll lock held
-// elsewhere an oversized append still lands and returns, leaving the segment.
+// With the roll lock held elsewhere an oversized append still lands and returns.
 func TestRotatorNeverWaitsForAnotherProcessToRoll(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	var stderr bytes.Buffer
 	writer := openLogAt(t, path, 10, true, clock.NewFake(segmentStart), &stderr)
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	must(t, syscall.Flock(int(lock.Fd()), syscall.LOCK_EX))
 	record := strings.Repeat("r", mebibyte) + "\n"
 	mustWrite(t, writer, record)
 	segments := filepath.Join(filepath.Dir(path), "pfm.segments")
@@ -353,17 +289,14 @@ func TestRotatorNeverWaitsForAnotherProcessToRoll(t *testing.T) {
 			stderr.String(),
 		)
 	}
-	if err := lock.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, lock.Close())
 	mustWrite(t, writer, "x\n")
 	if got := listDir(t, segments); strings.Join(got, ",") != "2026-11-12T10-00-00.000Z.jsonl" {
 		t.Fatalf("after the lock freed: segments %v, want the full one closed", got)
 	}
 }
 
-// TestLeaveRollLeavesAFullSegmentUpToTwiceItsSize: a process a user waits on
-// rolls only a segment no other writer rolled in time.
+// A process a user waits on rolls only a segment no other writer rolled in time.
 func TestLeaveRollLeavesAFullSegmentUpToTwiceItsSize(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	writer := openLogAt(t, path, 10, true, clock.NewFake(segmentStart), io.Discard)

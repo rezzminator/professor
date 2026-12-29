@@ -4,11 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/rezzminator/professor/pfm/internal/cmdparse"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -55,41 +52,6 @@ func configuredMachinePolicy(home string) pfmconfig.Config {
 	}
 }
 
-func TestSynthesizeUsesConfiguredClaudeAccountAndPromptPolicy(t *testing.T) {
-	home := t.TempDir()
-	machine := configuredMachinePolicy(home)
-	plan, err := Synthesize(Request{
-		Row: compose.Row{
-			Kind: compose.ResumeClaude,
-			ID:   "11111111-1111-4111-8111-111111111111",
-			CWD:  "/work/project",
-		},
-		PrimaryAccount: 42,
-		Cache1H:        true,
-		Home:           home,
-		FreshSocket:    "cc-configured-42",
-		Config:         machine,
-	})
-	if err != nil {
-		t.Fatalf("Synthesize() error = %v", err)
-	}
-	for _, want := range []string{
-		"CLAUDE_CONFIG_DIR=" + cmdparse.Quote(machine.Accounts[0].ConfigDir),
-		cmdparse.Quote(machine.Claude.Binary),
-		cmdparse.Quote("--resume") + " " + cmdparse.Quote("11111111-1111-4111-8111-111111111111"),
-	} {
-		if !strings.Contains(plan.Run, want) {
-			t.Fatalf("resume run %q lacks configured policy %q", plan.Run, want)
-		}
-	}
-	if got := launchEnv(t, plan.Run)["CACHE_LIVE_CONTROL_MAIN_TTL"]; got != "1h" {
-		t.Fatalf("resume cache setting = %q", got)
-	}
-	if strings.Contains(plan.Run, "skip-permissions") {
-		t.Fatalf("prompt permission policy still armed bypass flags: %q", plan.Run)
-	}
-}
-
 func TestHeadlessRunUsesConfiguredClaudeAndCodexPolicy(t *testing.T) {
 	home := t.TempDir()
 	machine := configuredMachinePolicy(home)
@@ -120,58 +82,6 @@ func TestHeadlessRunUsesConfiguredClaudeAndCodexPolicy(t *testing.T) {
 		t.Error("headless Claude plan does not prompt on its command line")
 	}
 	actionGolden(t, "action_headless_configured_policy.txt", rooted(t, claude.Run+"\n"+codex.Run+"\n"))
-}
-
-func TestSynthesizePickerNewRowsUseNativeClaudeAndShellCodexLaunches(t *testing.T) {
-	home := t.TempDir()
-	machine := configuredMachinePolicy(home)
-
-	claudePlan, err := Synthesize(Request{
-		Row: compose.Row{
-			Kind: compose.NewClaude,
-			CWD:  "/work/project",
-		},
-		PrimaryAccount: 42,
-		Home:           home,
-		Config:         machine,
-		FreshSocket:    "cc-configured-new-42",
-	})
-	if err != nil {
-		t.Fatalf("Synthesize(NewClaude) error = %v", err)
-	}
-	if claudePlan.Line != AttachLine("cc-configured-new-42", "cc-configured-new-42") ||
-		claudePlan.ChatServer == nil || claudePlan.ChatServer.Run != claudePlan.Run || claudePlan.ChatServer.CWD != "/work/project" {
-		t.Fatalf(
-			"new Claude picker line = %q, server = %#v, run = %q",
-			claudePlan.Line,
-			claudePlan.ChatServer,
-			claudePlan.Run,
-		)
-	}
-	if !strings.Contains(claudePlan.Run, cmdparse.Quote(machine.Claude.Binary)) ||
-		strings.Contains(claudePlan.Run, "skip-permissions") {
-		t.Fatalf("new Claude picker run ignored configured prompt policy: %q", claudePlan.Run)
-	}
-
-	codexPlan, err := Synthesize(Request{
-		Row: compose.Row{
-			Kind: compose.NewCodex,
-			CWD:  "/work/project",
-		},
-		PrimaryAccount: 42,
-		Home:           home,
-		Config:         machine,
-	})
-	if err != nil {
-		t.Fatalf("Synthesize(NewCodex) error = %v", err)
-	}
-	wantCodex := "(cd -- '/work/project' && CODEX_HOME=" + cmdparse.Quote(machine.CodexAccounts[0].Home) + " cx)"
-	if codexPlan.Line != wantCodex {
-		t.Fatalf("new Codex picker line = %q, want %q", codexPlan.Line, wantCodex)
-	}
-	if strings.Contains(codexPlan.Line, machine.Codex.Binary) {
-		t.Fatalf("new Codex picker line names the configured binary instead of calling cx: %q", codexPlan.Line)
-	}
 }
 
 func TestConfiguredMachinePolicyCreatesAccountDir(t *testing.T) {

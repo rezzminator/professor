@@ -27,7 +27,7 @@ func TestInstallDeferredTrustFailureLandsLaterSteps(t *testing.T) {
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
 		Mode: ModeApply, Home: home, Runner: &fakeRunner{}, ProcessRunner: appServer, Stdout: &output,
-		CodexHomes: []string{account}, CodexBinary: binary, MCPConfigPath: testConfigPath(t),
+		CodexHomes: []string{account}, CodexBinary: binary, ConfigPath: testConfigPath(t),
 	})
 	pfm := filepath.Join(home, ".local", "bin", "pfm")
 	var missing []string
@@ -40,9 +40,18 @@ func TestInstallDeferredTrustFailureLandsLaterSteps(t *testing.T) {
 		{"herdr-state --engine codex idle", "stop/"},
 		{"herdr-state --engine codex idle", "interrupt/"},
 		{"herdr-state --engine codex end", "sessionEnd/"},
+		{"crosschat", "sessionStart/"},
+		{"crosschat", "userPromptSubmit/"},
+		{"crosschat", "permissionRequest/"},
+		{"crosschat", "stop/"},
+		{"crosschat", "sessionEnd/"},
 		{"engine-guard --engine codex", "preToolUse/Bash|apply_patch"},
 	} {
-		missing = append(missing, "hook \""+pfm+" internal "+hook[0]+"\" ("+hook[1]+") unavailable in "+account+
+		command := pfm + " internal " + hook[0]
+		if hook[0] == "crosschat" {
+			command = codexHerdrCommand(home, hook[0])
+		}
+		missing = append(missing, "hook \""+command+"\" ("+hook[1]+") unavailable in "+account+
 			"/hooks.json (found 0): check hooks feature, managed policy and hooks.json")
 	}
 	failure := "Codex hook trust for " + account + ": record Codex hook trust for " + account + ": " +
@@ -72,7 +81,7 @@ func TestInstallDeferredPluginFailureSurvivesLaterLedgerError(t *testing.T) {
 	}}
 	_, err := Run(context.Background(), Options{
 		Mode: ModeApply, Home: home, Runner: &fakeRunner{manager: true}, Stdout: output,
-		MCPConfigPath: testConfigPath(t), MCPEnabled: map[string]bool{"chat": true},
+		ConfigPath:       testConfigPath(t),
 		ClaudeRosterHost: true, PrimaryConfigDir: store, Sleep: func(time.Duration) {},
 	})
 	failure := "claude plugins in " + store + ": " + store + " resolves to the Claude store — run pfm doctor"
@@ -89,25 +98,24 @@ func TestInstallDeferredPluginFailureSurvivesLaterLedgerError(t *testing.T) {
 // fail the run with a FAIL line (never a lowercase fail), and the steps after them still land.
 func TestInstallDeferredRestartFailureUsesFAILAndLandsLaterSteps(t *testing.T) {
 	const (
-		restart = "fleet unit pfm-mcp.service is failed 3s after start — journalctl --user -u pfm-mcp.service -n 20"
+		restart = "fleet unit pfm-statusline.service is failed 3s after start — journalctl --user -u pfm-statusline.service -n 20"
 		enable  = "systemctl --user enable --now pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer: exit 1"
 		timer   = "schedule timer pfm-schedule.timer is inactive after enable --now; due wakes will not run"
 	)
 	for _, tc := range []struct {
 		name   string
 		runner CommandRunner
-		mcp    map[string]bool
 		fails  []string
 	}{
-		{"failed restart", &fakeRunner{manager: true, mcpState: "failed"}, map[string]bool{"chat": true}, []string{restart}},
+		{"failed restart", &fakeRunner{manager: true, statuslineState: "active", restartedState: "failed"}, []string{restart}},
 		{"failed enable", &installEnableRunner{
 			fakeRunner: &fakeRunner{manager: true}, failEnable: true,
 			timerState: "inactive",
-		}, nil, []string{enable, timer}},
+		}, []string{enable, timer}},
 		{"timer never started", &installEnableRunner{
 			fakeRunner: &fakeRunner{manager: true}, timerState: "inactive",
 			keepTimerStopped: true,
-		}, nil, []string{timer}},
+		}, []string{timer}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -116,7 +124,7 @@ func TestInstallDeferredRestartFailureUsesFAILAndLandsLaterSteps(t *testing.T) {
 			_, err := Run(context.Background(), Options{
 				scheduler: schedulerFor(servicemanager.KindSystemd),
 				Mode:      ModeApply, Home: home, Runner: tc.runner, Stdout: &output,
-				MCPConfigPath: testConfigPath(t), MCPEnabled: tc.mcp, Sleep: func(time.Duration) {},
+				ConfigPath: testConfigPath(t), Sleep: func(time.Duration) {},
 			})
 			if want := strings.Join(tc.fails, "\n"); err == nil || err.Error() != want {
 				t.Fatalf("install error=%v, want %q", err, want)
@@ -193,12 +201,12 @@ func TestInstallDeferredRerunRepairsInactiveTimerAndKeepsHealthyUnits(t *testing
 			runner := &installEnableRunner{fakeRunner: &fakeRunner{manager: true}, timerState: "active"}
 			var output bytes.Buffer
 			options := Options{
-				scheduler:     schedulerFor(servicemanager.KindSystemd),
-				Mode:          ModeApply,
-				Home:          home,
-				Runner:        runner,
-				Stdout:        &output,
-				MCPConfigPath: testConfigPath(t),
+				scheduler:  schedulerFor(servicemanager.KindSystemd),
+				Mode:       ModeApply,
+				Home:       home,
+				Runner:     runner,
+				Stdout:     &output,
+				ConfigPath: testConfigPath(t),
 			}
 			if _, err := Run(context.Background(), options); err != nil {
 				t.Fatal(err)
@@ -211,8 +219,9 @@ func TestInstallDeferredRerunRepairsInactiveTimerAndKeepsHealthyUnits(t *testing
 			calls := strings.Join(runner.calls, "\n")
 			enable := "systemctl --user enable --now pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer"
 			if state == "inactive" {
-				if !strings.Contains(calls, "systemctl --user daemon-reload") || !strings.Contains(calls, enable) {
-					t.Fatalf("inactive timer not retried:\n%s", calls)
+				// No unit file changed, so the retry enables without a reload.
+				if strings.Contains(calls, "systemctl --user daemon-reload") || !strings.Contains(calls, enable) {
+					t.Fatalf("inactive timer not retried, or retried with a reload:\n%s", calls)
 				}
 			} else if strings.Contains(calls, enable) {
 				t.Fatalf("healthy units enabled again:\n%s", calls)
@@ -228,7 +237,7 @@ func TestUninstallPreflightDamagedLoginFenceKeepsInstallation(t *testing.T) {
 	clone := writeVSCodeLawFixture(t, t.TempDir())
 	var output bytes.Buffer
 	options := Options{
-		Mode: ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, MCPConfigPath: testConfigPath(t),
+		Mode: ModeApply, Home: home, Runner: &fakeRunner{}, Stdout: &output, ConfigPath: testConfigPath(t),
 		SourceRepo: clone, VSCode: true, vscodePlatform: "linux", vscodeSettingsPaths: []string{settings},
 	}
 	if _, err := Run(context.Background(), options); err != nil {
@@ -267,11 +276,9 @@ func TestInstallDeferredConfigSeedDryRunAndApply(t *testing.T) {
 				Stdout:            &output,
 				ConfigSeed:        example,
 				ConfigSeedContent: []byte(`{"version":2}`),
-				MCPConfigPath:     target,
+				ConfigPath:        target,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if !strings.Contains(output.String(), "  change  seed "+target+" from "+example+"\n") ||
 				!strings.Contains(
 					output.String(),
@@ -314,7 +321,7 @@ func TestInstallDeferredSchedulerRefusalPrecedesSeed(t *testing.T) {
 				Runner:            &fakeRunner{nameSyncActive: true, scheduleStates: []string{"inactive"}},
 				ConfigSeed:        example,
 				ConfigSeedContent: []byte(`{"version":2}`),
-				MCPConfigPath:     target,
+				ConfigPath:        target,
 				scheduler:         schedulerFor(kind),
 			})
 			if !errors.Is(err, want[kind]) {
@@ -343,10 +350,10 @@ func TestInstallDeferredScheduleWaitThroughRun(t *testing.T) {
 					scheduleActive: true,
 					scheduleStates: []string{"activating"},
 				},
-				Stdout:        &output,
-				MCPConfigPath: testConfigPath(t),
-				Sleep:         func(d time.Duration) { slept += d },
-				scheduler:     schedulerFor(kind),
+				Stdout:     &output,
+				ConfigPath: testConfigPath(t),
+				Sleep:      func(d time.Duration) { slept += d },
+				scheduler:  schedulerFor(kind),
 			})
 			if !errors.Is(err, want[kind]) || slept != 90*time.Second ||
 				!strings.Contains(
@@ -368,7 +375,7 @@ func TestInstallDeferredUnprobedGateUsesSharedNote(t *testing.T) {
 			var output bytes.Buffer
 			_, err := Run(context.Background(), Options{
 				Mode: ModeApply, Home: t.TempDir(), Runner: &fakeRunner{}, Stdout: &output,
-				MCPConfigPath: testConfigPath(t), scheduler: schedulerFor(kind),
+				ConfigPath: testConfigPath(t), scheduler: schedulerFor(kind),
 			})
 			if err != nil || !strings.Contains(output.String(), "  skip    "+note[kind]+"\n") {
 				t.Fatalf("install error=%v, want the %q skip; output=%s", err, note[kind], output.String())
@@ -381,27 +388,23 @@ func TestUninstallDeferredPrunesClaudeAndRemovesCodexHookLedger(t *testing.T) {
 	home := t.TempDir()
 	account, _, _ := stageCodexAccount(t, home)
 	options := Options{
-		Mode:          ModeApply,
-		Home:          home,
-		CodexHomes:    []string{account},
-		Runner:        &fakeRunner{},
-		MCPConfigPath: testConfigPath(t),
+		Mode:       ModeApply,
+		Home:       home,
+		CodexHomes: []string{account},
+		Runner:     &fakeRunner{},
+		ConfigPath: testConfigPath(t),
 	}
 	if _, err := Run(context.Background(), options); err != nil {
 		t.Fatal(err)
 	}
 	ledgerPath := settingsHookOwnershipPath(managedRootForHome(home))
 	ledger, _, err := readSettingsHookOwnership(ledgerPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	ledger[filepath.Join(home, ".claude", "settings.json")] = settingsHookCounts{
 		settingsHookKey{Event: "SessionStart", Matcher: "resume", Command: resumeUnkillCommand(home)}: 1,
 	}
 	encoded, err := encodeSettingsHookOwnership(ledger)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, ledgerPath, string(encoded))
 	options.Mode = ModeUninstall
 	if _, err := Run(context.Background(), options); err != nil {
@@ -423,14 +426,12 @@ func TestInstallDeferredApplyFailuresLandLaterSteps(t *testing.T) {
 					Home:                  home,
 					Runner:                &fakeRunner{},
 					Stdout:                &output,
-					MCPConfigPath:         testConfigPath(t),
+					ConfigPath:            testConfigPath(t),
 					RequireManagedCleanup: scenario == "managed",
 					ManagedSettingsDir:    filepath.Join(home, "managed"),
 				},
 			)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if scenario == "managed" {
 				options.writeManaged = func(string, []byte) error { return errors.New("disk full") }
 			}
@@ -439,9 +440,8 @@ func TestInstallDeferredApplyFailuresLandLaterSteps(t *testing.T) {
 				writeFixture(t, settingsHookOwnershipPath(managedRootForHome(home)), "{")
 			}
 			if scenario == "mcp" {
-				options.MCPEnabled = map[string]bool{"chat": true}
-				options.MCPConfigPath = filepath.Join(home, "invalid-config")
-				writeFixture(t, options.MCPConfigPath, "{")
+				options.ConfigPath = filepath.Join(home, "invalid-config")
+				writeFixture(t, options.ConfigPath, "{")
 			}
 			e := &engine{apply: true, stamp: "test", managedRoot: managedRootForHome(home), options: options}
 			err = e.install(context.Background())
@@ -460,20 +460,18 @@ func TestUninstallPreflightRefusesOwnedHookBeforeTeardown(t *testing.T) {
 	old := filepath.Join(home, "retired", "hooks.json")
 	key := settingsHookKey{Event: "SessionStart", Matcher: "resume", Command: resumeUnkillCommand(home)}
 	raw, err := encodeSettingsHookOwnership(map[string]settingsHookCounts{old: {key: 1}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	writeFixture(t, settingsHookOwnershipPath(managedRootForHome(home)), string(raw))
 	keep := filepath.Join(home, ".local", "bin", "claude")
 	symlinkFixture(t, "operator-launcher", keep)
 	_, err = Run(
 		context.Background(),
 		Options{
-			Mode:          ModeUninstall,
-			Home:          home,
-			Runner:        &fakeRunner{},
-			MCPConfigPath: testConfigPath(t),
-			Stdout:        &bytes.Buffer{},
+			Mode:       ModeUninstall,
+			Home:       home,
+			Runner:     &fakeRunner{},
+			ConfigPath: testConfigPath(t),
+			Stdout:     &bytes.Buffer{},
 		},
 	)
 	if err == nil || !strings.Contains(err.Error(), "preflight uninstall plan") {
@@ -496,8 +494,8 @@ func TestVSCodeProfileConflictFailsOnlyItsSettingsFile(t *testing.T) {
 
 	var output bytes.Buffer
 	_, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true, Stdout: &output,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, VSCode: true, Stdout: &output,
 		SourceRepo:     writeVSCodeLawFixture(t, t.TempDir()),
 		vscodePlatform: "linux", vscodeSettingsPaths: []string{merged, settings},
 	})

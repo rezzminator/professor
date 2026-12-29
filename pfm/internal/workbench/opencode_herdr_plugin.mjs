@@ -9,6 +9,9 @@ const PFM_BINARY = "__PFM_BINARY__"
 const ENTRY = ["internal", "herdr-state", "--engine", "opencode"]
 const REPORT_TIMEOUT_MS = 5000
 const SERVICE = "pfm-herdr"
+const LOADED = Symbol.for(SERVICE)
+// The agent OpenCode runs to title a chat after its first prompt.
+const TITLE_AGENT = "title"
 
 const STATUS_VERB = new Map([
   ["busy", "working"],
@@ -52,6 +55,10 @@ export const PfmHerdr = async ({ client } = {}) => {
   // environment; with neither present no pane can be attached.
   if (process.env.HERDR_ENV !== "1" && !process.env.TMUX) return {}
 
+  // pfm install stages this file for every OpenCode and pfm chat new names its
+  // own copy too: the copy loaded first reports, the other stays silent.
+  if ((globalThis[LOADED] ??= import.meta.url) !== import.meta.url) return {}
+
   // A session is the chat's main one only when its info carries no parentID.
   // Parentage comes from the session's created event or, for a session that
   // was created before this plugin loaded (a resumed chat), from one
@@ -61,7 +68,15 @@ export const PfmHerdr = async ({ client } = {}) => {
   // The last title forwarded per main session; cleared when the pane is
   // released, so a restarted pane gets the title again.
   const titles = new Map()
+  // Titles that stood before this plugin first reported them, and the sessions
+  // OpenCode is titling: neither title is one the user just gave. A titling
+  // entry says whether its turn has ended since: a title still missing then
+  // did not come, so after the next prompt a title is the user's.
+  const stood = new Map()
+  const titling = new Map()
   let root
+  // The title of the chat the window showed before root.
+  let replaced
   let last = ""
   let queue = Promise.resolve()
 
@@ -121,13 +136,15 @@ export const PfmHerdr = async ({ client } = {}) => {
     return queue
   }
 
-  const lookup = async (sessionID) => {
+  // A lookup made for a rename reads the new title already: nothing stood.
+  const lookup = async (sessionID, keepTitle = true) => {
     if (typeof client?.session?.get !== "function") return false
     try {
       const response = await client.session.get({ path: { id: sessionID } })
       const info = response?.data ?? response
       if (!info || info.id !== sessionID) return false
       ;(info.parentID ? children : mains).add(sessionID)
+      if (keepTitle && typeof info.title === "string") stood.set(sessionID, info.title)
       return true
     } catch (error) {
       await log("warn", "session.get " + sessionID + ": " + error.message)
@@ -137,6 +154,7 @@ export const PfmHerdr = async ({ client } = {}) => {
 
   const start = (sessionID) => {
     if (root === sessionID) return queue
+    if (root) replaced = titles.get(root) ?? stood.get(root)
     root = sessionID
     last = ""
     return report("start", sessionID)
@@ -154,6 +172,9 @@ export const PfmHerdr = async ({ client } = {}) => {
   })
 
   return {
+    "chat.params": async (input) => {
+      if (input?.agent === TITLE_AGENT && input.sessionID) titling.set(input.sessionID, false)
+    },
     // OpenCode's chat.message is prompt creation, not history replay. Only
     // session identity leaves this hook; output can contain private text.
     "chat.message": async (input) => {
@@ -161,6 +182,7 @@ export const PfmHerdr = async ({ client } = {}) => {
       if (typeof sessionID !== "string" || !sessionID || children.has(sessionID)) return
       if (!mains.has(sessionID) && !(await lookup(sessionID))) return
       if (children.has(sessionID)) return
+      if (titling.get(sessionID)) titling.delete(sessionID)
       await start(sessionID)
       // Submits are distinct even when consecutive state reports dedupe.
       last = ""
@@ -176,13 +198,15 @@ export const PfmHerdr = async ({ client } = {}) => {
         const ended = root
         root = undefined
         last = ""
+        replaced = undefined
+        for (const [id, title] of titles) stood.set(id, title)
         titles.clear()
         await report("end", ended)
         return
       }
       const sessionID = sessionIDOf(properties)
       if (!sessionID || children.has(sessionID)) return
-      if (!mains.has(sessionID) && !(await lookup(sessionID))) return
+      if (!mains.has(sessionID) && !(await lookup(sessionID, type !== "session.updated"))) return
       if (children.has(sessionID)) return
       if (type === "session.created") {
         await start(sessionID)
@@ -192,12 +216,22 @@ export const PfmHerdr = async ({ client } = {}) => {
         const title = info?.title
         if (typeof title !== "string" || !title || DEFAULT_TITLE.test(title) || titles.get(sessionID) === title) return
         titles.set(sessionID, title)
-        await start(sessionID)
-        await report("title", sessionID, { title })
+        const started = start(sessionID)
+        // Read before the wait: another session's event may move the window on.
+        const previous = replaced
+        await started
+        const given = !titling.delete(sessionID) && stood.get(sessionID) !== title
+        await report("title", sessionID, {
+          title,
+          ...(given ? {} : { title_source: "engine", ...(previous ? { title_replaces: previous } : {}) }),
+        })
         return
       }
+      // A failed turn ends the wait for a title: the next one is the user's.
+      if (type === "session.error") titling.delete(sessionID)
       const verb = type === "session.status" ? STATUS_VERB.get(properties.status?.type) : EVENT_VERB.get(type)
       if (!verb) return
+      if (verb === "idle" && titling.has(sessionID)) titling.set(sessionID, true)
       await start(sessionID)
       await report(verb, sessionID, verb === "blocked" ? { message: askedMessage(type, properties) } : {})
     },

@@ -184,6 +184,7 @@ func readHerdrPayload(input io.Reader) (payload herdrPayload, skipped, returnErr
 		"agent_id": &payload.AgentID, herdrSourceKey: &payload.Source, "reason": &payload.Reason,
 		"notification_type": &payload.NotificationType, "message": &payload.Message,
 		"tool_name": &payload.ToolName, "tool_input": &payload.ToolInput, "title": &payload.Title,
+		"title_source": &payload.TitleSource, "title_replaces": &payload.TitleReplaces,
 		"is_interrupt": &payload.IsInterrupt, "prompt": &payload.Prompt, "background_tasks": &payload.BackgroundTasks,
 	}
 	for decoder.More() {

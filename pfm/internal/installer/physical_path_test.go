@@ -10,13 +10,9 @@ func TestInstallPhysicalPathStableAcrossCreation(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	alias := filepath.Join(root, "alias")
-	if err := os.Symlink(realRoot, alias); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(realRoot, alias))
 	path := filepath.Join(alias, "new-account", "hooks.json")
 	want := filepath.Join(realRoot, "new-account", "hooks.json")
 	if got := physicalSettingsPath(path); got != want {
@@ -32,13 +28,9 @@ func TestInstallHookOwnershipCanonicalizesLegacyAliases(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	alias := filepath.Join(root, "alias")
-	if err := os.Symlink(realRoot, alias); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(realRoot, alias))
 	logical := filepath.Join(alias, "hooks.json")
 	physical := filepath.Join(realRoot, "hooks.json")
 	writeFixture(t, physical, "{}")
@@ -57,9 +49,7 @@ func TestInstallHookOwnershipCanonicalizesLegacyAliases(t *testing.T) {
 				counts[physical] = settingsHookCounts{key: test.physicalCount}
 			}
 			raw, err := encodeSettingsHookOwnership(counts)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			writeFixture(t, ledger, string(raw))
 			got, _, err := readSettingsHookOwnership(ledger)
 			if test.wantError {
@@ -68,9 +58,7 @@ func TestInstallHookOwnershipCanonicalizesLegacyAliases(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if len(got) != 1 || len(got[physical]) != 1 || got[physical][key] != 1 {
 				t.Fatalf("ownership=%v", got)
 			}

@@ -36,12 +36,9 @@ func FetchClaude(ctx context.Context, account LimitAccount) (AccountLimits, erro
 		return AccountLimits{}, err
 	}
 	now := sampler.now()
-	label := account.Label
-	if label == "" {
-		label = fmt.Sprintf("%s account %d", pfmengine.MustLookup(account.Engine).Short, account.ID)
-	}
+	label := account.label()
 	result := AccountLimits{}
-	usage, confirmedAt, fetchErr := sampler.fetchClaude(ctx, account)
+	usage, confirmedAt, fetchErr := sampler.fetchClaude(ctx, account, false)
 	// fromStatusline reads the statusline snapshots into the fetch state. A snapshot that answers
 	// stands even with errors beside it (files or windows it skipped): those are kept in
 	// snapshotNotes and warned about, never allowed to replace the answer. With no answer, a read
@@ -77,7 +74,7 @@ func FetchClaude(ctx context.Context, account LimitAccount) (AccountLimits, erro
 	// suffix, when the account needs the plain instruction instead.
 	if fetchErr != nil && usagehook.IsCredentialUnavailable(fetchErr) && !errors.Is(fetchErr, usagehook.ErrSignedOut) {
 		if ackErr := sampler.tryAck(ctx, account); ackErr == nil {
-			usage, confirmedAt, fetchErr = sampler.fetchClaudeAfterCredentialRefresh(ctx, account)
+			usage, confirmedAt, fetchErr = sampler.fetchClaude(ctx, account, true)
 			if fetchErr != nil && usagehook.IsCredentialUnavailable(fetchErr) {
 				fromStatusline()
 			}
@@ -92,9 +89,9 @@ func FetchClaude(ctx context.Context, account LimitAccount) (AccountLimits, erro
 			}
 		}
 	}
-	if fetchErr != nil && !usagehook.IsCredentialUnavailable(fetchErr) && needsCredentialRefresh(fetchErr) {
+	if fetchErr != nil && !usagehook.IsCredentialUnavailable(fetchErr) && isCredentialRejection(fetchErr) {
 		if sampler.tryAck(ctx, account) == nil {
-			usage, confirmedAt, fetchErr = sampler.fetchClaudeAfterCredentialRefresh(ctx, account)
+			usage, confirmedAt, fetchErr = sampler.fetchClaude(ctx, account, true)
 		}
 	} else if fetchErr != nil && !usagehook.IsCredentialUnavailable(fetchErr) &&
 		!errors.Is(fetchErr, usagehook.ErrUsageOffline) {
@@ -107,7 +104,7 @@ func FetchClaude(ctx context.Context, account LimitAccount) (AccountLimits, erro
 			fetchErr = fmt.Errorf("%w; read credential expiry: %v", fetchErr, expiryErr)
 		case expired:
 			if sampler.tryAck(ctx, account) == nil {
-				usage, confirmedAt, fetchErr = sampler.fetchClaudeAfterCredentialRefresh(ctx, account)
+				usage, confirmedAt, fetchErr = sampler.fetchClaude(ctx, account, true)
 			} else if reason := sampler.probeFailure(account); reason != "" {
 				fetchErr = fmt.Errorf("%w; access token expired, credential probe failed: %s", fetchErr, reason)
 			}
@@ -177,10 +174,7 @@ func FetchCodex(ctx context.Context, account LimitAccount) (AccountLimits, error
 	if err != nil {
 		return AccountLimits{}, err
 	}
-	label := account.Label
-	if label == "" {
-		label = fmt.Sprintf("%s account %d", pfmengine.MustLookup(account.Engine).Short, account.ID)
-	}
+	label := account.label()
 	result := AccountLimits{}
 	usage, confirmedAt, fetchErr := sampler.fetchCodexForAccount(ctx, account)
 	if fetchErr != nil {

@@ -3,13 +3,9 @@ package fleetdb
 import (
 	"context"
 	"path/filepath"
-	"reflect"
 	"testing"
-	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestSpaceRecordsOverwritesAndClears(t *testing.T) {
@@ -44,9 +40,7 @@ func TestSpaceRecordsOverwritesAndClears(t *testing.T) {
 				t.Fatalf("%s: %v", step.name, err)
 			}
 		}
-		if got, err := state.Spaces(ctx); err != nil || !reflect.DeepEqual(got, step.want) {
-			t.Fatalf("%s: spaces = %v, %v; want %v", step.name, got, err, step.want)
-		}
+		expect(t, step.name+": Spaces()", step.want)(state.Spaces(ctx))
 	}
 }
 
@@ -58,32 +52,21 @@ func TestSpaceRefusesAnEmptyChatIDAndADegradedStore(t *testing.T) {
 		t.Fatalf("empty chat id: %v", err)
 	}
 	absent := OpenSharedStateReadOnly(ctx, paths.Values{StateDB: filepath.Join(t.TempDir(), "absent.db")})
-	if got, err := absent.Spaces(ctx); err != nil || !reflect.DeepEqual(got, map[string]ChatSpace{}) {
-		t.Fatalf("absent file: spaces = %v, %v; want none", got, err)
-	}
+	expect(t, "Spaces() of an absent file", map[string]ChatSpace{})(absent.Spaces(ctx))
 	if err := absent.SetSpace(ctx, "chat-a", "glass", 1); err == nil {
 		t.Fatal("a read-only store accepted a space")
 	}
 }
 
 func TestSpaceTableReachesAnOlderFile(t *testing.T) {
-	// The backup before a migration bounds its WAL checkpoint on the process
-	// clock: on a fake one that bound arms no real timer.
-	testwait.ProcessClock(t, clock.NewFake(time.Unix(1_800_000_000, 0)))
+	processClock(t)
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "pfm.db")
 	seedSharedState(t, path, v3Schema)
 	state := OpenSharedState(ctx, paths.Values{StateDB: path})
 	defer func() { _ = state.Close() }()
-	if err := state.SetSpace(ctx, "chat-a", "glass", 1); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := state.Spaces(
-		ctx,
-	); err != nil ||
-		!reflect.DeepEqual(got, map[string]ChatSpace{"chat-a": {"glass", 1}}) {
-		t.Fatalf("spaces after the upgrade = %v, %v", got, err)
-	}
+	must(t, state.SetSpace(ctx, "chat-a", "glass", 1))
+	expect(t, "Spaces() after the upgrade", map[string]ChatSpace{"chat-a": {"glass", 1}})(state.Spaces(ctx))
 }
 
 // A new session takes the space its seat's chat wears, never over a record of
@@ -95,9 +78,7 @@ func TestCarrySpaceKeepsTheSpaceOfTheSessionBefore(t *testing.T) {
 	for _, record := range []struct {
 		id, space string
 	}{{"born", "glass"}, {"own", "epic two"}, {"cleared", ""}} {
-		if err := state.SetSpace(ctx, record.id, record.space, 1); err != nil {
-			t.Fatal(err)
-		}
+		must(t, state.SetSpace(ctx, record.id, record.space, 1))
 	}
 	for _, test := range []struct {
 		from, to string

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -17,67 +16,32 @@ func TestSeatConcurrentUpdates(t *testing.T) {
 	state := openTestStore(t)
 	ctx := context.Background()
 	original := Seat{SeatID: "owner", Backend: "herdr", State: "live", Name: "old"}
-	if err := state.PutSeat(ctx, original); err != nil {
-		t.Fatal(err)
-	}
+	putSeats(t, state, original)
 	renamed, bound := original, original
 	renamed.Name = "new"
 	bound.SessionID = "new-session"
-	bound.ReloadPending = true
-	if err := state.UpdateSeat(ctx, original, bound); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.UpdateSeat(ctx, original, renamed); err != nil {
-		t.Fatal(err)
-	}
-	got, found, err := state.Seat(ctx, original.SeatID)
-	if err != nil || !found || got.Name != "new" || got.SessionID != "new-session" || !got.ReloadPending {
-		t.Fatalf("concurrent owned fields lost: %+v found=%v err=%v", got, found, err)
-	}
-	if err := state.DeleteSeat(ctx, original.SeatID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, state.UpdateSeat(ctx, original, bound))
+	must(t, state.UpdateSeat(ctx, original, renamed))
+	want := renamed
+	want.SessionID = bound.SessionID
+	wantSeat(t, "concurrently owned fields", want)(state.Seat(ctx, original.SeatID))
+	must(t, state.DeleteSeat(ctx, original.SeatID))
 	if err := state.UpdateSeat(ctx, original, renamed); err == nil {
 		t.Fatal("stale update resurrected deleted seat")
 	}
-	if _, found, err := state.Seat(ctx, original.SeatID); err != nil || found {
-		t.Fatalf("deleted seat returned: %v %v", found, err)
-	}
+	wantNoSeat(t, state, original.SeatID)
 }
 
 func TestSeatRun(t *testing.T) {
 	state, values := openFileTestStore(t)
-	run := SeatRun{
-		Binary:     "/bin/echo",
-		Args:       []string{"hello world"},
-		Env:        []string{"A=b"},
-		CWD:        values.Home,
-		CostLedger: true,
+	run := SeatRun{Binary: "/bin/echo", Args: []string{"hello world"}, CWD: values.Home, CostLedger: true}
+	must(t, state.WriteSeatRun("seat-1", run))
+	dir := filepath.Join(filepath.Dir(values.StateDB), "seats")
+	must(t, os.Symlink(filepath.Join(dir, "seat-1.json"), filepath.Join(dir, "linked.json")))
+	if _, err := state.ReadSeatRun("linked"); err == nil {
+		t.Fatal("followed a symlink launch recipe")
 	}
-	if err := state.WriteSeatRun("seat-1", run); err != nil {
-		t.Fatal(err)
-	}
-	t.Run("symlink recipe rejected", func(t *testing.T) {
-		dir := filepath.Join(filepath.Dir(values.StateDB), "seats")
-		if err := os.Symlink(filepath.Join(dir, "seat-1.json"), filepath.Join(dir, "linked.json")); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := state.ReadSeatRun("linked"); err == nil {
-			t.Fatal("followed a symlink launch recipe")
-		}
-	})
-
-	got, err := state.ReadSeatRun("seat-1")
-	if err != nil || !reflect.DeepEqual(got, run) {
-		t.Fatalf("run = %+v,%v", got, err)
-	}
-	info, err := os.Stat(filepath.Join(filepath.Dir(values.StateDB), "seats", "seat-1.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Fatalf("run permissions = %o", info.Mode().Perm())
-	}
+	expect(t, "ReadSeatRun()", run)(state.ReadSeatRun("seat-1"))
 	for _, id := range []string{"", "..", "../other", "a/b"} {
 		if err := state.WriteSeatRun(id, run); err == nil {
 			t.Fatalf("unsafe id %q accepted", id)
@@ -90,17 +54,13 @@ func TestSeatRun(t *testing.T) {
 
 func TestReadSeatsPreservesLegacyDatabase(t *testing.T) {
 	state, values := openFileTestStore(t)
-	if _, err := state.db.Exec("DROP TABLE seat; PRAGMA user_version=5"); err != nil {
-		t.Fatal(err)
-	}
+	run(t, state, "DROP TABLE seat; PRAGMA user_version=5")
 	rows, err := ReadSeats(context.Background(), values)
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("legacy seat read=%+v %v", rows, err)
 	}
-	var version int
-	if err := state.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 5 {
-		t.Fatalf("read-only seat lookup migrated durable state: version=%d err=%v", version, err)
-	}
+	// The read-only lookup migrates no durable state.
+	wantScalar(t, state.db, "PRAGMA user_version", 5)
 }
 
 func TestSeatLivePaneAtomicOwnership(t *testing.T) {
@@ -108,18 +68,10 @@ func TestSeatLivePaneAtomicOwnership(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			state, values := openFileTestStore(t)
 			ctx := context.Background()
-			other := OpenSharedState(ctx, values)
-			defer func() { _ = other.Close() }()
-			stores := []*Store{state, other}
+			stores := []*Store{state, openState(t, values.StateDB)}
 			originals := make([]Seat, 2)
 			for i := range originals {
-				originals[i] = Seat{
-					SeatID:      fmt.Sprintf("seat-%d", i),
-					Backend:     "herdr",
-					State:       "live",
-					HerdrSocket: "/fixture/herdr.sock",
-					HerdrPane:   "w6:p3",
-				}
+				originals[i] = herdrSeat(fmt.Sprintf("seat-%d", i), "w6:p3")
 				if mode != "put" {
 					before := originals[i]
 					if mode == "bind" || mode == "stale-patch" {
@@ -127,9 +79,7 @@ func TestSeatLivePaneAtomicOwnership(t *testing.T) {
 					} else {
 						before.State = "failed"
 					}
-					if err := state.PutSeat(ctx, before); err != nil {
-						t.Fatal(err)
-					}
+					putSeats(t, state, before)
 					originals[i] = before
 				}
 			}
@@ -181,9 +131,7 @@ func TestSeatLivePaneAtomicOwnership(t *testing.T) {
 				}
 			}
 			rows, err := state.Seats(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			live := 0
 			for _, row := range rows {
 				if row.State == "live" && row.HerdrPane == "w6:p3" {

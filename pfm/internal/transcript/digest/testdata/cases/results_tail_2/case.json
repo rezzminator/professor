@@ -5,5 +5,7 @@
   "--results",
   "tail:2"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

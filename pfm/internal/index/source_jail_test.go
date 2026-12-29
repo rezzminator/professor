@@ -45,9 +45,7 @@ func TestRunRefusesAnEngineWithNoIndexSource(t *testing.T) {
 		pfmengine.Claude: {fixture.claudeRoot},
 		pfmengine.Codex:  {fixture.codexHome},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	counters, err := indexer.Run(context.Background(), Options{})
 	_, sourceErr := SourceFor(id)
 	if err == nil || sourceErr == nil || !strings.Contains(err.Error(), sourceErr.Error()) {

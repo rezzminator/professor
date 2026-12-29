@@ -119,14 +119,19 @@ func postHTTP(t *testing.T, url string, body []byte) {
 	}
 }
 
+func startMeter(ctx context.Context, cfg Config) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- Meter(ctx, cfg) }()
+	return done
+}
+
 // The sink serves while its chat process lives, keeps accepting through a drain window after the
 // process is gone, writes the halves still pending, and exits.
 func TestRunServesUntilTheWatchedProcessIsGoneThenDrainsAndExits(t *testing.T) {
 	proc := &fakeProc{start: 777}
 	cfg, dir, _ := runConfig(t, proc)
 	url := "http://" + cfg.Listener.Addr().String()
-	done := make(chan error, 1)
-	go func() { done <- Meter(context.Background(), cfg) }()
+	done := startMeter(context.Background(), cfg)
 
 	postHTTP(t, url+"/v1/logs", logBody(apiRequest(testSession, "req_1", "repl_main_thread", 100)))
 	// The sink has polled the watched process three times and is still serving.
@@ -143,13 +148,20 @@ func TestRunServesUntilTheWatchedProcessIsGoneThenDrainsAndExits(t *testing.T) {
 	}
 	proc.set(0, fs.ErrNotExist)
 	postHTTP(t, url+"/v1/logs", logBody(apiRequest(testSession, "req_2", "repl_main_thread", 200)))
+	// A line flushed after the sink saw the process gone still lands.
+	seen := proc.statCalls()
+	meterPoll(t, cfg)
+	testwait.Until(t, "the sink to see the watched process gone", func() (bool, string) {
+		return proc.statCalls() > seen, fmt.Sprintf("%d polls", proc.statCalls())
+	})
+	postHTTP(t, url+"/v1/logs", logBody(apiRequest(testSession, "req_3", "repl_main_thread", 300)))
 	if err := meterReturned(t, "Run to exit after the watched process went away", cfg, done); err != nil {
 		t.Fatalf("Run = %v", err)
 	}
 	ledger, err := costledger.ForSession(dir, testSession)
-	if err != nil || len(ledger.Rows) != 2 {
+	if err != nil || len(ledger.Rows) != 3 {
 		t.Fatalf(
-			"ledger = %d rows, %v; want both the pending log-only rows written by the final drain",
+			"ledger = %d rows, %v; want all three pending log-only rows written by the final drain",
 			len(ledger.Rows),
 			err,
 		)
@@ -171,8 +183,7 @@ func TestRunDrainsPendingHalvesWhenTerminated(t *testing.T) {
 	cfg, dir, _ := runConfig(t, proc)
 	ctx, stop := sinkContext()
 	defer stop()
-	done := make(chan error, 1)
-	go func() { done <- Meter(ctx, cfg) }()
+	done := startMeter(ctx, cfg)
 	postHTTP(t, "http://"+cfg.Listener.Addr().String()+"/v1/logs",
 		logBody(apiRequest(testSession, "req_1", "repl_main_thread", 100)))
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
@@ -191,8 +202,7 @@ func TestRunDrainsPendingHalvesWhenTerminated(t *testing.T) {
 func TestRunTreatsAChangedStartTimeAsTheChatBeingGone(t *testing.T) {
 	proc := &fakeProc{start: 999}
 	cfg, _, _ := runConfig(t, proc)
-	done := make(chan error, 1)
-	go func() { done <- Meter(context.Background(), cfg) }()
+	done := startMeter(context.Background(), cfg)
 	if err := meterReturned(t, "Run to stop serving for a pid whose start time changed", cfg, done); err != nil {
 		t.Fatalf("Run = %v", err)
 	}
@@ -209,8 +219,7 @@ func TestRunKeepsServingThroughAnUnreadableProcessTableThenGivesUpLoudly(t *test
 	proc := &fakeProc{err: errors.New("sysctl: operation not permitted")}
 	cfg, _, logs := runConfig(t, proc)
 	cfg.MaxStatFailures = 5
-	done := make(chan error, 1)
-	go func() { done <- Meter(context.Background(), cfg) }()
+	done := startMeter(context.Background(), cfg)
 	err := meterReturned(t, "Run to give up on an unreadable process table", cfg, done)
 	if err == nil ||
 		err.Error() != "cost sink: read process 4242 5 times in a row: sysctl: operation not permitted" {
@@ -229,15 +238,14 @@ func TestRunPrunesOldLedgerFilesAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	past := time.Now().Add(-100 * 24 * time.Hour)
-	if err := chtimes(old, past); err != nil {
+	if err := os.Chtimes(old, past, past); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	go func() { done <- Meter(context.Background(), cfg) }()
+	done := startMeter(context.Background(), cfg)
 	if err := meterReturned(t, "Run to exit for a watched process already gone", cfg, done); err != nil {
 		t.Fatal(err)
 	}
-	if fileExists(old) {
+	if _, err := os.Stat(old); err == nil {
 		t.Fatal("the 100-day-old ledger file survived the prune at sink start")
 	}
 }

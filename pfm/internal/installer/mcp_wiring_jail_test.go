@@ -29,9 +29,8 @@ func TestJailPinsClaudeConfigDir(t *testing.T) {
 		writeFixture(t, configPath, `{"version":2}`)
 		if _, err := Run(context.Background(), Options{
 			Mode: ModeApply, Home: home, ConfigDir: canonical,
-			SourceRepo: t.TempDir(), MCPConfigPath: configPath,
-			MCPEnabled: map[string]bool{"chat": true},
-			MCPPort:    8377, Runner: &fakeRunner{}, Stdout: io.Discard,
+			SourceRepo: t.TempDir(), ConfigPath: configPath,
+			Runner: &fakeRunner{}, Stdout: io.Discard,
 		}); err != nil {
 			t.Fatal(err)
 		}

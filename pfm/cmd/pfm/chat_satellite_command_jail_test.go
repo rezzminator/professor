@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
@@ -31,8 +32,7 @@ func TestChatLSPrintsNameBeforeSessionAtAndOverTruncationBoundary(t *testing.T) 
 	if _, err := exec.LookPath("tmux"); err != nil {
 		t.Skip("tmux is not installed")
 	}
-	jail := newKillCLIJail(t)
-	sidDir := filepath.Join(jail.root, "sid")
+	newKillCLIJail(t)
 
 	epoch := strconv.FormatInt(time.Now().Unix(), 10)
 	pid := strconv.Itoa(os.Getpid())
@@ -41,21 +41,7 @@ func TestChatLSPrintsNameBeforeSessionAtAndOverTruncationBoundary(t *testing.T) 
 	exactName := strings.Repeat("A", 28) // exactly at the truncation boundary
 	overName := strings.Repeat("B", 40)  // well over it
 
-	seat := func(socket, title string) {
-		startBootingPane(t, socket)
-		paneID := strings.TrimSpace(runTmuxOutput(t, socket, "list-panes", "-F", "#{pane_id}"))
-		if output, err := exec.Command(
-			"tmux", "-L", socket, "select-pane", "-t", paneID, "-T", title,
-		).CombinedOutput(); err != nil {
-			t.Fatalf("set pane title for %q: %v: %s", socket, err, output)
-		}
-		crumb := filepath.Join(sidDir, socket+"."+paneID)
-		if err := os.WriteFile(crumb, []byte("/nonexistent/"+socket+".jsonl\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	seat(exactSocket, exactName)
-	seat(overSocket, overName)
+	serveSeats(t, map[string]string{exactName: startSeat(t, exactSocket), overName: startSeat(t, overSocket)})
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"chat", "ls", "--all"}, &stdout, &stderr); code != 0 {
@@ -160,7 +146,6 @@ func TestChatLSShowsEachChatsHerdrPresence(t *testing.T) {
 		t.Skip("tmux is not installed")
 	}
 	jail := newKillCLIJail(t)
-	sidDir := filepath.Join(jail.root, "sid")
 	herdrSocket := filepath.Join(jail.root, "h.sock")
 	serveHerdrOneRequestPerConnection(t, herdrSocket, map[string]string{
 		"pane.list":      `{"type":"pane_list","panes":[{"pane_id":"w6:p2","terminal_id":"term_a","workspace_id":"w6"}]}`,
@@ -169,14 +154,10 @@ func TestChatLSShowsEachChatsHerdrPresence(t *testing.T) {
 	})
 	epoch := strconv.FormatInt(time.Now().Unix(), 10)
 	pid := strconv.Itoa(os.Getpid())
+	seats := map[string]string{}
 	seat := func(suffix string, clients map[string]herdr.Client) string {
 		socket := "cc-" + epoch + "-" + pid + "-" + suffix
-		startBootingPane(t, socket)
-		paneID := strings.TrimSpace(runTmuxOutput(t, socket, "list-panes", "-F", "#{pane_id}"))
-		crumb := filepath.Join(sidDir, socket+"."+paneID)
-		if err := os.WriteFile(crumb, []byte("/nonexistent/"+socket+".jsonl\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		seats["seat "+suffix] = startSeat(t, socket)
 		if clients != nil {
 			stored, err := json.Marshal(herdr.Stored{Engine: "claude", State: "idle", Clients: clients})
 			if err != nil {
@@ -188,6 +169,8 @@ func TestChatLSShowsEachChatsHerdrPresence(t *testing.T) {
 	}
 	free := seat("1", nil)
 	moved := seat("2", map[string]herdr.Client{"1": {Pane: "w1:p9", Terminal: "term_a", Socket: herdrSocket}})
+
+	serveSeats(t, seats)
 
 	rowOf := func(stdout, socket string) string {
 		for _, line := range strings.Split(stdout, "\n") {
@@ -235,4 +218,28 @@ func TestChatLSShowsEachChatsHerdrPresence(t *testing.T) {
 			t.Errorf("row with no Herdr on the host = %q, want %q", row, herdr.PresenceNoHerdr)
 		}
 	}
+}
+
+// startSeat starts a chat's pane on its own tmux server and returns it as crosschat names a terminal.
+func startSeat(t *testing.T, socket string) string {
+	t.Helper()
+	startBootingPane(t, socket)
+	return "tmux:" + strings.TrimSpace(runTmuxOutput(t, socket, "display-message", "-p", "#{socket_path}:#{pane_id}"))
+}
+
+// serveSeats answers crosschat's ls with one idle chat per name, on its terminal.
+func serveSeats(t *testing.T, terminals map[string]string) {
+	t.Helper()
+	serveCrosschat(t, func(call chatrouter.FakeCall) chatrouter.FakeAnswer {
+		rows := []any{}
+		for name, terminal := range terminals {
+			if !strings.Contains(call.Args, `"killed"`) {
+				rows = append(
+					rows,
+					map[string]any{"name": name, "engine": "claude", "state": "idle", "terminal": terminal},
+				)
+			}
+		}
+		return chatrouter.FakeAnswer{JSON: map[string]any{"chats": rows}}
+	})
 }

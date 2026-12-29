@@ -19,15 +19,11 @@ import (
 func setReadOnlyTestVersion(t *testing.T, path string, version int) {
 	t.Helper()
 	db, err := sqlitedb.OpenReadWrite(path, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
 		t.Fatal(errors.Join(err, db.Close()))
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.Close())
 }
 
 func TestOpenReadOnlyNeverCreatesOrMigratesTheCache(t *testing.T) {
@@ -41,36 +37,26 @@ func TestOpenReadOnlyNeverCreatesOrMigratesTheCache(t *testing.T) {
 	}
 
 	database, err := Open(WithWarningWriter(io.Discard))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if err := database.Kill(ctx, Killed{ID: "read-only-kill", KilledAt: 3}); err != nil {
 		t.Fatal(errors.Join(err, database.Close()))
 	}
 	statePath := database.SharedPath()
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 
 	// Current schema: every doctor read works on the read-only handles,
 	// including the kill census that fills its temp mirror.
 	database, err = OpenWithoutMigrating(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	counts, err := database.Counts(ctx)
 	if err != nil || counts.Killed != 1 {
 		t.Fatalf("read-only counts=%+v err=%v", counts, err)
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 
 	setReadOnlyTestVersion(t, path, SchemaVersion-1)
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	database, err = OpenWithoutMigrating(ctx)
 	var mismatch *fleetdb.SchemaMismatchError
 	if database != nil || !errors.As(err, &mismatch) || mismatch.Name != "cache" ||
@@ -85,13 +71,9 @@ func TestOpenReadOnlyNeverCreatesOrMigratesTheCache(t *testing.T) {
 	setReadOnlyTestVersion(t, path, SchemaVersion)
 	setReadOnlyTestVersion(t, statePath, fleetdb.SchemaVersion-1)
 	database, err = OpenWithoutMigrating(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !errors.As(database.SharedDegraded(), &mismatch) || mismatch.Name != "state" {
 		t.Fatalf("older state: SharedDegraded=%v, want a state schema mismatch", database.SharedDegraded())
 	}
-	if err := database.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, database.Close())
 }

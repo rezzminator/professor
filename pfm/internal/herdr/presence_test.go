@@ -11,13 +11,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// herdrFake is a Herdr socket that answers one request per connection (the
-// real contract) from a method-to-result table and counts the requests.
+// herdrFake answers one request per connection (the real contract) from a table, counting requests.
 type herdrFake struct {
 	path   string
 	mu     sync.Mutex
@@ -40,27 +40,18 @@ func (fake *herdrFake) total() int {
 	return sum
 }
 
-// serveHerdr answers each method with its table entry: a result object, or
-// with the "error:" prefix an error response whose code follows.
+// Each method answers its table entry: a result, or with "error:" an error whose code follows.
 func serveHerdr(t *testing.T, table map[string]string) *herdrFake {
 	t.Helper()
-	// A one-letter directory under the test's temp root keeps the socket path inside macOS's 104 bytes,
-	// which t.TempDir's test-named directory overruns; testjail.ShortRoot is out of reach here (testjail
-	// imports config, which imports herdr).
-	dir, err := os.MkdirTemp(paths.TempRoot(), "h")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A short dir keeps the socket inside macOS's 104 bytes; testjail.ShortRoot would cycle via config.
+	dir := got(os.MkdirTemp(paths.TempRoot(), "h"))(t)
 	t.Cleanup(func() {
 		if err := os.RemoveAll(dir); err != nil {
 			t.Errorf("remove herdr fake socket directory %s: %v", dir, err)
 		}
 	})
 	fake := &herdrFake{path: filepath.Join(dir, "h.sock"), counts: map[string]int{}}
-	listener, err := net.Listen("unix", fake.path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := got(net.Listen("unix", fake.path))(t)
 	t.Cleanup(func() { _ = listener.Close() })
 	go func() {
 		for {
@@ -117,18 +108,16 @@ func healthyHerdr(t *testing.T) *herdrFake {
 	})
 }
 
-// fakeTmux answers show-options per session with its stored JSON (or error),
-// list-clients per session with its attached client pids (one per line), and
-// counts every call.
+// fakeTmux answers show-options (stored JSON) and list-clients (pids) per session, counting calls.
 type fakeTmux struct {
 	stored  map[string]string
 	clients map[string]string
 	errs    map[string]error
-	calls   int
+	calls   atomic.Int64 // the seats are read at once
 }
 
 func (tmux *fakeTmux) run(_ context.Context, socketPath string, args ...string) (string, error) {
-	tmux.calls++
+	tmux.calls.Add(1)
 	switch args[0] {
 	case "show-options":
 		session := args[len(args)-2]
@@ -202,8 +191,7 @@ func TestPresenceRequiresExplicitEnumerationArrays(t *testing.T) {
 				}
 				table[list.method] = result + "}"
 				fake := serveHerdr(t, table)
-				// The registered client has detached: malformed evidence must not
-				// take the stale-client branch to a factual NotInHerdr result.
+				// A detached client: malformed evidence must not take the stale-client branch to a factual NotInHerdr.
 				tmux := &fakeTmux{stored: map[string]string{
 					"/t/cc-1|s1": storedWith(map[string]Client{
 						"1": {Pane: "w1:p1", Terminal: "term_a", Socket: fake.path},
@@ -216,8 +204,7 @@ func TestPresenceRequiresExplicitEnumerationArrays(t *testing.T) {
 						t.Fatalf("explicit empty arrays = %q, warning %q", got, warn.String())
 					}
 				} else if list.method != "pane.list" {
-					// The explicit empty pane list proves the pane gone; the
-					// unreadable agent or label list is named beside it.
+					// The explicit empty pane list proves the pane gone; the unreadable list is named beside it.
 					if got != PresenceNotInHerdr || !strings.Contains(warn.String(), list.method) {
 						t.Fatalf("invalid %s enumeration = %q, warning %q", list.method, got, warn.String())
 					}
@@ -230,9 +217,7 @@ func TestPresenceRequiresExplicitEnumerationArrays(t *testing.T) {
 						warn.String(),
 					)
 				}
-				if fake.total() != 3 {
-					t.Fatalf("enumerator ran %d requests, want 3", fake.total())
-				}
+				eq(t, fake.total(), 3, "enumerator ran, requests, want 3")
 			})
 		}
 	}
@@ -259,8 +244,12 @@ func TestPresenceOutsideHerdrIsADashWithNoTmuxOrSocketCall(t *testing.T) {
 	) {
 		t.Fatalf("Presence outside Herdr = %q, want %q", got, want)
 	}
-	if tmux.calls != 0 || fake.total() != 0 {
-		t.Fatalf("outside Herdr: %d tmux calls and %d socket requests, want none of either", tmux.calls, fake.total())
+	if tmux.calls.Load() != 0 || fake.total() != 0 {
+		t.Fatalf(
+			"outside Herdr: %d tmux calls and %d socket requests, want none of either",
+			tmux.calls.Load(),
+			fake.total(),
+		)
 	}
 	if warn.Len() != 0 {
 		t.Fatalf("outside Herdr logged %q, want nothing", warn.String())
@@ -277,9 +266,7 @@ func TestPresenceFindsHerdrOnPathWhenNoBinEnv(t *testing.T) {
 		return "/usr/bin/herdr", nil
 	}
 	got := probe.Presence(context.Background(), []Seat{{}})
-	if got[0] != PresenceNotInHerdr {
-		t.Fatalf("Presence with herdr on PATH = %q, want %q for a seat with no tmux server", got[0], PresenceNotInHerdr)
-	}
+	eq(t, got[0], PresenceNotInHerdr, "Presence with herdr on PATH, for a seat with no tmux server")
 }
 
 func TestPresenceReadsPaneWorkspaceStatusAndNameByTerminal(t *testing.T) {
@@ -309,28 +296,6 @@ func TestPresenceReadsPaneWorkspaceStatusAndNameByTerminal(t *testing.T) {
 	}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("Presence = %q, want %q", got, want)
-	}
-}
-
-func TestPresenceAsksEachHerdrSocketOnceForAllSeats(t *testing.T) {
-	fake := healthyHerdr(t)
-	clients := map[string]Client{"1": {Pane: "w6:p2", Terminal: "term_a", Socket: fake.path}}
-	tmux := &fakeTmux{stored: map[string]string{
-		"/t/cc-1|s1": storedWith(clients), "/t/cc-2|s2": storedWith(clients), "/t/cc-3|s3": storedWith(clients),
-	}}
-	seats := []Seat{
-		{
-			SocketPath: "/t/cc-1",
-			Session:    "s1",
-		},
-		{SocketPath: "/t/cc-2", Session: "s2"},
-		{SocketPath: "/t/cc-3", Session: "s3"},
-	}
-	probeFor(tmux, true, nil).Presence(context.Background(), seats)
-	for _, method := range []string{"pane.list", "agent.list", "workspace.list"} {
-		if got := fake.count(method); got != 1 {
-			t.Errorf("%s requests for 3 seats on one Herdr socket = %d, want 1", method, got)
-		}
 	}
 }
 
@@ -422,8 +387,7 @@ func TestPresenceFailedLookupReadsHerdrErrorNeverNotInHerdr(t *testing.T) {
 			Session:    "pf",
 			Err:        errors.New("resolve socket \"x/y\": must be one relative tmux socket name"),
 		},
-		// Panes alone place a client: an unreadable label or agent list is
-		// named on the warning stream and shown as such, never "unreachable".
+		// Panes alone place a client: an unreadable label or agent list is warned and shown, never "unreachable".
 		{SocketPath: "/t/cc-type", Session: "type"},
 		{SocketPath: "/t/cc-agent", Session: "agt"},
 	}
@@ -441,8 +405,7 @@ func TestPresenceFailedLookupReadsHerdrErrorNeverNotInHerdr(t *testing.T) {
 		"names no session",
 		"must be one relative",
 	}
-	// A Herdr socket that could not be read is unreachable; every other failure
-	// stays a herdr error.
+	// An unread socket is unreachable; every other failure stays a herdr error.
 	leads := []string{
 		"herdr unreachable: ", "herdr unreachable: ",
 		"herdr error: ", "herdr error: ", "herdr error: ", "herdr error: ", "herdr error: ",
@@ -478,10 +441,7 @@ func TestPresenceFailedLookupReadsHerdrErrorNeverNotInHerdr(t *testing.T) {
 	}
 }
 
-// liveHerdr is a Herdr whose pane w6:p2 runs the tmux client 66597 and holds an
-// agent Herdr reports `unknown` (the reporter hooks never ran), and whose pane
-// wA:p1 runs client 77001 (its fake answers the same foreground for every pane,
-// so a client is placed by the pane its HERDR_PANE_ID names, asked first).
+// Pane w6:p2 runs client 66597, agent `unknown`; wA:p1 runs 77001, placed by its HERDR_PANE_ID.
 func liveHerdr(t *testing.T) *herdrFake {
 	t.Helper()
 	return serveHerdr(t, map[string]string{
@@ -495,8 +455,7 @@ func liveHerdr(t *testing.T) *herdrFake {
 	})
 }
 
-// clientEnv is a tmux client's environment: inside Herdr on socket with
-// HERDR_PANE_ID pane, or outside Herdr when socket is empty.
+// clientEnv: a tmux client's env inside Herdr (socket, pane), or outside when socket is empty.
 func clientEnv(socket, pane string) map[string]string {
 	if socket == "" {
 		return map[string]string{"TERM": "xterm"}
@@ -529,18 +488,14 @@ func TestPresenceResolvesAnUnregisteredClientLive(t *testing.T) {
 	seat := Seat{SocketPath: "/t/cc-keys", Session: "KEYS", Name: "KEYS", PanePIDs: []int{5150}}
 	got := probe.Presence(context.Background(), []Seat{seat})
 	want := "w6:p2 .professor unknown KEYS · launched without Herdr hooks: pfm chat reload KEYS"
-	if got[0] != want {
-		t.Fatalf("Presence of an unregistered live client = %q, want %q", got[0], want)
-	}
+	eq(t, got[0], want, "Presence of an unregistered live client")
 	if hooklessAsked != 1 || warn.Len() != 0 {
 		t.Errorf("Hookless asked %d times, warn %q; want once and silent", hooklessAsked, warn.String())
 	}
-	// The cost of a live read per chat: two tmux reads (the registry, the
-	// clients), one process-info request for the one pane its environment
-	// names, and the three listings once per Herdr socket.
-	if tmux.calls != 2 || fake.count("pane.process_info") != 1 || fake.total() != 4 {
+	// A live read costs two tmux reads, one process-info for the named pane and three lists per socket.
+	if tmux.calls.Load() != 2 || fake.count("pane.process_info") != 1 || fake.total() != 4 {
 		t.Errorf("a live read cost %d tmux calls and %d Herdr requests (%d process_info), want 2 and 4 (1)",
-			tmux.calls, fake.total(), fake.count("pane.process_info"))
+			tmux.calls.Load(), fake.total(), fake.count("pane.process_info"))
 	}
 }
 

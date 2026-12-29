@@ -20,7 +20,7 @@ import (
 // provider reuse what it saw unchanged. Between reads an animated tab advances
 // from the observations already read, the sidebar repaints only while anything
 // is blocked or done, and an idle tick does no work beyond its stat calls and
-// its probe. A cancelled painter restores its tabs within restoreBudget.
+// its probe. A cancelled painter not handedOver restores within restoreBudget.
 const (
 	idleRefresh   = time.Minute
 	restoreBudget = 3 * time.Second

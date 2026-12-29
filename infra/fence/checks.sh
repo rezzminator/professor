@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-. "${BASH_SOURCE[0]%/*}/shared.sh" || return 1
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./shared.sh" || return 1
 fence_config_values || return 1
 
 # Check catalogue sourced by dev.sh. The serial blocks retain their original rows.
 
 # engine_sync_build: the fence's one way to get the engine-sync binary (infra/fence/engine-sync.sh).
 # shellcheck source=engine-sync.sh
-. "${BASH_SOURCE[0]%/*}/engine-sync.sh"
+. "${BASH_SOURCE[0]%"${BASH_SOURCE[0]##*/}"}./engine-sync.sh"
 
 checks_templates_clone() {
   # Clone ratchet over the shell / JS / Python surface (scripts/clone-check.sh,
@@ -487,7 +487,7 @@ checks_templates_generated_agents() {
       fail_step "generated agents: $rendered of $declared declaration(s) rendered — missing: $missing"
     elif [[ -n "$unknown" ]]; then
       printf '%s\n' "$unknown"
-      fail_step "generated agents: engine-sync dropped MCP tools from OpenCode twins ($(grep -c 'unknown MCP server' <<<"$unknown") distinct 'unknown MCP server' warning(s), above) — list the server in templates/global/engine-sync.json mcp.globalServers, or fix the engine-sync machine path that ignores it"
+      fail_step "generated agents: engine-sync dropped MCP tools from OpenCode twins ($(grep -c 'unknown MCP server' <<<"$unknown") distinct 'unknown MCP server' warning(s), above) — list the server in templates/global/engine-sync.json, mcp.globalServers, or mcp.claudeOnly when only Claude Code has it, or fix the engine-sync machine path that ignores it"
     elif [[ -n "$unmapped" ]]; then
       printf '%s\n' "$unmapped"
       fail_step "generated agents: engine-sync omitted the model of an OpenCode twin ($(grep -c 'unmapped OpenCode model alias' <<<"$unmapped") distinct 'unmapped OpenCode model alias' warning(s), above) — add the alias to templates/global/engine-sync.json opencode.modelMap, or give the agent an engines.opencode.model alias it maps"
@@ -654,12 +654,22 @@ checks_templates_plugin_workflows() {
   run "templates: plugin workflow shape check fixtures" -- python3 "$REPO_ROOT/scripts/test-check-plugin-workflows.py"
 }
 
+checks_templates_plugin_prompts() {
+  head_ "templates — plugin prompt check fixtures"
+  run "templates: plugin prompt check fixtures" -- python3 "$REPO_ROOT/scripts/test-check-plugin-prompts.py"
+}
+
+checks_templates_plugin_install() {
+  head_ "templates — plugin install check fixtures"
+  run "templates: plugin install check fixtures" -- python3 "$REPO_ROOT/scripts/test-check-plugin-install.py"
+}
+
 checks_templates_worktree_script() {
-  head_ "templates — shipped worktree.sh lifecycle safety"
+  head_ "templates — machine-global worktree.sh safety"
   if bash "$REPO_ROOT/scripts/test-worktree.sh"; then
-    ok "worktree.sh refuses dirty removal, keeps registered paths with spaces, names failed provisioning, and lands only a fast-forward"
+    ok "worktree.sh refuses a faulty settings file and a red check, refuses dirty removal, keeps registered paths with spaces, names failed provisioning, and lands only a fast-forward"
   else
-    fail_step "worktree.sh lifecycle regression FAILED — dirty removal, prune registration, provisioning failure handling, land or the header/case verb agreement broke (see output)"
+    fail_step "worktree.sh regression FAILED — the settings rules, the check, dirty removal, prune registration, provisioning failure handling, land or the header/case verb agreement broke (see output)"
   fi
   if bash "$REPO_ROOT/scripts/test-alloc-ports.sh"; then
     ok "alloc-ports.sh allocates past lsof's network-mount warning, skips a listened port and stops on a real lsof failure"
@@ -667,9 +677,9 @@ checks_templates_worktree_script() {
     fail_step "alloc-ports.sh regression FAILED — host occupancy through lsof broke (see output)"
   fi
   if bash "$REPO_ROOT/scripts/test-worktree-local.sh"; then
-    ok "this repo's worktree.sh populates plugins, lands only a fast-forward of develop, and keeps plugin work on remove"
+    ok "worktree.sh under this repo's settings populates plugins, lands only a fast-forward of develop, and keeps plugin work on remove"
   else
-    fail_step "this repo's worktree.sh regression FAILED — plugin init fallback, land, the plugin proof before --force or the header/case verb agreement broke (see output)"
+    fail_step "worktree.sh regression under this repo's settings FAILED — plugin init fallback, land, commit or the plugin proof before --force broke (see output)"
   fi
 }
 
@@ -799,31 +809,40 @@ sys.exit(1 if red else 0)
 PY
 }
 
-checks_templates_skill_tests() {
-  local skill cp_out
-  for skill in codeprobe chatlog interaction-faults; do
-    head_ "templates — $skill skill tests"
-    cp_out="$TMP_BASE/templates/$skill.txt"
-    if ! compgen -G "templates/global/skills/$skill/*_test.py" >/dev/null; then
-      fail_step "$skill tests NOT RUN — templates/global/skills/$skill/ holds no *_test.py"
-    elif ! skill_unittest_sharded "$cp_out" "templates/global/skills/$skill/"*_test.py; then
-      cat "$cp_out"
-      if grep -Eq '^Ran 0 tests?' "$cp_out"; then
-        fail_step "$skill tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
-      else
-        fail_step "$skill tests FAILED — a verb or filter regressed, or python3 could not run the suite (see output)"
-      fi
-    elif ! grep -Eq '^Ran [1-9][0-9]* tests?' "$cp_out"; then
-      cat "$cp_out"
-      fail_step "$skill tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
-    elif grep -Eq 'skipped=[1-9]' "$cp_out"; then
-      cat "$cp_out"
-      fail_step "$skill tests SKIPPED — a skipped test is a named gap, never a pass"
+# checks_python_suite <label> <directory>: the *_test.py files of one directory; red when one fails, is skipped or none ran.
+checks_python_suite() {
+  local label="$1" directory="$2" out="$TMP_BASE/templates/${1// /-}.txt"
+  head_ "templates — $label tests"
+  mkdir -p "$TMP_BASE/templates"
+  if ! compgen -G "$directory/*_test.py" >/dev/null; then
+    fail_step "$label tests NOT RUN — $directory/ holds no *_test.py"
+  elif ! skill_unittest_sharded "$out" "$directory/"*_test.py; then
+    cat "$out"
+    if grep -Eq '^Ran 0 tests?' "$out"; then
+      fail_step "$label tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
     else
-      ok "$skill skill tests hold ($(grep -Eo '^Ran [0-9]+ tests?' "$cp_out" | tail -1))"
+      fail_step "$label tests FAILED — a behaviour regressed, or python3 could not run the suite (see output)"
     fi
-  done
+  elif ! grep -Eq '^Ran [1-9][0-9]* tests?' "$out"; then
+    cat "$out"
+    fail_step "$label tests NOT RUN — unittest ran zero tests; a green exit with no test is not a pass"
+  elif grep -Eq 'skipped=[1-9]' "$out"; then
+    cat "$out"
+    fail_step "$label tests SKIPPED — a skipped test is a named gap, never a pass"
+  else
+    ok "$label tests hold ($(grep -Eo '^Ran [0-9]+ tests?' "$out" | tail -1))"
+  fi
+}
 
+checks_templates_skill_tests() {
+  local skill
+  for skill in codeprobe chatlog interaction-faults; do
+    checks_python_suite "$skill skill" "templates/global/skills/$skill"
+  done
+}
+
+checks_templates_pfm_python_tests() {
+  checks_python_suite "pfm python library" pfm/python
 }
 
 checks_templates_output_styles() {
@@ -874,12 +893,12 @@ checks_named_template_steps() { # <callback> <name>...: register the matching ch
 checks_templates_steps() { # <callback>: callback <step name> <command> [args...]
   local add="$1" name
   checks_named_template_steps "$add" mirrors clone leak plugin-logs plugin-lab placeholders scratch-paths descriptions \
-    generated-agents harness-prompts release-check refresh-scope plugin-workflows worktree-script dev-report \
+    generated-agents harness-prompts release-check refresh-scope plugin-workflows plugin-prompts plugin-install worktree-script dev-report \
     format-md theme-glyphs shtest-clock || return 1
-  for name in test unit-path; do
+  for name in test gate unit-path; do
     "$add" "templates.$name-tests" checks_templates_unit_script "$name" || return 1
   done
-  checks_named_template_steps "$add" engine-sync-action-tests install-ping-tests skill-tests
+  checks_named_template_steps "$add" engine-sync-action-tests install-ping-tests skill-tests pfm-python-tests
 }
 
 checks_templates_step_serial() { shift; "$@"; }
@@ -893,11 +912,11 @@ checks_pfm_verify() {
   local d="$1"
   # Vet both test tiers: the unit tier untagged (a unit test calling a jail-only helper fails here),
   # the jail tier under -tags jail (the *_jail_test.go files and their helpers).
-  run "pfm: go vet" -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d"
+  run "pfm: go vet" -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d"
   # The release binaries ship for macOS: vet the darwin build tags too, so a
   # darwin-only file is judged here and not first by CI.
   run "pfm: go vet (darwin/arm64)" -- env GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 \
-    bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d"
+    bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d"
   # Formatting and lint through the pinned golangci-lint (infra/fence/tools.env):
   # the Makefile names TOOLCHAIN-MISSING when the tool is absent — `make
   # tools` on the host; the fence image bakes it in. lint-new judges only
@@ -969,8 +988,75 @@ checks_gate_fixture() {
 # checks_tracked_view <cmd...>: the go-test steps' door to the tree under test — in the fence the
 # command sees it without its git-ignored paths and file-less untracked directories, as a CI checkout
 # holds it (infra/fence/tracked-view.sh), so no jail test passes or fails on a host-only file.
+# In a followed gate (checks_gate_view) it hides what the running step is blind to as well.
 checks_tracked_view() { bash "$REPO_ROOT/infra/fence/tracked-view.sh" "$REPO_ROOT" -- "$@"; }
 
+# checks_gate_view <step> <command> [args...]: one step of a followed gate (infra/fence/steps.sh), run as its
+# row in infra/fence/gate-blind.tsv says: whole in a view without what it is blind to, or with that view for
+# the commands it hands checks_tracked_view; a step without a row runs on the tree as it is.
+checks_gate_view() {
+  local step="$1" steps view rest
+  shift
+  while IFS=$'\t' read -r steps view rest; do
+    [[ "$steps" != '#'* && "$step" =~ ^($steps)$ ]] || continue
+    if [[ "$view" == inside ]]; then
+      local -x TRACKED_VIEW_STEP="$step"
+      "$@"
+      return
+    fi
+    [[ "$(type -t "$1")" == file ]] || set -- bash "$REPO_ROOT/scripts/check/catalogue.sh" "$@"
+    bash "$REPO_ROOT/infra/fence/tracked-view.sh" --step "$step" "$REPO_ROOT" -- "$@"
+    return
+  done < "$REPO_ROOT/infra/fence/gate-blind.tsv"
+  "$@"
+}
+
+# checks_load_sampled <load file> <cmd...>: the command with the CPU load sampled into the file for its whole
+# span, stopped only once it has returned, so the timing check finds a load row at its stream's end.
+checks_load_sampled() {
+  local load="$1" load_pid load_rc rc=0
+  shift
+  bash "$REPO_ROOT/pfm/scripts/test-shard.sh" sample --out "$load" &
+  load_pid=$!
+  "$@" || rc=$?
+  kill -TERM "$load_pid" 2>/dev/null || true # already gone: its exit status below says why
+  if wait "$load_pid"; then load_rc=0; else load_rc=$?; fi
+  (( load_rc == 0 )) || printf '  PROFILE %s NOT RECORDED — test-shard.sh sample exit %s (its stderr above)\n' "${load##*/}" "$load_rc"
+  return "$rc"
+}
+
+# checks_pfm_unit_timing <pfm dir> <run dir> <pfm.unit|pfm.unit-proof> <FAILURES before the step>: the budget of
+# the unit suite, whose tests two steps run at once: the jail tests (pfm.unit) and the unit tests
+# (pfm.unit-proof). Each leaves timing.{step}, green or red, before it looks for the other's, so the one that
+# ends last always sees both and judges the two streams as one suite (unit.tsv). Alone (the other still runs, is
+# red, or a slice left it out) a step judges its own stream ({its own}.tsv) and names what it did not judge.
+checks_pfm_unit_timing() {
+  local d="$1" run_dir="$2" step="$3" before="$4" other without word=green out own streams partial=()
+  local unit="$run_dir/unit.json" proof="$run_dir/unit-proof/tests.json"
+  case "$step" in
+    pfm.unit) other=pfm.unit-proof; without='the unit tests'; own="$unit"; out="unit-jail.tsv"; partial=(--partial) ;;
+    pfm.unit-proof) other=pfm.unit; without='the jail tests'; own="$proof"; out="unit-proof.tsv" ;;
+  esac
+  (( FAILURES == before )) || word=red
+  if ! printf '%s\n' "$word" > "$run_dir/timing.$step"; then
+    fail_step "pfm: test timing (budget) — $run_dir/timing.$step could not be written, so $other cannot judge both"; return
+  fi
+  word="$(cat "$run_dir/timing.$other" 2>/dev/null)" || word=absent # not ended yet, or not part of this run
+  if [[ "$word" == green ]]; then
+    streams=("$unit" "$proof"); out=unit.tsv; partial=()
+  else
+    streams=("$own")
+    if [[ "$word" == red ]]; then info "TIMING GAP $without are not judged here: $other is red and says why"
+    elif [[ "$word" == kept ]]; then info "TIMING GAP $without are not judged here: $other ran none, every package is kept"
+    else info "TIMING GAP $without are not judged here: $other has not ended. Ending last it judges both; left out of this run, it leaves them unrun"; fi
+  fi
+  [[ -z "${PFM_FENCE_GATE_PROOF_KEPT:-}" ]] || partial=(--partial) # a kept package has no test in the proof's stream
+  run "pfm: test timing (budget)" -- bash "$d/scripts/test-timing.sh" --check --suite unit \
+    --resources "$run_dir/resources.tsv" "${partial[@]}" --out "$run_dir/$out" "${streams[@]}"
+}
+
+# checks_pfm_unit: the jail tests (*_jail_test.go) alone, by name; the unit tests of the same binaries are
+# checks_pfm_unit_proof's.
 checks_pfm_unit() { # pfm dir, run dir, optional already-read TESTFLAGS
   local d="$1" run_dir="$2" flags_text="${3:-}" timing_base history before="$FAILURES"
   local testflags=() shard_args=()
@@ -985,28 +1071,21 @@ checks_pfm_unit() { # pfm dir, run dir, optional already-read TESTFLAGS
   [[ -z "$history" ]] || shard_args=(--history "$history")
   # Positional arguments keep flags and output paths out of shell code.
   # The JSON is retained even on failure; timing is a separate verdict.
-  # -tags jail: the gate runs the unit tier and the jail tier (*_jail_test.go) in one tagged binary
-  # per package, which internal/testjail admits only in the fence or on a hosted runner.
-  run "pfm: go test" -- checks_tracked_view bash "$d/scripts/test-shard.sh" run --out "$run_dir/unit.json" "${shard_args[@]}" -- -tags jail "${testflags[@]}"
+  # -tags jail: the flags of the proof's own go test, so one compile serves both steps; internal/testjail
+  # admits such a binary only in the fence or on a hosted runner.
+  run "pfm: go test" -- checks_tracked_view bash "$d/scripts/test-shard.sh" run --out "$run_dir/unit.json" "${shard_args[@]}" --jail -- -tags jail "${testflags[@]}"
   go_test_report "$run_dir/unit.json"
   checks_pfm_profile_pointers "$run_dir/unit.json" "$run_dir/profile" "$before"
   skip_gate "pfm: skipped tests are all listed (unit)" "$run_dir/unit.json"
-  run "pfm: test timing (budget)" -- bash "$d/scripts/test-timing.sh" \
-    --check --suite unit --out "$run_dir/unit.tsv" "$run_dir/unit.json"
+  checks_pfm_unit_timing "$d" "$run_dir" pfm.unit "$before"
 }
 
 # checks_pfm_e2e <pfm dir> <run dir>: the tagged e2e rows (dev.sh pfm_e2e_rows), profiled into
-# <run dir>/profile, with the CPU load sampled into e2e.load for their whole span — stopped only
-# after the rows return, so the timing check inside them finds a load row at the stream's end.
+# <run dir>/profile, with the CPU load sampled into e2e.load.
 checks_pfm_e2e() {
-  local d="$1" run_dir="$2" before="$FAILURES" load_pid load_rc
+  local d="$1" run_dir="$2" before="$FAILURES"
   local -x PFM_TEST_ARTIFACT_DIR="$run_dir/profile"
-  bash "$d/scripts/test-shard.sh" sample --out "$run_dir/e2e.load" &
-  load_pid=$!
-  pfm_e2e_rows "$d" "$run_dir"
-  kill -TERM "$load_pid" 2>/dev/null || true # already gone: its exit status below says why
-  if wait "$load_pid"; then load_rc=0; else load_rc=$?; fi
-  (( load_rc == 0 )) || printf '  PROFILE e2e.load NOT RECORDED — test-shard.sh sample exit %s (its stderr above)\n' "$load_rc"
+  checks_load_sampled "$run_dir/e2e.load" pfm_e2e_rows "$d" "$run_dir"
   checks_pfm_profile_pointers "$run_dir/e2e.json" "$run_dir/profile" "$before"
 }
 
@@ -1016,24 +1095,64 @@ CHECKS_PFM_RACE_TESTS='internal/installer TestClaudeMCPLockProtectsSlowBackup
 internal/installer TestMCPWritePreservesAnEditDuringBackup
 internal/store TestClearNameReservationsAreUniqueAcrossCaches'
 
-# checks_pfm_unit_proof <pfm dir> <run dir>: the unit tier in place, as on any host, under
-# scripts/unit-proof.sh's hostile ambient and syscall trace, its out directory {run dir}/unit-proof.
+# checks_pfm_proof_unjudged <run dir> <red|kept>: how a proof ended that left no stream to judge, which pfm.unit must read.
+checks_pfm_proof_unjudged() {
+  printf '%s\n' "$2" > "$1/timing.pfm.unit-proof" || printf '  TIMING %s not written\n' "$1/timing.pfm.unit-proof"
+}
+
+# checks_pfm_unit_proof <pfm dir> <run dir> [TESTFLAGS]: every unit test of the module, its one run in the gate,
+# under scripts/unit-proof.sh's hostile ambient and syscall trace, its out directory {run dir}/unit-proof.
 # Its FAIL (a failing test, a reach row, a missing-tool skip) or ERROR (it could not look) fails the
-# step with the verdict line, the first 40 reach rows and every `--- FAIL {package} {test}` block of
-# the proof's log, so the step log names the failing test where the run directory is gone.
+# step with the verdict line and the first 40 reach rows; go_test_report names each failing test in the
+# step log, there where the run directory is gone.
+# PFM_FENCE_GATE_PROOF_KEPT, import paths, are left out: scripts/check holds a verdict of theirs that still
+# stands. A followed gate also gets {out}/built.json, what every package's test binary is built of.
 checks_pfm_unit_proof() {
-  local d="$1" run_dir="$2" out="$2/unit-proof" rc=0 verdict
+  local d="$1" run_dir="$2" flags_text="${3:-}" out="$2/unit-proof" rc=0 verdict before="$FAILURES" listed pkgs=()
   head_ "pfm — unit proof (scripts/unit-proof.sh)"
-  bash "$d/scripts/unit-proof.sh" --out "$out" >"$run_dir/unit-proof.log" 2>&1 || rc=$?
-  verdict="$(tail -n 1 "$run_dir/unit-proof.log" 2>&1)"
-  if (( rc == 0 )); then
-    ok "pfm: unit proof — $verdict"
-    return
+  if [[ -n "${PFM_FENCE_GATE_PROOF_KEPT:-}" ]]; then
+    if ! listed="$(go -C "$d" list ./... 2>"$run_dir/unit-proof.list.err")"; then # its notes are no package names
+      fail_step "pfm: unit proof NOT RUN — go list failed: $(tail -n 1 "$run_dir/unit-proof.list.err")"
+      checks_pfm_proof_unjudged "$run_dir" red; return
+    fi
+    mapfile -t pkgs < <(grep -Fxv -f <(tr ' ' '\n' <<< "$PFM_FENCE_GATE_PROOF_KEPT") <<< "$listed")
+    if (( ${#pkgs[@]} == 0 )); then
+      ok "pfm: unit proof — every package kept"
+      checks_pfm_proof_unjudged "$run_dir" kept; return
+    fi
   fi
-  info "first 40 reach rows of $out/reach.tsv (package, kind, target, count):"
-  head -n 40 "$out/reach.tsv" 2>&1 | cut -f1-4
-  awk '/^--- FAIL / { on = 1 } /^(UNIT-PROOF |… )/ { on = 0 } on' "$run_dir/unit-proof.log" 2>&1
-  fail_step "pfm: unit proof exit $rc — $verdict (log $run_dir/unit-proof.log)"
+  if [[ -z "$flags_text" ]] && ! flags_text="$(make -s -C "$d" --no-print-directory testflags)"; then
+    fail_step "pfm: TESTFLAGS could not be read from Makefile"
+    checks_pfm_proof_unjudged "$run_dir" red; return
+  fi
+  # The proof profiles into its out directory, where its binaries may write; the run's profile index lists it.
+  mkdir -p "$run_dir/profile" && ln -sfn ../unit-proof/profile "$run_dir/profile/unit-proof" ||
+    printf '  PROFILE unit-proof NOT INDEXED — no link %s\n' "$run_dir/profile/unit-proof"
+  UNIT_PROOF_TESTFLAGS="$flags_text${PFM_FENCE_TEST_COUNT:+ -count=$PFM_FENCE_TEST_COUNT}" \
+    checks_load_sampled "$run_dir/unit-proof.load" \
+    bash "$d/scripts/unit-proof.sh" --out "$out" "${pkgs[@]}" >"$run_dir/unit-proof.log" 2>&1 || rc=$?
+  if [[ -n "${PFM_FENCE_GATE_FOLLOW:-}" ]]; then # -tags jail: the binaries the fence and a hosted runner build
+    go -C "$d" list -e -tags jail -test -deps -json=ImportPath,Dir,Deps,EmbedFiles,TestEmbedFiles,XTestEmbedFiles ./... > "$out/built.json" ||
+      rm -f -- "$out/built.json" # without it no package's verdict is kept
+  fi
+  verdict="$(grep '^UNIT-PROOF ' "$run_dir/unit-proof.log" | tail -n 1)"
+  sed -n '/^  PROFILE /p' "$run_dir/unit-proof.log" # the sampler's own complaint, printed into the log with the rest
+  if (( rc == 0 )); then ok "pfm: unit proof — $verdict"
+  else
+    info "first 40 reach rows of $out/reach.tsv (package, kind, target, count):"
+    head -n 40 "$out/reach.tsv" 2>&1 | cut -f1-4
+    fail_step "pfm: unit proof exit $rc — ${verdict:-no verdict line} (log $run_dir/unit-proof.log)"
+  fi
+  if [[ ! -e "$out/tests.json" ]]; then
+    (( rc != 0 )) || fail_step "pfm: unit proof — it passed and left no $out/tests.json"
+    checks_pfm_proof_unjudged "$run_dir" red
+    return # no test ran: the verdict above says why
+  fi
+  go_test_report "$out/tests.json"
+  checks_pfm_profile_pointers "$out/tests.json" "$out/profile" "$before"
+  skip_gate "pfm: skipped tests are all listed (unit proof)" "$out/tests.json"
+  [[ ! -e "$run_dir/unit-proof.load" ]] || mv "$run_dir/unit-proof.load" "$out/tests.load"
+  checks_pfm_unit_timing "$d" "$run_dir" pfm.unit-proof "$before"
 }
 
 checks_pfm_race() {
@@ -1119,6 +1238,7 @@ checks_pfm_test() {
   fi
   timing_run_note "$timing_run"
   checks_pfm_unit "$d" "$timing_run" "$flags_text"
+  checks_pfm_unit_proof "$d" "$timing_run" "$flags_text"
   checks_pfm_e2e "$d" "$timing_run"
 }
 
@@ -1233,7 +1353,7 @@ gate_write_meta() {
     printf 'steps_jobs\t%s\nsteps_heavy_jobs\t%s\n' "$jobs" "$heavy_jobs"
     # The live runs in the shared fence container when this one started, itself included
     # (infra/fence/shared-run.sh); NA outside it.
-    printf 'profile\t%s\ncpus\t%s\nmem\t%s\ncpuset\t%s\ngomaxprocs\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "${PFM_FENCE_CPUS:-NA}" "${PFM_FENCE_MEM:-NA}" "${PFM_FENCE_CPUSET:-}" "${GOMAXPROCS:-inherited}"
+    printf 'profile\t%s\ncpus\t%s\nmem\t%s\ncpuset\t%s\ngomaxprocs\t%s\npids\t%s\n' "${PFM_FENCE_PROFILE:-NA}" "${PFM_FENCE_CPUS:-NA}" "${PFM_FENCE_MEM:-NA}" "${PFM_FENCE_CPUSET:-}" "${GOMAXPROCS:-inherited}" "${PFM_FENCE_PIDS:-NA}"
     printf 'concurrent_runs\t%s\n' "${PFM_FENCE_CONCURRENT:-NA not in the shared fence}"
   } > "$run_dir/gate.meta"
 }
@@ -1250,8 +1370,8 @@ checks_templates_mirrors() {
 # record is missing — the judge then reads "not measured", never a quiet pass.
 gate_resources_stop() {
   local pid="$1" run_dir="$2" rc attempt
-  # sampler.sh emits its header only after arming TERM; a stop during bootstrap
-  # can otherwise be lost and leave wait hanging after a very short steps_run.
+  # sampler.sh emits its header only once every stop is held for it; a stop during bootstrap
+  # would end it with no record after a very short steps_run.
   for ((attempt=0; attempt<PFM_FENCE_SAMPLER_READY_TICKS; attempt++)); do
     [[ -s "$run_dir/resources.tsv" ]] && break
     kill -0 "$pid" 2>/dev/null || break
@@ -1261,7 +1381,13 @@ gate_resources_stop() {
     printf 'PROFILE resources NOT RECORDED — sampler readiness timed out\n'
     kill -KILL "$pid" 2>/dev/null || true
   else
-    kill -TERM "$pid" 2>/dev/null || true # already gone: its exit status below says why
+    # Asked again each second, and bounded: a sampler that ignores its stop never holds the gate.
+    for ((attempt = 0; attempt < PFM_FENCE_SAMPLER_READY_TICKS * 12; attempt++)); do
+      ((attempt % 10)) || kill -TERM "$pid" 2>/dev/null || true
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -KILL "$pid" 2>/dev/null; then printf 'PROFILE resources: sampler.sh ignored every stop and was killed\n'; fi
   fi
   if wait "$pid"; then rc=0; else rc=$?; fi
   if (( rc != 0 )); then
@@ -1322,9 +1448,9 @@ gate_run() { # pfm, templates, or all
     steps_add_heavy pfm.lint-new run 'pfm: lint-new (golangci-lint, changed lines)' -- make -C "$d" --no-print-directory lint-new || return 1
     steps_add_heavy pfm.fmt-check run 'pfm: fmt-check (gofumpt + gci + golines)' -- make -C "$d" --no-print-directory fmt-check || return 1
     # Both test tiers, as checks_pfm_verify: untagged, then -tags jail.
-    steps_add_heavy pfm.vet run 'pfm: go vet' -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d" || return 1
+    steps_add_heavy pfm.vet run 'pfm: go vet' -- bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d" || return 1
     steps_add_heavy pfm.vet-darwin run 'pfm: go vet (darwin/arm64)' -- env GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 \
-      bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./...' _ "$d" || return 1
+      bash -c 'go -C "$1" vet ./... && go -C "$1" vet -tags jail ./... && go -C "$1" vet -tags journey ./journey/...' _ "$d" || return 1
     steps_add pfm.arch run 'pfm: architecture ratchet' -- bash "$d/scripts/arch-check.sh" || return 1
   fi
   if [[ "$target" == templates || "$target" == all ]]; then

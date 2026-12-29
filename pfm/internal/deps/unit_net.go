@@ -12,8 +12,8 @@ import (
 // starts and no host tool is looked up, by any path through this package.
 var unitNetArmed atomic.Bool
 
-// unitNetFixes ends every refusal with the two ways a test gets past it.
-const unitNetFixes = "a unit test starts no process: fake it at the caller's runner seam (deps.FakeRunner)," +
+// UnitNetFixes ends every refusal with the two ways a test gets past it.
+const UnitNetFixes = "a unit test starts no process: fake it at the caller's runner seam (deps.FakeRunner)," +
 	" or move the test to a _jail_test.go file"
 
 // ArmUnitNet turns the refusal on for the rest of this process. Only testjail.Run's armed path
@@ -68,7 +68,7 @@ func RefuseUnitNetStart(argv []string) error {
 	if !unitNetArmed.Load() {
 		return nil
 	}
-	return fmt.Errorf("UNIT-NET REFUSED start: %s — %s", strings.Join(argv, " "), unitNetFixes)
+	return fmt.Errorf("UNIT-NET REFUSED start: %s — %s", strings.Join(argv, " "), UnitNetFixes)
 }
 
 // refuseUnitNetLookup is Resolve's refusal of a bare name in an armed unit binary, wrapping
@@ -79,5 +79,5 @@ func refuseUnitNetLookup(name string) error {
 	if !unitNetArmed.Load() || strings.Contains(name, "/") {
 		return nil
 	}
-	return fmt.Errorf("UNIT-NET REFUSED lookup: %s (%w) — %s", name, exec.ErrNotFound, unitNetFixes)
+	return fmt.Errorf("UNIT-NET REFUSED lookup: %s (%w) — %s", name, exec.ErrNotFound, UnitNetFixes)
 }

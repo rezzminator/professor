@@ -35,8 +35,7 @@ func printManagedPluginLogsDoctor(stdout io.Writer, dirs []string, build install
 		var err error
 		files, err = installer.ClaudeEnvSettingsPaths(managedRoot, settingsPath)
 		if err != nil {
-			tally.fail()
-			fmt.Fprintf(
+			tally.failures += printRow(
 				stdout,
 				"doctor: plugin_logs FAIL could not enumerate managed settings: %v — repair the ownership ledger, then rerun pfm doctor\n",
 				err,

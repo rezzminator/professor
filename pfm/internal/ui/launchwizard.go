@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -225,19 +226,9 @@ func (model Model) wizardChoices(row compose.Row, step wizardStep, engine pfmeng
 func (model Model) orderedChoices(row compose.Row, wizard launchWizard) []wizardChoice {
 	choices := model.wizardChoices(row, wizard.step, wizard.engine)
 	account, cache := model.stepDefaults(row, wizard)
-	lead := func(choice wizardChoice) bool {
-		switch wizard.step {
-		case wizardEngine:
-			return choice.engine == model.idleEngine(row)
-		case wizardAccount:
-			return choice.account == account
-		case wizardCache:
-			return choice.cache == cache
-		}
-		return false
-	}
+	engine := model.idleEngine(row)
 	for index, choice := range choices {
-		if index > 0 && lead(choice) {
+		if index > 0 && choice.is(wizard.step, engine, account, cache) {
 			copy(choices[1:index+1], choices[:index])
 			choices[0] = choice
 			break
@@ -246,20 +237,39 @@ func (model Model) orderedChoices(row compose.Row, wizard launchWizard) []wizard
 	return choices
 }
 
+// is reports whether the chip of step holds that step's value among engine,
+// account and cache.
+func (choice wizardChoice) is(step wizardStep, engine pfmengine.ID, account int, cache bool) bool {
+	switch step {
+	case wizardEngine:
+		return choice.engine == engine
+	case wizardAccount:
+		return choice.account == account
+	case wizardCache:
+		return choice.cache == cache
+	}
+	return false
+}
+
 // accountChip is an account's emoji and id.
 func accountChip(engine pfmengine.ID, account int) string {
 	return accountEmoji(engine, account) + " " + strconv.Itoa(account)
 }
 
+// accountEmoji is the medal of engine's account: the configured roster's, "·"
+// for an account it lacks, else the default.
 func accountEmoji(engine pfmengine.ID, account int) string {
+	configured := configuredAccountEmojis
 	switch engine {
 	case pfmengine.Codex:
-		return codexAccountMedal(account)
+		configured = configuredCodexAccountEmojis
 	case pfmengine.OpenCode:
-		return pfmconfig.DefaultEmoji(account)
-	default:
-		return accountMedal(account)
+		configured = nil
 	}
+	if configured == nil {
+		return pfmconfig.DefaultEmoji(account)
+	}
+	return cmp.Or(configured[account], "·")
 }
 
 // seek points the highlighted chip at the step's current choice.
@@ -267,19 +277,8 @@ func (model Model) seek(row compose.Row, wizard launchWizard) launchWizard {
 	choices := model.orderedChoices(row, wizard)
 	wizard.pos = 0
 	for index, choice := range choices {
-		switch wizard.step {
-		case wizardEngine:
-			if choice.engine == wizard.engine {
-				wizard.pos = index
-			}
-		case wizardAccount:
-			if choice.account == wizard.account {
-				wizard.pos = index
-			}
-		case wizardCache:
-			if choice.cache == wizard.cache {
-				wizard.pos = index
-			}
+		if choice.is(wizard.step, wizard.engine, wizard.account, wizard.cache) {
+			wizard.pos = index
 		}
 	}
 	return wizard
@@ -375,14 +374,7 @@ func (model Model) finishWizard(row compose.Row) (tea.Model, tea.Cmd) {
 		return model, tea.Quit
 	}
 	if wizard.account > 0 {
-		switch wizard.engine {
-		case pfmengine.Codex:
-			model.codexPrimary = wizard.account
-		case pfmengine.OpenCode:
-			model.openCodePrimary = wizard.account
-		default:
-			model.primary = wizard.account
-		}
+		*model.primaryOf(wizard.engine) = wizard.account
 	}
 	if hasCacheChoice(wizard.engine) {
 		model.cache1H = wizard.cache

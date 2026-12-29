@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// EnvTestBoundFloor lowers the bound floor of a pfm built `-tags=pfmfloor`, for one command of a suite
-// whose subject is a product time limit; internal/clock reads it, and no released pfm does.
-const EnvTestBoundFloor = "PFM_TEST_BOUND_FLOOR"
+// EnvTestBoundExact names, by its socket path, the one server a suite stopped: a test build of pfm
+// keeps the product's own bound on a call to it, for one command, while every other bound stays at the
+// floor; internal/clock reads it, and no released pfm does.
+const EnvTestBoundExact = "PFM_TEST_BOUND_EXACT"
 
 // Env abstracts a host's environment and identity reads — os.Getenv/
 // LookupEnv/UserHomeDir/user.Current/os.Hostname — the seam every PFM_*
@@ -110,10 +111,6 @@ const (
 	EnvCacheDB = "PFM_CACHE_DB"
 	EnvStateDB = "PFM_STATE_DB"
 	EnvSIDDir  = "PFM_SID_DIR"
-	// EnvMCPHandoverChild=1 marks the installed pfm a replaced stdio MCP
-	// server handed its chat to (mcpserv.Handover): it serves and never hands
-	// over itself, the server that started it moving it on the next install.
-	EnvMCPHandoverChild = "PFM_MCP_HANDOVER_CHILD"
 	// EnvSeatHostEnd carries an engine's end into the installed pfm a replaced
 	// seat-host re-execs (hookentry.resumeSeatHostEnd): the engine's exit status,
 	// ":faulted" appended when its run failed; that image closes the seat, or
@@ -138,9 +135,6 @@ const (
 	// status line, `pfm tokens` and callmeter read; unset, it hangs off the
 	// pfm state directory (CostLedgerDir).
 	EnvCostLedgerDir = "PFM_COST_LEDGER_DIR"
-	// EnvWatchSnapshot names the fleet snapshot `pfm chat watch` processes
-	// share (WatchSnapshot); unset, it sits beside the fleet cache.
-	EnvWatchSnapshot = "PFM_WATCH_SNAPSHOT"
 	// EnvRealHome lets the rare test that MUST see the operator's own
 	// machine — building against the real module cache, probing a live
 	// config — opt back in by name. Everything else running under `go
@@ -168,13 +162,10 @@ const (
 	EnvTestProfile       = "PFM_TEST_PROFILE"
 	EnvTestProfileParent = "PFM_TEST_PROFILE_PARENT"
 	EnvTestDeadlineEpoch = "PFM_TEST_DEADLINE_EPOCH"
-	// EnvTmuxConf pins the config a chat's tmux server is born with. Unset —
-	// the way a real chat runs — the server loads ~/.tmux.conf like every other
-	// terminal on the machine, because a chat IS a terminal the user lives in:
-	// one that ignores their config wears tmux's default green status bar at
-	// the bottom while every other window wears theirs on top. Jails set it to
-	// /dev/null so a machine's real config can never steer a fixture.
-	EnvTmuxConf = "PFM_TMUX_CONF"
+	// EnvTestTier=unit (TestTierUnit, the one value) runs a jail-tagged test binary's unit half: inside
+	// the unit net, and only where such a binary may run at all (internal/testjail/tier.go).
+	EnvTestTier  = "PFM_TEST_TIER"
+	TestTierUnit = "unit"
 	// EnvLogLevel overrides the activity log's level for one run,
 	// EnvLogComponents (`mcp=debug,db=off`) its per-component levels, and
 	// EnvLogMirror set to "stderr" mirrors every record onto stderr for a
@@ -209,4 +200,18 @@ func ApplyEnv(environ, unset, assignments []string) []string {
 		}
 	}
 	return append(result, assignments...)
+}
+
+// Pane is the terminal a process runs in, as its environment names it: the tmux
+// server and pane, the Herdr socket and pane; each "" outside one.
+type Pane struct{ TMUX, TMUXPane, HerdrSocket, HerdrPane string }
+
+// PaneOf reads a Pane through get, of this process or another.
+func PaneOf(get func(string) string) Pane {
+	return Pane{
+		TMUX:        get("TMUX"),
+		TMUXPane:    get("TMUX_PANE"),
+		HerdrSocket: get("HERDR_SOCKET_PATH"),
+		HerdrPane:   get("HERDR_PANE_ID"),
+	}
 }

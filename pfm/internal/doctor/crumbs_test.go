@@ -23,9 +23,7 @@ func TestDoctorLeakedProbeHomes(t *testing.T) {
 			readDir := os.ReadDir
 			switch name {
 			case "stale":
-				if err := os.Mkdir(sidDir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(sidDir, 0o700))
 				for _, fixture := range []struct {
 					name string
 					age  time.Duration
@@ -36,45 +34,33 @@ func TestDoctorLeakedProbeHomes(t *testing.T) {
 					{paths.SIDHarnessConfigDirPrefix + "old", time.Hour},
 				} {
 					path := filepath.Join(sidDir, fixture.name)
-					if err := os.Mkdir(path, 0o700); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Mkdir(path, 0o700))
 					at := now.Add(-fixture.age)
-					if err := os.Chtimes(path, at, at); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Chtimes(path, at, at))
 				}
-				if err := os.WriteFile(
+				must(t, os.WriteFile(
 					filepath.Join(sidDir, "pfm-probe-home-file"),
 					[]byte("file"),
 					0o600,
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 				path := filepath.Join(sidDir, "pfm-probe-home-a")
 				want = "doctor: warning probe_home " + path +
 					" left 11m0s ago by a probe that never cleaned up — remove it: rm -rf " + path + "\n"
 				wantWarnings = 1
 			case "scan fails":
-				if err := os.WriteFile(sidDir, []byte("file"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(sidDir, []byte("file"), 0o600))
 				_, err := os.ReadDir(sidDir)
 				want = fmt.Sprintf("doctor: warning probe_home could not look: %v\n", err)
 				wantWarnings = 1
 			case "entry info fails":
 				path := filepath.Join(sidDir, "pfm-probe-home-a")
-				if err := os.MkdirAll(path, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, path)
 				readDir = func(path string) ([]os.DirEntry, error) {
 					entries, err := os.ReadDir(path)
 					if err != nil {
 						return nil, err
 					}
-					if err := os.Rename(path, path+"-moved"); err != nil {
-						t.Fatal(err)
-					}
+					must(t, os.Rename(path, path+"-moved"))
 					_, err = entries[0].Info()
 					want = fmt.Sprintf("doctor: warning probe_home could not look: %v\n", err)
 					return entries, nil
@@ -104,9 +90,7 @@ func TestDoctorRecognizesThenFailedAsSatelliteMetadata(t *testing.T) {
 		"kill-exit-cc-1-2-3.log": "no exit command typed", "kill-exit-probe.log": "not a fleet kill-exit",
 		"cc-1-2-3.not-metadata": "invalid",
 	} {
-		if err := os.WriteFile(filepath.Join(sidDir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(sidDir, name), []byte(content), 0o600))
 	}
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
@@ -124,14 +108,10 @@ func TestDoctorIgnoresBunkerCrumbsAndOpenLockDirectories(t *testing.T) {
 		"cc-1-2-3": "/transcripts/live.jsonl", "vsct": "/transcripts/bunker.jsonl",
 		"vsct.%187": "/transcripts/bunker.jsonl", "rotten": "neither a crumb nor sid metadata",
 	} {
-		if err := os.WriteFile(filepath.Join(sidDir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(sidDir, name), []byte(content), 0o600))
 	}
 	for _, directory := range []string{".open.88888888-8888-4888-8888-888888888888", "rotten-directory"} {
-		if err := os.Mkdir(filepath.Join(sidDir, directory), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Mkdir(filepath.Join(sidDir, directory), 0o700))
 	}
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
@@ -151,9 +131,7 @@ func TestDoctorCrumbsAcceptPfmScratchDirectories(t *testing.T) {
 	root := jailTest(t)
 	sidDir := filepath.Join(root, "sid")
 	for _, directory := range []string{"pfm-doctor", "chat-loads", "secrets", "rotten-directory"} {
-		if err := os.Mkdir(filepath.Join(sidDir, directory), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.Mkdir(filepath.Join(sidDir, directory), 0o700))
 	}
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
@@ -171,9 +149,7 @@ func TestDoctorCrumbsAcceptStatuslineEffortRecords(t *testing.T) {
 		paths.SIDEffortPrefix + "4a86bf3b-7fa4-4b5c-bb69-96b32b6f7dca",
 		paths.SIDEffortPrefix,
 	} {
-		if err := os.WriteFile(filepath.Join(sidDir, name), []byte(`{"effort":"xhigh"}`), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(sidDir, name), []byte(`{"effort":"xhigh"}`), 0o600))
 	}
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
@@ -193,9 +169,7 @@ func TestDoctorCrumbsAcceptStatuslineEffortRecords(t *testing.T) {
 func TestDoctorCrumbsAcceptLiveRolePrompts(t *testing.T) {
 	root := jailTest(t)
 	sidDir := filepath.Join(root, "sid")
-	if err := agentrole.WriteSeatPrompt(sidDir, "cc-1", "%7", "role body"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, agentrole.WriteSeatPrompt(sidDir, "cc-1", "%7", "role body"))
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
 		t.Fatal(err)
@@ -208,9 +182,7 @@ func TestDoctorCrumbsAcceptLiveRolePrompts(t *testing.T) {
 func TestDoctorCrumbsAcceptHarnessPromptRecords(t *testing.T) {
 	root := jailTest(t)
 	sidDir := filepath.Join(root, "sid")
-	if err := agentrole.WriteHarnessPromptRecord(sidDir, "cc-1", "", filepath.Join(root, "alt.md")); err != nil {
-		t.Fatal(err)
-	}
+	must(t, agentrole.WriteHarnessPromptRecord(sidDir, "cc-1", "", filepath.Join(root, "alt.md")))
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
 		t.Fatal(err)
@@ -251,9 +223,7 @@ func TestDoctorCrumbsAcceptHeadlessScratchFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(sidDir, "exchange-notes.txt"), []byte("unknown"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(sidDir, "exchange-notes.txt"), []byte("unknown"), 0o600))
 	entries, invalid, err := crumbHealth(sidDir)
 	if err != nil {
 		t.Fatal(err)
@@ -289,9 +259,7 @@ func TestDoctorCrumbsAcceptNativeReloadSchedule(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			root := jailTest(t)
 			sidDir := filepath.Join(root, "sid")
-			if err := os.WriteFile(filepath.Join(sidDir, row.name), []byte("1234 5678\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(sidDir, row.name), []byte("1234 5678\n"), 0o600))
 			entries, invalid, err := crumbHealth(sidDir)
 			if err != nil {
 				t.Fatal(err)
@@ -320,9 +288,7 @@ func TestDoctorCrumbsAcceptNativeSeatWorkerLogs(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			root := jailTest(t)
 			sidDir := filepath.Join(root, "sid")
-			if err := os.WriteFile(filepath.Join(sidDir, row.name), []byte("log\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(sidDir, row.name), []byte("log\n"), 0o600))
 			entries, invalid, err := crumbHealth(sidDir)
 			if err != nil {
 				t.Fatal(err)

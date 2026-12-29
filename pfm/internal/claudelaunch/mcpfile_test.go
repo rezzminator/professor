@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -33,18 +32,15 @@ func mcpPayload(t *testing.T, word string) string {
 func TestRenderKeepsMCPSecretsOffArgv(t *testing.T) {
 	const envValue, headerValue = "env-value-7f3a", "Bearer header-value-9c1e"
 	for _, tc := range []struct {
-		name      string
-		purpose   Purpose
-		professor bool
+		name    string
+		purpose Purpose
 	}{
-		{"third party only", PurposeInteractive, false},
-		{"beside professor", PurposeInteractive, true},
-		{"resume", PurposeResume, false},
-		{"launcher", PurposeLauncher, true},
+		{"interactive", PurposeInteractive},
+		{"resume", PurposeResume},
+		{"launcher", PurposeLauncher},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, machine := renderMachine(t)
-			machine.MCPServers[pfmconfig.MCPServerChat] = pfmconfig.MCPServer{Enabled: tc.professor}
 			machine.MCP.ThirdParty = map[string]json.RawMessage{
 				"local": json.RawMessage(`{"command":"local-mcp","env":{"API_KEY":"` + envValue + `"}}`),
 				"remote": json.RawMessage(
@@ -165,10 +161,7 @@ func TestRefreshMCPFilesRewritesRecordedLaunchFiles(t *testing.T) {
 	if err := os.Symlink(home, alias); err != nil {
 		t.Fatal(err)
 	}
-	machine.MCPServers[pfmconfig.MCPServerChat] = pfmconfig.MCPServer{Enabled: true}
 	dir := paths.ClaudeMCPConfigDir(home)
-	rendered := `{"mcpServers":{"chat-professor":{"args":["mcp","serve","--stdio","--family","chat"],"command":"` +
-		filepath.Join(home, ".local", "bin", "pfm") + `","type":"stdio"}}}`
 	for _, tc := range []struct {
 		name   string
 		path   string
@@ -178,19 +171,20 @@ func TestRefreshMCPFilesRewritesRecordedLaunchFiles(t *testing.T) {
 	}{
 		{
 			"pruned file", filepath.Join(dir, "claude-mcp-11.json"), "",
-			func(p string) []string { return []string{"--resume", "s", "--mcp-config", p} }, rendered,
+			func(p string) []string { return []string{"--resume", "s", "--mcp-config", p} }, notesPayload,
 		},
 		{
 			"inline flag", filepath.Join(dir, "claude-mcp-12.json"), "",
-			func(p string) []string { return []string{"--mcp-config=" + p} }, rendered,
+			func(p string) []string { return []string{"--mcp-config=" + p} }, notesPayload,
 		},
 		{
-			"stale rendering", filepath.Join(dir, "claude-mcp-13.json"), `{"mcpServers":{}}`,
-			func(p string) []string { return []string{"--mcp-config", p} }, rendered,
+			"stale rendering", filepath.Join(dir, "claude-mcp-13.json"),
+			`{"mcpServers":{"chat-professor":{"args":["mcp","serve","--stdio","--family","chat"],"command":"pfm","type":"stdio"}}}`,
+			func(p string) []string { return []string{"--mcp-config", p} }, notesPayload,
 		},
 		{
 			"recorded under a linked home", filepath.Join(paths.ClaudeMCPConfigDir(alias), "claude-mcp-16.json"), "",
-			func(p string) []string { return []string{"--mcp-config", p} }, rendered,
+			func(p string) []string { return []string{"--mcp-config", p} }, notesPayload,
 		},
 		{
 			"caller file outside", filepath.Join(home, "mine", "claude-mcp-14.json"), "",

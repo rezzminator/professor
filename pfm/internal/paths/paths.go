@@ -7,6 +7,8 @@
 // handoff_compaction.go: HandoffCompactionStateFile, the handoff-compaction plugin's per-session state.json (model-switch.json before v2.14.0).
 // prices.go: PricesStatePath and PricesStampPath, the refreshed price table and its check stamp.
 // home_dir.go: HomeRelative, HomeRelativeCWD and ExpandHomeDir, a directory as a `~/` path under this home and back.
+// crosschat.go, executable.go: CrosschatBinary, the installed crosschat, and ExecutableFile, why a path is no program.
+// global_templates.go: GlobalTemplatesDir and GlobalScriptsDir, the machine-global tier of a clone.
 package paths
 
 import (
@@ -185,15 +187,6 @@ func GeneratedHarnessPrompt(home string, id pfmengine.ID) (string, error) {
 // GeneratedHarnessPromptIn locates the engine prompt in the given clone.
 func GeneratedHarnessPromptIn(repo string, id pfmengine.ID) string {
 	return filepath.Join(repo, "pfm", "harness-prompts", "generated", pfmengine.MustLookup(id).LongName+".md")
-}
-
-// TmuxConfigArguments returns the `-f <config>` a chat server is created with,
-// or nothing at all so tmux loads the user's own config.
-func TmuxConfigArguments() []string {
-	if config := (OSEnv{}).Get(EnvTmuxConf); config != "" {
-		return []string{"-f", config}
-	}
-	return nil
 }
 
 // EnsureTmuxDir creates the private socket directory a fresh machine does not
@@ -547,23 +540,6 @@ func HarnessBaselineDir(home string) (string, error) {
 	), nil
 }
 
-// SocketPath resolves a chat's tmux socket to an absolute path: an absolute
-// socket is returned unchanged, a bare name resolves under the private tmux
-// directory. It lives here because both cmd/pfm and internal/headless need it
-// and TmuxDir's resolution — including its jail override — is this package's
-// to change. A second copy would keep working right up until that resolution
-// moves, then fail in whichever copy nobody remembered.
-func SocketPath(socket string) (string, error) {
-	if filepath.IsAbs(socket) {
-		return socket, nil
-	}
-	resolved, err := Resolve()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(resolved.TmuxDir, socket), nil
-}
-
 // SocketUnder is the path of the tmux socket named socket under values'
 // TmuxDir. socket must be one bare name — an absolute path, a nested path or a
 // ".." that would dial a server outside the tmux directory is refused.
@@ -616,13 +592,6 @@ func TestProfileParent() (string, bool) {
 // TestDeadlineEpoch is the step deadline in decimal epoch seconds, when one is set.
 func TestDeadlineEpoch() (string, bool) {
 	return OSEnv{}.Lookup(EnvTestDeadlineEpoch)
-}
-
-// WatchSnapshot names the short-lived fleet scan every `pfm chat watch`
-// process on the box shares, so watches polling together pay one scan; its
-// lock is the same path plus ".lock". PFM_WATCH_SNAPSHOT overrides it.
-func WatchSnapshot(values Values) string {
-	return EnvOr(EnvWatchSnapshot, filepath.Join(filepath.Dir(values.CacheDB), "watch-snapshot.json"))
 }
 
 // WorkbenchCache names the discovery cache beside the fleet index.

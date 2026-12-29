@@ -15,20 +15,14 @@ import (
 func plantSegment(t *testing.T, path, name, content string) string {
 	t.Helper()
 	dir := segmentsDir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(dir, 0o700))
 	segment := filepath.Join(dir, name)
-	if err := os.WriteFile(segment, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(segment, []byte(content), 0o600))
 	return segment
 }
 
-// TestRetentionKeepsTheNewestKeepBytesWhole: with two segments of one
-// mebibyte kept, a segment that starts within the newest 2 MiB stays whole,
-// though it carries the sum past them (a roll closes a segment just past its
-// size); one starting at 2 MiB or older is reduced.
+// A segment starting within the newest keep bytes stays whole; an older one is
+// reduced.
 func TestRetentionKeepsTheNewestKeepBytesWhole(t *testing.T) {
 	for _, tc := range []struct {
 		newest int
@@ -44,19 +38,14 @@ func TestRetentionKeepsTheNewestKeepBytesWhole(t *testing.T) {
 		plantSegment(t, path, "a.jsonl", info)
 		plantSegment(t, path, "b.jsonl", strings.Repeat("b", mebibyte-1)+"\n")
 		plantSegment(t, path, "c.jsonl", strings.Repeat("c", tc.newest-1)+"\n")
-		if err := writer.retain(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, writer.retain())
 		if got := listDir(t, segmentsDir(path)); strings.Join(got, ",") != strings.Join(tc.kept, ",") {
 			t.Fatalf("newest %d: segments = %v, want %v", tc.newest, got, tc.kept)
 		}
 	}
 }
 
-// TestRetentionKeepsWarningsAndErrorsByteForByte: a reduced segment's WARN
-// and ERROR records — and a damaged line, which may be an error's — land in
-// pfm.kept/{UTC day of the record}.jsonl exactly as written, nothing else;
-// a last line missing its newline gets one, and the segment is gone.
+// WARN, ERROR and damaged lines land byte for byte in pfm.kept/{UTC day}.jsonl.
 func TestRetentionKeepsWarningsAndErrorsByteForByte(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	writer := openLogAt(t, path, 1, true, clock.NewFake(segmentStart), io.Discard)
@@ -71,9 +60,7 @@ func TestRetentionKeepsWarningsAndErrorsByteForByte(t *testing.T) {
 	}
 	plantSegment(t, path, "2026-11-12T00-00-04.000Z.jsonl", strings.Join(lines, "\n"))
 	plantSegment(t, path, "z.jsonl", strings.Repeat("z", mebibyte-1)+"\n")
-	if err := writer.retain(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writer.retain())
 	kept := keptDir(path)
 	if got := listDir(t, kept); strings.Join(got, ",") != "2026-11-11.jsonl,2026-11-12.jsonl" {
 		t.Fatalf("pfm.kept = %v, want one file per day", got)
@@ -91,16 +78,13 @@ func TestRetentionKeepsWarningsAndErrorsByteForByte(t *testing.T) {
 	}
 }
 
-// TestRetentionFailureKeepsTheSegment: a reduction that cannot keep its
-// warnings leaves the segment where it was and names why.
+// A reduction that cannot keep its warnings leaves the segment and says why.
 func TestRetentionFailureKeepsTheSegment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log", "pfm.jsonl")
 	writer := openLogAt(t, path, 1, true, clock.NewFake(segmentStart), io.Discard)
 	old := plantSegment(t, path, "a.jsonl", `{"ts":"2026-11-12T09:00:00Z","level":"WARN","msg":"w"}`+"\n")
 	plantSegment(t, path, "b.jsonl", strings.Repeat("b", mebibyte-1)+"\n")
-	if err := os.WriteFile(keptDir(path), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(keptDir(path), []byte("x"), 0o600))
 	err := writer.retain()
 	want := "create kept activity log " + keptDir(path) + ": mkdir " + keptDir(path) + ": not a directory"
 	if err == nil || err.Error() != want {

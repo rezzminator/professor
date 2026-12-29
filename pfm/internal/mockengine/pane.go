@@ -1,9 +1,6 @@
 package mockengine
 
 import (
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -57,10 +54,6 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 		return ExitUsage
 	}
 	defer restore()
-	if err := engine.start(resumed); err != nil {
-		warn(proc.stderr, "start: %v", err)
-		return ExitUsage
-	}
 	loop := &paneLoop{proc: proc, engine: engine, screen: &pane{glyph: engine.composerGlyph()}}
 	if every := engine.statusRefresh(); every > 0 {
 		ticker := proc.clock().NewTicker(every)
@@ -73,6 +66,7 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 	if proc.engine == engineClaude {
 		loop.screen.rule = claudeComposerRule
 	}
+	loop.screen.openCode = proc.engine == engineOpenCode
 	if proc.engine == engineCodex {
 		// Codex repaints in an alternate screen so old busy footers cannot
 		// remain in tmux scrollback after the caller's turn ends.
@@ -86,11 +80,16 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 			}
 		}()
 	}
-	loop.keys = readKeys(proc.ctx, proc.stdin)
+	loop.keys = readPaneKeys(proc.ctx, proc.stdin)
 	if proc.engine == engineClaude && proc.script.TrustDialog {
 		if code, exited := loop.trustDialog(); exited {
 			return code
 		}
+	}
+	// A folder is trusted before its session begins.
+	if err := engine.start(resumed); err != nil {
+		warn(proc.stderr, "start: %v", err)
+		return ExitUsage
 	}
 	loop.refreshStatus(proc.script.Tokens)
 	loop.paint()
@@ -100,108 +99,6 @@ func runPane(proc *process, engine paneEngine, launchPrompt string, resumed bool
 		}
 	}
 	return loop.run()
-}
-
-// claudeRepositoryTrustFrame is the dialog Claude Code draws in a git
-// repository: unnumbered, its cursor opening on "No, exit".
-func claudeRepositoryTrustFrame(directory string, confirm bool) string {
-	exitRow, yesRow := " ❯ No, exit", "   Yes, I trust this repository"
-	if confirm {
-		exitRow, yesRow = "   No, exit", " ❯ Yes, I trust this repository"
-	}
-	return "\x1b[2J\x1b[H" + strings.Join([]string{
-		" Trust this repository?",
-		"",
-		" " + directory,
-		"",
-		" Files here can run code without asking.",
-		"",
-		exitRow,
-		yesRow,
-		"",
-		" enter to confirm · esc to cancel",
-	}, "\r\n") + "\r\n"
-}
-
-// inGitRepository reports whether directory or a parent of it holds .git. A
-// level whose .git cannot be read is passed over for its parent.
-func inGitRepository(directory string) bool {
-	for {
-		if _, err := os.Stat(filepath.Join(directory, ".git")); err == nil {
-			return true
-		}
-		parent := filepath.Dir(directory)
-		if parent == directory {
-			return false
-		}
-		directory = parent
-	}
-}
-
-// claudeTrustFrame is Claude Code's folder-trust dialog for directory; its
-// confirm and exit rows are what internal/engine/trust_dialog.go reads.
-func claudeTrustFrame(directory string) string {
-	return "\x1b[2J\x1b[H" + strings.Join([]string{
-		"Accessing workspace:",
-		"",
-		" " + directory,
-		"",
-		" Quick safety check: Is this a project you created or one you trust?",
-		"",
-		" ❯ 1. Yes, I trust this folder",
-		"   2. No, exit",
-		"",
-		" Enter to confirm · Esc to cancel",
-	}, "\r\n") + "\r\n"
-}
-
-// trustDialogDeclined is the exit code of a pane whose folder-trust dialog
-// was answered "No, exit".
-const trustDialogDeclined = 1
-
-// trustDialog holds the pane at Claude Code's folder-trust dialog, in the
-// repository wording under a .git, until a key answers it. It reports exited when the engine ends there: declined, or its
-// input or context gone.
-func (loop *paneLoop) trustDialog() (int, bool) {
-	repository := inGitRepository(loop.proc.cwd)
-	confirm := false // the repository dialog's cursor is on its confirm row
-	paint := func() bool {
-		frame := claudeTrustFrame(loop.proc.cwd)
-		if repository {
-			frame = claudeRepositoryTrustFrame(loop.proc.cwd, confirm)
-		}
-		if _, err := loop.proc.stdout.Write([]byte(frame)); err != nil {
-			loop.warn("paint the folder-trust dialog: %v", err)
-			return false
-		}
-		return true
-	}
-	if !paint() {
-		return ExitUsage, true
-	}
-	for {
-		select {
-		case <-loop.proc.ctx.Done():
-			return 0, true
-		case event, ok := <-loop.keys:
-			if !ok {
-				return 0, true
-			}
-			switch {
-			case repository && event.kind == keyDown:
-				confirm = true
-				if !paint() {
-					return ExitUsage, true
-				}
-			case repository && confirm && event.kind == keyEnter,
-				!repository && event.kind == keyRune && event.r == '1':
-				return 0, false
-			case event.kind == keyEnter, event.kind == keyEscape,
-				!repository && event.kind == keyRune && event.r == '2':
-				return trustDialogDeclined, true
-			}
-		}
-	}
 }
 
 // paneLoop owns the key loop and the turn machine over one pane.
@@ -215,6 +112,7 @@ type paneLoop struct {
 	usage     Tokens
 	exiting   bool
 	exitCode  int
+	leaving   bool // /exit was typed while a turn ran, which ends it
 	// painted is the frame on the screen now.
 	painted string
 }
@@ -277,6 +175,12 @@ func (loop *paneLoop) run() int {
 			if code, exited := loop.idleKey(event); exited {
 				return code
 			}
+		case text := <-loop.incoming():
+			if code, exited := loop.submit(text); exited {
+				return code
+			}
+		case name := <-loop.renamed():
+			loop.takeName(name)
 		case <-loop.agentsDue():
 			if code, exited := loop.agentsEnded(); exited {
 				return code
@@ -291,6 +195,10 @@ func (loop *paneLoop) run() int {
 
 func (loop *paneLoop) idleKey(event keyEvent) (int, bool) {
 	screen := loop.screen
+	if event.kind == keyResize {
+		loop.repaint()
+		return 0, false
+	}
 	if screen.renameDraft != nil {
 		loop.renameKey(event)
 		loop.paint()
@@ -362,6 +270,7 @@ func (loop *paneLoop) closeMenu(confirmed bool) {
 		return
 	}
 	screen.menu = nil
+	loop.show(claudeIdle)
 }
 
 // exitMenuName tags the /exit confirmation Claude Code shows over background
@@ -385,7 +294,7 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	}
 	word, rest, _ := strings.Cut(line, " ")
 	switch word {
-	case "/exit":
+	case commandExit:
 		return loop.exit()
 	case "/compact":
 		step := Step{Type: StepCompact}
@@ -443,12 +352,14 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	// prompt erases it. pfm's delivery proof reads the pane half a second after Enter.
 	screen.say("> " + line)
 	loop.paint()
+	loop.show(claudeBusy)
 	blocked, err := loop.engine.prompt(line)
 	if err != nil {
 		warn(proc.stderr, "prompt hooks: %v", err)
 		return ExitUnpinned, true
 	}
 	if blocked != "" {
+		loop.show(claudeIdle)
 		screen.history[len(screen.history)-1] = "⎿ Blocked by hook: " + blocked
 		loop.paint()
 		return 0, false
@@ -456,7 +367,7 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	if err := loop.engine.recordUser(line); err != nil {
 		warn(proc.stderr, "record prompt: %v", err)
 	}
-	code, exited := loop.turn(proc.script.forPrompt(line))
+	code, exited := loop.turn(proc.answering(line))
 	if exited {
 		return code, true
 	}
@@ -470,17 +381,9 @@ func (loop *paneLoop) submit(line string) (int, bool) {
 	return 0, false
 }
 
-func (loop *paneLoop) peekStep() *Step {
-	running := loop.proc.script
-	if running.position >= len(running.Steps) {
-		return nil
-	}
-	return &running.Steps[running.position]
-}
-
-// turn runs scenario steps until a terminal one. Keys typed while the turn
+// playSteps runs scenario steps until a terminal one. Keys typed while the turn
 // is busy edit the composer; Enter queues the draft; Escape interrupts.
-func (loop *paneLoop) turn(running *script) (int, bool) {
+func (loop *paneLoop) playSteps(running *script) (int, bool) {
 	proc, screen := loop.proc, loop.screen
 	started := proc.clock().Now()
 	for {
@@ -495,6 +398,7 @@ func (loop *paneLoop) turn(running *script) (int, bool) {
 			if err := loop.engine.recordAssistant(reply, usage); err != nil {
 				warn(proc.stderr, "record reply: %v", err)
 			}
+			loop.show(claudeIdle)
 			if stopper, ok := loop.engine.(interface{ stop() error }); ok {
 				if err := stopper.stop(); err != nil {
 					warn(proc.stderr, "Stop: %v", err)
@@ -578,12 +482,16 @@ func (loop *paneLoop) turn(running *script) (int, bool) {
 // interrupted ends a turn Escape cut short; Claude Code records the interrupt
 // in its transcript and fires no hook.
 func (loop *paneLoop) interrupted() (int, bool) {
+	if loop.leaving {
+		loop.leaving, loop.screen.footer = false, ""
+		return loop.exit()
+	}
 	if interrupter, ok := loop.engine.(interface{ interrupt() error }); ok && loop.proc.ctx.Err() == nil {
 		if err := interrupter.interrupt(); err != nil {
 			warn(loop.proc.stderr, "record interrupt: %v", err)
 		}
 	}
-	loop.screen.footer = ""
+	loop.screen.footer, loop.proc.unplayed = "", nil
 	loop.screen.say("⎿ Interrupted")
 	loop.paint()
 	return 0, false
@@ -633,12 +541,4 @@ func (loop *paneLoop) finish(reason string, code int) int {
 		loop.warn("finish: %v", err)
 	}
 	return code
-}
-
-// claudeBusyLine is the working footer in the words internal/call/guards.go:13
-// matches: "esc to interrupt", "(Ns ·" and "N tokens" are each a pin.
-func claudeBusyLine(elapsed time.Duration, usage Tokens) string {
-	seconds := int(elapsed.Seconds())
-	return "✻ Thinking… (" + strconv.Itoa(seconds) + "s · ↑ " + strconv.FormatInt(usage.Output+usage.Input, 10) +
-		" tokens · esc to interrupt)"
 }

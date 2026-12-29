@@ -3,8 +3,6 @@ package doctor
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,12 +22,7 @@ func costLedgerRuntime(t *testing.T) (config.Runtime, string) {
 
 func writeSinkLog(t *testing.T, path string, lines []string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, strings.Join(lines, "\n")+"\n")
 }
 
 func TestPrintCostLedgerDoctorShowsTheSwitchAndTheLedgerDirectory(t *testing.T) {
@@ -143,9 +136,7 @@ func TestPrintCostLedgerDoctorSeparatesAnAbsentLogFromAFailedLook(t *testing.T) 
 	}
 
 	// A directory where the file belongs cannot be read: that is a failed look, never "absent".
-	if err := os.MkdirAll(logPath, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, logPath)
 	var unreadable bytes.Buffer
 	warnings := printCostLedgerDoctor(&unreadable, runtime, &paths.MapEnv{})
 	out := unreadable.String()

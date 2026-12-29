@@ -30,6 +30,7 @@ reset_context() {
 docker() {
   case "$1 ${2:-}" in
     'compose -f')
+      echo config >>"$T/config.calls"
       [ "${STUB_CONFIG_FAIL:-0}" = 0 ] || { echo 'fixture compose error' >&2; return 7; }
       local service="${@: -1}" target="${STUB_TARGET:-${@: -1}}"
       printf 'services:\n  %s:\n    build:\n' "$service"
@@ -88,6 +89,58 @@ check_change() { # one manifest input changes while the old label stays put
 }
 
 for scenario in file added executable symlink dockerfile target arg registry platform; do check_change "$scenario"; done
+
+# With a memo directory, the compose call is spared only while every input it was made from is the same: each
+# change below gives the key the derivation without a memo gives, never the remembered one.
+MEMO="$T/memo"; mkdir -p "$MEMO"
+memo_key() { FENCE_IMAGE_MEMO_DIR="$MEMO" fence_image_key "$COMPOSE" pfm-dev; } # its compose calls: $T/config.calls
+same_key() { # same_key <what> <memo's key> <compose calls wanted>: the memoised key against a fresh derivation
+  local calls fresh; calls="$(wc -l <"$T/config.calls" | tr -d ' ')"; fresh="$(fence_image_key "$COMPOSE" pfm-dev)"
+  if [ "$2" = "$fresh" ] && [ -n "$fresh" ] && [ "$calls" = "$3" ]; then ok "$1"; else bad "$1" "memo=$2 fresh=$fresh compose calls=$calls (want $3)"; fi
+}
+again() { local got; : >"$T/config.calls"; got="$(memo_key)"; same_key "$1" "$got" "$2"; } # again <what> <compose calls wanted>
+reset_context; export PFM_T_ARG=
+printf 'services: {}\n# $${PFM_T_ESCAPED} ${PFM_T_ARG:-} ${PFM_T_NEST:-$PFM_T_INNER}\n' >"$COMPOSE"
+again 'the first derivation asks compose and writes the memo' 1
+again 'the same inputs are remembered: no compose call' 0
+printf 'changed\n' >"$CTX/data"; again 'a changed context file misses the memo' 1; again 'and is remembered anew' 0
+chmod +x "$CTX/data"; again 'a changed mode misses the memo' 1
+printf 'new\n' >"$CTX/sub/new"; again 'an added file misses the memo' 1
+rm "$CTX/sub/new"; again 'a removed file misses the memo' 1
+ln -s data "$CTX/link"; again 'an added symlink misses the memo' 1
+rm "$CTX/link"; ln -s other "$CTX/link"; again 'a symlink pointed elsewhere misses the memo' 1
+printf '# edited\n' >>"$COMPOSE"; again 'an edited compose file misses the memo' 1
+cp "$COMPOSE" "$T/compose.kept"; printf '# inline: { file: base.yml }\n' >>"$COMPOSE"
+again 'an inline file: reference asks compose' 1; again 'every time' 1
+cp "$T/compose.kept" "$COMPOSE"; again 'and without it the memo still holds' 0
+printf 'PFM_T_DOTENV=1\n' >"$T/.env"; again 'a new .env beside it misses the memo' 1
+printf 'PFM_T_DOTENV=2\n' >"$T/.env"; again 'an edited .env misses the memo' 1
+rm "$T/.env"; again 'a removed .env misses the memo' 1
+for name in PFM_T_ARG PFM_T_NEST PFM_T_INNER DOCKER_DEFAULT_PLATFORM COMPOSE_PROFILES; do
+  export "$name=v1"; STUB_ARG=v1; again "$name set misses the memo" 1; again "$name unchanged is remembered" 0
+  export "$name="; STUB_ARG=; again "$name emptied misses the memo" 1
+  unset "$name"; again "$name unset misses the memo" 1
+done
+export PFM_T_UNREAD=v1; again 'a variable the compose file never names is no input' 0; unset PFM_T_UNREAD
+good="$(cat "$MEMO/image-key.pfm-dev")"
+for broken in '' 'pfm.fence.image-memo v0' "${good/$'\n'????????/$'\n'zzzzzzzz}" "${good%?}"; do
+  printf '%s' "$broken" >"$MEMO/image-key.pfm-dev"; again "a memo reading '${broken:0:24}…' (${#broken} of ${#good} bytes) is derived again" 1
+done
+rm "$MEMO/image-key.pfm-dev"; mkdir "$MEMO/image-key.pfm-dev"; again 'a memo that cannot be read is derived again' 1 2>/dev/null
+rm -rf "$MEMO/image-key.pfm-dev"
+cp "$COMPOSE" "$T/other-compose.yml"; again 'the memo is written once more' 1
+: >"$T/config.calls"; FENCE_IMAGE_MEMO_DIR="$MEMO" fence_image_key "$T/other-compose.yml" pfm-dev >/dev/null
+if [ "$(wc -l <"$T/config.calls" | tr -d ' ')" = 1 ]; then ok "another checkout's compose file never reads this one's memo"; else bad 'memo of another compose file' "$(cat "$T/config.calls")"; fi
+again 'this one is written again' 1
+for line in 'include:' '      file: base.yml' '    env_file: a.env' '  - env_file: a.env'; do
+  printf 'services: {}\n%s\n' "$line" >"$COMPOSE"; again "a compose file with '$line' asks compose" 1; again "and '$line' is never remembered" 1
+done
+printf 'services: {}\n' >"$COMPOSE"; again 'a plain compose file is remembered' 1
+export COMPOSE_ENV_FILES="$T/x.env"; again 'COMPOSE_ENV_FILES asks compose' 1; again 'and is never remembered' 1; unset COMPOSE_ENV_FILES
+: >"$T/config.calls"; memo_key >/dev/null; : >"$T/config.calls"
+rm "$CTX/pfm-dev.Dockerfile"
+out="$(memo_key 2>&1)"; rc=$?
+if [ "$rc" = 2 ] && [ "$out" = 'fence image: INPUTS-UNDERIVABLE pfm-dev: dockerfile not found: pfm-dev.Dockerfile' ]; then ok 'a memo never hides a missing input'; else bad 'missing input under a memo' "rc=$rc" "$out"; fi
 
 # A .dockerignore allow-list (`*`, then `!path` lines) is the build context docker sends: the key
 # covers .dockerignore and the allowed paths alone, so an edit to any other file under the context

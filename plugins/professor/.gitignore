@@ -3,3 +3,5 @@ node_modules
 .DS_Store
 plugins/professor/tsconfig.json
 plugins/professor/.claude-plugin/types/
+/types/
+.claude-code/

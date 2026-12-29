@@ -11,6 +11,7 @@ import (
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -26,12 +27,17 @@ func TestCloses(t *testing.T) {
 		history string
 		since   time.Time
 		want    bool
+		warns   int
 	}{
 		{name: "killed claude closes", engine: pfmengine.Claude, killed: true, history: historyLine("/exit", session), want: true},
 		{name: "killed codex closes", engine: pfmengine.Codex, killed: true, want: true},
 		{name: "claude exit d closes", engine: pfmengine.Claude, history: historyLine("/exit d", session), want: true},
 		{name: "claude plain exit keeps the shell", engine: pfmengine.Claude, history: historyLine("/exit", session)},
-		{name: "claude without history keeps the shell", engine: pfmengine.Claude},
+		{name: "claude without history keeps the shell", engine: pfmengine.Claude, warns: 1},
+		{
+			name: "claude that typed nothing keeps the shell in silence", engine: pfmengine.Claude,
+			history: historyLine("/exit d", "another-session"),
+		},
 		{
 			name: "claude exit d of an earlier run keeps the shell", engine: pfmengine.Claude,
 			history: historyLine("/exit d", session), since: time.UnixMilli(1796324028551),
@@ -43,6 +49,7 @@ func TestCloses(t *testing.T) {
 		{name: "codex reads no history", engine: pfmengine.Codex, history: historyLine("/exit d", session)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			_, recorder := obs.Test(t)
 			ctx := context.Background()
 			root := t.TempDir()
 			state := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(root, "pfm.db")})
@@ -63,6 +70,15 @@ func TestCloses(t *testing.T) {
 			}
 			if got := Closes(ctx, state, tc.engine, root, session, tc.since); got != tc.want {
 				t.Fatalf("Closes(%s, %s) = %t, want %t", tc.engine, root, got, tc.want)
+			}
+			warned := 0
+			for _, record := range recorder.Records() {
+				if record.Level == "WARN" {
+					warned++
+				}
+			}
+			if warned != tc.warns {
+				t.Fatalf("warned %d times, want %d: %s", warned, tc.warns, recorder.Raw())
 			}
 		})
 	}

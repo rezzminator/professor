@@ -34,16 +34,11 @@ func TestHarnessDoctorDistinguishesModelCoverageAndCaptureFailures(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			stageHarnessPromptBaseline(t, home)
-			dir, err := paths.HarnessBaselineDir(home)
-			if err != nil {
-				t.Fatal(err)
-			}
+			dir := mustValue(paths.HarnessBaselineDir(home))(t)
 			if tc.missing != "" {
-				if err := os.Remove(
+				must(t, os.Remove(
 					filepath.Join(dir, tc.missing),
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 			}
 			called := false
 			HarnessCaptureOverride = func(context.Context, string, config.Config, string, string) (HarnessCapture, error) {
@@ -51,11 +46,14 @@ func TestHarnessDoctorDistinguishesModelCoverageAndCaptureFailures(t *testing.T)
 				return HarnessCapture{Prompt: tc.prompt, ResolvedModel: tc.model, CLIVersion: "2.1.fixture"}, tc.err
 			}
 			var output bytes.Buffer
-			code := printModelHarnessPromptDoctor(
+			code := printModelHarnessPromptDoctorWithDeps(
 				context.Background(),
 				&output,
 				home,
+				config.Config{},
 				harnessPromptModels[0],
+				"",
+				normalizeDependencies(Dependencies{}),
 			)
 			if got := rooted(output.String(), dir); (code != 0) != tc.warning || got != tc.want {
 				t.Errorf("code=%d output = %q, want %q", code, got, tc.want)

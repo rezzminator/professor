@@ -303,6 +303,10 @@ type fakeFleet struct {
 	scanErr       error
 	endErr        map[string]error
 	ended         []string
+	reloaded      []string
+	reloadErr     map[string]error
+	pidErr        error
+	keepsPID      bool
 	notRestorable map[string]string
 	restorableErr map[string]error
 	hosts         map[string]pfmchat.RestartSeatHost
@@ -320,6 +324,23 @@ func (fleet *fakeFleet) End(_ context.Context, chat headless.Chat) error {
 	defer fleet.mu.Unlock()
 	fleet.ended = append(fleet.ended, chat.ID)
 	return fleet.endErr[chat.ID]
+}
+
+func (fleet *fakeFleet) Reload(_ context.Context, chat headless.Chat) error {
+	fleet.mu.Lock()
+	defer fleet.mu.Unlock()
+	fleet.reloaded = append(fleet.reloaded, chat.ID)
+	return fleet.reloadErr[chat.ID]
+}
+
+// PanePID is 100 until the chat was reloaded, 101 after unless keepsPID.
+func (fleet *fakeFleet) PanePID(_ context.Context, chat headless.Chat) (int, error) {
+	fleet.mu.Lock()
+	defer fleet.mu.Unlock()
+	if !fleet.keepsPID && slices.Contains(fleet.reloaded, chat.ID) {
+		return 101, fleet.pidErr
+	}
+	return 100, fleet.pidErr
 }
 
 func (fleet *fakeFleet) Restorable(_ context.Context, chat headless.Chat) (string, pfmchat.RestartSeatHost, error) {

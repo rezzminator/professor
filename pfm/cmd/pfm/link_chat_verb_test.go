@@ -180,6 +180,7 @@ func TestChatVerbsAcrossALink(t *testing.T) {
 			t.Chdir(dir)
 		}
 		commands := useLinks(t, optLinks, func(string, string) deps.RunResult { return row.remote })
+		serveCrosschat(t, emptyCrosschat)
 		var stdout, stderr bytes.Buffer
 		code := run(append([]string{"chat"}, row.args...), &stdout, &stderr)
 		wantCommands := []string{}

@@ -20,8 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/clock"
 )
 
-// TestIndicatorContractIsFrozen pins the names the sidebar rows, the plugin
-// manifest and the painter share.
+// Pins the names the sidebar rows, the plugin manifest and the painter share.
 func TestIndicatorContractIsFrozen(t *testing.T) {
 	want := []string{"pfm_working", "pfm_blocked", "pfm_done", "pfm_unknown"}
 	if got := IndicatorTokens(); !slices.Equal(got, want) {
@@ -31,8 +30,7 @@ func TestIndicatorContractIsFrozen(t *testing.T) {
 		if strings.TrimSpace(glyph) == "" {
 			t.Fatalf("an indicator glyph is blank: %q", glyph)
 		}
-		// Herdr joins row tokens with " · " (src/ui/sidebar/tokens.rs:180): a
-		// glyph holding that dot reads as a second separator, "name · ·".
+		// Herdr joins row tokens with " · " (tokens.rs:180): a glyph holding that dot reads as a second separator.
 		if strings.Contains(glyph, "·") {
 			t.Fatalf("indicator glyph %q holds Herdr's token separator dot", glyph)
 		}
@@ -70,15 +68,13 @@ type fakeWrite struct {
 	Line   string
 }
 
-// fakeIndicatorHerdr answers the painter's calls from an in-memory Herdr: lists
-// built from its targets, token patches applied to them as Herdr applies them.
+// An in-memory Herdr: lists built from targets, token patches applied as Herdr applies them.
 type fakeIndicatorHerdr struct {
 	panes  []*fakeTarget
 	spaces []*fakeTarget
 	lists  int
 	writes []fakeWrite
-	// onList runs at the start of the n-th pane.list (1-based); failList makes
-	// it fail; failTo makes a report on that target id fail.
+	// onList runs at the n-th pane.list (1-based); failList fails it; failTo fails a report on that target.
 	onList   func(listNo int)
 	failList func(listNo int) error
 	failTo   map[string]error
@@ -187,8 +183,7 @@ func (herdr *fakeIndicatorHerdr) paneWrites(id string) []string {
 	return tokens
 }
 
-// steppingClock is a clock whose Sleep moves its time on by the slept duration
-// at once, so a blink run never waits.
+// steppingClock's Sleep advances its time at once, so a blink run never waits.
 type steppingClock struct {
 	clock.Clock
 	now     time.Time
@@ -218,8 +213,7 @@ func newTestPainter(
 	at time.Time,
 ) (*indicatorPainter, *steppingClock, *bytes.Buffer) {
 	t.Helper()
-	// The embedded fake carries the timers (a restore's budget), which only a
-	// test advances.
+	// The embedded fake carries the timers (a restore's budget), which only a test advances.
 	stepping := &steppingClock{Clock: clock.NewFake(at), now: at}
 	stderr := &bytes.Buffer{}
 	return &indicatorPainter{
@@ -254,16 +248,8 @@ func TestBlinkFlipsEveryHalfSecondAndStopsWhenNothingIsBlocked(t *testing.T) {
 		t.Fatalf("writes = %d, want a pane and a workspace write per tick (8): %+v", len(herdr.writes), herdr.writes)
 	}
 	wantSleeps := []time.Duration{400 * time.Millisecond, 500 * time.Millisecond, 500 * time.Millisecond}
-	if !slices.Equal(stepping.sleeps, wantSleeps) {
-		t.Fatalf(
-			"sleeps = %v, want %v: the first to the next 500 ms boundary, then one half-second each",
-			stepping.sleeps,
-			wantSleeps,
-		)
-	}
-	if herdr.lists != 5 {
-		t.Fatalf("lists = %d, want 5: the first paint, three ticks and the re-list after the unlock", herdr.lists)
-	}
+	eqSlice(t, stepping.sleeps, wantSleeps, "sleeps, the first to the next 500 ms boundary, then one half-second each")
+	eq(t, herdr.lists, 5, "lists, want 5: the first paint, three ticks and the re-list after the unlock")
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want empty", stderr)
 	}
@@ -324,9 +310,7 @@ func TestLockIsReleasedAndTakenAgainWhenBlockedAppearsAfterTheUnlock(t *testing.
 		herdr.setStatus(status)
 	}
 	painter, stepping, _ := newTestPainter(t, herdr, phaseOn)
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
+	must(t, painter.run(context.Background()), "run")
 	if herdr.lists != 6 || len(stepping.sleeps) != 3 {
 		t.Fatalf(
 			"lists %d, sleeps %v, want 6 lists and 3 sleeps: blink, unlock, re-list, blink again, unlock, re-list",
@@ -341,11 +325,9 @@ func TestBlinkerGivesUpOnRefusalsAndOnALongStall(t *testing.T) {
 		name    string
 		failure error
 		err     string // run's returned error
-		// stalledLists is the last list, from the second, a stall answers
-		// before failure takes over; lists is how many the run makes.
+		// stalledLists: last list (from 2) stalled before failure takes over; lists: how many the run makes.
 		stalledLists, lists int
-		// rows are the indicators log's rows, timestamps cut: a stall the next
-		// tick retries is an INFO row; only the bound reached is a reporter error.
+		// rows: log rows without timestamps; a retried stall is INFO, only the bound reached is a reporter error.
 		rows []string
 	}{
 		{
@@ -361,8 +343,7 @@ func TestBlinkerGivesUpOnRefusalsAndOnALongStall(t *testing.T) {
 		},
 		{
 			name: "stalled", failure: &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded},
-			// Herdr answers no repaint from the second list on: one INFO row, then
-			// the reporter error once maxPaintStall has passed, not after three.
+			// Silent from the second list on: one INFO row, then the error after maxPaintStall, not after three.
 			lists: 242,
 			err: "herdr indicators: blinker on socket /fake/herdr.sock gave up on a stalled Herdr: " +
 				"herdr indicators: list panes and workspaces: herdr socket /fake/herdr.sock: dial for pane.list: read unix: i/o timeout",
@@ -427,8 +408,7 @@ func TestBlinkerGivesUpOnRefusalsAndOnALongStall(t *testing.T) {
 	}
 }
 
-// TestOneShotPaintNamesAStallAsAReporterError pins the hook paint's stall,
-// which no later tick retries, as the reporter error the doctor row counts.
+// A hook paint's stall has no retry: it is the reporter error the doctor row counts.
 func TestOneShotPaintNamesAStallAsAReporterError(t *testing.T) {
 	herdr := blockedHerdr()
 	herdr.failList = func(int) error { return &net.OpError{Op: "read", Net: "unix", Err: os.ErrDeadlineExceeded} }
@@ -539,9 +519,12 @@ func TestPaintIndicatorsOverTheRealSocket(t *testing.T) {
 		return `{"id":"x","result":{"type":"ok"}}`
 	})
 	stderr := &bytes.Buffer{}
-	if err := PaintIndicators(context.Background(), socket, t.TempDir(), stderr, allowPaneProof); err != nil {
-		t.Fatalf("PaintIndicators = %v; stderr %q", err, stderr)
-	}
+	must(
+		t,
+		PaintIndicators(context.Background(), socket, t.TempDir(), stderr, allowPaneProof),
+		"PaintIndicators",
+		stderr,
+	)
 	want := []string{
 		`{"id":"pfm-3","method":"pane.report_metadata","params":{"pane_id":"w1:p1","source":"pfm-indicators","tokens":{"pfm_working":"●"}}}`,
 		`{"id":"pfm-4","method":"pane.report_metadata","params":{"pane_id":"w1:p2","source":"pfm-indicators","tokens":{"pfm_done":null}}}`,
@@ -577,38 +560,28 @@ func TestARunThatWroteListsAgainSoAWriteThatCrossedAStateChangeIsRepainted(t *te
 		}
 	}
 	painter, _, stderr := newTestPainter(t, herdr, phaseOn)
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v; stderr %q", err, stderr)
-	}
+	must(t, painter.run(context.Background()), "run", stderr)
 	if got, want := herdr.paneWrites("w1:p1"), []string{`{"pfm_working":"●"}`, `{"pfm_working":null}`}; !slices.Equal(
 		got,
 		want,
 	) {
 		t.Fatalf("pane writes = %q, want the stale working token cleared by the re-list %q", got, want)
 	}
-	if herdr.lists != 3 {
-		t.Fatalf("lists = %d, want 3: the paint, the re-list that clears, and one that writes nothing", herdr.lists)
-	}
+	eq(t, herdr.lists, 3, "lists, want 3: the paint, the re-list that clears, and one that writes nothing")
 }
 
 func TestSettleRoundsAreBoundedWhenEveryPaintWrites(t *testing.T) {
 	herdr := &fakeIndicatorHerdr{panes: []*fakeTarget{{ID: "w1:p1", Workspace: "w1", Status: "working"}}}
 	herdr.onList = func(int) { herdr.panes[0].Tokens = nil } // a Herdr that loses every write
 	painter, _, _ := newTestPainter(t, herdr, phaseOn)
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatalf("run = %v", err)
-	}
-	if herdr.lists != 1+maxSettleRounds {
-		t.Fatalf("lists = %d, want %d: the paint and maxSettleRounds re-lists", herdr.lists, 1+maxSettleRounds)
-	}
+	must(t, painter.run(context.Background()), "run")
+	eq(t, herdr.lists, 1+maxSettleRounds, "lists, the paint and maxSettleRounds re-lists")
 }
 
 func TestRunRecordsItsSocketForClearIndicators(t *testing.T) {
 	painter, _, _ := newTestPainter(t, &fakeIndicatorHerdr{}, phaseOn)
 	for range 2 {
-		if err := painter.run(context.Background()); err != nil {
-			t.Fatalf("run = %v", err)
-		}
+		must(t, painter.run(context.Background()), "run")
 	}
 	names, err := filepath.Glob(filepath.Join(painter.lockDir, "*"))
 	// The record, and the stop lock that ordered its write (never held across a run).
@@ -640,9 +613,7 @@ func TestBlinkerClearsAndStopsWhenItsRecordIsRemoved(t *testing.T) {
 		}
 		return nil
 	}
-	if err := painter.run(ctx); err != nil {
-		t.Fatalf("run = %v; stderr %q", err, stderr)
-	}
+	must(t, painter.run(ctx), "run", stderr)
 	if len(stepping.sleeps) != 2 || herdr.lists != 3 {
 		t.Fatalf("sleeps %v, lists %d, want the blinker to stop at the tick after the removal: 2 sleeps, 3 lists",
 			stepping.sleeps, herdr.lists)
@@ -721,8 +692,7 @@ func TestDoneIndicatorsClearWhenSeenWithoutAnAgentTransition(t *testing.T) {
 			defer cancel()
 			stepping.onSleep = func(ctx context.Context) error {
 				if len(stepping.sleeps) >= ticks {
-					// Herdr marks an idle agent seen without a new agent-state event;
-					// the second case also has no focus identity change or hook.
+					// Herdr marks idle seen without an agent-state event; case 2 has no focus identity change or hook.
 					herdr.setStatus("idle")
 				}
 				if len(stepping.sleeps) > 4 {
@@ -731,9 +701,7 @@ func TestDoneIndicatorsClearWhenSeenWithoutAnAgentTransition(t *testing.T) {
 				}
 				return nil
 			}
-			if err := painter.run(ctx); err != nil {
-				t.Fatalf("run = %v; stderr %q", err, stderr)
-			}
+			must(t, painter.run(ctx), "run", stderr)
 			want := []string{`{"pfm_done":"✓"}`, `{"pfm_done":null}`}
 			if got := herdr.paneWrites("w1:p1"); !slices.Equal(got, want) {
 				t.Fatalf("pane writes = %q, want done then cleared %q", got, want)
@@ -806,20 +774,13 @@ func TestTabMonitorKeepsPollingAndTakesSingletonBeforePaint(t *testing.T) {
 	}
 	defer release()
 	before := fake.lists
-	if err := painter.run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, painter.run(context.Background()))
 	if fake.lists != before || polls != 1 {
 		t.Fatalf("competing painter did work: lists %d -> %d polls=%d", before, fake.lists, polls)
 	}
 }
 
-// TestBlinkerStopsAtThemeOffWhileAClearIsRetried pins the blinker's own stop
-// signal: theme off whose clear fails on a pane pfm cannot prove keeps the
-// socket's record for the retry, and still stops the running blinker at its
-// next tick; the failure, naming the pane left holding its tokens, is kept in
-// the lock directory's indicators log. A later plugin-fired run (theme on
-// again) clears the stop and blinks.
+// Theme off with a failed clear keeps the record and still stops the blinker, logging the pane; on revives.
 func TestBlinkerStopsAtThemeOffWhileAClearIsRetried(t *testing.T) {
 	server := blockedHerdr()
 	painter, stepping, stderr := newTestPainter(t, server, phaseOn)
@@ -839,15 +800,11 @@ func TestBlinkerStopsAtThemeOffWhileAClearIsRetried(t *testing.T) {
 		}
 		return nil
 	}
-	if err := painter.run(ctx); err != nil {
-		t.Fatalf("run = %v; stderr %q", err, stderr)
-	}
+	must(t, painter.run(ctx), "run", stderr)
 	if len(stepping.sleeps) != 1 {
 		t.Fatalf("sleeps %v, want the blinker stopped at the tick after theme off: 1 sleep", stepping.sleeps)
 	}
-	if _, err := os.Stat(painter.recordPath()); err != nil {
-		t.Fatalf("the retry record must stay: %v", err)
-	}
+	must(t, last2(os.Stat(painter.recordPath())), "the retry record must stay")
 	logged, err := os.ReadFile(filepath.Join(painter.lockDir, "indicators"+ErrorLogSuffix))
 	stamped := regexp.MustCompile(`(?m)^[^\t]+\t`).ReplaceAllString(string(logged), "{ts}\t")
 	if want := "{ts}\therdr indicators: socket /fake/herdr.sock: pane w1:p1 ownership unproved: no durable owner\n{ts}\therdr indicators: clear socket /fake/herdr.sock: pane ownership unproved: pane w1:p1: no durable owner\n"; err != nil ||
@@ -855,9 +812,7 @@ func TestBlinkerStopsAtThemeOffWhileAClearIsRetried(t *testing.T) {
 		t.Fatalf("indicators log = %q (err %v), want %q", stamped, err, want)
 	}
 	// The theme on retires the stop marker; a run after it blinks again.
-	if err := RetireIndicatorStops(painter.lockDir); err != nil {
-		t.Fatal(err)
-	}
+	must(t, RetireIndicatorStops(painter.lockDir))
 	next, nextStepping, _ := newTestPainter(t, server, phaseOn)
 	next.lockDir = painter.lockDir
 	server.setStatus("blocked")
@@ -869,9 +824,7 @@ func TestBlinkerStopsAtThemeOffWhileAClearIsRetried(t *testing.T) {
 		}
 		return nil
 	}
-	if err := next.run(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, next.run(context.Background()))
 	if ticks < 3 {
 		t.Fatalf("a theme-on run after the stop must blink again: %d ticks", ticks)
 	}
@@ -884,9 +837,7 @@ func TestClearIndicatorsRetainsOwnershipFailuresForRetry(t *testing.T) {
 				panes: []*fakeTarget{{ID: "w1:p1", Tokens: map[string]string{IndicatorWorking: GlyphWorking}}},
 			}
 			painter, _, stderr := newTestPainter(t, server, phaseOn)
-			if err := painter.record(context.Background()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, painter.record(context.Background()))
 			proof := func(context.Context, string, string) error { return fmt.Errorf("read supervisor identity: %w", cause) }
 			err := clearRecordedIndicators(context.Background(), painter.lockDir, stderr, server.call, proof)
 			if !errors.Is(err, errIndicatorOwnership) || !errors.Is(err, cause) ||
@@ -899,15 +850,13 @@ func TestClearIndicatorsRetainsOwnershipFailuresForRetry(t *testing.T) {
 				server.panes[0].Tokens[IndicatorWorking] != GlyphWorking {
 				t.Fatalf("failed clear lost retry record/tokens: err=%v tokens=%v", err, server.panes[0].Tokens)
 			}
-			if err := clearRecordedIndicators(
+			must(t, clearRecordedIndicators(
 				context.Background(),
 				painter.lockDir,
 				stderr,
 				server.call,
 				allowPaneProof,
-			); err != nil {
-				t.Fatal(err)
-			}
+			))
 			if _, err := os.Stat(
 				painter.recordPath(),
 			); !errors.Is(err, os.ErrNotExist) ||

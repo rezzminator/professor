@@ -59,8 +59,9 @@ func TestShowGlobalOptionTellsAnUnsetOptionFromAFailedRead(t *testing.T) {
 			if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			client := TmuxProbe{Binary: binary, TmuxTmpDir: t.TempDir()}
-			_, err := client.ShowGlobalOption(context.Background(), "cc-opt-1", "@host_accent")
+			live := listeningSocket(t)
+			client := TmuxProbe{Binary: binary, TmuxDir: filepath.Dir(live)}
+			_, err := client.ShowGlobalOption(context.Background(), filepath.Base(live), "@host_accent")
 			if err == nil {
 				t.Fatal("ShowGlobalOption = nil error, want the failure")
 			}
@@ -108,7 +109,9 @@ func TestNudgeTitlesStringRoundTripsExplicitIdentity(t *testing.T) {
 
 func TestNudgeTitlesIdentityReadsAndRestoresSocketValue(t *testing.T) {
 	client, state, commands := newTitlesProbeFixture(t)
-	const socket = "cc-socket-identity"
+	live := listeningSocket(t)
+	socket := filepath.Base(live)
+	client.TmuxDir = filepath.Dir(live)
 
 	if err := client.NudgeTitlesIdentity(context.Background(), socket); err != nil {
 		t.Fatal(err)
@@ -165,8 +168,8 @@ esac
 	return TmuxProbe{Binary: binary, TmuxDir: filepath.Join(root, "sockets")}, state, commands
 }
 
-// TestProbeTmuxFailsWholeWhenTmuxCannotRun is the regression for the shared
-// MCP daemon going deaf: launchd started it with /usr/bin:/bin:/usr/sbin:/sbin,
+// TestProbeTmuxFailsWholeWhenTmuxCannotRun is the regression for a
+// launchd service going deaf: launchd starts one with /usr/bin:/bin:/usr/sbin:/sbin,
 // tmux lives outside that PATH, and every socket's list-panes failed to START.
 // Each failure was filed as a per-socket warning, so the probe returned zero
 // panes and no error — every call from a Codex chat then read "matched

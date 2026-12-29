@@ -5,5 +5,7 @@
   "--tool",
   "bash"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

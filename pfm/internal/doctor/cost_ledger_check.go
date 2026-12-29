@@ -44,8 +44,7 @@ func printCostLedgerDoctor(stdout io.Writer, runtime config.Runtime, env paths.E
 		fmt.Fprintf(stdout, "doctor: cost sink log path=%s state=absent\n", logPath)
 		return 0
 	case err != nil:
-		fmt.Fprintf(stdout, "doctor: cost sink log path=%s state=%s error=%v\n", logPath, StateUnavailable, err)
-		return 1
+		return printRow(stdout, "doctor: cost sink log path=%s state=%s error=%v\n", logPath, StateUnavailable, err)
 	}
 	fmt.Fprintf(stdout, "doctor: cost sink log path=%s bytes=%d\n", logPath, size)
 	if overlong {

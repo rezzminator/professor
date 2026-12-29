@@ -121,9 +121,8 @@ func TestFindRanksByHitsAndNamesEachEmptyAnswer(t *testing.T) {
 		t.Fatalf("ClaudeTranscripts() = %d files, %d skipped, %v; want the 5 listed transcripts and 1 skipped",
 			len(files), skipped, err)
 	}
-	if best := matches[0]; best.ID != "both" || best.Hits != 2 || best.Needles != 2 ||
-		best.First != "2026-01-01T00:00:00Z" || best.Last != "2026-01-02T00:00:00Z" {
-		t.Fatalf("best match = %+v, want both needles and its timestamp range", best)
+	if best := matches[0]; best.ID != "both" || best.Hits != 2 || best.Needles != 2 {
+		t.Fatalf("best match = %+v, want both needles", best)
 	}
 	if matches, err := Find(ctx, nil, FindRequest{Excerpt: first + "\n" + second, Self: "both"}); err != nil ||
 		len(matches) != 1 || matches[0].ID != "one" {
@@ -179,25 +178,5 @@ func TestClaudeTranscriptsUsesGivenPaths(t *testing.T) {
 	sort.Strings(want)
 	if !reflect.DeepEqual(files, want) {
 		t.Fatalf("ClaudeTranscripts() = %q, want one entry per distinct file %q", files, want)
-	}
-}
-
-// TestTranscriptRangeSpansALineOverEightMegabytes is a REGRESSION test for
-// transcriptRange's former bufio.Scanner, whose 8 MB max token buffer made it
-// return bufio.ErrTooLong (silently ignored, matching ScanLines's old code)
-// and stop scanning right there — a transcript with a giant single line (a
-// huge tool result) between its first and last timestamped records lost its
-// real First/Last for whatever the scanner had already seen. bytes.Split has
-// no such limit.
-func TestTranscriptRangeSpansALineOverEightMegabytes(t *testing.T) {
-	huge := `{"type":"user","message":{"content":"` + strings.Repeat("x", 9*1024*1024) + `"}}`
-	raw := []byte(
-		`{"type":"user","timestamp":"2026-01-01T00:00:00Z","message":{"content":"first"}}` + "\n" +
-			huge + "\n" +
-			`{"type":"user","timestamp":"2026-01-03T00:00:00Z","message":{"content":"last"}}` + "\n",
-	)
-	first, last := transcriptRange(raw)
-	if first != "2026-01-01T00:00:00Z" || last != "2026-01-03T00:00:00Z" {
-		t.Fatalf("transcriptRange() = (%q, %q), want the outer two timestamps around the oversized line", first, last)
 	}
 }

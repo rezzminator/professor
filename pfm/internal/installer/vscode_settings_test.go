@@ -3,7 +3,6 @@ package installer
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -11,10 +10,7 @@ import (
 	"testing"
 )
 
-// TestVSCodeExtensionLedgerRoundTripsSortedAndValidates pins
-// writeVSCodeOwnership/readVSCodeOwnership directly: extensions come back
-// sorted regardless of write order, a relative extension path is refused,
-// and a duplicate is refused.
+// TestVSCodeExtensionLedgerRoundTripsSortedAndValidates pins writeVSCodeOwnership/readVSCodeOwnership directly.
 func TestVSCodeExtensionLedgerRoundTripsSortedAndValidates(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -31,13 +27,9 @@ func TestVSCodeExtensionLedgerRoundTripsSortedAndValidates(t *testing.T) {
 		filepath.Join(home, "z-product", "extensions", "professor"),
 		filepath.Join(home, "a-product", "extensions", "professor"),
 	}
-	if err := installer.writeVSCodeOwnership(path, nil, map[string]vscodeOwnershipRecord{}, unsorted, nil); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.writeVSCodeOwnership(path, nil, map[string]vscodeOwnershipRecord{}, unsorted, nil))
 	_, extensions, _, _, err := readVSCodeOwnership(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := append([]string(nil), unsorted...)
 	sort.Strings(want)
 	if !reflect.DeepEqual(extensions, want) {
@@ -45,9 +37,7 @@ func TestVSCodeExtensionLedgerRoundTripsSortedAndValidates(t *testing.T) {
 	}
 
 	relativeDoc := `{"version":1,"extensions":["relative/extensions/professor"]}`
-	if err := os.WriteFile(path, []byte(relativeDoc), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, path, relativeDoc)
 	if _, _, _, _, err := readVSCodeOwnership(
 		path,
 	); err == nil ||
@@ -57,9 +47,7 @@ func TestVSCodeExtensionLedgerRoundTripsSortedAndValidates(t *testing.T) {
 
 	duplicateTarget := filepath.Join(home, "dup", "extensions", "professor")
 	duplicateDoc := fmt.Sprintf(`{"version":1,"extensions":[%q,%q]}`, duplicateTarget, duplicateTarget)
-	if err := os.WriteFile(path, []byte(duplicateDoc), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, path, duplicateDoc)
 	if _, _, _, _, err := readVSCodeOwnership(
 		path,
 	); err == nil ||

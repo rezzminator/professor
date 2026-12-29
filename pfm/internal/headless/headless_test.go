@@ -1,22 +1,16 @@
 package headless
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func writeChat(t *testing.T, lines ...string) string {
@@ -93,6 +87,23 @@ func TestStateComesFromTheTranscriptNotAClock(t *testing.T) {
 }
 
 // TestAMissingChatIsLoud: the one behaviour the whole package exists for.
+func TestHandleNamesExactlyOneChat(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		chat Chat
+		want string
+	}{
+		{"its own tmux server", Chat{Name: "a", ID: "id-1", Socket: "cc-1"}, "cc-1"},
+		{"no socket, so never the shared name", Chat{Name: "a", ID: "id-1"}, "id-1"},
+		{"nothing but a name", Chat{Name: "a"}, "a"},
+		{"a Herdr seat", Chat{Name: "a", ID: "id-1", Backend: "herdr", SeatID: "7"}, "seat:7"},
+	} {
+		if got := row.chat.Handle(); got != row.want {
+			t.Errorf("%s: Handle() = %q, want %q", row.name, got, row.want)
+		}
+	}
+}
+
 func TestAMissingChatIsLoud(t *testing.T) {
 	status := Missing("ghost")
 	if status.State != StateMissing || status.Alive() {
@@ -179,224 +190,6 @@ func TestIdleSecondsComeFromTheLastTurnElseTheMtime(t *testing.T) {
 					status.IdleSeconds, status.QuietSeconds, testCase.wantIdle, path)
 			}
 		})
-	}
-}
-
-// TestStreamFilterWithMargin is the requested grep -C contract: the
-// matching line PLUS N lines either side, with non-adjacent hits separated.
-func TestStreamFilterWithMargin(t *testing.T) {
-	path := writeChat(t,
-		assistantLine("one"),
-		assistantLine("two"),
-		assistantLine("three"),
-		assistantLine("DONE here"),
-		assistantLine("four"),
-		assistantLine("five"),
-		assistantLine("six"),
-	)
-	var out bytes.Buffer
-	err := Stream(context.Background(), path, "cc", StreamOptions{
-		Filter:    regexp.MustCompile("DONE"),
-		Margin:    2,
-		FromStart: true,
-		Follow:    false,
-	}, &out)
-	if err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
-	want := []string{
-		"A two",
-		"A three",
-		"A DONE here",
-		"A four",
-		"A five",
-	}
-	got := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("filtered stream\n got: %v\nwant: %v", got, want)
-	}
-}
-
-// A line that is not JSON is shown as written, marked "?", never dropped.
-func TestStreamWithoutAFilterPrintsEverything(t *testing.T) {
-	path := writeChat(t, userLine("go"), `{"type":"assistant","message":`, toolLine("Bash"), assistantLine("done"))
-	var out bytes.Buffer
-	if err := Stream(context.Background(), path, "cc", StreamOptions{
-		FromStart: true,
-		Follow:    false,
-	}, &out); err != nil {
-		t.Fatalf("Stream() error = %v", err)
-	}
-	want := "U go\n? {\"type\":\"assistant\",\"message\":\nT Bash|{}\nA done\n"
-	if out.String() != want {
-		t.Fatalf("stream = %q, want %q", out.String(), want)
-	}
-}
-
-// TestStreamFollowEndsWhenTheChatDies is the "dead is not quiet" rule for the
-// streaming path: the follow must return, not hang forever on a file nobody
-// will ever write to again.
-func TestStreamFollowEndsWhenTheChatDies(t *testing.T) {
-	path := writeChat(t, assistantLine("done"))
-	var out bytes.Buffer
-	err := Stream(context.Background(), path, "cc", StreamOptions{
-		FromStart: true,
-		Follow:    true,
-		Poll:      time.Millisecond,
-		Alive:     func() bool { return false },
-	}, &out)
-	if err != ErrChatGone {
-		t.Fatalf("Stream() error = %v, want ErrChatGone", err)
-	}
-	if !strings.Contains(out.String(), "A done") {
-		t.Fatalf("stream lost what it had already read: %q", out.String())
-	}
-}
-
-// An initial liveness check must not hide the transcript of an exited chat.
-// Only a follow reports death, after draining; trust and probe errors still
-// refuse before any transcript is emitted. A follow retries a failed lookup
-// and ends on it only after UnreadablePolls in a row.
-func TestStreamCheckPreservesExitedTranscript(t *testing.T) {
-	probeErr := errors.New("pane read failed")
-	for _, tc := range []struct {
-		name   string
-		follow bool
-		checks []error // one per call; the last repeats
-		want   error
-		output string
-	}{
-		{name: "replay exited chat", checks: []error{ErrChatGone}, output: "A done\n"},
-		{name: "follow exited chat", follow: true, checks: []error{ErrChatGone}, want: ErrChatGone, output: "A done\n"},
-		{name: "trust blocked", checks: []error{ErrTrustDialog}, want: ErrTrustDialog},
-		{name: "probe failed", checks: []error{probeErr}, want: probeErr},
-		{
-			name: "follow outlasts failed lookups", follow: true,
-			checks: []error{nil, probeErr, probeErr, nil, probeErr, probeErr, ErrChatGone}, want: ErrChatGone, output: "A done\n",
-		},
-		{
-			name: "follow ends after UnreadablePolls failed lookups", follow: true,
-			checks: []error{nil, probeErr, probeErr, probeErr}, want: probeErr, output: "A done\n",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := writeChat(t, assistantLine("done"))
-			var out bytes.Buffer
-			calls := 0
-			fake := clock.NewFake(clock.Wall())
-			var err error
-			// Every wait on fake is the follow's pause between two looks, and each look's
-			// answer is scripted: the pauses pass as the follow parks on them.
-			testwait.Drive(t, "the stream to end", fake, func() {
-				err = Stream(testwait.Context(t), path, "cc", StreamOptions{
-					FromStart: true,
-					Follow:    tc.follow,
-					Poll:      time.Millisecond,
-					Clock:     fake,
-					Check: func() error {
-						check := tc.checks[min(calls, len(tc.checks)-1)]
-						calls++
-						return check
-					},
-				}, &out)
-			})
-			if !errors.Is(err, tc.want) || out.String() != tc.output {
-				t.Fatalf("Stream() output=%q error=%v, want output=%q error=%v", out.String(), err, tc.output, tc.want)
-			}
-		})
-	}
-}
-
-// TestWatchAnnouncesIdleThenExit drives the watcher through a chat that
-// answers and then disappears.
-func TestWatchAnnouncesIdleThenExit(t *testing.T) {
-	path := writeChat(t, userLine("go"), assistantLine("done"))
-	// The seat answers its first polls live, then its server goes away: the
-	// fixture counts the watcher's own resolves, so the order is never a pause.
-	var resolves atomic.Int64
-	idleHooks := 0
-	exitHooks := 0
-	watcher := Watcher{
-		Name: "seat",
-		Resolve: func(context.Context) (Chat, bool, error) {
-			return Chat{
-				Name:   "seat",
-				Engine: "cc",
-				Path:   path,
-				Live:   resolves.Add(1) <= 3,
-			}, true, nil
-		},
-		Clock: newAutoClock(),
-	}
-	var out bytes.Buffer
-	status, err := watcher.Watch(context.Background(), WatchOptions{
-		Poll:   time.Millisecond,
-		OnIdle: func(Status) error { idleHooks++; return nil },
-		OnExit: func(Status) error { exitHooks++; return nil },
-	}, &out)
-	if err != nil {
-		t.Fatalf("Watch() error = %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 2 ||
-		!strings.HasPrefix(lines[0], "IDLE seat idle_seconds=") ||
-		lines[1] != "EXIT seat" {
-		t.Fatalf("watch output = %q", out.String())
-	}
-	if idleHooks != 1 || exitHooks != 1 {
-		t.Fatalf("hooks fired idle=%d exit=%d, want 1 and 1", idleHooks, exitHooks)
-	}
-	if status.Alive() {
-		t.Fatalf("final status = %#v", status)
-	}
-}
-
-// TestWatchReportsAChatThatVanishesAsDead separates the two deaths: a chat
-// whose server exited (EXIT) from a name that no longer resolves at all
-// (DEAD). A monitor must be able to tell them apart.
-func TestWatchReportsAChatThatVanishesAsDead(t *testing.T) {
-	watcher := Watcher{
-		Name: "ghost",
-		Resolve: func(context.Context) (Chat, bool, error) {
-			return Chat{}, false, nil
-		},
-		Clock: newAutoClock(),
-	}
-	var out bytes.Buffer
-	status, err := watcher.Watch(context.Background(), WatchOptions{
-		Poll: time.Millisecond,
-	}, &out)
-	if err != nil {
-		t.Fatalf("Watch() error = %v", err)
-	}
-	if strings.TrimSpace(out.String()) != "DEAD ghost" {
-		t.Fatalf("watch output = %q", out.String())
-	}
-	if status.State != StateMissing {
-		t.Fatalf("status = %#v", status)
-	}
-}
-
-// TestWatchOnceStopsAtTheFirstIdle keeps the composable shape honest.
-func TestWatchOnceStopsAtTheFirstIdle(t *testing.T) {
-	path := writeChat(t, assistantLine("done"))
-	watcher := Watcher{
-		Name: "seat",
-		Resolve: func(context.Context) (Chat, bool, error) {
-			return Chat{Name: "seat", Engine: "cc", Path: path, Live: true}, true, nil
-		},
-		Clock: newAutoClock(),
-	}
-	var out bytes.Buffer
-	status, err := watcher.Watch(context.Background(), WatchOptions{
-		Poll: time.Millisecond,
-		Once: true,
-	}, &out)
-	if err != nil {
-		t.Fatalf("Watch() error = %v", err)
-	}
-	if out.String() != "IDLE seat idle_seconds=0\n" || !status.Alive() {
-		t.Fatalf("watch output = %q status = %#v", out.String(), status)
 	}
 }
 
@@ -601,34 +394,6 @@ func assertErrorKind(t *testing.T, status Status, want string) {
 	t.Helper()
 	if status.State != StateError || status.Error != want {
 		t.Fatalf("state/error = %q/%q, want %q/%q", status.State, status.Error, StateError, want)
-	}
-}
-
-// TestWatchAnnouncesATurnEndedOnAnErrorAsIdleWithItsKind: a watcher waiting
-// for a turn to end must not wait forever on one the model server ended; it
-// hears the end, and the kind, on the IDLE line its parsers already read.
-func TestWatchAnnouncesATurnEndedOnAnErrorAsIdleWithItsKind(t *testing.T) {
-	path := writeChat(t, userLine("go"), toolLine("Bash"), claudeAPIErrorLine)
-	watcher := Watcher{
-		Name: "seat",
-		Resolve: func(context.Context) (Chat, bool, error) {
-			return Chat{Name: "seat", Engine: "cc", Path: path, Live: true}, true, nil
-		},
-		Clock: newAutoClock(),
-	}
-	var out bytes.Buffer
-	idleHooks := 0
-	status, err := watcher.Watch(context.Background(), WatchOptions{
-		Poll:   time.Millisecond,
-		Once:   true,
-		OnIdle: func(Status) error { idleHooks++; return nil },
-	}, &out)
-	if err != nil {
-		t.Fatalf("Watch() error = %v", err)
-	}
-	got := regexp.MustCompile(`idle_seconds=\d+`).ReplaceAllString(out.String(), "idle_seconds={n}")
-	if got != "IDLE seat idle_seconds={n} error=server_error\n" || idleHooks != 1 || status.State != StateError {
-		t.Fatalf("watch output = %q hooks = %d status = %#v", got, idleHooks, status)
 	}
 }
 

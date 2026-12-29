@@ -100,7 +100,7 @@ func (tripper *outboundTripper) RoundTrip(request *http.Request) (*http.Response
 		attrs = append(attrs, slog.String(FieldErr, requestErrorText(err)))
 	case response != nil:
 		attrs = append(attrs, slog.Int("status", response.StatusCode), slog.Int64("bytes", response.ContentLength))
-		if response.StatusCode >= http.StatusBadRequest {
+		if response.StatusCode >= http.StatusBadRequest && !alreadyGone(request.Method, response.StatusCode) {
 			level = slog.LevelWarn
 		}
 	}
@@ -116,4 +116,9 @@ func requestErrorText(err error) string {
 		return urlErr.Op + ": " + urlErr.Err.Error()
 	}
 	return err.Error()
+}
+
+// alreadyGone is a DELETE answered 404: what it asked to remove is not there. It is no warning.
+func alreadyGone(method string, status int) bool {
+	return method == http.MethodDelete && status == http.StatusNotFound
 }

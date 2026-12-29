@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 )
 
 func TestParseDefaults(t *testing.T) {
@@ -148,7 +150,7 @@ func TestExampleConfigCarriesTheDefaults(t *testing.T) {
 func TestProjectTemplateKeepsTheMachineSettings(t *testing.T) {
 	path := filepath.Join(launchRepoRoot(t), "templates", "project", "pfm.config.json")
 	machine := map[string]any{"tui": "default", "env": map[string]any{"CLAUDE_CODE_NATIVE_CURSOR": nil}}
-	layered, err := LayerSettings(shippedDefaultSettings(t), machine, configFileSettings(t, path))
+	layered, err := pfmconfig.LayerClaudeSettings(shippedDefaultSettings(t), machine, configFileSettings(t, path))
 	if err != nil {
 		t.Fatalf("layer %s over the machine settings: %v", path, err)
 	}

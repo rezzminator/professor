@@ -4,13 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
-	"github.com/rezzminator/professor/pfm/internal/cmdparse"
-	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -26,9 +22,6 @@ const (
 	HeadlessWidth  = 220
 	HeadlessHeight = 50
 )
-
-// Detached Codex commands share the registry's identity strip.
-var headlessHygiene = envStripWords(claudelaunch.Hygiene())
 
 // HeadlessRequest is one detached, named chat to start.
 type HeadlessRequest struct {
@@ -116,7 +109,7 @@ func codexModelArgs(model, home string) ([]string, error) {
 	if err != nil || resolved == "" {
 		return nil, err
 	}
-	return []string{"--model", resolved}, nil
+	return []string{codexModelFlag, resolved}, nil
 }
 
 // CodexDeveloperInstructionsArg renders one complete developer-instructions
@@ -176,7 +169,7 @@ func validateHeadlessRequest(request HeadlessRequest) error {
 		return errors.New("a headless chat requires a project directory")
 	}
 	if hasNUL(request.Name, request.CWD, request.Prompt, request.PromptChannel, request.Home) {
-		return errors.New("action values cannot contain NUL")
+		return errActionNUL
 	}
 	return nil
 }
@@ -207,7 +200,7 @@ func PlanClaude(request HeadlessRequest) (HeadlessPlan, error) {
 		Cache1H: request.Cache1H, SessionID: id, Name: request.Name,
 		Model: request.Model, Effort: effort, Args: arguments, Home: request.Home,
 		Machine: machine, PromptFile: request.PromptChannel, Envs: request.Envs,
-		ClaudeSettings: request.ClaudeSettings,
+		ClaudeSettings: request.ClaudeSettings, Dir: request.CWD,
 	}
 	run, err := spawn.ShellCommand()
 	if err != nil {
@@ -263,79 +256,11 @@ func PlanCodex(request HeadlessRequest) (HeadlessPlan, error) {
 		Engine:  pfmengine.Codex,
 		SeatRun: codexSeatRun(machine, request.PrimaryAccount, request.Envs, request.CWD, arguments...),
 		Run: codexCommandWithAccount(
-			headlessHygiene,
 			machine,
 			request.PrimaryAccount,
 			request.Envs,
 			arguments...),
 		Binary:    codexBinaryWord(machine, request.PrimaryAccount),
 		CodexHome: account.Home,
-	}, nil
-}
-
-// OpenCodeEffort shares the reasoning-effort vocabulary with Codex. The native
-// seat plugin also checks that the resolved OpenCode model provides the variant.
-func OpenCodeEffort(effort string) (string, error) {
-	if effort == "" {
-		return "", nil
-	}
-	lower := strings.ToLower(effort)
-	if _, known := codexEfforts[lower]; !known {
-		return "", fmt.Errorf("unknown OpenCode effort %q", effort)
-	}
-	return lower, nil
-}
-
-// PlanOpenCode uses the same launch producer as an interactive fresh seat.
-func PlanOpenCode(request HeadlessRequest) (HeadlessPlan, error) {
-	if hasNUL(request.PromptChannel) || !utf8.ValidString(request.PromptChannel) {
-		return HeadlessPlan{}, errors.New("OpenCode prompt channel requires UTF-8 policy text without NUL")
-	}
-	if err := validateHeadlessRequest(request); err != nil {
-		return HeadlessPlan{}, err
-	}
-	machine := normalizedMachineConfig(request.Config, request.Home)
-	launch := Request{
-		Row:            compose.Row{Kind: compose.NewOpenCode, CWD: request.CWD},
-		FreshSocket:    "headless-plan",
-		PrimaryAccount: request.PrimaryAccount,
-		Home:           request.Home,
-		Config:         machine,
-		Prompt:         request.Prompt,
-	}
-	personaWarnings, err := applyWorkbench(&launch, nil)
-	if err != nil {
-		return HeadlessPlan{}, err
-	}
-	launch.Persona.Model = launch.Persona.ModelOr(request.Model)
-	launch.Persona.Effort, err = OpenCodeEffort(launch.Persona.EffortOr(request.Effort))
-	if err != nil {
-		return HeadlessPlan{}, err
-	}
-	// A workbench's canonical body already travels through instructions and its
-	// seat plugin. Other composed policy is appended beside native/project policy.
-	if request.PromptChannel != launch.Persona.Body {
-		launch.OpenCodePromptChannel = request.PromptChannel
-	}
-	if launch.Persona.Model != "" || launch.Persona.Effort != "" || launch.OpenCodePromptChannel != "" {
-		if err := attachOpenCodeSeatPlugin(&launch); err != nil {
-			return HeadlessPlan{}, err
-		}
-	}
-	plan, err := Synthesize(launch)
-	if err != nil {
-		return HeadlessPlan{}, err
-	}
-	if request.Model != "" {
-		plan.SeatRun.Args = append(plan.SeatRun.Args, "--model", request.Model)
-		plan.Run += " --model " + cmdparse.Quote(request.Model)
-	}
-	return HeadlessPlan{
-		Engine:              pfmengine.OpenCode,
-		SeatRun:             plan.SeatRun,
-		Run:                 plan.Run,
-		Binary:              plan.SeatRun.Binary,
-		PromptOnCommandLine: true,
-		Warnings:            slices.Concat(personaWarnings, plan.Warnings),
 	}, nil
 }

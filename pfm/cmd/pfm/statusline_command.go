@@ -9,11 +9,11 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/rezzminator/professor/pfm/internal/cachedline"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/resolve"
 	"github.com/rezzminator/professor/pfm/internal/statusline"
 	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 	"github.com/rezzminator/professor/pfm/internal/usagehook"
@@ -63,10 +63,11 @@ func runStatuslineWithRuntime(
 	}
 
 	ask := statuslineSource(machine.Paths.Home, env, stderr)
+	memory := new(statusline.Memory) // the paced worker's renders; a front renders once at most
 	paced := statusline.Paced{
 		CacheDir: paths.TempBase(env.Get(paths.EnvHome)),
 		Render: func(raw []byte) (string, error) {
-			runtime, err := statuslineRuntime(machine, env, stderr)
+			runtime, err := statuslineRuntime(machine, env, memory, stderr)
 			if err != nil {
 				return "", err
 			}
@@ -78,7 +79,7 @@ func runStatuslineWithRuntime(
 	}
 	if *pacedKey != "" {
 		work := func() int {
-			runtime, err := statuslineRuntime(machine, env, stderr)
+			runtime, err := statuslineRuntime(machine, env, memory, stderr)
 			if err != nil {
 				fmt.Fprintf(stderr, "pfm statusline: paced worker: usage meter off: %v\n", err)
 			}
@@ -98,8 +99,7 @@ func runStatuslineWithRuntime(
 		return 0
 	}
 	statusline.RecordSession(raw, machine.Paths.SIDDir, stderr)
-	paced.Key = statusline.PacedKey(raw, env.Get("COLUMNS"), env.Get(pfmengine.MustLookup(pfmengine.Claude).HomeEnv),
-		resolve.EnvironmentOf(env.Get))
+	paced.Key = cachedline.Key(raw, env)
 	paced.Front(raw, stdout)
 	return 0
 }
@@ -116,7 +116,7 @@ func runStatuslineAgents(
 	machine commandRuntime,
 	env paths.Env,
 ) int {
-	runtime, err := statuslineRuntime(machine, env, stderr)
+	runtime, err := statuslineRuntime(machine, env, nil, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm statusline --agents: %v\n", err)
 		return 1
@@ -145,8 +145,14 @@ var statuslineSource = func(home string, env paths.Env, warn io.Writer) func(str
 }
 
 // statuslineRuntime is the render runtime of one main-statusline render, the
-// front's inline render and the paced worker's alike.
-func statuslineRuntime(machine commandRuntime, env paths.Env, stderr io.Writer) (statusline.Runtime, error) {
+// front's inline render and the paced worker's alike; memory is what the
+// renders of one process share, nil for one render.
+func statuslineRuntime(
+	machine commandRuntime,
+	env paths.Env,
+	memory *statusline.Memory,
+	stderr io.Writer,
+) (statusline.Runtime, error) {
 	const statuslineHostEngine = pfmengine.Claude // pfm statusline is launched only by Claude Code's statusline hook; an environment that names no engine is that hook's
 	id, engineErr := statusline.EngineFromEnvironment(env.Get)
 	if errors.Is(engineErr, statusline.ErrNoEngineInEnvironment) {
@@ -158,6 +164,7 @@ func statuslineRuntime(machine commandRuntime, env paths.Env, stderr io.Writer) 
 	if err != nil {
 		return statusline.Runtime{}, fmt.Errorf("resolve runtime: %w", err)
 	}
+	runtime.Memory = memory
 	runtime.UseConfig(machine, stderr)
 	if runtime.Engine == pfmengine.Codex {
 		runtime.AccountDirs = make(map[string]int, len(machine.Config.CodexAccounts))

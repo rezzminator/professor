@@ -136,22 +136,13 @@ func TestClaudeEnvDoctor(t *testing.T) {
 				writePluginLogsFile(t, custom, `{"env":{"`+key+`":"1"}}`)
 			}
 			if test.settings != "" {
-				if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(settings, []byte(test.settings), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, settings, test.settings)
 			}
 			managedRoot := installer.ManagedRoot(home)
 			if test.ledger != "" {
-				if err := os.MkdirAll(managedRoot, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, managedRoot)
 				ledger := filepath.Join(managedRoot, "claude-env-ownership.json")
-				if err := os.WriteFile(ledger, []byte(expand(test.ledger)), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(ledger, []byte(expand(test.ledger)), 0o600))
 			}
 			var out bytes.Buffer
 			tally := &doctorTally{}

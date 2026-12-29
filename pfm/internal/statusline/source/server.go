@@ -15,6 +15,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/binwatch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 const (
@@ -95,7 +96,7 @@ func (server Server) say(line string) {
 // another server holds it and this one is detached, or ctx ended first.
 func (server Server) lock(ctx context.Context) (*os.File, error) {
 	for waiting := false; ; waiting = true {
-		lock, held, err := TakeLock("single-instance lock", server.Socket+".lock")
+		lock, held, err := filelock.Take("single-instance lock", server.Socket+".lock")
 		if err != nil || held {
 			return lock, err
 		}

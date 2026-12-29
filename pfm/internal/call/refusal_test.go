@@ -12,12 +12,6 @@ func TestRefusalsAreWordedOnce(t *testing.T) {
 	}{
 		{"unknown", UnknownChat("n"), Refusal{"not_found", 4, `no chat named "n"`}},
 		{"not running", NotRunning("child"), Refusal{"dead", 3, `"child" is not running`}},
-		{"dead", DeadChat("dead", "claude", "abc"), Refusal{
-			"dead", 3,
-			`"dead" is dead (engine claude, session abc); revive it with: pfm chat open dead`,
-		}},
-		{"resumable", DeadResumable("old"), Refusal{"dead", 3, "\"old\" is dead; `pfm chat call old` from a shell " +
-			"appends the message to its transcript, or revive it with: pfm chat open old"}},
 		{"not answered", NotAnswered("a"), Refusal{"not_answered", 3, `"a" has not answered yet`}},
 		{"no transcript", NoTranscript("a"), Refusal{"not_answered", 3, `"a" has not written a transcript yet`}},
 	}

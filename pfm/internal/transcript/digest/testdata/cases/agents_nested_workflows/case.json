@@ -3,7 +3,10 @@
   "agents",
   "{HOME}/.claude/projects/-work-repo/aaaaaaaa-1111-2222-3333-444444444444.jsonl"
  ],
- "dirs": [],
+ "homes": [
+  "base",
+  "nested_agents"
+ ],
  "links": {
   ".claude/projects/-work-repo/aaaaaaaa-1111-2222-3333-444444444444/subagents/workflows/wf_one/agent-alias.jsonl": "../../agent-a1flat.jsonl"
  }

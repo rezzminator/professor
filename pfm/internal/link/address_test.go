@@ -49,12 +49,11 @@ func TestParseAddress(t *testing.T) {
 				row.wantErr,
 			)
 		}
-		if row.wantLink != "" && (got.Remote != devbox || got.String() != row.target) {
+		if row.wantLink != "" && got.Remote != devbox {
 			t.Errorf(
-				"ParseAddress(%q) = remote %#v string %q, want %#v and the target back",
+				"ParseAddress(%q) = remote %#v, want %#v",
 				row.target,
 				got.Remote,
-				got.String(),
 				devbox,
 			)
 		}

@@ -34,10 +34,7 @@ const (
 // herdrClaudeOKRow is the Claude row of a store holding dir's one hook.
 func herdrClaudeOKRow(t *testing.T, dir string) string {
 	t.Helper()
-	settings, err := filepath.EvalSymlinks(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	settings := mustValue(filepath.EvalSymlinks(filepath.Join(dir, "settings.json")))(t)
 	hook := testjail.HerdrClaudeHook(dir)
 	return herdrIntegrationRow + " ok claude: herdr integration hook in " + settings + ": " + hook
 }
@@ -319,10 +316,7 @@ func TestHerdrIntegrationDoctorExit(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			runtime := buildCleanDoctorHome(t)
 			dir := runtime.Config.ClaudeConfigDirs()[0]
-			settings, err := filepath.EvalSymlinks(filepath.Join(dir, "settings.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			settings := mustValue(filepath.EvalSymlinks(filepath.Join(dir, "settings.json")))(t)
 			if !scenario.claudeOff {
 				testjail.StageHerdrClaudeHook(t, dir)
 			}
@@ -388,9 +382,7 @@ func TestHerdrReporterErrorsDoctor(t *testing.T) {
 	logLine := func(session string, at time.Time, message string) func(t *testing.T, dir string) {
 		return func(t *testing.T, dir string) {
 			t.Helper()
-			if err := herdr.AppendError(dir, session, at, message); err != nil {
-				t.Fatal(err)
-			}
+			must(t, herdr.AppendError(dir, session, at, message))
 		}
 	}
 	seed := func(steps ...func(t *testing.T, dir string)) func(t *testing.T, dir string) {
@@ -416,9 +408,7 @@ func TestHerdrReporterErrorsDoctor(t *testing.T) {
 			name: "empty log directory",
 			seed: func(t *testing.T, dir string) {
 				t.Helper()
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, dir)
 			},
 			wantRow: func(*testing.T, string) string { return herdrReporterRow + " ok none in the last 24h" },
 		},
@@ -426,15 +416,9 @@ func TestHerdrReporterErrorsDoctor(t *testing.T) {
 			name: "informational teardown is not a reporter error",
 			seed: func(t *testing.T, dir string) {
 				t.Helper()
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := herdr.AppendInfo(dir, "cc-info", now, "normal end"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "cc-gone.log"), []byte(now.Format(time.RFC3339)+"\tINFO\tend after server disappeared\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, dir)
+				must(t, herdr.AppendInfo(dir, "cc-info", now, "normal end"))
+				must(t, os.WriteFile(filepath.Join(dir, "cc-gone.log"), []byte(now.Format(time.RFC3339)+"\tINFO\tend after server disappeared\n"), 0o600))
 			},
 			wantRow: func(*testing.T, string) string { return herdrReporterRow + " ok none in the last 24h" },
 		},
@@ -468,12 +452,8 @@ func TestHerdrReporterErrorsDoctor(t *testing.T) {
 			name: "malformed line is named, never read as none",
 			seed: func(t *testing.T, dir string) {
 				t.Helper()
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dir, "cc-1.log"), []byte("garbage\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, dir)
+				must(t, os.WriteFile(filepath.Join(dir, "cc-1.log"), []byte("garbage\n"), 0o600))
 			},
 			wantRow: func(_ *testing.T, dir string) string {
 				return fmt.Sprintf(
@@ -491,12 +471,8 @@ func TestHerdrReporterErrorsDoctor(t *testing.T) {
 			name: "log directory is a file",
 			seed: func(t *testing.T, dir string) {
 				t.Helper()
-				if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(dir, nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, filepath.Dir(dir))
+				must(t, os.WriteFile(dir, nil, 0o600))
 			},
 			wantRow: func(t *testing.T, dir string) string {
 				t.Helper()
@@ -534,37 +510,28 @@ func TestHerdrReporterErrorsDoctorRetainsRotatedHistory(t *testing.T) {
 		t.Run(fmt.Sprintf("error=%t", withError), func(t *testing.T) {
 			dir := t.TempDir()
 			if withError {
-				if err := herdr.AppendError(
+				must(t, herdr.AppendError(
 					dir,
 					"cc-rotation",
 					now.Add(-time.Hour),
 					"retained reporter fault",
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 			}
 			path := filepath.Join(dir, "cc-rotation"+herdr.ErrorLogSuffix)
 			for rotation := 1; rotation <= 3; rotation++ {
 				for {
-					if err := herdr.AppendInfo(
+					must(t, herdr.AppendInfo(
 						dir,
 						"cc-rotation",
 						now,
 						strings.Repeat("i", herdr.ErrorMessageBytes),
-					); err != nil {
-						t.Fatal(err)
-					}
-					info, err := os.Stat(path)
-					if err != nil {
-						t.Fatal(err)
-					}
+					))
+					info := mustValue(os.Stat(path))(t)
 					if info.Size() >= herdr.ErrorLogBytes {
 						break
 					}
 				}
-				if err := herdr.AppendInfo(dir, "cc-rotation", now, "normal teardown after rotation"); err != nil {
-					t.Fatal(err)
-				}
+				must(t, herdr.AppendInfo(dir, "cc-rotation", now, "normal teardown after rotation"))
 				var stdout bytes.Buffer
 				warnings := printHerdrReporterErrors(&stdout, dir, now)
 				row := stdout.String()
@@ -587,9 +554,7 @@ func TestHerdrReporterErrorsDoctorRetainsRotatedHistory(t *testing.T) {
 				}
 			}
 			if withError {
-				if err := herdr.AppendError(dir, "cc-new", now, "retained beside a gap"); err != nil {
-					t.Fatal(err)
-				}
+				must(t, herdr.AppendError(dir, "cc-new", now, "retained beside a gap"))
 				var partial bytes.Buffer
 				if warnings := printHerdrReporterErrors(&partial, dir, now); warnings != 1 ||
 					!strings.Contains(partial.String(), "incomplete") ||
@@ -611,9 +576,7 @@ func TestHerdrReporterErrorsDoctorRetainsRotatedHistory(t *testing.T) {
 func TestHerdrReporterErrorsDoctorExit(t *testing.T) {
 	runtime := buildCleanDoctorHome(t)
 	dir := paths.HerdrLockDir(runtime.Paths.Home)
-	if err := herdr.AppendError(dir, "cc-9", time.Now(), "agent.rename refused"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, herdr.AppendError(dir, "cc-9", time.Now(), "agent.rename refused"))
 	var stdout, stderr bytes.Buffer
 	code := runDoctor(nil, &stdout, &stderr, runtime)
 	got := fmt.Sprintf(
@@ -634,10 +597,7 @@ func TestHerdrDoctorChecksEveryManagedHome(t *testing.T) {
 		t.Run(engine, func(t *testing.T) {
 			runtime := buildCleanDoctorHome(t)
 			testjail.StageHerdrClaudeHook(t, runtime.Config.ClaudeConfigDirs()[0])
-			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			root := mustValue(filepath.EvalSymlinks(t.TempDir()))(t)
 			second := filepath.Join(root, "second")
 			clean := herdrStatus(notInstalledClaude, notInstalledCodex, notInstalledOpenCode)
 			conflict := clean

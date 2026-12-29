@@ -7,12 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
@@ -22,37 +20,25 @@ import (
 // tmux server — in a private socket directory, never the fleet's — and read
 // the options back.
 
-func newTitlesProbeServer(t *testing.T, socket string, titles *pfmconfig.TmuxTitles) string {
+// adoptedServer is a server started for one chat, its window called by its address, and adopted as chat on tmux.
+func adoptedServer(t *testing.T, titles *pfmconfig.TmuxTitles, chat ChatServer) string {
 	t.Helper()
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
-	root, err := os.MkdirTemp("/tmp", "pfmtitles")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	dir := testjail.ShortRoot(t)
+	socketPath := filepath.Join(dir, chat.Socket)
 	// /dev/null keeps the HOST's ~/.tmux.conf out of the assertion: it may set
 	// set-titles itself, and the question here is what pfm applied.
-	t.Setenv(paths.EnvTmuxConf, "/dev/null")
-
-	tmux := TmuxSpawner{TmuxDir: tmuxDir, Titles: titles}
-	if err := tmux.NewSession(context.Background(), SessionSpec{
-		Socket: socket, Session: socket, Window: "Claude", CWD: root,
-		Width: 180, Height: 45, Run: testwait.Hold,
-	}); err != nil {
-		t.Fatalf("create chat server: %v", err)
-	}
+	showOption(t, socketPath, "-f", os.DevNull, "new-session", "-d", "-s", "crosschat", "-n", "a1b2c3", testwait.Hold)
 	t.Cleanup(func() {
-		kill := exec.Command("tmux", "-S", filepath.Join(tmuxDir, socket), "kill-server")
+		kill := exec.Command("tmux", "-S", socketPath, "kill-server")
 		kill.Env = append(os.Environ(), "TMUX=")
-		_ = kill.Run()
+		_ = kill.Run() // a server that ended is the wanted state
 	})
-	return filepath.Join(tmuxDir, socket)
+	chat.Width, chat.Height = 180, 45
+	tmux := TmuxAdopter{TmuxDir: dir, Titles: titles}
+	if err := tmux.AdoptServer(context.Background(), chat, "%0"); err != nil {
+		t.Fatalf("adopt the chat's server: %v", err)
+	}
+	return socketPath
 }
 
 func showOption(t *testing.T, socketPath string, arguments ...string) string {
@@ -69,7 +55,7 @@ func showOption(t *testing.T, socketPath string, arguments ...string) string {
 func TestSpawnAppliesTheTitleOptionsWhenPfmOwnsThem(t *testing.T) {
 	testjail.TmuxServer(t)
 	titles := pfmconfig.DefaultTmuxTitles()
-	socketPath := newTitlesProbeServer(t, "probe-cc-1800000011-1-1", &titles)
+	socketPath := adoptedServer(t, &titles, ChatServer{Socket: "probe-cc-1800000011-1-1", Unnamed: "Claude"})
 	if got := showOption(t, socketPath, "show-options", "-g", "set-titles"); got != "set-titles on" {
 		t.Fatalf("set-titles = %q, want on", got)
 	}
@@ -83,8 +69,10 @@ func TestSpawnAppliesTheTitleOptionsWhenPfmOwnsThem(t *testing.T) {
 // the outer pty before tmux started still stands.
 func TestSpawnLeavesTheHostsTitleAloneWhenTitlesAreDisabled(t *testing.T) {
 	testjail.TmuxServer(t)
-	socketPath := newTitlesProbeServer(
-		t, "probe-cc-1800000012-1-1", &pfmconfig.TmuxTitles{Enabled: false},
+	socketPath := adoptedServer(
+		t,
+		&pfmconfig.TmuxTitles{Enabled: false},
+		ChatServer{Socket: "probe-cc-1800000012-1-1", Unnamed: "Claude"},
 	)
 	if got := showOption(t, socketPath, "show-options", "-g", "set-titles"); got != "set-titles off" {
 		t.Fatalf("set-titles = %q, want tmux's own default off", got)
@@ -110,86 +98,66 @@ func TestSpawnLeavesTheHostsTitleAloneWhenTitlesAreDisabled(t *testing.T) {
 // silently handing the title to the host.
 func TestSpawnWithoutAConfigStillOwnsTheTitle(t *testing.T) {
 	testjail.TmuxServer(t)
-	socketPath := newTitlesProbeServer(t, "probe-cc-1800000013-1-1", nil)
+	socketPath := adoptedServer(t, nil, ChatServer{Socket: "probe-cc-1800000013-1-1", Unnamed: "Claude"})
 	if got := showOption(t, socketPath, "show-options", "-g", "set-titles"); got != "set-titles on" {
 		t.Fatalf("set-titles = %q, want on for a nil policy", got)
 	}
 }
 
-// The picker's doors create a server that a client attaches to the moment it
-// exists, so they state no size and let that first client size the window.
-// A zero size must reach tmux as NO -x/-y — `-x 0` is a size tmux refuses.
-func TestNewSessionWithoutASizeLetsTheFirstClientSizeTheWindow(t *testing.T) {
+// An adopted chat carries its exact name in @pfm_chat_name, a clipped form as its window's; a name no user chose
+// is also @pfm_chat_name_auto. An unnamed chat carries neither, its window the engine's name, never the address
+// its server was started with.
+func TestAdoptedServerWearsTheChatsName(t *testing.T) {
 	testjail.TmuxServer(t)
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
-	root, err := os.MkdirTemp("/tmp", "pfmsize")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	t.Setenv(paths.EnvTmuxConf, "/dev/null")
-	socket := "probe-cc-1800000014-1-1"
-	tmux := TmuxSpawner{TmuxDir: tmuxDir}
-	if err := tmux.NewSession(context.Background(), SessionSpec{
-		Socket: socket, Session: socket, Window: "Claude", CWD: root, Run: testwait.Hold,
-	}); err != nil {
-		t.Fatalf("create an unsized chat server: %v", err)
-	}
-	socketPath := filepath.Join(tmuxDir, socket)
-	t.Cleanup(func() {
-		kill := exec.Command("tmux", "-S", socketPath, "kill-server")
-		kill.Env = append(os.Environ(), "TMUX=")
-		_ = kill.Run()
-	})
-	if got := showOption(t, socketPath, "display-message", "-p", "-t", socket, "#{window_name}"); got != "Claude" {
-		t.Fatalf("window name = %q, want the name the door gave it", got)
+	exact := "HerDer_Ultimate_Integration; with \"quotes\" and 界 " + strings.Repeat("x", 40) + ";"
+	for _, test := range []struct{ chat, want ChatServer }{
+		{
+			chat: ChatServer{Socket: "probe-cc-1800000015-1-1", ChatName: exact, Unnamed: "Claude"},
+			want: ChatServer{ChatName: exact, Unnamed: WindowName(exact)},
+		},
+		{chat: ChatServer{Socket: "probe-cc-1800000016-1-1", Unnamed: "Claude"}, want: ChatServer{Unnamed: "Claude"}},
+		{
+			chat: ChatServer{
+				Socket: "probe-cc-1800000017-1-1", ChatName: "Pool name;", ChatNameAutomatic: true, Unnamed: "Claude",
+			},
+			want: ChatServer{ChatName: "Pool name;", ChatNameAutomatic: true, Unnamed: "Pool name;"},
+		},
+	} {
+		socketPath, session := adoptedServer(t, nil, test.chat), test.chat.Socket
+		automatic := showOption(t, socketPath, "show-options", "-qv", "-t", session, "@pfm_chat_name_auto")
+		got := ChatServer{
+			ChatName:          showOption(t, socketPath, "show-options", "-qv", "-t", session, "@pfm_chat_name"),
+			ChatNameAutomatic: automatic != "" && automatic == test.chat.ChatName,
+			Unnamed:           showOption(t, socketPath, "display-message", "-p", "-t", session, "#{window_name}"),
+		}
+		if got != test.want {
+			t.Errorf("%s wears %+v, want %+v", session, got, test.want)
+		}
 	}
 }
 
-// A chat born with a name carries that name EXACT in @pfm_chat_name, set in the
-// same tmux command that creates the session; the window name stays the clipped
-// WindowName form; a name no user chose is also @pfm_chat_name_auto, a user's
-// is not. A chat born unnamed carries no option (D6).
-func TestNewSessionStoresTheExactChatNameInTheSameCommand(t *testing.T) {
+// A tied chat ends with the terminal that shows it, never before one does.
+func TestATiedServerEndsWithItsTerminal(t *testing.T) {
 	testjail.TmuxServer(t)
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux is not installed")
-	}
-	root := testjail.ShortRoot(t)
-	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	t.Setenv(paths.EnvTmuxConf, "/dev/null")
-	tmux := TmuxSpawner{TmuxDir: tmuxDir}
-	exact := "HerDer_Ultimate_Integration; with \"quotes\" and 界 " + strings.Repeat("x", 40) + ";"
-	for socket, spec := range map[string]SessionSpec{
-		"probe-cc-1800000015-1-1": {Window: "Herder window", ChatName: exact},
-		"probe-cc-1800000016-1-1": {Window: WindowName("")},
-		// A pool name or a branch's default name is no user's: marked automatic.
-		"probe-cc-1800000017-1-1": {Window: "Pool name", ChatName: "Pool name;", ChatNameAutomatic: true},
-	} {
-		spec.Socket, spec.Session, spec.CWD, spec.Run = socket, socket, root, testwait.Hold
-		if err := tmux.NewSession(context.Background(), spec); err != nil {
-			t.Fatalf("create chat server %s: %v", socket, err)
-		}
-		socketPath := filepath.Join(tmuxDir, socket)
-		t.Cleanup(func() {
-			kill := exec.Command("tmux", "-S", socketPath, "kill-server")
-			kill.Env = append(os.Environ(), "TMUX=")
-			_ = kill.Run()
-		})
-		got := showOption(t, socketPath, "show-options", "-qv", "-t", socket, "@pfm_chat_name")
-		if got != spec.ChatName {
-			t.Fatalf("%s: @pfm_chat_name = %q, want %q", socket, got, spec.ChatName)
-		}
-		auto := showOption(t, socketPath, "show-options", "-qv", "-t", socket, "@pfm_chat_name_auto")
-		if want := map[bool]string{true: spec.ChatName}[spec.ChatNameAutomatic]; auto != want {
-			t.Fatalf("%s: @pfm_chat_name_auto = %q, want %q", socket, auto, want)
-		}
-		name := showOption(t, socketPath, "display-message", "-p", "-t", socket, "#{window_name}")
-		if name != spec.Window {
-			t.Fatalf("%s: window name = %q, want %q", socket, name, spec.Window)
-		}
-	}
+	chat := ChatServer{Socket: "probe-cc-1800000018-1-1", Unnamed: "Claude", Tied: true}
+	socketPath := adoptedServer(t, nil, chat)
+	outer := filepath.Join(filepath.Dir(socketPath), "outer")
+	showOption(t, outer, "-f", os.DevNull, "new-session", "-d",
+		"env TMUX= tmux -S "+socketPath+" attach -t "+chat.Socket)
+	t.Cleanup(func() {
+		kill := exec.Command("tmux", "-S", outer, "kill-server")
+		kill.Env = append(os.Environ(), "TMUX=")
+		_ = kill.Run() // killed below already
+	})
+	testwait.Until(t, "the chat to be tied to the terminal showing it", func() (bool, string) {
+		got := showOption(t, socketPath, "show-options", "-qv", "-t", chat.Socket, "destroy-unattached")
+		return got == "on", got
+	})
+	showOption(t, outer, "kill-server")
+	testwait.Until(t, "the chat to end with its terminal", func() (bool, string) {
+		command := exec.Command("tmux", "-S", socketPath, "list-sessions")
+		command.Env = append(os.Environ(), "TMUX=")
+		output, err := command.CombinedOutput()
+		return err != nil, string(output)
+	})
 }

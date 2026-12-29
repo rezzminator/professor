@@ -139,7 +139,7 @@ func TestInstallFirstConfigSeed(t *testing.T) {
 			example := filepath.Join(clone, "example.pfm.config.json")
 			if err := os.WriteFile(
 				example,
-				[]byte(`{"version":2,"theme":"seeded","mcp":{"http":{"port":19444}}}`),
+				[]byte(`{"version":2,"theme":"seeded","codex":{"binary":"seeded-codex"}}`),
 				0o600,
 			); err != nil {
 				t.Fatal(err)
@@ -151,11 +151,11 @@ func TestInstallFirstConfigSeed(t *testing.T) {
 			saved := runInstaller
 			t.Cleanup(func() { runInstaller = saved })
 			runInstaller = func(_ context.Context, options installer.Options) (installer.Report, error) {
-				if options.MCPPort != 19444 {
-					t.Errorf("port=%d, want seeded 19444", options.MCPPort)
+				if options.CodexBinary != "seeded-codex" {
+					t.Errorf("codex binary=%q, want the seeded one", options.CodexBinary)
 				}
-				if options.MCPConfigPath != target {
-					t.Errorf("config=%q", options.MCPConfigPath)
+				if options.ConfigPath != target {
+					t.Errorf("config=%q", options.ConfigPath)
 				}
 				if options.ConfigSeed != example {
 					t.Errorf("seed=%q, want %q", options.ConfigSeed, example)

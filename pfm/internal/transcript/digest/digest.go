@@ -15,6 +15,7 @@ package digest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -173,4 +174,25 @@ func Invoke(ctx context.Context, args []string, stdout, stderr io.Writer, env En
 		return 1
 	}
 	return 0
+}
+
+// toolTargets is one engine's tool names and the input members its lines quote.
+type toolTargets struct {
+	shapes        map[string]targetShape
+	path          func(input json.RawMessage) json.RawMessage
+	old, updated  string
+	search, other []string
+}
+
+var claudeTargets = toolTargets{
+	shapes: map[string]targetShape{
+		"Bash": commandTarget, "Read": readTarget, "Write": pathTarget, "Edit": editTarget,
+		"MultiEdit": pathTarget, "NotebookEdit": pathTarget, "Grep": searchTarget, "Glob": searchTarget,
+		"Agent": agentTarget, "Task": agentTarget,
+	},
+	path: func(input json.RawMessage) json.RawMessage {
+		return firstTruthy(member(input, "file_path"), member(input, "notebook_path"))
+	},
+	old: "old_string", updated: "new_string",
+	search: []string{"pattern", "path", "glob"}, other: []string{"skill", "url", "query"},
 }

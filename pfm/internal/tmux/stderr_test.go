@@ -43,7 +43,7 @@ func TestExecRunErrorCarriesTmuxStderr(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, recorder := obs.Test(t)
-			runner := answeringTmux(func(context.Context) (deps.RunResult, error) {
+			runner := answeringTmux(func(context.Context, deps.RunCall) (deps.RunResult, error) {
 				return deps.RunResult{Stderr: []byte(tc.stderr), ExitCode: tc.exit}, nil
 			})
 			command := Exec(WithClientRunner(ctx, runner), Binary, "/sockets/cc-1", "respawn-pane", "-t", "%3")
@@ -66,11 +66,7 @@ func TestExecRunErrorCarriesTmuxStderr(t *testing.T) {
 			}
 			errField, _ := oneRecord(t, recorder).Field(obs.FieldErr)
 			if tc.exit != 0 && errField != "exit status 1" {
-				t.Fatalf(
-					"record err = %v, want \"exit status 1\", the shape without stderr: %s",
-					errField,
-					recorder.Raw(),
-				)
+				t.Fatalf("record err = %v, want the shape without stderr: %s", errField, recorder.Raw())
 			}
 		})
 	}

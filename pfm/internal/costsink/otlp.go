@@ -16,25 +16,24 @@ const (
 	timeLayoutMS    = "2006-01-02T15:04:05.000Z"
 )
 
-// LogHalf is the cost half of one API call: an api_request log record, reduced to the fields a
-// ledger row carries. Identity attributes (user, account, organization) are never read.
-type LogHalf struct {
-	RequestID, SessionID, TS, QuerySource, Model                    string
-	InputTokens, OutputTokens, CacheReadTokens, CacheCreationTokens int64
-	CostMicros                                                      *int64
-	Speed, Effort, TraceID, SpanID                                  string
+// Half is one half of an API call, reduced to the fields a ledger row carries: LogHalf the cost
+// half, an api_request log record (TS, CostMicros); SpanHalf the agent half, a
+// claude_code.llm_request span (AgentID, ParentAgentID, EndTS). Identity attributes (user,
+// account, organization) are never read.
+type Half struct {
+	RequestID, SessionID, AgentID, ParentAgentID, QuerySource, Model string
+	InputTokens, OutputTokens, CacheReadTokens, CacheCreationTokens  int64
+	CostMicros                                                       *int64
+	Speed, Effort, TS, EndTS, TraceID, SpanID                        string
 	// UnreadableCounts names the token attributes the record carried but whose value was no
 	// number, comma-separated: their counts read 0, which is not a real zero.
 	UnreadableCounts string
 }
 
-// SpanHalf is the agent half of one API call: a claude_code.llm_request span.
-type SpanHalf struct {
-	RequestID, SessionID, AgentID, ParentAgentID, QuerySource, Model string
-	InputTokens, OutputTokens, CacheReadTokens, CacheCreationTokens  int64
-	Speed, Effort, EndTS, TraceID, SpanID                            string
-	UnreadableCounts                                                 string // as LogHalf's
-}
+type (
+	LogHalf  = Half
+	SpanHalf = Half
+)
 
 type otlpValue struct {
 	StringValue *string         `json:"stringValue"`
@@ -180,12 +179,17 @@ func scopedAttrs(resource otlpResource, record []otlpAttr) attrs {
 	return a
 }
 
-func (a attrs) requestID() string {
-	return firstFilled(a.str("request_id"), a.str("gen_ai.response.id"))
-}
-
-func (a attrs) sessionID() string {
-	return firstFilled(a.str("session.id"), a.str("session_id"))
+// half is what a log record and a span spell alike.
+func (a attrs) half(traceID, spanID string) Half {
+	counts, unreadable := a.tokens()
+	return Half{
+		RequestID: firstFilled(a.str("request_id"), a.str("gen_ai.response.id")),
+		SessionID: firstFilled(a.str("session.id"), a.str("session_id")),
+		TraceID:   traceID, SpanID: spanID,
+		Model: a.str("model"), Speed: a.str("speed"), Effort: a.str("effort"),
+		InputTokens: counts[0], OutputTokens: counts[1], CacheReadTokens: counts[2], CacheCreationTokens: counts[3],
+		UnreadableCounts: unreadable,
+	}
 }
 
 // DecodeLogs reduces an OTLP/HTTP JSON logs body to api_request records, and counts the records
@@ -205,26 +209,12 @@ func DecodeLogs(body []byte) (halves []LogHalf, undecodable int, err error) {
 				if a.str("event.name") != apiRequestEvent {
 					continue
 				}
-				counts, unreadable := a.tokens()
-				half := LogHalf{
-					RequestID: a.requestID(),
-					SessionID: a.sessionID(),
-					TraceID:   record.TraceID,
-					SpanID:    record.SpanID,
-					TS: firstFilled(
-						normalizeTimestamp(a.str("event.timestamp")),
-						nanoTimestamp(record.TimeUnixNano),
-					),
-					QuerySource:         a.str("query_source"),
-					Model:               a.str("model"),
-					Speed:               a.str("speed"),
-					Effort:              a.str("effort"),
-					InputTokens:         counts[0],
-					OutputTokens:        counts[1],
-					CacheReadTokens:     counts[2],
-					CacheCreationTokens: counts[3],
-					UnreadableCounts:    unreadable,
-				}
+				half := a.half(record.TraceID, record.SpanID)
+				half.TS = firstFilled(
+					normalizeTimestamp(a.str("event.timestamp")),
+					nanoTimestamp(record.TimeUnixNano),
+				)
+				half.QuerySource = a.str("query_source")
 				if micros, ok := a.costMicros(); ok {
 					half.CostMicros = &micros
 				}
@@ -261,22 +251,10 @@ func DecodeSpans(body []byte) (halves []SpanHalf, undecodable int, err error) {
 					continue
 				}
 				a := scopedAttrs(resource.Resource, span.Attributes)
-				counts, unreadable := a.tokens()
-				half := SpanHalf{
-					RequestID: a.requestID(),
-					SessionID: a.sessionID(),
-					TraceID:   span.TraceID, SpanID: span.SpanID,
-					AgentID:       a.str("agent_id"),
-					ParentAgentID: a.str("parent_agent_id"),
-					QuerySource:   NormalizeSpanQuerySource(a.str("query_source_safe")),
-					Model:         a.str("model"),
-					Speed:         a.str("speed"),
-					Effort:        a.str("effort"),
-					InputTokens:   counts[0], OutputTokens: counts[1],
-					CacheReadTokens: counts[2], CacheCreationTokens: counts[3],
-					EndTS:            nanoTimestamp(span.EndTimeUnixNano),
-					UnreadableCounts: unreadable,
-				}
+				half := a.half(span.TraceID, span.SpanID)
+				half.AgentID, half.ParentAgentID = a.str("agent_id"), a.str("parent_agent_id")
+				half.QuerySource = NormalizeSpanQuerySource(a.str("query_source_safe"))
+				half.EndTS = nanoTimestamp(span.EndTimeUnixNano)
 				halves = append(halves, half)
 			}
 		}

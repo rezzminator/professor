@@ -171,9 +171,9 @@ func namesAgree(c *harness.Ctx, s State, after string) {
 }
 
 // reloadCLI: with a draft left in the chat's composer, the owner aims `pfm chat reload` at the chat's Herdr
-// socket and pane from a second terminal, with a follow-up prompt (--then); the chat comes back in the same
-// pane with the same seat, session and name under a new engine, the follow-up submitted once and answered,
-// and the draft, parked before the reload's /exit, never reaches the chat as a prompt. Before the reload
+// socket and pane from a second terminal, with a follow-up prompt (--then): refused, the draft kept. With
+// --force the chat comes back in the same tab with the same session and name under a new engine, the follow-up
+// submitted once and answered, and the draft never reaches the chat as a prompt. Before the reload
 // Claude's updater has installed a newer build and version retention has pruned the one the seat
 // recorded: the chat comes back on the newer build (escape herdr/pruned-claude-build). Every lane under
 // this HOME launches claude from the same versions directory, so no build a launch may resolve is ever
@@ -230,6 +230,14 @@ func reloadCLI(c *harness.Ctx, s State) State {
 	reply := c.Unique("then-pong")
 	then := "the reborn chat answers this follow-up at once " + directive(turnStep(reply))
 	command := "pfm chat reload --sock " + herdrSocket(s) + " --pane " + s.Pane + " --then '" + then + "'"
+	// The build it runs is pruned, so only its pid still tells the engine kept.
+	code := shellRun(cli, "refused", command)
+	if _, kept := processes(c)[before]; code != 1 || !kept {
+		c.Failf("%s over a draft exited %d with engine %d kept %v, want 1 and true", command, code, before, kept)
+	}
+	cli.WaitFor("its input holds a draft")
+	term.WaitFor("❯ " + draft)
+	command += " --force"
 	if code := shellRun(cli, "reload", command); code != 0 {
 		c.Failf("%s exited %d, want 0", command, code)
 	}
@@ -262,10 +270,7 @@ func reloadCLI(c *harness.Ctx, s State) State {
 		c.Failf("prompts in %s holding the --then text or the draft = %q, want the --then text once: %q",
 			path, got, then)
 	}
-	seats := liveSeats(c, herdrSocket(s))
-	if got, want := seats[s.Chat.Session], [2]string{s.Chat.Seat, s.Pane}; len(seats) != 1 || got != want {
-		c.Failf("live seats after the reload = %v, want only %s on seat %v", seats, s.Chat.Session, want)
-	}
+	s.Chat.Seat, s.Pane = reloadedSeat(c, s, s.Pane)
 	namesAgree(c, s, "pfm chat reload")
 	fleetConsistent(c, s)
 	return s

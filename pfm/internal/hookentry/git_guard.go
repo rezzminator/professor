@@ -1,21 +1,16 @@
 package hookentry
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
 type gitGuardHookInput struct {
@@ -30,9 +25,10 @@ type gitGuardHookInput struct {
 }
 
 const (
+	// gitProgram is the program the guards judge and ask.
+	gitProgram = "git"
 	// gitGuardExemptAgent is the one writer; only its exact agent_type is exempt.
 	gitGuardExemptAgent = "gitter"
-	gitGuardWorktreeSh  = ".claude/scripts/worktree.sh"
 	gitGuardOnlyGitter  = `Only gitter writes this: spawn Agent(subagent_type: "gitter") with the repo path and the exact change.` +
 		" Never retry, rephrase, split or wrap the denied command to get past the guard."
 	gitGuardUnreadable = "could not read this command; split it so each git call is its own simple command."
@@ -43,10 +39,7 @@ const (
 	// main chat's run of the worktree script by a relative path.
 	gitGuardLost = "git-guard cannot follow `%s` to the worktree script it runs:" +
 		" run the script by its absolute path, without the directory change."
-	// gitGuardScriptHelpers is the directory beside the worktree script whose
-	// files an adopter's script sources as its verbs.
-	gitGuardScriptHelpers = "worktree"
-	gitGuardStashHint     = "To park only your own files, " + "`git stash push -- <path>...`" +
+	gitGuardStashHint = "To park only your own files, " + "`git stash push -- <path>...`" +
 		" is allowed (restore with " + "`git stash pop`" +
 		"); a whole-tree stash moves every other agent's uncommitted work."
 )
@@ -109,36 +102,30 @@ type gitGuardBlock struct {
 	worktree bool
 	stash    bool
 	repoDir  string
-	// lost is the directory change, as written, that left a main chat's
-	// relative worktree script unfound (gitGuardLost).
-	lost string
+	// note is the line saying why a main chat's run of the worktree script
+	// was refused, where it could mend that (scriptRun).
+	note string
+	// clone is why a `git clone` was refused; its line carries its own way
+	// out, so the block takes no gitter or engine route.
+	clone string
 }
 
 // GitGuard is the PreToolUse hook on Bash that denies a write to shared git
 // state (worktrees, history, branches and tags, remotes, the index, wide
 // working-tree destruction, repository settings) to every caller but the
-// gitter agent; a repo's worktree script is the main chat's (no agent_id)
-// alone, run while git tracks it and its worktree/ helpers unchanged from
-// HEAD (gitGuardPart). A read or decode failure is fail-open to stderr; a command
-// that mentions git (gitGuardMentionsGit) but does not parse is denied, and
-// so is every command holding git or worktree.sh that hits a parse bound.
+// gitter agent; the worktree script, a repo's own or the machine-global one,
+// is the main chat's (no agent_id) alone, run while git tracks it and what it runs unchanged from HEAD
+// (scriptRun). A read or decode failure is fail-open to stderr; a command that mentions git (gitGuardMentionsGit)
+// but does not parse is denied, and so is every command holding git or worktree.sh that hits a parse bound.
+// `git clone` into a folder outside every git repository is every caller's (cloneRefusal).
 func GitGuard(input io.Reader, stdout, stderr io.Writer) int {
 	return GitGuardWith(input, stdout, stderr, nil)
 }
 
 // GitGuardWith is GitGuard with the runner of the guard's git reads; nil is the real one.
 func GitGuardWith(input io.Reader, stdout, stderr io.Writer, git deps.Runner) int {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		fmt.Fprintf(stderr, "pfm internal git-guard: read hook payload (fail-open): %v\n", err)
-		return 0
-	}
-	if len(raw) == 0 {
-		return 0
-	}
-	var hook gitGuardHookInput
-	if err := json.Unmarshal(raw, &hook); err != nil {
-		fmt.Fprintf(stderr, "pfm internal git-guard: decode hook payload (fail-open): %v\n", err)
+	hook, _, ok := readHookPayload[gitGuardHookInput]("pfm internal git-guard", input, stderr, true)
+	if !ok {
 		return 0
 	}
 	if hook.ToolName != bashTool || hook.AgentType == gitGuardExemptAgent {
@@ -148,20 +135,14 @@ func GitGuardWith(input io.Reader, stdout, stderr io.Writer, git deps.Runner) in
 	if reason == "" {
 		return 0
 	}
-	if err := json.NewEncoder(stdout).Encode(preToolUseDenyResponse(reason)); err != nil {
-		fmt.Fprintf(stderr, "pfm internal git-guard: write deny: %v\n", err)
-		return 1
-	}
-	return 0
+	return writeDeny("pfm internal git-guard", stdout, stderr, reason)
 }
 
 // gitGuardCheck judges one Bash command run in cwd and returns its deny
-// reason, "" to allow. engine is the Codex and OpenCode reading
-// (EngineGuard): a whole stash is a write too, and the reason names no
-// gitter, since no git writer runs there. mainChat is a main chat (a Codex one through engineGuardGit),
-// which gitGuardPart lets run the committed worktree script, found from the
-// directory the command's cd parts lead to. A parser error is fail-open to
-// stderr.
+// reason, "" to allow. engine is the Codex and OpenCode reading (EngineGuard): a whole stash is a write too, and the
+// reason names no gitter, since no git writer runs there. mainChat is a main chat (a Codex one through engineGuardGit),
+// which gitGuardPart lets run the committed worktree script, found from the directory the command's cd parts lead to.
+// A parser error is fail-open to stderr.
 func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer, git deps.Runner) string {
 	home := storeGuardGet(guardHomeEnv)
 	parsed, err := cmdparse.ParseBatch([]cmdparse.Call{{
@@ -174,6 +155,7 @@ func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer,
 	var blocks []gitGuardBlock
 	unreadable, bounded := false, false
 	parts := parsed["git-guard"]
+	caller := gitGuardCaller{engine: engine, mainChat: mainChat, command: command, home: home, parts: parts}
 	// dir follows the command's cd parts (gitGuardChdir) until one it cannot
 	// follow, lost, after which a relative worktree script is unfound.
 	dir, lost := cwd, ""
@@ -182,7 +164,7 @@ func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer,
 		if part.Bounded {
 			// A bound leaves no read to tell a git call from the text around
 			// it, so a command naming git or worktree.sh is denied.
-			bounded = bounded || strings.Contains(command, "git") || strings.Contains(command, "worktree.sh")
+			bounded = bounded || strings.Contains(command, gitProgram) || strings.Contains(command, gitGuardScriptName)
 			continue
 		}
 		if part.Status == cmdparse.StatusError {
@@ -191,7 +173,7 @@ func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer,
 		}
 		// An unread -c string runs commands no part shows.
 		unreadable = unreadable || (part.Unread && gitGuardMentionsGit(command))
-		if block, ok := gitGuardPart(part, dir, lost, engine, mainChat, stderr, git); ok {
+		if block, ok := gitGuardPart(part, dir, lost, &caller, stderr, git); ok {
 			blocks = append(blocks, block)
 		}
 		if lost == "" && slices.Contains(pcmGuardChdirs, filepath.Base(part.Program)) {
@@ -205,7 +187,7 @@ func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer,
 	if len(blocks) == 0 && !unreadable && !bounded {
 		return ""
 	}
-	return gitGuardReason(blocks, unreadable, bounded, engine)
+	return gitGuardReason(blocks, unreadable, bounded, engine, home)
 }
 
 // gitGuardMentionsGit reports a command naming git as a program could: the
@@ -215,15 +197,15 @@ func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer,
 // command that never does reaches git only through obfuscation, so a part of
 // it the parser could not read is not the git guard's to refuse.
 func gitGuardMentionsGit(command string) bool {
-	if strings.Contains(command, gitGuardWorktreeSh) {
+	if strings.Contains(command, gitGuardScriptName) {
 		return true
 	}
 	for from := 0; ; {
-		i := strings.Index(command[from:], "git")
+		i := strings.Index(command[from:], gitProgram)
 		if i < 0 {
 			return false
 		}
-		start, end := from+i, from+i+len("git")
+		start, end := from+i, from+i+len(gitProgram)
 		if (start == 0 || !gitGuardWordByte(command[start-1])) &&
 			(end == len(command) || !gitGuardWordByte(command[end])) {
 			return true
@@ -237,95 +219,33 @@ func gitGuardWordByte(b byte) bool {
 	return b == '_' || ('0' <= b && b <= '9') || ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z')
 }
 
-// gitGuardPart decides one parsed part: a git call, or a run of a repo's
-// worktree script, as the program or under a shell, with any verb or none.
-// The script is a main chat's alone (Claude, or Codex), only while it and its
-// worktree/ helpers are committed unchanged (gitGuardScriptCommitted), so no
+// gitGuardPart decides one parsed part: a git call, or a run of a worktree
+// script, as the program or under a shell, with any verb or none (scriptWord),
+// a main chat's alone (Claude, or Codex) and only as scriptRun allows, so no
 // caller can widen it by editing it first; every other caller goes to gitter.
 // dir is the directory the part runs in; lost, when set, the directory
 // change that left dir unknown, so only an absolute script path is found.
 func gitGuardPart(
-	part *cmdparse.Part, dir, lost string, engine, mainChat bool, stderr io.Writer, git deps.Runner,
+	part *cmdparse.Part, dir, lost string, caller *gitGuardCaller, stderr io.Writer, git deps.Runner,
 ) (gitGuardBlock, bool) {
 	written := strings.TrimSpace(part.Program + " " + strings.Join(part.Args, " "))
-	isScript := func(word string) bool { return strings.HasSuffix(word, gitGuardWorktreeSh) }
-	script := ""
-	if isScript(part.Program) {
-		script = part.Program
-	} else if slices.Contains(gitGuardScriptRunners, filepath.Base(part.Program)) {
-		if i := slices.IndexFunc(part.Args, isScript); i >= 0 {
-			script = part.Args[i]
-		}
-	}
-	if script != "" {
-		found := filepath.IsAbs(script) || lost == ""
-		abs := gitGuardJoin(dir, script)
-		if mainChat && found && filepath.IsAbs(abs) && gitGuardScriptCommitted(abs, git) {
+	if script := caller.scriptWord(part, dir, lost); script != "" {
+		allowed, note := caller.scriptRun(script, dir, lost, part, git)
+		if allowed {
 			return gitGuardBlock{}, false
 		}
-		block := gitGuardBlock{command: written, worktree: true, repoDir: dir}
-		if mainChat && !found {
-			block.lost = lost
-		}
-		return block, true
+		return gitGuardBlock{command: written, worktree: true, repoDir: dir, note: note}, true
 	}
-	if filepath.Base(part.Program) != "git" {
+	if filepath.Base(part.Program) != gitProgram {
 		return gitGuardBlock{}, false
 	}
 	repoDir, sub, rest := gitGuardSplit(part.Args, dir)
-	blocked, worktree := gitGuardBlocks(sub, rest, repoDir, engine, stderr, git)
+	if sub == gitGuardVerbClone {
+		why := caller.cloneRefusal(part, part.Args[:len(part.Args)-len(rest)], rest, dir, lost)
+		return gitGuardBlock{command: written, clone: why}, why != ""
+	}
+	blocked, worktree := gitGuardBlocks(sub, rest, repoDir, caller.engine, stderr, git)
 	return gitGuardBlock{command: written, worktree: worktree, stash: sub == "stash", repoDir: repoDir}, blocked
-}
-
-// gitGuardChdir is the directory a lasting `cd` run in dir moves to: home
-// for a bare cd or `~`, a literal path joined onto dir. ok is false for one
-// it cannot follow: a pushd or popd, a cd that is not Lasting (a subshell, a
-// -c string, a condition), `cd -`, or a target the parse could not know.
-// shortcut: CDPATH is not read, so a relative target CDPATH would redirect
-// is judged against dir; read it if a relative cd ever reaches a script.
-func gitGuardChdir(part *cmdparse.Part, dir, home string) (string, bool) {
-	if filepath.Base(part.Program) != "cd" || !part.Lasting {
-		return "", false
-	}
-	operands, _ := pcmGuardSplit(part.Args)
-	target := home
-	if len(operands) > 0 {
-		target = operands[0]
-	}
-	if target == "-" || strings.ContainsAny(target, "$`") {
-		return "", false
-	}
-	if target == "~" || strings.HasPrefix(target, "~/") {
-		target = home + target[1:]
-	}
-	if !filepath.IsAbs(target) && !filepath.IsAbs(dir) {
-		return "", false
-	}
-	return filepath.Clean(gitGuardJoin(dir, target)), true
-}
-
-// gitGuardScriptCommitted reports a worktree script git tracks unchanged
-// from HEAD (engineGuardCommitted) whose worktree/ helper directory, when one
-// sits beside it, holds no modified, staged, untracked or ignored file. Any
-// failure (no repo, git missing, an unreadable directory) is uncommitted.
-func gitGuardScriptCommitted(abs string, git deps.Runner) bool {
-	if !engineGuardCommitted(abs, git) {
-		return false
-	}
-	helpers := filepath.Join(filepath.Dir(abs), gitGuardScriptHelpers)
-	info, err := os.Stat(helpers)
-	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.IsDir()) {
-		return true
-	}
-	if err != nil {
-		return false
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(engineGuardGitTimeout))
-	defer cancel()
-	status, err := obs.Runner(git).Run(ctx, []string{
-		"git", "-C", helpers, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", ".",
-	}, deps.RunOptions{})
-	return err == nil && status.ExitCode == 0 && strings.TrimSpace(string(status.Stdout)) == ""
 }
 
 // gitGuardSplit skips git's global options and returns the repository
@@ -633,13 +553,15 @@ func gitGuardJoin(dir, p string) string {
 
 // gitGuardTopLevel walks up from dir to the directory holding a .git entry
 // (a directory, or a worktree's .git file) without running git; empty when
-// none is found.
+// none is found. An empty .git directory, which git reads as no repository
+// and Codex's sandbox leaves in the temp directory, does not count.
 func gitGuardTopLevel(dir string) string {
 	if !filepath.IsAbs(dir) {
 		return ""
 	}
 	for current := filepath.Clean(dir); ; {
-		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+		entry := filepath.Join(current, ".git")
+		if _, err := os.Lstat(entry); err == nil && !gitGuardEmptyDir(entry) {
 			return current
 		}
 		parent := filepath.Dir(current)
@@ -650,37 +572,48 @@ func gitGuardTopLevel(dir string) string {
 	}
 }
 
+// gitGuardEmptyDir reports a directory read and found empty; one that cannot
+// be read is not known to be empty.
+func gitGuardEmptyDir(path string) bool {
+	dir, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = dir.Close() }()
+	_, err = dir.Readdirnames(1)
+	return errors.Is(err, io.EOF)
+}
+
 // gitGuardReason is the one deny message: every blocked part as written, the
 // gitter instruction, the worktree way for each repository a worktree write
 // named, the path-stash line when a stash was blocked, the unreadable-command
 // line, and the parse-bound line. The bound line alone sends nobody to
 // gitter: a shortened command is read and judged like any other. engine
 // swaps the gitter instruction for the engine ban and drops the gitter ways.
-func gitGuardReason(blocks []gitGuardBlock, unreadable, bounded, engine bool) string {
+func gitGuardReason(blocks []gitGuardBlock, unreadable, bounded, engine bool, home string) string {
 	route := gitGuardOnlyGitter
 	if engine {
 		route = engineGuardGitBan
 	}
-	var lines []string
-	if len(blocks) > 0 {
-		named := make([]string, 0, len(blocks))
-		for _, block := range blocks {
+	var lines, named []string
+	for _, block := range blocks {
+		if block.clone == "" {
 			named = append(named, "`"+block.command+"`")
 		}
+	}
+	if len(named) > 0 {
 		lines = append(lines, "git-guard blocked "+strings.Join(named, ", ")+".", route)
+	}
+	for _, block := range blocks {
+		if block.clone != "" {
+			lines = append(lines, "git-guard blocked `"+block.command+"`: "+block.clone+". "+gitGuardCloneWayOut)
+		}
 	}
 	for _, block := range blocks {
 		if engine || !block.worktree {
 			continue
 		}
-		hint := gitGuardNoSetupHint
-		if top := gitGuardTopLevel(block.repoDir); top != "" {
-			script := filepath.Join(top, filepath.FromSlash(gitGuardWorktreeSh))
-			if info, err := os.Stat(script); err == nil && !info.IsDir() {
-				hint = "worktrees go through " + script + " — the main chat's alone, run while git tracks it (and its" +
-					" worktree/ helpers) unchanged from HEAD; every other caller goes to gitter."
-			}
-		}
+		hint := gitGuardWorktreeHint(block.repoDir, home)
 		if !slices.Contains(lines, hint) {
 			lines = append(lines, hint)
 		}
@@ -689,8 +622,8 @@ func gitGuardReason(blocks []gitGuardBlock, unreadable, bounded, engine bool) st
 		if !engine && block.stash && !slices.Contains(lines, gitGuardStashHint) {
 			lines = append(lines, gitGuardStashHint)
 		}
-		if lost := fmt.Sprintf(gitGuardLost, block.lost); block.lost != "" && !slices.Contains(lines, lost) {
-			lines = append(lines, lost)
+		if block.note != "" && !slices.Contains(lines, block.note) {
+			lines = append(lines, block.note)
 		}
 	}
 	if unreadable {

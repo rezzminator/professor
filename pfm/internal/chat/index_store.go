@@ -21,7 +21,7 @@ func openFleetIndex(warn io.Writer) (database *store.Store, closeIndex func() er
 	if fleetIndex != nil {
 		return fleetIndex, func() error { return nil }, nil
 	}
-	database, err = store.Open(store.WithWarningWriter(warn))
+	database, err = store.Open(store.WithWarningWriter(warn), store.WithRowCache())
 	if err != nil {
 		return nil, nil, err
 	}

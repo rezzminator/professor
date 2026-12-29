@@ -8,7 +8,7 @@
 // names (foreground.go). Whether Herdr resumes a restored pane's agent itself
 // is restore.go's. A caller that waits out a slow
 // Herdr past the short exchange bound marks its context with patient.go. Whether a server runs at a socket is server.go's. The nudge
-// that makes a socket's blinker re-read its tabs is nudge.go's; which tabs a
+// that makes a socket's blinker re-read its tabs, and the mark that hands a replaced painter's tabs to its successor, are nudge.go's; which tabs a
 // tick reconciles from its tab observations is indicators_tab_observations.go's,
 // and the pane reads a tab is painted from are tab_panes.go's.
 // Which plugins Herdr's registry lists, and whether a command's text says no
@@ -17,7 +17,8 @@
 // the workspace a pane sits in now is pane_workspace.go's. The Claude
 // agent-detection override that keeps a plugin reload from ringing Herdr is
 // reload_rule.go's. Which of a reporter log's torn lines count against a time
-// window is errlog_read.go's.
+// window is errlog_read.go's. What a chat's tmux server knows of its Herdr
+// clients is presence_tmux.go's.
 package herdr
 
 import (

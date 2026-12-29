@@ -97,7 +97,8 @@ type SkillSourceStatus struct {
 	Withheld []string
 }
 
-// Describe renders the row after "doctor: skill-source ".
+// Describe renders the row's text: what follows "doctor: skill-source ", or, on a row the tally counts,
+// "doctor: skill-source FAIL " or "doctor: skill-source WARN ".
 func (status SkillSourceStatus) Describe() string {
 	line := "registry=" + status.Path
 	if status.Name != "" {
@@ -234,35 +235,29 @@ func ReportGlobalRegistries(
 	runner deps.Runner,
 	plugins []pfmconfig.ClaudePlugin,
 ) (warnings, failures int) {
-	warnings, failures = ReportGlobalAgents(w, home, claudeAbsent, env, capabilities, accountDirs, codexHomes, runner)
-	skillWarnings, skillFailures := ReportSkillSources(w, home, paths.SkillSourcesOfflineIn(env), plugins)
-	warnings += skillWarnings
-	failures += skillFailures
-	ruleWarnings, ruleFailures := ReportGlobalRules(w, home)
-	warnings += ruleWarnings
-	failures += ruleFailures
-	hostWarnings, hostFailures := ReportEngineSyncHost(w, home, env)
-	warnings += hostWarnings
-	failures += hostFailures
+	rows := doctorRows{w: w}
+	rows.add(ReportGlobalAgents(w, home, claudeAbsent, env, capabilities, accountDirs, codexHomes, runner))
+	rows.add(ReportSkillSources(w, home, paths.SkillSourcesOfflineIn(env), plugins))
+	for _, files := range globalFileRegistries {
+		rows.add(files.report(w, home))
+	}
+	rows.add(ReportEngineSyncHost(w, home, env))
 	result, err := ScanRegistryOwnership(home, ClaudeStore(home), retired, plugins)
 	if err != nil {
-		fmt.Fprintf(w, "doctor: registry-ownership check failed: %s\n", err)
-		return warnings, failures + 1
+		rows.fail("registry-ownership", "check failed: %s", err)
+		return rows.warnings, rows.failures
 	}
 	for _, finding := range result.Findings {
 		switch finding.Class {
 		case RegistryOrphan:
-			fmt.Fprintf(w, "doctor: registry ORPHAN %s -> %s — Professor no longer ships it; run pfm install --yes\n",
+			rows.fail("registry", "ORPHAN %s -> %s — Professor no longer ships it; run pfm install --yes",
 				finding.Path, finding.Target)
-			failures++
 		case RegistryDead:
-			fmt.Fprintf(w, "doctor: registry DEAD %s -> %s — target gone; run pfm install --yes\n",
+			rows.warn("registry", "DEAD %s -> %s — target gone; run pfm install --yes",
 				finding.Path, finding.Target)
-			warnings++
 		case RegistryRetired:
-			fmt.Fprintf(w, "doctor: registry RETIRED %s — unmarked; Professor retired %q; left in place\n",
+			rows.warn("registry", "RETIRED %s — unmarked; Professor retired %q; left in place",
 				finding.Path, finding.Name)
-			warnings++
 		}
 	}
 	if len(result.Findings) == 0 {
@@ -273,7 +268,7 @@ func ReportGlobalRegistries(
 			result.Registries,
 		)
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }
 
 // ReportSkillSources prints one "doctor: skill-source" line per registered
@@ -288,17 +283,19 @@ func ReportSkillSources(
 	offline bool,
 	plugins []pfmconfig.ClaudePlugin,
 ) (warnings, failures int) {
+	const subject = "skill-source"
+	rows := doctorRows{w: w}
 	statuses := InspectSkillSources(home, offline, plugins)
 	for index := range statuses {
 		status := &statuses[index]
-		fmt.Fprintf(w, "doctor: skill-source %s\n", status.Describe())
 		switch status.State {
 		case SkillSourceLinked, SkillSourceOffline, SkillSourceNoClone, SkillSourceNoRegistry:
+			fmt.Fprintf(w, "doctor: %s %s\n", subject, status.Describe())
 		case SkillSourceMissing, SkillSourceOrphan, SkillSourceCheckFailed:
-			failures++
+			rows.fail(subject, "%s", status.Describe())
 		default:
-			warnings++
+			rows.warn(subject, "%s", status.Describe())
 		}
 	}
-	return warnings, failures
+	return rows.warnings, rows.failures
 }

@@ -32,10 +32,9 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
 )
@@ -617,7 +616,7 @@ func writerLock(path string, create bool) (*os.File, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("open writer lock %s: %w", path, err)
 	}
-	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+	if err := filelock.Try(file); err != nil {
 		closeErr := file.Close()
 		if closeErr != nil {
 			return nil, false, errors.Join(
@@ -625,7 +624,7 @@ func writerLock(path string, create bool) (*os.File, bool, error) {
 				fmt.Errorf("close %s: %w", path, closeErr),
 			)
 		}
-		if errors.Is(err, unix.EWOULDBLOCK) {
+		if errors.Is(err, filelock.ErrHeld) {
 			return nil, true, nil
 		}
 		return nil, false, fmt.Errorf("lock writer file %s: %w", path, err)

@@ -84,10 +84,7 @@ func TestEveryShippedThemeFileStaysReadable(t *testing.T) {
 // splitting the profile it assembles writes those files back byte for byte.
 func TestEveryShippedThemeIsACanonicalDirectory(t *testing.T) {
 	t.Parallel() // read-only over the shipped themes; no process state
-	entries, err := os.ReadDir(shippedThemesDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	entries := try(os.ReadDir(shippedThemesDir))(t)
 	themes := 0
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -129,24 +126,24 @@ func TestReadProfileDirRefusesABrokenTheme(t *testing.T) {
 	t.Parallel() // read-only over the shipped themes; no process state
 	write := func(t *testing.T, dir, file, content string) {
 		t.Helper()
-		path := filepath.Join(dir, filepath.FromSlash(file))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, filepath.Join(dir, filepath.FromSlash(file)), content)
 	}
 	read := func(t *testing.T, dir, file string) string {
 		t.Helper()
-		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(file)))
-		if err != nil {
-			t.Fatal(err)
-		}
+		content := try(os.ReadFile(filepath.Join(dir, filepath.FromSlash(file))))(t)
 		return string(content)
 	}
 	canonical := func(file, content string) func(t *testing.T, dir string) {
 		return func(t *testing.T, dir string) { write(t, dir, file, canonicalOrFail(t, content)) }
+	}
+	// renumber moves one comment rule to another ordinal.
+	renumber := func(from, to string) func(t *testing.T, dir string) {
+		return func(t *testing.T, dir string) {
+			editSyntax(t, dir, "comment", func(rules map[string]json.RawMessage) {
+				rules[to] = rules[from]
+				delete(rules, from)
+			})
+		}
 	}
 	cases := []struct {
 		name   string
@@ -156,9 +153,7 @@ func TestReadProfileDirRefusesABrokenTheme(t *testing.T) {
 		{
 			name: "missing file",
 			damage: func(t *testing.T, dir string) {
-				if err := os.Remove(filepath.Join(dir, "vscode", "workbench", "tabs.json")); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Remove(filepath.Join(dir, "vscode", "workbench", "tabs.json")))
 			},
 			want: "theme {dir}: the file set differs from every theme's (ProfileFiles): missing [vscode/workbench/tabs.json], extra []",
 		},
@@ -181,12 +176,8 @@ func TestReadProfileDirRefusesABrokenTheme(t *testing.T) {
 			name: "symlinked file",
 			damage: func(t *testing.T, dir string) {
 				path := filepath.Join(dir, "tmux.json")
-				if err := os.Rename(path, filepath.Join(dir, "..", "tmux.json")); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join("..", "tmux.json"), path); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Rename(path, filepath.Join(dir, "..", "tmux.json")))
+				noErr(t, os.Symlink(filepath.Join("..", "tmux.json"), path))
 			},
 			want: "theme {dir}: the file set differs from every theme's (ProfileFiles): missing [tmux.json], extra [tmux.json]",
 		},
@@ -214,9 +205,7 @@ func TestReadProfileDirRefusesABrokenTheme(t *testing.T) {
 		{
 			name: "missing syntax family file",
 			damage: func(t *testing.T, dir string) {
-				if err := os.Remove(filepath.Join(dir, "vscode", "syntax", "meta.json")); err != nil {
-					t.Fatal(err)
-				}
+				noErr(t, os.Remove(filepath.Join(dir, "vscode", "syntax", "meta.json")))
 			},
 			want: "theme {dir}: the file set differs from every theme's (ProfileFiles): missing [vscode/syntax/meta.json], extra []",
 		},
@@ -228,44 +217,29 @@ func TestReadProfileDirRefusesABrokenTheme(t *testing.T) {
 		{
 			name: "syntax rule in the wrong family's file",
 			damage: func(t *testing.T, dir string) {
-				comments, metas := syntaxRules(t, read(t, dir, "vscode/syntax/comment.json")),
-					syntaxRules(t, read(t, dir, "vscode/syntax/meta.json"))
-				metas["0000"] = comments["0000"]
-				delete(comments, "0000")
-				write(t, dir, "vscode/syntax/comment.json", syntaxFileOrFail(t, comments))
-				write(t, dir, "vscode/syntax/meta.json", syntaxFileOrFail(t, metas))
+				var moved json.RawMessage
+				editSyntax(t, dir, "comment", func(rules map[string]json.RawMessage) {
+					moved = rules["0000"]
+					delete(rules, "0000")
+				})
+				editSyntax(t, dir, "meta", func(rules map[string]json.RawMessage) { rules["0000"] = moved })
 			},
 			want: "theme {dir}: vscode/syntax/meta.json: rule \"0000\" (first scope \"comment\") belongs in vscode/syntax/comment.json",
 		},
 		{
-			name: "syntax ordinal used twice",
-			damage: func(t *testing.T, dir string) {
-				comments := syntaxRules(t, read(t, dir, "vscode/syntax/comment.json"))
-				comments["0001"] = comments["0002"]
-				delete(comments, "0002")
-				write(t, dir, "vscode/syntax/comment.json", syntaxFileOrFail(t, comments))
-			},
-			want: "theme {dir}: vscode/syntax/keyword.json: rule \"0001\" holds an ordinal vscode/syntax/comment.json already holds",
+			name:   "syntax ordinal used twice",
+			damage: renumber("0002", "0001"),
+			want:   "theme {dir}: vscode/syntax/keyword.json: rule \"0001\" holds an ordinal vscode/syntax/comment.json already holds",
 		},
 		{
-			name: "syntax ordinal gap",
-			damage: func(t *testing.T, dir string) {
-				comments := syntaxRules(t, read(t, dir, "vscode/syntax/comment.json"))
-				comments["9000"] = comments["0002"]
-				delete(comments, "0002")
-				write(t, dir, "vscode/syntax/comment.json", syntaxFileOrFail(t, comments))
-			},
-			want: "theme {dir}: vscode/syntax: no rule holds ordinal \"0002\": the ordinals run from 0000 without a gap",
+			name:   "syntax ordinal gap",
+			damage: renumber("0002", "9000"),
+			want:   "theme {dir}: vscode/syntax: no rule holds ordinal \"0002\": the ordinals run from 0000 without a gap",
 		},
 		{
-			name: "syntax ordinal not four digits",
-			damage: func(t *testing.T, dir string) {
-				comments := syntaxRules(t, read(t, dir, "vscode/syntax/comment.json"))
-				comments["2"] = comments["0002"]
-				delete(comments, "0002")
-				write(t, dir, "vscode/syntax/comment.json", syntaxFileOrFail(t, comments))
-			},
-			want: "theme {dir}: vscode/syntax/comment.json: rule \"2\": an ordinal is four digits, the rule's index in tokenColors",
+			name:   "syntax ordinal not four digits",
+			damage: renumber("0002", "2"),
+			want:   "theme {dir}: vscode/syntax/comment.json: rule \"2\": an ordinal is four digits, the rule's index in tokenColors",
 		},
 		{
 			name: "file not in canonical form",
@@ -367,22 +341,12 @@ func TestReadProfileDirRefusesABrokenTheme(t *testing.T) {
 func TestReadProfileDirAcceptsAThemeWithoutAName(t *testing.T) {
 	dir := copyShippedTheme(t, "tokyo-night")
 	themeFile := filepath.Join(dir, "theme.json")
-	original, err := os.ReadFile(themeFile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	original := try(os.ReadFile(themeFile))(t)
 	var meta map[string]any
-	if err := json.Unmarshal(original, &meta); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(original, &meta))
 	delete(meta, "name")
-	body, err := json.Marshal(meta)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(themeFile, []byte(canonicalOrFail(t, string(body))), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	body := try(json.Marshal(meta))(t)
+	noErr(t, os.WriteFile(themeFile, []byte(canonicalOrFail(t, string(body))), 0o644))
 	document, err := ReadProfileDir(dir)
 	if err != nil {
 		t.Fatalf("ReadProfileDir of an unnamed theme = %v, want it read", err)
@@ -396,9 +360,7 @@ func TestReadProfileDirAcceptsAThemeWithoutAName(t *testing.T) {
 func TestReadProfileDirRefusesASingleFileProfile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "tokyo-night.json")
-	if err := os.WriteFile(path, []byte(`{"name":"N","base":"dark","overrides":{}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.WriteFile(path, []byte(`{"name":"N","base":"dark","overrides":{}}`), 0o644))
 	_, err := ReadProfileDir(path)
 	if got, want := strings.ReplaceAll(
 		fmt.Sprint(err),
@@ -413,23 +375,14 @@ func TestReadProfileDirRefusesASingleFileProfile(t *testing.T) {
 // palette splits into the full file set, `{}` and `[]` where it sets nothing,
 // and assembles back to the same document.
 func TestAssembleProfileRoundTripsASplit(t *testing.T) {
-	profile, err := ParseProfile([]byte(`{"name":"Bare","base":"light","overrides":{"claude":"#123456"}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	files, err := themeDirFiles(profile)
-	if err != nil {
-		t.Fatal(err)
-	}
+	profile := try(ParseProfile([]byte(`{"name":"Bare","base":"light","overrides":{"claude":"#123456"}}`)))(t)
+	files := try(themeDirFiles(profile))(t)
 	if string(files["vscode/syntax/meta.json"]) != "{}\n" || string(files["herdr.json"]) != "{}\n" ||
 		string(files["vscode/workbench/editor.json"]) != "{}\n" {
 		t.Fatalf("empty parts = %q %q %q", files["vscode/syntax/meta.json"], files["herdr.json"],
 			files["vscode/workbench/editor.json"])
 	}
-	document, err := AssembleProfile(func(file string) ([]byte, error) { return files[file], nil })
-	if err != nil {
-		t.Fatal(err)
-	}
+	document := try(AssembleProfile(func(file string) ([]byte, error) { return files[file], nil }))(t)
 	want := "{\n  \"name\": \"Bare\",\n  \"base\": \"light\",\n  \"overrides\": {\n    \"claude\": \"#123456\"\n  }\n}\n"
 	if string(document) != want {
 		t.Fatalf("assembled =\n%s\nwant\n%s", document, want)
@@ -446,13 +399,19 @@ func syntaxRules(t *testing.T, content string) map[string]json.RawMessage {
 	return rules
 }
 
+// editSyntax rewrites one vscode/syntax family file of a theme copy through edit.
+func editSyntax(t *testing.T, dir, family string, edit func(rules map[string]json.RawMessage)) {
+	t.Helper()
+	path := filepath.Join(dir, "vscode", "syntax", family+".json")
+	rules := syntaxRules(t, string(try(os.ReadFile(path))(t)))
+	edit(rules)
+	writeFile(t, path, syntaxFileOrFail(t, rules))
+}
+
 // syntaxFileOrFail encodes rules as a canonical vscode/syntax family file.
 func syntaxFileOrFail(t *testing.T, rules map[string]json.RawMessage) string {
 	t.Helper()
-	content, err := json.Marshal(rules)
-	if err != nil {
-		t.Fatal(err)
-	}
+	content := try(json.Marshal(rules))(t)
 	return canonicalOrFail(t, string(content))
 }
 

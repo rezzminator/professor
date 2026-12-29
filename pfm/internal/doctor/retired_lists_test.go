@@ -30,20 +30,14 @@ func TestLoadRetiredLists(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			home, clone := t.TempDir(), t.TempDir()
 			file := filepath.Join(clone, filepath.FromSlash(retired.FileRel))
-			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file, []byte(testCase.raw), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, file, testCase.raw)
+			must(t, paths.WriteSourceRepoMarker(home, clone))
 			var stdout bytes.Buffer
-			lists, failures := loadRetiredLists(&stdout, home)
+			loaded, loadErr := retired.LoadLists(home)
+			lists, failures := checkRetiredLists(&stdout, loaded, loadErr)
 			if failures != testCase.failures || !reflect.DeepEqual(lists, testCase.want) {
 				t.Fatalf(
-					"loadRetiredLists() = %+v, %d; want %+v, %d",
+					"checkRetiredLists() = %+v, %d; want %+v, %d",
 					lists,
 					failures,
 					testCase.want,
@@ -135,16 +129,9 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 			store := filepath.Join(home, ".claude")
 			fill := strings.NewReplacer("{store}", store, "{home}", home)
 			file := filepath.Join(store, "plugins", "installed_plugins.json")
-			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(file, []byte(fill.Replace(testCase.installs)), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			writeFile(t, file, fill.Replace(testCase.installs))
 			if testCase.settingsDir {
-				if err := os.Mkdir(filepath.Join(store, "settings.json"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Mkdir(filepath.Join(store, "settings.json"), 0o700))
 			}
 			var stdout bytes.Buffer
 			tally := &doctorTally{}
@@ -154,9 +141,7 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 				lists = retired.Lists{ClaudePlugins: map[string][]string{testCase.successor: testCase.ids}}
 				build.FromCheckout, build.CheckoutRoot = true, filepath.Join(home, "src")
 				// Its old state folder stays with it: no row says install merges it.
-				if err := os.MkdirAll(filepath.Join(home, ".local", "state", "auto-effort"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, filepath.Join(home, ".local", "state", "auto-effort"))
 			}
 			if testCase.sourceErr != "" {
 				build.FromCheckout, build.SourceRepoErr = true, errors.New(testCase.sourceErr)
@@ -228,16 +213,9 @@ func TestPrintDefaultClaudePluginsDoctor(t *testing.T) {
 			record := filepath.Join(home, ".local", "state", "pfm", "offered-default-plugins.json")
 			listedNames := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return name == tc.omitted })
 			listed := `{"claude":{"plugins":["` + strings.Join(listedNames, `","`) + `"]}}`
-			if err := os.WriteFile(config, []byte(listed), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(config, []byte(listed), 0o600))
 			if tc.record != "" {
-				if err := os.MkdirAll(filepath.Dir(record), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(record, []byte(tc.record), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, record, tc.record)
 			}
 			var stdout bytes.Buffer
 			tally := &doctorTally{}

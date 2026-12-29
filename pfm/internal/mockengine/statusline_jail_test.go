@@ -21,15 +21,14 @@ func TestClaudeStatuslineInputRendersThroughPfmsOwnDecoder(t *testing.T) {
 	fix.installHooks()
 	// --model on the command line wins over the scenario's model, as on a
 	// real launch; the display name is the family word the statusline shows.
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Model: "claude-opus-4-1", Steps: []Step{
+	fix.write(Scenario{SessionID: fixtureSession, Model: "claude-opus-4-1", Steps: []Step{
 		{
 			Type:   StepTurn,
 			Reply:  "rendered",
 			Tokens: &Tokens{Input: 50, Output: 5, CacheRead: 1000, CacheCreation: 10, ContextWindow: 200000},
 		},
 	}})
-	session := fix.startTUI("claude", claudeArgs("--name", "status seat", "--effort", "high"), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude("--name", "status seat", "--effort", "high")
 	session.typeLine("paint me")
 	session.waitFrame("the statusline output at the pane bottom", func(frame string) bool {
 		return strings.Contains(frame, "rendered") && strings.Contains(frame, "SL-FIXTURE")

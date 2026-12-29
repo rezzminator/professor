@@ -12,12 +12,6 @@
  "env": {
   "TOKEN_AUDIT_PRICES": "{FIX}/model-cost.json"
  },
- "exit": 0,
- "signal": null,
- "inputs": [
-  "price-de2fxxy9a4e.json",
-  "price-ownership-domain-dQ3BPO"
- ],
  "outputs": {
   "--out": "{TMP}/price-de2fxxy9a4e.json"
  }

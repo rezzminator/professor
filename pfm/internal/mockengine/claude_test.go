@@ -9,64 +9,42 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
-	"github.com/rezzminator/professor/pfm/internal/chat"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
-	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
-	opencodeengine "github.com/rezzminator/professor/pfm/internal/engine/opencode"
-	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/index"
-	"github.com/rezzminator/professor/pfm/internal/mcpserv"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 const fixtureSession = "b1111111-1111-4111-8111-111111111111"
 
-const verbsStdioProfessorArg = "mockengine-verbs-stdio-professor"
+// stdioChatServerArg re-executes this test binary as the stdio chat server a scripted mcp step calls.
+const stdioChatServerArg = "mockengine-stdio-chat-server"
 
 func init() {
-	if len(os.Args) < 2 || os.Args[1] != verbsStdioProfessorArg {
+	if len(os.Args) < 2 || os.Args[1] != stdioChatServerArg {
 		return
 	}
-	os.Exit(serveVerbsStdioProfessor())
+	os.Exit(serveStdioChatServer())
 }
 
-func serveVerbsStdioProfessor() int {
-	// This test subprocess is a composition root, like cmd/pfm/engines.go.
-	index.RegisterSource(pfmengine.Claude, claudeengine.Source{})
-	index.RegisterSource(pfmengine.Codex, codexengine.Source{})
-	index.RegisterSource(pfmengine.OpenCode, opencodeengine.Source{})
-	gather.RegisterMatcher(pfmengine.Claude, claudeengine.Matcher{})
-	gather.RegisterMatcher(pfmengine.Codex, codexengine.Matcher{})
-	resolved, err := paths.Resolve()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: resolve paths: %v\n", err)
-		return 1
+// serveStdioChatServer serves two chat tools: last answers the chat it is asked for, whoami nobody.
+func serveStdioChatServer() int {
+	server := mcp.NewServer(&mcp.Implementation{Name: defaultMCPServer, Version: "test"}, nil)
+	for _, name := range []string{"last", "whoami"} {
+		server.AddTool(
+			&mcp.Tool{Name: name, InputSchema: map[string]any{"type": "object"}},
+			func(_ context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return &mcp.CallToolResult{Content: []mcp.Content{
+					&mcp.TextContent{Text: name + " " + string(request.Params.Arguments) + " ok"},
+				}}, nil
+			},
+		)
 	}
-	service, err := mcpserv.NewConfigured("test", os.Stderr, mcpserv.Runtime{
-		Paths: resolved, Chat: chat.Verbs{Warnings: os.Stderr}, AllowAmbientIdentity: true,
-	})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: configure chat: %v\n", err)
-		return 1
-	}
-	defer func() {
-		if err := service.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "verbs stdio professor: close chat: %v\n", err)
-		}
-	}()
-	professor, err := mcpserv.NewFamilyServers(mcpserv.FamilyServerOptions{Version: "test", Chat: service})
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: %v\n", err)
-		return 1
-	}
-	if err := professor.RunStdio(context.Background(), os.Stdin, os.Stdout, mcpserv.StdioOptions{
-		Home: resolved.Home, SIDDir: resolved.SIDDir, Warnings: os.Stderr,
-	}); err != nil {
-		fmt.Fprintf(os.Stderr, "verbs stdio professor: %v\n", err)
+	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+		fmt.Fprintf(os.Stderr, "stdio chat server: %v\n", err)
 		return 1
 	}
 	return 0
@@ -130,22 +108,23 @@ func readMeta(t *testing.T, path string) transcript.Meta {
 	return meta
 }
 
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
+
+func intPtr(value int) *int { return &value }
+
 func TestClaudeTurnShowsABusyFooterThenAReplyAndWritesTheTranscript(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{
-		SessionID: fixtureSession,
-		Steps: []Step{
-			{
-				Type:   StepTurn,
-				Reply:  "granite",
-				BusyMS: 700,
-				Tokens: &Tokens{Input: 20, Output: 5, CacheRead: 300, CacheCreation: 7},
-			},
-		},
-	})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{{
+		Type: StepTurn, Reply: "granite", BusyMS: 700,
+		Tokens: &Tokens{Input: 20, Output: 5, CacheRead: 300, CacheCreation: 7},
+	}}})
+	session := fix.claude()
 	if pfmcall.IsBusy(session.out.frame()) {
 		t.Fatalf("an idle composer reads busy:\n%s", session.out.frame())
 	}
@@ -169,31 +148,15 @@ func TestClaudeTurnShowsABusyFooterThenAReplyAndWritesTheTranscript(t *testing.T
 		rows[0].FirstPrompt != "hello there" || rows[0].PromptCount != 1 || rows[0].IsBG {
 		t.Fatalf("indexed transcripts = %+v, want one interactive row for %s in %s", rows, fixtureSession, fix.work)
 	}
-	last := ""
-	for _, line := range strings.Split(strings.TrimSpace(readFile(t, path)), "\n") {
-		if entry, ok := transcript.Parse([]byte(line), string(pfmengine.Claude)); ok {
-			last = entry.Role + ":" + entry.Text
-		}
+	entries := parsedEntries(t, path)
+	if last := entries[len(entries)-1]; last.Role != transcript.RoleAssistant || last.Text != "granite" {
+		t.Fatalf("last transcript entry = %+v, want the assistant reply", last)
 	}
-	if last != transcript.RoleAssistant+":granite" {
-		t.Fatalf("last transcript entry = %q, want the assistant reply", last)
-	}
-}
-
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	content, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(content)
 }
 
 func TestClaudeNameFlagAndRenameLandAsCustomTitle(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
-	session := fix.startTUI("claude", claudeArgs("--name", "worker 7", "audit the firewall"), nil)
+	fix := play(t, Scenario{SessionID: fixtureSession})
+	session := fix.claude("--name", "worker 7", "audit the firewall")
 	session.waitFrame("the launch prompt answered", func(frame string) bool {
 		return strings.Contains(frame, DefaultReply) && !pfmcall.IsBusy(frame)
 	})
@@ -211,16 +174,11 @@ func TestClaudeNameFlagAndRenameLandAsCustomTitle(t *testing.T) {
 	}
 }
 
-func intPtr(value int) *int { return &value }
-
 func TestClaudeMenuIsAnOpenSelectorUntilAnswered(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{
+	fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepMenu, Options: []string{"Yes", "No, and tell Claude what to do differently"}, Selected: 1},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude()
 	session.typeLine("do the thing")
 	frame := session.waitFrame("an open menu pfmcall.SelectorLine reads", func(frame string) bool {
 		return pfmcall.SelectorLine(frame) != ""
@@ -238,16 +196,12 @@ func TestClaudeMenuIsAnOpenSelectorUntilAnswered(t *testing.T) {
 }
 
 func TestClaudeCompactPrintsTheReceiptAndMarksTheTranscript(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepTurn, Reply: "first"},
 		{Type: StepCompact, PostTokens: 777},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	session.typeLine("warm up")
-	session.waitFrame("the first reply", func(frame string) bool { return strings.Contains(frame, "first") })
+	session := fix.claude()
+	session.ask("warm up", "first")
 	if pfmcall.CompactionReceipt(session.out.frame()) {
 		t.Fatal("a receipt is showing before any compaction")
 	}
@@ -260,18 +214,13 @@ func TestClaudeCompactPrintsTheReceiptAndMarksTheTranscript(t *testing.T) {
 }
 
 func TestClaudeBackgroundAgentIsIdleAndExitAsksToStopIt(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{
+	fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{
 		{Type: StepBackgroundAgent, Name: "tracer", Status: "mapping the seams"},
 		{Type: StepTurn, Reply: "dispatched"},
 	}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := fix.claude()
 	session.typeLine("map it")
-	frame := session.waitFrame("the reply beside an agent row", func(frame string) bool {
-		return strings.Contains(frame, "dispatched") && strings.Contains(frame, "● tracer")
-	})
+	frame := session.see("dispatched", "● tracer")
 	if pfmcall.IsBusy(frame) {
 		t.Fatalf("a background agent must leave the main turn idle:\n%s", frame)
 	}
@@ -284,9 +233,7 @@ func TestClaudeBackgroundAgentIsIdleAndExitAsksToStopIt(t *testing.T) {
 		t.Fatalf("selector = %q, want the Exit row preselected", pfmcall.SelectorLine(frame))
 	}
 	session.typeRaw("\r")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("exit code after confirming = %d", code)
-	}
+	session.wantExit(0)
 	meta := readMeta(t, fix.claudeTranscript(fixtureSession))
 	rows := fix.indexedTranscripts()
 	if meta.HumanPrompts != 1 || len(rows) != 1 || rows[0].PromptCount != 1 {
@@ -295,32 +242,20 @@ func TestClaudeBackgroundAgentIsIdleAndExitAsksToStopIt(t *testing.T) {
 }
 
 func TestClaudeExitWithoutBackgroundWorkQuitsAtOnce(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("exit code = %d", code)
-	}
+	session := play(t, Scenario{SessionID: fixtureSession}).claude()
+	session.quit()
 	if pfmcall.ExitDialogOpen(session.out.all()) {
 		t.Fatal("an exit dialog appeared with no background work to stop")
 	}
 }
 
 func TestClaudeCrashStepExitsMidTurnWithItsCode(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepCrash, ExitCode: 7}}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepCrash, ExitCode: 7}}})
+	session := fix.claude()
 	session.typeLine("go")
 	session.waitFrame("the crashing turn's busy footer", pfmcall.IsBusy)
 	fix.next(150 * time.Millisecond)
-	if code := session.waitExit(); code != 7 {
-		t.Fatalf("exit code = %d, want the crash step's 7", code)
-	}
+	session.wantExit(7)
 	if meta := readMeta(t, fix.claudeTranscript(fixtureSession)); meta.HumanPrompts != 1 {
 		t.Fatalf("the prompt that crashed the turn was not recorded: %+v", meta)
 	}
@@ -329,38 +264,22 @@ func TestClaudeCrashStepExitsMidTurnWithItsCode(t *testing.T) {
 // TestClaudeLaunchCrashExitsBeforeAnyPrompt pins launch_crash: the pane prints its last words and exits 1
 // before any record, the prompt it was launched with never read.
 func TestClaudeLaunchCrashExitsBeforeAnyPrompt(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, LaunchCrash: "Error: the engine died at launch"})
+	fix := play(t, Scenario{SessionID: fixtureSession, LaunchCrash: "Error: the engine died at launch"})
 	session := fix.startTUI("claude", claudeArgs("hello"), nil)
 	fix.next(launchCrashBoot)
-	if code := session.waitExit(); code != 1 {
-		t.Fatalf("exit code = %d, want 1", code)
-	}
+	session.wantExit(1)
 	if got := session.stderr.String(); got != "Error: the engine died at launch\n" {
 		t.Fatalf("stderr = %q, want the last words alone", got)
 	}
-	if _, err := os.Stat(fix.claudeTranscript(fixtureSession)); !os.IsNotExist(err) {
-		t.Fatalf("a crashed launch left a transcript (stat: %v)", err)
-	}
+	wantAbsent(t, "a crashed launch left a transcript", fix.claudeTranscript(fixtureSession))
 }
 
 func TestClaudeResumeAppendsToTheSameTranscript(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{BusyMS: intPtr(0)})
-	first := fix.startTUI("claude", claudeArgs("--session-id", fixtureSession), nil)
-	first.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	first.typeLine("one")
-	first.waitFrame("the first reply", func(frame string) bool { return strings.Contains(frame, DefaultReply) })
-	first.typeLine("/exit")
-	if code := first.waitExit(); code != 0 {
-		t.Fatalf("first exit = %d", code)
-	}
-	second := fix.startTUI("claude", claudeArgs("--resume", fixtureSession), nil)
-	second.waitFrame("the resumed composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	second.typeLine("two")
-	second.waitFrame("the second reply", func(frame string) bool { return strings.Contains(frame, DefaultReply) })
+	fix := play(t, Scenario{})
+	first := fix.claude("--session-id", fixtureSession)
+	first.ask("one", DefaultReply)
+	first.quit()
+	fix.claude("--resume", fixtureSession).ask("two", DefaultReply)
 	if meta := readMeta(t, fix.claudeTranscript(fixtureSession)); meta.HumanPrompts != 2 {
 		t.Fatalf("resumed transcript ReadMeta = %+v, want 2 human prompts in one file", meta)
 	}
@@ -370,14 +289,9 @@ func TestClaudeResumeAppendsToTheSameTranscript(t *testing.T) {
 }
 
 func TestClaudeSessionIDFlagNamesTheTranscript(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession, BusyMS: intPtr(0)})
 	const selected = "c2222222-2222-4222-8222-222222222222"
-	session := fix.startTUI("claude", claudeArgs("--session-id", selected), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-	session.typeLine("chosen id")
-	session.waitFrame("the reply", func(frame string) bool { return strings.Contains(frame, DefaultReply) })
+	fix := play(t, Scenario{SessionID: fixtureSession})
+	fix.claude("--session-id", selected).ask("chosen id", DefaultReply)
 	if meta := readMeta(t, fix.claudeTranscript(selected)); meta.HumanPrompts != 1 {
 		t.Fatalf("selected transcript meta=%+v", meta)
 	}
@@ -399,13 +313,10 @@ func TestClaudeInlineTurnsKeepThePositionalCursor(t *testing.T) {
 		{"trailing JSON", `{"type":"turn"} {}`, "", true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			fix := newFixture(t)
-			t.Chdir(fix.work)
-			fix.write(Scenario{SessionID: fixtureSession, Reply: "fallback", BusyMS: intPtr(0), Steps: []Step{
+			fix := play(t, Scenario{SessionID: fixtureSession, Reply: "fallback", Steps: []Step{
 				{Type: StepTurn, Reply: "positional"},
 			}})
-			session := fix.startTUI("claude", claudeArgs(), nil)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+			session := fix.claude()
 			prompt := "hi mock-engine: " + row.directive
 			session.typeLine(prompt)
 			frame := session.waitFrame("a completed turn", func(frame string) bool {
@@ -422,17 +333,12 @@ func TestClaudeInlineTurnsKeepThePositionalCursor(t *testing.T) {
 			if len(entries) != 2 || entries[0].Text != prompt {
 				t.Fatalf("inline transcript = %+v, want the whole prompt and a reply", entries)
 			}
-			if _, err := os.Stat(fix.scenario + cursorSuffix); !os.IsNotExist(err) {
-				t.Fatalf("inline turn moved the positional cursor: %v", err)
-			}
+			wantAbsent(t, "inline turn moved the positional cursor", fix.scenario+cursorSuffix)
 			if row.name == "compact" &&
 				strings.Count(readFile(t, fix.claudeTranscript(fixtureSession)), `"compact_boundary"`) != 1 {
 				t.Fatal("the inline compaction did not run")
 			}
-			session.typeLine("plain prompt")
-			session.waitFrame("the pending positional reply", func(frame string) bool {
-				return strings.Contains(frame, "⏺ positional")
-			})
+			session.ask("plain prompt", "⏺ positional")
 			if got := readFile(t, fix.scenario+cursorSuffix); got != "1" {
 				t.Fatalf("plain turn cursor=%q, want 1", got)
 			}
@@ -441,13 +347,8 @@ func TestClaudeInlineTurnsKeepThePositionalCursor(t *testing.T) {
 }
 
 func TestClaudeInlineArrayAndQueuedPromptsHaveTheirOwnSteps(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(
-		Scenario{SessionID: fixtureSession, BusyMS: intPtr(0), Steps: []Step{{Type: StepTurn, Reply: "positional"}}},
-	)
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	fix := play(t, Scenario{SessionID: fixtureSession, Steps: []Step{{Type: StepTurn, Reply: "positional"}}})
+	session := fix.claude()
 	first := `first mock-engine: [{"type":"background_agent","name":"a"},{"type":"turn","reply":"R2","busy_ms":500}]`
 	second := `queued mock-engine: {"type":"turn","reply":"queued-reply"}`
 	session.typeLine(first)
@@ -461,7 +362,7 @@ func TestClaudeInlineArrayAndQueuedPromptsHaveTheirOwnSteps(t *testing.T) {
 		})
 	}
 	fix.next(500 * time.Millisecond)
-	session.waitFrame("all queued turns", func(frame string) bool { return strings.Contains(frame, "⏺ positional") })
+	session.see("⏺ positional")
 	frame := session.out.frame()
 	for _, needle := range []string{"⏺ R2", "⏺ queued-reply", "❯ ● a  running (background)"} {
 		if !strings.Contains(frame, needle) {
@@ -484,16 +385,14 @@ func TestClaudeInlineArrayAndQueuedPromptsHaveTheirOwnSteps(t *testing.T) {
 }
 
 func TestClaudeMCPWithoutAToolKeepsItsNamedRefusal(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{Steps: []Step{{Type: StepMCP}}})
-	session := fix.startTUI("claude", claudeArgs(), nil)
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session := play(t, Scenario{Steps: []Step{{Type: StepMCP}}}).claude()
 	session.typeLine("handshake")
-	code := session.waitExit()
-	if got, want := session.stderr.String(), "mock-engine: mcp: claude MCP client calls are not scripted here: pfm registers its servers for Claude through the launch registry (internal/claudelaunch/render.go) and no pfm reader consumes the handshake\n"; code != ExitUnpinned ||
-		got != want {
-		t.Fatalf("exit %d stderr = %q, want %q", code, got, want)
+	session.wantExit(ExitUnpinned)
+	const want = "mock-engine: mcp: claude MCP client calls are not scripted here: pfm registers its servers " +
+		"for Claude through the launch registry (internal/claudelaunch/render.go) and no pfm reader consumes " +
+		"the handshake\n"
+	if got := session.stderr.String(); got != want {
+		t.Fatalf("stderr = %q, want %q", got, want)
 	}
 }
 

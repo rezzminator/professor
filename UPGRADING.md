@@ -9,7 +9,7 @@ For the per-release actions and the project-tier update (`pfm doctor --project-u
 - [The upgrade path](#the-upgrade-path)
 - [Reading the plan](#reading-the-plan)
 - [Single account and gateway authentication](#single-account-and-gateway-authentication)
-- [Claude environment for daemon-spawned chats](#claude-environment-for-daemon-spawned-chats)
+- [Claude environment for scheduled chats](#claude-environment-for-scheduled-chats)
 - [Going back](#going-back)
 
 ---
@@ -20,7 +20,7 @@ For the per-release actions and the project-tier update (`pfm doctor --project-u
 2. **Install the new binary.**
    - Binary install: replace `~/.local/bin/pfm` as in [INSTALL.md § 1](INSTALL.md#1-binary-install--pfm-only-2-minutes).
    - Source checkout: check out the target tag, then `make -C pfm build`; its last line, `built: {path}`, names the new binary. Use that path for steps 4 and 5: `make -C pfm host-install` runs `pfm install --check` before it swaps the binary in, and refuses while a host check blocks.
-3. **Clone hosts: confirm the engine-sync binary.** `test -x ~/.local/share/engine-sync/bin/engine-sync` must succeed before the install in step 6 and before any `pfm update`: with a Professor source clone present (a source checkout, or `~/.professor`) or a Codex home configured, `pfm install --yes` refuses without it, and `pfm update` rolls back. `pfm install --check --plan` does not report it. If the test fails: `claude plugin marketplace add rezzminator/professor`, `claude plugin install engine-sync@professor`, then start a new Claude session, whose plugin hook downloads the release binary, checks it against the plugin's `SHA256SUMS` and links it at that path; run the test again. A binary-only host with no clone and no Codex home needs none. Detail: [INSTALL.md § The engine-sync binary](INSTALL.md#the-engine-sync-binary).
+3. **Clone hosts: confirm the engine-sync binary.** `test -x ~/.local/share/engine-sync/bin/engine-sync` must succeed before the install in step 6 and before any `pfm update`: with a Professor source clone present (a source checkout, or `~/.professor`) or a Codex home configured, `pfm install --yes` refuses without it, and `pfm update` rolls back. `pfm install --check --plan` does not report it. If the test fails: `claude plugin install engine-sync --marketplace rezzminator/professor`, then start a new Claude session, whose plugin hook downloads the release binary, checks it against the plugin's `SHA256SUMS` and links it at that path; run the test again. A binary-only host with no clone and no Codex home needs none. Detail: [INSTALL.md § The engine-sync binary](INSTALL.md#the-engine-sync-binary).
 4. **Print the plan:** `pfm install --check --plan`. It runs every host check, prints each finding with its fix in apply order, and writes nothing.
 5. **Apply the fixes in order**, top to bottom, then rerun `pfm install --check --plan`. Close every chat first: identity and database moves are unsafe under a running chat or pfm service, and the fix lines that move them say so. Repeat until the plan prints `no fixes`, or only `WARN` rows you have decided to keep.
 6. **Install:** `pfm install --yes` (source checkout: `make -C pfm host-install`, which checks, swaps the binary and runs the install).
@@ -52,17 +52,17 @@ pfm supports a single-account setup. With one entry in the `accounts` list of `p
 A host that authenticates through an LLM gateway instead of a subscription login keeps its auth in Claude's settings: `apiKeyHelper` names the command that prints the key, and the gateway's variables (its base URL and any model or beta switches) sit in the settings `env` block. Two consequences for an upgrade:
 
 - Claude Code caches its GrowthBook feature flags in each account's `.claude.json` (`cachedGrowthBookFeatures`). Behind a gateway the GrowthBook fetch never succeeds, so a cached value never refreshes, and a flag cached `false` stays `false` across every upgrade. `pfm doctor` reports the plugin hook-module flag as a `function-hook-modules` row, with its fix.
-- Gateway variables exported only in your login shell do not reach chats the pfm daemon starts; see the next section.
+- Gateway variables exported only in your login shell do not reach chats a schedule starts; see the next section.
 
-## Claude environment for daemon-spawned chats
+## Claude environment for scheduled chats
 
-`pfm mcp serve` runs as a service: a launchd agent on macOS (`com.professor.pfm.mcp`) and a systemd user service on Linux (`pfm-mcp.service`). A chat it starts, through `mcp__chat-professor__new` or any other chat-professor MCP tool, inherits the service's environment, not your login shell's. A `CLAUDE_*` or `ANTHROPIC_*` variable exported in `.zshrc` reaches the chats you open from a terminal and is missing from daemon-spawned ones, so the two diverge.
+pfm's schedules fire from a service: a launchd agent on macOS and a systemd user unit on Linux. A chat a schedule starts inherits the service's environment, not your login shell's. A `CLAUDE_*` or `ANTHROPIC_*` variable exported in `.zshrc` reaches the chats you open from a terminal and is missing from scheduled ones, so the two diverge.
 
 Put every Claude variable a chat needs in the settings `env` block, never only in a shell export. `pfm doctor` names each variable exported in the login shell but missing from a settings `env` block as a `shell-claude-env` row, with the file to add it to.
 
 ## Going back
 
-- Source checkout: `make -C pfm rollback` restores the previous binary that `make -C pfm host-install` kept as `pfm.prev`, reruns its `pfm install --yes`, and restarts the MCP daemon.
+- Source checkout: `make -C pfm rollback` restores the previous binary that `make -C pfm host-install` kept as `pfm.prev`, and reruns its `pfm install --yes`.
 - Binary install: install the previous release's binary the same way as the new one.
 
 Neither path undoes the host fixes you applied by hand. A file you moved stays where the fix put it, and an older binary may report it as a finding of its own.

@@ -17,7 +17,7 @@ import (
 // store's absolute threads.cwd. A basename matched nothing there, so every
 // live Codex session that holds no rollout descriptor — the normal shape
 // since Codex 0.146.1 — silently lost its live row. The project name is
-// derived in Go (compose.projectName), where the full path is still there
+// derived in Go (compose.resolveProject), where the full path is still there
 // to derive it from.
 var paneFormat = strings.Join([]string{
 	"#{session_name}",

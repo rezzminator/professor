@@ -5,5 +5,7 @@
   "--grep",
   "-x"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

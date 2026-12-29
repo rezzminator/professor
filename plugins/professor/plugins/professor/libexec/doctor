@@ -44,6 +44,9 @@ plugin-record-unreadable|WARN|correct the named Claude plugin record
 plugin-root-unresolved|WARN|reinstall the named plugin, or turn it off
 redraw-refused|WARN|
 reload-failed|WARN|type /reload-plugins in the chat
+reload-kill-refused|WARN|type /reload-plugins; update the named plugin, or disable it with /plugin until it is fixed
+reload-kill-unkept|WARN|
+reload-kill-unread|WARN|type /reload-plugins in the chat
 reload-signal-failed|WARN|make ~/.local/state/professor writable
 reload-tool-unregistered|WARN|reload the plugin (/reload-plugins) or restart the session
 rewrite-failed|FAIL|read the named cause: listings went out unfiltered

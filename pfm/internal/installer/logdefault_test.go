@@ -21,7 +21,7 @@ func logDefaultEngine(t *testing.T, path string, apply bool, stdout io.Writer) *
 	return &engine{
 		options: Options{
 			Mode: ModeApply, Home: home, ConfigDir: filepath.Join(home, ".claude"),
-			MCPConfigPath: path, Runner: &fakeRunner{}, Stdout: stdout,
+			ConfigPath: path, Runner: &fakeRunner{}, Stdout: stdout,
 		},
 		apply: apply, managedRoot: filepath.Join(home, ".local", "share", "pfm", "install"), stamp: "fixture",
 	}
@@ -31,9 +31,7 @@ func logDefaultEngine(t *testing.T, path string, apply bool, stdout io.Writer) *
 func readLogBlock(t *testing.T, path string) (map[string]any, bool) {
 	t.Helper()
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	top := map[string]any{}
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatalf("decode %s: %v\n%s", path, err, raw)
@@ -48,14 +46,10 @@ func readLogBlock(t *testing.T, path string) (map[string]any, bool) {
 func TestInstallWritesTheLogDefaultWhereNoneExists(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "pfm.config.json")
-	if err := os.WriteFile(path, []byte(`{"version": 2, "theme": "dark"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, path, `{"version": 2, "theme": "dark"}`)
 	var stdout strings.Builder
 	installer := logDefaultEngine(t, path, true, &stdout)
-	if err := installer.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireLogDefault())
 	block, present := readLogBlock(t, path)
 	if !present {
 		t.Fatalf("no log key written:\n%s", stdout.String())
@@ -72,17 +66,11 @@ func TestInstallWritesTheLogDefaultWhereNoneExists(t *testing.T) {
 	}
 	// A second install finds the key and leaves the file byte-identical.
 	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	second := logDefaultEngine(t, path, true, io.Discard)
-	if err := second.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, second.wireLogDefault())
 	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if !bytes.Equal(before, after) || second.report.Changed != 0 || second.report.OK != 1 {
 		t.Fatalf(
 			"a re-install touched an installed log block (changed=%d ok=%d)", second.report.Changed, second.report.OK,
@@ -96,21 +84,15 @@ func TestInstallNeverOverwritesAnExistingLogKey(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "pfm.config.json")
 	original := `{"version": 2, "log": {"level": "off"}}`
-	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, path, original)
 	installer := logDefaultEngine(t, path, true, io.Discard)
-	if err := installer.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireLogDefault())
 	block, present := readLogBlock(t, path)
 	if !present || block["level"] != "off" {
 		t.Fatalf("log block = %v present=%t, want level off kept", block, present)
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(raw) != original {
 		t.Fatalf("the file was rewritten:\n%s", raw)
 	}
@@ -126,9 +108,7 @@ func TestInstallLogDefaultLeavesAnAbsentFileAlone(t *testing.T) {
 	absent := filepath.Join(t.TempDir(), "pfm.config.json")
 	var stdout strings.Builder
 	installer := logDefaultEngine(t, absent, true, &stdout)
-	if err := installer.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireLogDefault())
 	if _, err := os.Stat(absent); !os.IsNotExist(err) {
 		t.Fatalf("install created %s (err %v); config init owns creation", absent, err)
 	}
@@ -137,22 +117,16 @@ func TestInstallLogDefaultLeavesAnAbsentFileAlone(t *testing.T) {
 	}
 
 	path := filepath.Join(t.TempDir(), "pfm.config.json")
-	if err := os.WriteFile(path, []byte(`{"version": 2}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, path, `{"version": 2}`)
 	preview := logDefaultEngine(t, path, false, io.Discard)
-	if err := preview.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, preview.wireLogDefault())
 	if _, present := readLogBlock(t, path); present || preview.report.Changed != 1 {
 		t.Fatalf("dry run wrote the file (present=%t changed=%d)", present, preview.report.Changed)
 	}
 
 	stdout.Reset()
 	none := logDefaultEngine(t, "", true, &stdout)
-	if err := none.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, none.wireLogDefault())
 	if want := "  skip    log default: no pfm.config.json path known — nothing to write\n"; stdout.String() != want {
 		t.Fatalf("stdout=%q, want %q", stdout.String(), want)
 	}
@@ -168,12 +142,12 @@ func TestInstallRunsTheLogDefaultStep(t *testing.T) {
 	path := filepath.Join(home, "pfm.config.json")
 	writeFixture(t, path, `{"version": 2}`)
 	if _, err := Run(context.Background(), Options{
-		Mode:          ModeApply,
-		Home:          home,
-		ConfigDir:     canonical,
-		MCPConfigPath: path,
-		Runner:        &fakeRunner{},
-		Stdout:        io.Discard,
+		Mode:       ModeApply,
+		Home:       home,
+		ConfigDir:  canonical,
+		ConfigPath: path,
+		Runner:     &fakeRunner{},
+		Stdout:     io.Discard,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -190,13 +164,9 @@ func TestInstallLogDefaultPlansOnSeed(t *testing.T) {
 	var output bytes.Buffer
 	installer := logDefaultEngine(t, path, false, &output)
 	installer.options.ConfigSeed = example
-	if err := installer.wireLogDefault(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, installer.wireLogDefault())
 	block, err := json.Marshal(pfmconfig.InstallLogBlock())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := "  change  write log default " + string(block) + " into " + path + "\n"
 	if output.String() != want || installer.report.Changed != 1 {
 		t.Fatalf("output=%q changed=%d, want %q/1", output.String(), installer.report.Changed, want)
@@ -208,9 +178,7 @@ func TestInstallLogDefaultPlansOnSeed(t *testing.T) {
 
 func TestInstallFreshHomeThenPlansConfigSeed(t *testing.T) {
 	t.Setenv(paths.EnvConfig, "")
-	if err := os.Unsetenv(paths.EnvConfig); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Unsetenv(paths.EnvConfig))
 	home, clone, _ := aliasInstallFixture(t)
 	example := filepath.Join(clone, "example.pfm.config.json")
 	writeFixture(t, example, `{"version":2,"theme":"seeded"}`)

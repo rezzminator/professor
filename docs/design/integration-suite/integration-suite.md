@@ -22,7 +22,6 @@ This file covers how the command works and why each part of it exists. [laws.md]
 - [The hand-off](#the-hand-off)
 - [Where it sits](#where-it-sits)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
-- [Open items](#open-items)
 
 ## What it is for
 
@@ -402,13 +401,13 @@ The command points to [laws.md § Sources](laws.md#sources), the short list of p
 
 ## The hand-off
 
-The design document is reviewed before anything is built. The laws reach every tier's tests through three carriers the design writes, never through a pointer to a file the project may not hold: the checks script, the skeleton ledgers, and the rows the project's testing manual must carry — under § Suite duties the per-change duty (the journey step with each owner-visible change, watched red; an escape's assertion with its fix; the shared-core files with one editor per flight) and under § What not to test the refused shapes. A rule that only lives in a neighbour document is not in force. The testing rules the command places in the project are a fourth carrier: [test-rules.md](test-rules.md).
+The design document is reviewed before anything is built. The laws reach every tier's tests through three carriers the design writes, never through a pointer to a file the project may not hold: the checks script, the skeleton ledgers, and the lines the project's testing rule (`.claude/rules/{project}-testing.md`) must carry: the per-change duty (the journey step with each owner-visible change, watched red; an escape's assertion with its fix) and the refused shapes no check holds. A rule that only lives in a neighbour document is not in force. The testing rules the command places in the project are a fourth carrier: [test-rules.md](test-rules.md).
 
 In a project installed from this blueprint, the flights cast builds and keeps the suite:
 
 - The build goes to a `flights:foreman` tier, whose return names the decisions it made, and the lander's review covers the design.
 - A foreman the main chat briefs with the files, the change and the acceptance builds the harness, the mocks and the lanes in the order Build order produces, and records each row's bite.
-- `flights:lander` runs the testing manual's affected tests while it fixes, then the full gate right before the merge until every suite is green, so the manual's blocking commands, refused-shape sweep and lanes run on every landing wherever the manual carries them. A defect a test or a lane exposes is the lander's to fix.
+- `flights:lander` runs the project's affected tests while it fixes, then its full gate right before the merge until every suite is green, so the blocking commands, refused-shape sweep and lanes run on every landing wherever the full gate carries them. A defect a test or a lane exposes is the lander's to fix.
 
 Outside this blueprint, the owner assigns the review, the build and the runs. Law 7 is the run policy, Law 20 the per-change policy, and Laws 11–15 the verdict rules at every tier.
 
@@ -417,7 +416,7 @@ Outside this blueprint, the owner assigns the review, the build and the runs. La
 | Neighbour | Owns | Shares with this command |
 | --- | --- | --- |
 | `/design:codebase` | the source-tree layout and its mechanical gates | the three-state protocol as it stands; this suite's `size`, `clones` and budget rows run in its own script |
-| the project's testing manual | one project's test mechanics — where a test lives, run commands, environments, cleanup, concurrency, the local traps — and the per-change duty | this command carries the design law for every tier; the manual's § Suite duties carries the per-change duty and § What not to test the refused shapes, in the manual's own words for its stack |
+| the project's testing rule | what a competent agent gets wrong testing this one project — isolation, gates, traps, what is never touched — and the per-change duty; its run commands stand in the project's `CLAUDE.md` | this command carries the design law for every tier; the rule carries the per-change duty and the refused shapes no check holds, in the words of its stack |
 
 ## Surfaces that stay in sync
 
@@ -425,12 +424,8 @@ Outside this blueprint, the owner assigns the review, the build and the runs. La
 | --- | --- | --- |
 | The command | `templates/global/commands/design/test-suite.md` | Inputs, terms, names, the tier names unit / hermetic / live, laws, procedure, output, hand-off, seed evidence, checks, the threat model |
 | Its neighbour | `templates/global/commands/design/codebase.md` | § Protocol, cited as it stands |
-| The testing-manual template | `templates/project/commands/per-project/testing-manual.md` | § Tiers in the tier names unit / hermetic / live, § Where a test lives with the rules' pointer lines, § Suite duties, § What not to test |
-| The test-writing rules | `plugins/flights/plugins/flights/rules/testing.md`, `templates/global/rules/integration-tests.md` | The laws every agent writing a test carries, in the rules' own words: `testing` for every tier, `integration-tests` path-scoped to suites above the unit tier and pointing to the command for the design |
+| The testing-rule template | `templates/project/rules/per-project/testing.md` | Run commands, isolation, gate, the per-change duty, what is real, what is never touched, traps |
+| The test-writing rules | `plugins/flights/plugins/flights/agent-rules/code.md` § Tests, `templates/global/rules/integration-tests.md` | The test-writing laws in the rules' own words: the code rule, carried by the foremen and lander, for every tier, `integration-tests` path-scoped to suites above the unit tier and pointing to the command for the design |
 | The placement law | `templates/global/commands/law/rules.md` § Placing a rule from a design | When, where and by whom a designed rule is placed, its guard's message, its pointer line, the `rule` and `globs` checks |
 | Registries | `templates/refresh-map.json`, `docs/SETUP.md`, `docs/README.md` | The command's entry |
 | This directory | `docs/design/integration-suite/` | How the command works and why its laws are shaped as they are; the harness contract its step 6 applies, held only in [journey-tree.md](journey-tree.md) § The harness |
-
-## Open items
-
-- **The testing-manual template's § Tiers** names its tiers Unit and Integration; § Surfaces that stay in sync holds it to the tier names unit / hermetic / live, which its § Suite duties and § What not to test already use.

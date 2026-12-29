@@ -11,7 +11,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/obs"
-	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
 // TestExecRefusesTheRealTmuxInATestProcess: with no runner a test process
@@ -25,10 +24,7 @@ func TestExecRefusesTheRealTmuxInATestProcess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the real tmux this test refuses is not on PATH: %v", err)
 	}
-	written := filepath.Join(t.TempDir(), Binary)
-	if err := testjail.WriteExecutable(written, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	written := script(t, Binary, "exit 0\n")
 	linked := filepath.Join(t.TempDir(), Binary)
 	if err := os.Symlink(realTmux, linked); err != nil {
 		t.Fatal(err)

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -67,8 +68,11 @@ func TestJailedCodexLineageCollapseKillSiblingStaysKilled(t *testing.T) {
 	rows := runLineageCLI(t, "ls", "--tsv")
 	assertOneWEBLineage(t, rows, rootID, 3)
 
-	killOutput := runLineageCLI(t, "chat", "kill", childTwo)
-	if killOutput != "killed "+rootID+"\tde-listed only, no live pane closed\n" {
+	var killOut, killErr bytes.Buffer
+	if code := runKill(context.Background(), []string{childTwo}, &killOut, &killErr); code != 0 {
+		t.Fatalf("kill child code=%d stderr=%q", code, killErr.String())
+	}
+	if killOutput := killOut.String(); killOutput != "killed "+rootID+"\tde-listed only, no live pane closed\n" {
 		t.Fatalf("kill child output = %q", killOutput)
 	}
 	if rows := runLineageCLI(t, "ls", "--tsv"); strings.Contains(rows, "\tWEB\t") {
@@ -96,13 +100,6 @@ func TestJailedCodexLineageCollapseKillSiblingStaysKilled(t *testing.T) {
 	}
 	if killed := runLineageCLI(t, "ls", "--killed"); !strings.HasPrefix(killed, rootID+"\tcx\t") {
 		t.Fatalf("lineage kill vanished: %q", killed)
-	}
-
-	runLineageCLI(t, "chat", "unkill", rootID)
-	rows = runLineageCLI(t, "ls", "--tsv")
-	assertOneWEBLineage(t, rows, rootID, 4)
-	if killed := runLineageCLI(t, "ls", "--killed"); killed != "" {
-		t.Fatalf("unkill left a kill behind: %q", killed)
 	}
 }
 

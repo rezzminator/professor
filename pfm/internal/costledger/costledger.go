@@ -3,12 +3,11 @@
 // line, `pfm tokens` and (as optional data, never imported) callmeter.
 //
 //   - before.go: BeforeLedger, what a session spent before its ledger began, from its cost-state lines.
+//   - follow.go: Follower, one session's ledger read again and again, only its new lines parsed.
 //   - fold.go: the two halves of a request-less call, a log and a span row, read as one row.
 package costledger
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,8 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 const (
@@ -203,7 +203,7 @@ func Append(dir string, row Row) error {
 	}
 	// The last byte is read under an exclusive flock: unlocked, it can fall inside another appender's row,
 	// which the file size shows before its bytes are all there.
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+	if err := filelock.Await(file); err != nil {
 		return errors.Join(fmt.Errorf("cost ledger: lock %s: %w", path, err), file.Close())
 	}
 	// A short write during a full disk leaves a row without its newline; this row must not glue onto it.
@@ -248,67 +248,16 @@ func joinRank(join string) int {
 // among equals; a request-less call's log and span halves read as one row (foldHalves). A line that is not a JSON object is a counted fault, a missing file is
 // Present == false with no error.
 func ForSession(dir, sessionID string) (Ledger, error) {
-	path, err := Path(dir, sessionID)
-	if err != nil {
-		return Ledger{}, err
-	}
-	ledger, err := readLedger(path, sessionID)
-	if err != nil {
-		return Ledger{}, err
-	}
-	observations, err := readLedger(filepath.Join(ObservationsDir(dir), sessionID+".jsonl"), sessionID)
-	if err != nil {
-		return Ledger{}, err
-	}
-	ledger.Present = ledger.Present || observations.Present
-	ledger.Faults += observations.Faults
-	ledger.Rows = append(ledger.Rows, observations.Rows...)
-	return ledger, nil
+	ledger, _, err := new(Follower).ForSession(dir, sessionID)
+	return ledger, err
 }
 
 func readLedger(path, sessionID string) (Ledger, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return Ledger{}, nil
+	var file followed
+	if _, err := file.read(path, sessionID); err != nil {
+		return Ledger{}, err
 	}
-	if err != nil {
-		return Ledger{}, fmt.Errorf("cost ledger: open %s: %w", path, err)
-	}
-	defer func() { _ = file.Close() }() // read-only: a close error loses nothing
-	ledger := Ledger{Present: true}
-	index := map[string]int{}
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var row Row
-		if err := json.Unmarshal(line, &row); err != nil || !bytes.HasPrefix(line, []byte("{")) ||
-			row.SessionID != sessionID {
-			ledger.Faults++
-			continue
-		}
-		id := row.Identity()
-		if id == "" {
-			ledger.Rows = append(ledger.Rows, row)
-			continue
-		}
-		at, seen := index[id]
-		switch {
-		case !seen:
-			index[id] = len(ledger.Rows)
-			ledger.Rows = append(ledger.Rows, row)
-		case joinRank(row.Join) >= joinRank(ledger.Rows[at].Join):
-			ledger.Rows[at] = row
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return Ledger{}, fmt.Errorf("cost ledger: read %s: %w", path, err)
-	}
-	ledger.Rows = foldHalves(ledger.Rows)
-	return ledger, nil
+	return file.ledger, nil
 }
 
 // Sum totals rows; a row with a null cost is counted in UnknownCost, never as zero.
@@ -328,18 +277,6 @@ func Sum(rows []Row) Totals {
 		total.CacheCreationTokens += row.CacheCreationTokens
 	}
 	return total
-}
-
-// Side returns, in order, the rows whose request_id held does not report: calls no transcript of
-// the session records (web search and fetch helpers, summaries, suggestions).
-func (l Ledger) Side(held func(requestID string) bool) []Row {
-	var side []Row
-	for index := range l.Rows {
-		if !held(l.Rows[index].RequestID) {
-			side = append(side, l.Rows[index])
-		}
-	}
-	return side
 }
 
 // Prune removes the *.jsonl files under dir whose mtime is older than maxAge before now and

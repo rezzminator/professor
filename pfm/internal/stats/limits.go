@@ -16,6 +16,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -37,6 +38,8 @@ type LimitAccount struct {
 	CodexBinary   string
 	CodexHome     string
 	CodexAuthPath string
+	// Roster is the machine config whose account overlay the Claude ACK run carries; nil carries none.
+	Roster *pfmconfig.Config
 }
 
 type LimitsSampler struct {
@@ -145,27 +148,19 @@ func (sampler *LimitsSampler) now() time.Time {
 	return clock.Real.Now()
 }
 
-// fetchClaudeCached is the default Fetch implementation: it reads and writes
-// the SAME acct-<id>.json the UserPromptSubmit hook owns
-// (usagehook.DefaultCacheDir/CachePath), so a second `pfm ls` opened moments
-// after the first — or opened right after the hook already ran — renders
-// from that file instead of paying for its own request. A record is trusted
-// only when its stored ConfigDir matches this account's physical config
-// directory; a blank identity is a legacy unbound record and is rejected,
-// while a mismatch means a different seat has occupied this account-number
-// slot and the cached payload is not ours.
+// fetchClaude asks the injected Fetch, else the shared cache; refreshed is the
+// one live retry a successful ACK refresh authorizes.
 func (sampler *LimitsSampler) fetchClaude(
-	ctx context.Context,
-	account LimitAccount,
+	ctx context.Context, account LimitAccount, refreshed bool,
 ) (usagehook.Usage, time.Time, error) {
-	if sampler.Fetch != nil {
-		usage, err := sampler.Fetch(ctx, account)
-		if err != nil {
-			return usage, time.Time{}, err
-		}
-		return usage, sampler.now(), nil
+	if sampler.Fetch == nil {
+		return sampler.fetchClaudeCached(ctx, account, refreshed)
 	}
-	return sampler.fetchClaudeCached(ctx, account, false)
+	usage, err := sampler.Fetch(ctx, account)
+	if err != nil {
+		return usage, time.Time{}, err
+	}
+	return usage, sampler.now(), nil
 }
 
 // fetchClaudeStatusline reads provider-confirmed windows that a running
@@ -185,24 +180,17 @@ func (sampler *LimitsSampler) fetchClaudeStatusline(
 	)
 }
 
-// fetchClaudeAfterCredentialRefresh performs the one live retry authorized by
-// a successful ACK refresh. It bypasses a credential backoff written by an
-// older process/version; transient provider backoffs remain untouched on the
-// normal path.
-func (sampler *LimitsSampler) fetchClaudeAfterCredentialRefresh(
-	ctx context.Context,
-	account LimitAccount,
-) (usagehook.Usage, time.Time, error) {
-	if sampler.Fetch != nil {
-		usage, err := sampler.Fetch(ctx, account)
-		if err != nil {
-			return usage, time.Time{}, err
-		}
-		return usage, sampler.now(), nil
-	}
-	return sampler.fetchClaudeCached(ctx, account, true)
-}
-
+// fetchClaudeCached is the default Fetch implementation: it reads and writes
+// the SAME acct-<id>.json the UserPromptSubmit hook owns
+// (usagehook.DefaultCacheDir/CachePath), so a second `pfm ls` opened moments
+// after the first — or opened right after the hook already ran — renders
+// from that file instead of paying for its own request. A record is trusted
+// only when its stored ConfigDir matches this account's physical config
+// directory; a blank identity is a legacy unbound record and is rejected,
+// while a mismatch means a different seat has occupied this account-number
+// slot and the cached payload is not ours.
+// bypassCredentialBackoff passes over a credential backoff written by an older
+// process/version; transient provider backoffs remain untouched.
 func (sampler *LimitsSampler) fetchClaudeCached(
 	ctx context.Context,
 	account LimitAccount,
@@ -216,7 +204,7 @@ func (sampler *LimitsSampler) fetchClaudeCached(
 		ClaudeBinary: account.ClaudeBinary, Offline: sampler.Offline,
 	}
 	if bypassCredentialBackoff {
-		options.BypassBackoff = needsCredentialRefresh
+		options.BypassBackoff = isCredentialRejection
 	}
 	usage, confirmedAt, err := usagehook.Fetch(ctx, options, account.ID)
 	if err == nil {
@@ -287,26 +275,19 @@ func (sampler *LimitsSampler) SampleLive(ctx context.Context) ([]AccountLimits, 
 	for index := range sampler.Accounts {
 		account := &sampler.Accounts[index]
 		key := account.cacheKey()
-		if sampler.structuralAccount(*account) {
-			entry := sampler.refresh(ctx, *account, key, now)
-			limits = append(limits, entry.limits)
-			warnings = append(warnings, entry.warnings...)
-			continue
-		}
-		if entry, found := sampler.cached(key, now, account.Engine); found {
-			limits = append(limits, entry.limits)
-			warnings = append(warnings, entry.warnings...)
-			continue
-		}
-
-		entry, found := sampler.cachedAny(key)
-		if !found {
-			entry = sampler.accountEntry(*account, now)
-			entry.limits.Status = "refreshing limits…"
+		entry, found := sampler.cached(key, now, account.Engine)
+		switch {
+		case sampler.structuralAccount(*account):
+			entry = sampler.refresh(ctx, *account, key, now)
+		case !found:
+			if entry, found = sampler.cachedAny(key); !found {
+				entry = sampler.accountEntry(*account, now)
+				entry.limits.Status = "refreshing limits…"
+			}
+			sampler.startRefresh(ctx, *account, key)
 		}
 		limits = append(limits, entry.limits)
 		warnings = append(warnings, entry.warnings...)
-		sampler.startRefresh(ctx, *account, key)
 	}
 	return limits, warnings
 }
@@ -408,15 +389,23 @@ func (sampler *LimitsSampler) refresh(
 	return entry
 }
 
-func (sampler *LimitsSampler) accountEntry(account LimitAccount, now time.Time) cachedLimits {
-	label := account.Label
-	if label == "" && account.Engine != "" {
+// label is the account's own label, else its engine and number.
+func (account LimitAccount) label() string {
+	if account.Label == "" && account.Engine != "" {
 		if descriptor, err := pfmengine.Lookup(account.Engine); err == nil {
-			label = fmt.Sprintf("%s account %d", descriptor.Short, account.ID)
+			return fmt.Sprintf("%s account %d", descriptor.Short, account.ID)
 		}
 	}
+	return account.Label
+}
+
+func (sampler *LimitsSampler) accountEntry(account LimitAccount, now time.Time) cachedLimits {
 	return cachedLimits{limits: AccountLimits{
-		Account: account.ID, Emoji: account.Emoji, Engine: account.Engine, Label: label, Absent: account.Absent,
+		Account: account.ID,
+		Emoji:   account.Emoji,
+		Engine:  account.Engine,
+		Label:   account.label(),
+		Absent:  account.Absent,
 	}, when: now}
 }
 
@@ -475,14 +464,9 @@ func (sampler *LimitsSampler) storeIfActive(ctx context.Context, key string, ent
 }
 
 func cloneCachedLimits(entry cachedLimits) cachedLimits {
-	entry.limits = cloneAccountLimits(entry.limits)
+	entry.limits.Windows = append([]Window(nil), entry.limits.Windows...)
 	entry.warnings = append([]string(nil), entry.warnings...)
 	return entry
-}
-
-func cloneAccountLimits(limits AccountLimits) AccountLimits {
-	limits.Windows = append([]Window(nil), limits.Windows...)
-	return limits
 }
 
 // isCredentialRejection reports a refusal of the credential itself, the one
@@ -555,7 +539,7 @@ func hasHTTPStatus(message string, codes ...string) bool {
 }
 
 func staleEligible(err error) bool {
-	if err == nil || needsCredentialRefresh(err) || isRefusal(err) {
+	if err == nil || isCredentialRejection(err) || isRefusal(err) {
 		return false
 	}
 	message := strings.ToLower(err.Error())

@@ -29,26 +29,23 @@ func (fake *fakeTripper) RoundTrip(request *http.Request) (*http.Response, error
 	return fake.response, fake.err
 }
 
-// onlyRecord fails unless the recorder holds exactly one record and returns it.
-func onlyRecord(t *testing.T, recorder *Recorder) Record {
+// send makes one request through client and closes the answer's body.
+func send(t *testing.T, ctx context.Context, client *http.Client, method, address, body string) error {
 	t.Helper()
-	records := recorder.Records()
-	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1: %s", len(records), recorder.Raw())
+	request, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(body))
+	must(t, err)
+	request.Header.Set("Authorization", "Bearer HEADERSECRET7")
+	response, err := client.Do(request)
+	if err != nil {
+		return err
 	}
-	return records[0]
+	return response.Body.Close()
 }
 
-// wantField fails unless record carries key with exactly want.
-func wantField(t *testing.T, record Record, key string, want any) {
-	t.Helper()
-	got, found := record.Field(key)
-	if !found {
-		t.Fatalf("record has no %q: %v", key, record.Fields)
-	}
-	if got != want {
-		t.Fatalf("record %s = %v (%T), want %v (%T)", key, got, got, want, want)
-	}
+func answering(status int) *fakeTripper {
+	return &fakeTripper{response: &http.Response{
+		StatusCode: status, ContentLength: -1, Body: http.NoBody, Header: http.Header{},
+	}}
 }
 
 func TestRoundTripperRecordsTheShapeAndNeverTheQueryHeadersOrBody(t *testing.T) {
@@ -63,87 +60,37 @@ func TestRoundTripperRecordsTheShapeAndNeverTheQueryHeadersOrBody(t *testing.T) 
 		}
 	}))
 	defer server.Close()
-	client := &http.Client{Transport: RoundTripper(nil)}
-	request, err := http.NewRequestWithContext(
-		ctx, http.MethodPost, server.URL+"/things/1?api_key=QUERYSECRET42", strings.NewReader("sk-BODYSECRET"),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer HEADERSECRET7")
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := response.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	record := onlyRecord(t, recorder)
-	if record.Message != "http.out.request" || record.Level != slog.LevelInfo.String() {
-		t.Fatalf("record = %s %s, want INFO http.out.request", record.Level, record.Message)
-	}
-	wantField(t, record, FieldComp, "http.out")
-	wantField(t, record, "op", "request")
-	wantField(t, record, "method", http.MethodPost)
-	wantField(t, record, "host", strings.TrimPrefix(server.URL, "http://"))
-	wantField(t, record, "path", "/things/1")
-	wantField(t, record, "status", float64(http.StatusCreated))
-	wantField(t, record, "bytes", float64(len("twelve bytes")))
-	if _, found := record.Field(FieldDur); !found {
-		t.Fatalf("record carries no %s: %v", FieldDur, record.Fields)
-	}
-	if _, found := record.Field("retries"); found {
-		t.Fatalf("a first attempt carries retries: %v", record.Fields)
-	}
-	for _, secret := range []string{"QUERYSECRET42", "HEADERSECRET7", "BODYSECRET", "api_key", "Authorization"} {
-		if strings.Contains(recorder.Raw(), secret) {
-			t.Fatalf("%q reached the activity log: %s", secret, recorder.Raw())
-		}
-	}
+	must(t, send(t, ctx, &http.Client{Transport: RoundTripper(nil)}, http.MethodPost,
+		server.URL+"/things/1?api_key=QUERYSECRET42", "sk-BODYSECRET"))
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelInfo, fields{
+		FieldComp: "http.out", "op": "request", "method": http.MethodPost,
+		"host": strings.TrimPrefix(server.URL, "http://"), "path": "/things/1",
+		"status": float64(http.StatusCreated), "bytes": float64(len("twelve bytes")), FieldDur: logged,
+		"retries": nil, // a first attempt carries none
+	})
+	noSecrets(t, recorder.Raw(), "QUERYSECRET42", "HEADERSECRET7", "BODYSECRET", "api_key", "Authorization")
 }
 
 func TestRoundTripperRecordsATransportErrorWithoutTheURL(t *testing.T) {
 	ctx, recorder := Test(t)
-	fake := &fakeTripper{err: &url.Error{
-		Op: "Get", URL: "http://api.example.test/v1?token=URLSECRET", Err: errors.New("connection refused"),
-	}}
-	client := &http.Client{Transport: RoundTripper(fake)}
-	request, err := http.NewRequestWithContext(
-		ctx, http.MethodGet, "http://api.example.test/v1?token=URLSECRET", http.NoBody,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Do(request); err == nil {
+	const address = "http://api.example.test/v1?token=URLSECRET"
+	fake := &fakeTripper{err: &url.Error{Op: "Get", URL: address, Err: errors.New("connection refused")}}
+	if err := send(t, ctx, &http.Client{Transport: RoundTripper(fake)}, http.MethodGet, address, ""); err == nil {
 		t.Fatal("the wrapped error vanished")
 	}
 	if fake.seen == nil {
 		t.Fatal("the wrapper never called the next RoundTripper")
 	}
-	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelError.String() {
-		t.Fatalf("a failed round trip logged at %s, want ERROR", record.Level)
-	}
-	wantField(t, record, FieldErr, "Get: connection refused")
-	wantField(t, record, "host", "api.example.test")
-	if _, found := record.Field("status"); found {
-		t.Fatalf("a failed round trip carries a status: %v", record.Fields)
-	}
-	if strings.Contains(recorder.Raw(), "URLSECRET") {
-		t.Fatalf("the URL's query reached the activity log: %s", recorder.Raw())
-	}
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelError,
+		fields{FieldErr: "Get: connection refused", "host": "api.example.test", "status": nil})
+	noSecrets(t, recorder.Raw(), "URLSECRET")
 }
 
 func TestRoundTripperCapsALongErrorAtTheFieldLimit(t *testing.T) {
 	ctx, recorder := Test(t)
 	long := strings.Repeat("x", MaxValueBytes+952)
 	client := &http.Client{Transport: RoundTripper(&fakeTripper{err: errors.New(long)})}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://cap.example.test/", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Do(request); err == nil {
+	if err := send(t, ctx, client, http.MethodGet, "http://cap.example.test/", ""); err == nil {
 		t.Fatal("the wrapped error vanished")
 	}
 	got, _ := onlyRecord(t, recorder).Field(FieldErr)
@@ -154,37 +101,15 @@ func TestRoundTripperCapsALongErrorAtTheFieldLimit(t *testing.T) {
 
 func TestRoundTripperWarnsOnAClientErrorStatusAndRecordsTheRetryOrdinal(t *testing.T) {
 	ctx, recorder := Test(t)
-	fake := &fakeTripper{response: &http.Response{
-		StatusCode: http.StatusNotFound, ContentLength: -1, Body: http.NoBody, Header: http.Header{},
-	}}
-	client := &http.Client{Transport: RoundTripper(fake)}
-	request, err := http.NewRequestWithContext(
-		Retry(ctx, 2), http.MethodGet, "http://warn.example.test/missing", http.NoBody,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := response.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
-	record := onlyRecord(t, recorder)
-	if record.Level != slog.LevelWarn.String() {
-		t.Fatalf("a 404 logged at %s, want WARN", record.Level)
-	}
-	wantField(t, record, "status", float64(http.StatusNotFound))
-	wantField(t, record, "bytes", float64(-1))
-	wantField(t, record, "retries", float64(2))
+	client := &http.Client{Transport: RoundTripper(answering(http.StatusNotFound))}
+	must(t, send(t, Retry(ctx, 2), client, http.MethodGet, "http://warn.example.test/missing", ""))
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelWarn,
+		fields{"status": float64(http.StatusNotFound), "bytes": float64(-1), "retries": float64(2)})
 }
 
 func TestWrapClientKeepsEveryPolicyByIdentityAndWrapsOnce(t *testing.T) {
 	jar, err := cookiejar.New(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	redirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	custom := &fakeTripper{}
 	client := &http.Client{Transport: custom, CheckRedirect: redirect, Jar: jar, Timeout: 7 * time.Second}
@@ -227,34 +152,18 @@ func TestRoundTripperWithNilNextUsesTheDefaultTransport(t *testing.T) {
 	}))
 	defer server.Close()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	response, err := RoundTripper(nil).RoundTrip(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := response.Body.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204 through the default transport", response.StatusCode)
+	if err != nil || response.Body.Close() != nil || response.StatusCode != http.StatusNoContent {
+		t.Fatalf("round trip = %v, %v; want 204 through the default transport", response, err)
 	}
 }
 
-// TestRoundTripperBeforeAnyLogIsOpenStaysSilent pins the unit-test posture:
-// a package test that never opened a log gets a working client, not a panic.
+// A package test that never opened a log gets a working client, not a panic.
 func TestRoundTripperBeforeAnyLogIsOpenStaysSilent(t *testing.T) {
-	fake := &fakeTripper{response: &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Header: http.Header{}}}
-	request, err := http.NewRequestWithContext(
-		context.Background(), http.MethodGet, "http://quiet.example.test/", http.NoBody,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	response, err := RoundTripper(fake).RoundTrip(request)
-	if err != nil || response.StatusCode != http.StatusOK {
-		t.Fatalf("round trip = %v, %v", response, err)
+	client := &http.Client{Transport: RoundTripper(answering(http.StatusOK))}
+	if err := send(t, context.Background(), client, http.MethodGet, "http://quiet.example.test/", ""); err != nil {
+		t.Fatalf("round trip = %v", err)
 	}
 }
 
@@ -262,16 +171,18 @@ func TestRoundTripperWarnsOnAPresenceTransportFailure(t *testing.T) {
 	ctx, recorder := Test(t)
 	cause := errors.New("connection refused")
 	request, err := http.NewRequestWithContext(Presence(ctx), http.MethodGet, "http://probe.example.test/", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	response, err := RoundTripper(&fakeTripper{err: cause}).RoundTrip(request)
 	if response != nil || !errors.Is(err, cause) {
-		t.Fatalf("response=%v err=%v", response, err)
+		t.Fatalf("response=%v err=%v, want the cause alone", response, err)
 	}
-	record := onlyRecord(t, recorder)
-	if record.Level != "WARN" || record.Message != "http.out.request" {
-		t.Fatalf("record=%+v", record)
-	}
-	wantField(t, record, FieldErr, cause.Error())
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelWarn, fields{FieldErr: cause.Error()})
+}
+
+func TestRoundTripperInformsOnACloseOfWhatIsAlreadyGone(t *testing.T) {
+	ctx, recorder := Test(t)
+	client := &http.Client{Transport: RoundTripper(answering(http.StatusNotFound))}
+	must(t, send(t, ctx, client, http.MethodDelete, "http://close.example.test/session", ""))
+	wantRecord(t, onlyRecord(t, recorder), "http.out.request", slog.LevelInfo,
+		fields{"status": float64(http.StatusNotFound), "bytes": float64(-1)})
 }

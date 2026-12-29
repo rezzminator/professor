@@ -2,11 +2,12 @@ package cmdparse
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // wrapper is one program that runs another: the flags it takes before that
@@ -48,7 +49,7 @@ var wrappers = map[string]wrapper{
 	},
 }
 
-var assignWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+var assignWord = lazyregexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // envOp is one change a wrapper makes to the environment of the program it
 // runs.

@@ -73,6 +73,10 @@ func TestClaudePluginInstallFixture(t *testing.T) {
 		}
 		return
 	}
+	if len(args) == 3 && args[0] == "plugin" && args[1] == "list" && args[2] == "--json" {
+		listEnabledPlugins(t, filepath.Join(dir, "settings.json"))
+		return
+	}
 	if len(args) < 3 || args[0] != "plugin" || (args[1] != "install" && args[1] != "uninstall") {
 		t.Fatalf("unexpected plugin command: %v", args)
 	}
@@ -174,6 +178,33 @@ func localPluginCopy(t *testing.T, home, id string) (dir, version string) {
 		t.Fatal(err)
 	}
 	return dir, manifest.Version
+}
+
+// listEnabledPlugins prints on one line the enabled plugins of settings, none
+// where the file is missing; the stub cuts the test's own lines off it.
+func listEnabledPlugins(t *testing.T, settings string) {
+	t.Helper()
+	raw, err := os.ReadFile(settings)
+	if errors.Is(err, os.ErrNotExist) {
+		raw = []byte("{}")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	var held struct {
+		EnabledPlugins map[string]bool `json:"enabledPlugins"`
+	}
+	if err := json.Unmarshal(raw, &held); err != nil {
+		t.Fatal(err)
+	}
+	list := []map[string]any{}
+	for id, enabled := range held.EnabledPlugins {
+		list = append(list, map[string]any{"id": id, "version": "1.0.0", "enabled": enabled})
+	}
+	printed, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(string(printed))
 }
 
 func updatePluginRecordVersion(t *testing.T, record, id, version string) {
@@ -287,13 +318,16 @@ func (h *e2eHarness) newHome(binary string) string {
 	}
 	body := "#!/bin/sh\n" +
 		"if [ \"${1-}\" = -p ]; then exec env PFM_E2E_CLAUDE_CAPTURE=1 " + shellQuoteFixture(testBinary) + " -test.run '^TestClaudeHarnessCaptureFixture$' -- \"$@\"; fi\n" +
+		"if [ \"${1-}\" = plugin ] && [ \"${2-}\" = list ]; then PFM_E2E_CLAUDE_PLUGIN=1 " +
+		"PFM_E2E_PLUGIN_CONFIG_DIR=\"$CLAUDE_CONFIG_DIR\" " + shellQuoteFixture(testBinary) +
+		" -test.run '^TestClaudePluginInstallFixture$' -- \"$@\" | grep '^\\['; exit; fi\n" +
 		"if [ \"${1-}\" = plugin ]; then exec env PFM_E2E_CLAUDE_PLUGIN=1 " +
 		"PFM_E2E_PLUGIN_CONFIG_DIR=\"$CLAUDE_CONFIG_DIR\" " +
 		githubPluginsEnv + "=" + shellQuoteFixture(githubPlugins) + " " + shellQuoteFixture(testBinary) +
 		" -test.run '^TestClaudePluginInstallFixture$' -- \"$@\"; fi\n" +
 		"if [ \"${1-}\" = --version ]; then printf '2.1.238 (Claude Code)\\n'; exit 0; fi\n" +
-		"printf '%s\\n' \"${TMUX%%,*}\" > " + shellQuoteFixture(launcherEvidence) + "\n" +
-		"exit 0\n"
+		"printf '%s\\n' \"${TMUX%%,*}\" \"$@\" > " + shellQuoteFixture(launcherEvidence) + "\n" +
+		"exit 5\n"
 	if err := os.MkdirAll(filepath.Dir(native), 0o700); err != nil {
 		h.t.Fatal(err)
 	}
@@ -309,6 +343,15 @@ func (h *e2eHarness) newHome(binary string) string {
 if [ "${1-}" = --version ]; then printf 'codex-cli 0.149.0\n'; exit 0; fi
 if [ "${1-}" = doctor ] && [ "${2-}" = --help ]; then printf 'usage: codex doctor\n'; exit 0; fi
 if [ "${1-}" = doctor ]; then printf 'healthy\n'; exit 0; fi
+if [ "$*" = 'mcp list --json' ]; then
+	if grep -q '^\[mcp_servers.crosschat\]' "$CODEX_HOME/config.toml"; then
+		printf '[{"name":"crosschat","enabled":true,"transport":{"command":"crosschat"}}]\n'
+	else
+		printf '[]\n'
+	fi
+	exit 0
+fi
+if [ "${1-}" = queue ] && [ "${2-}" = --help ]; then printf 'usage: codex queue\n'; exit 0; fi
 exit 2
 `
 	if err := testjail.WriteExecutable(codex, []byte(codexBody), 0o700); err != nil {
@@ -322,16 +365,11 @@ exit 2
 	); err != nil {
 		h.t.Fatal(err)
 	}
-	// Isolate the fresh install from MCP services outside this fixture.
 	roots := make([]string, 0, len(managedSettings))
 	for _, relative := range managedSettings {
 		roots = append(roots, filepath.Join(home, filepath.Dir(relative), "projects"))
 	}
 	config := pfmconfig.Defaults(home, roots)
-	for name, server := range config.MCPServers {
-		server.Enabled = false
-		config.MCPServers[name] = server
-	}
 	content, err := pfmconfig.Marshal(config, false)
 	if err != nil {
 		h.t.Fatalf("marshal target-shape config: %v", err)

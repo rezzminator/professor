@@ -28,7 +28,7 @@ import (
 // be read or parsed returns its error, never an answer. A string read from the
 // file prints with its control characters escaped.
 func ClaudePluginMarketplaceGaps(store string, targets []ClaudePluginTarget) ([]ClaudePluginGap, error) {
-	path, known, err := claudeplugin.ReadKnownMarketplaces(store)
+	path, known, err := recordedMarketplaces(store)
 	if err != nil {
 		return nil, err
 	}

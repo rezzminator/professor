@@ -21,7 +21,6 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 type herdrTarget struct {
@@ -606,9 +605,8 @@ func clientTargets(clients map[string]herdrClient) []herdrTarget {
 // rewrites the option on a server that outlived its end (Claude's /logout, an
 // OpenCode dispose). Under set-titles off the string is inert. Only a server
 // that ends with its chat is blanked: an engine in the user's own tmux leaves
-// that live server's titles alone, and so does a reload's /exit, whose engine
-// respawns on the same server (reload.ExitTyped), and an engine whose server
-// keeps another pane. A reload or a pane that cannot be ruled out leaves the
+// that live server's titles alone, and so does an engine whose server
+// keeps another pane. A pane that cannot be ruled out leaves the
 // title as it is.
 func (reporter *herdrReporter) blankTitle(ctx context.Context, action *herdrAction) error {
 	socketName := filepath.Base(reporter.options.socket)
@@ -616,19 +614,10 @@ func (reporter *herdrReporter) blankTitle(ctx context.Context, action *herdrActi
 		return nil
 	}
 	pane := reporter.tmuxPane
-	if pane == "" || reporter.deps.sidDir == "" {
+	if pane == "" {
 		return fmt.Errorf(
-			"outer terminal title left as is at session end: no pane (%q) or SID directory (%q) to probe a reload with",
-			pane, reporter.deps.sidDir,
+			"outer terminal title left as is at session end: no pane (%q) to probe", pane,
 		)
-	}
-	inFlight, err := reload.ExitTyped(reporter.deps.sidDir, socketName, pane)
-	if err != nil {
-		return fmt.Errorf("outer terminal title left as is at session end: probe the reload of %s %s: %w",
-			socketName, pane, err)
-	}
-	if inFlight {
-		return nil
 	}
 	panes, err := reporter.deps.listPanes(ctx, reporter.options.socket)
 	if err != nil {

@@ -55,14 +55,18 @@ func install(c *harness.Ctx, s State) State {
 		}
 	}
 	doctor := c.Read("sh", "-c", `cd "$HOME/.professor" && exec pfm doctor`)
-	// The fake engine's `plugin install` lays down no plugin copy, so the flights kit is absent.
-	want := []string{
-		"doctor: tracetree-kit: FAIL need=kit",
-		"doctor: tracetree-kit: FAIL need=run",
+	// The fake engine's `plugin install` lays down no plugin copy, so the flights kit is absent, and engine-sync
+	// has no twin of what flights brings (flightsUnfit). Every row counted says FAIL.
+	failed := doctorFail.FindAllString(doctor.Stdout+doctor.Stderr, -1)
+	if counted := fmt.Sprintf("\ndoctor: failures=%d\n", len(failed)); !strings.Contains(doctor.Stdout, counted) {
+		c.Failf("pfm doctor (exit %d) prints %d FAIL rows, but no %q: %q", doctor.Code, len(failed), counted, failed)
 	}
-	rows := doctorFail.FindAllString(doctor.Stdout+doctor.Stderr, -1)
-	if len(rows) != len(want) || !strings.HasPrefix(rows[0], want[0]) || !strings.HasPrefix(rows[1], want[1]) {
-		c.Failf("pfm doctor (exit %d) FAIL rows = %q, want exactly the two prefixed %q", doctor.Code, rows, want)
+	_, rows := flightsUnfit(c, s, strings.Split(doctor.Stdout+doctor.Stderr, "\n"))
+	rows = slices.DeleteFunc(rows, func(line string) bool { return !doctorFail.MatchString(line) })
+	want := strings.ReplaceAll(strings.Join(doctorMachineFails, "\n"), "{home}", s.Home)
+	if got := strings.Join(rows, "\n"); got != want {
+		c.Failf("pfm doctor (exit %d) FAIL rows beside flights':\n%s\nwant only the machine's own:\n%s",
+			doctor.Code, got, want)
 	}
 	ruleHooksTrusted(c, s)
 	themeOn(c, term)

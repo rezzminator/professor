@@ -1,14 +1,22 @@
-// Package hookentry holds the body of every pfm internal <entry>: the harness hooks (store-guard, pcm-guard, epic-inject, command-intercept, exit-intercept, resume-unkill, prompt block) and the entries the installer wires as units and shim calls (launch, then, chat-server, claude-version, clear-kill, agent-open, codex-launch, launcher-repair, update-check). Argv and stdin in, exit code out — the harness's own contract.
+// Package hookentry holds the body of every pfm internal <entry>: the harness hooks (store-guard, pcm-guard, epic-inject, command-intercept, exit-intercept, resume-unkill, prompt block) and the entries the installer wires as units and shim calls (launch, then, claude-version, clear-kill, agent-open, codex-launch, codex-typed, launcher-repair, update-check). Argv and stdin in, exit code out — the harness's own contract.
 //
+// hook_payload.go reads and decodes a hook payload, failing open, and writes a PreToolUse deny.
 // secret_intercept.go stores a typed /secret value in a private file the model never sees and tells the model its path on the next prompt.
 // epic_inject_manifest.go finds the epic manifest a chat's window names and records it injected once per session.
-// epic_inject_then.go hands epic-inject the --then message a native reload stored and could not type.
 // engine_guard_codex.go tells a Codex main chat from a sub-agent by its rollout, for the worktree script.
+// engine_guard_script.go finds the script file a command runs and whether the engine could have changed it.
+// pcm_guard_bound.go bounds one call's reading: each program judged once per state, the whole at one cost.
+// pcm_guard_py.go reads one python program and follows its names to the paths they are bound to.
+// git_guard_worktree.go judges a main chat's run of the worktree script, a project's own or the machine-global one.
+// git_guard_settings.go judges whether git holds, unchanged, that script and what a project's settings have it run.
+// git_guard_clone.go judges a `git clone`, every caller's into a folder outside every git repository;
+// git_guard_clone_path.go finds that folder and the repository holding it.
 // herdr_background.go counts the background work a Claude Stop hook lists and names it for the pane.
 // herdr_activity_record.go keeps each Claude session's Herdr activity record and hands the
 // native Claude panes an older build reported under herdr:claude back to Herdr (pfm install's cutover).
 // herdr_shell_resume.go answers the shim's auto-open whether Herdr resumes the pane's agent itself.
 // herdr_seat_bind.go writes a native seat's new binding, a new session keeping the space its seat's chat wore.
+// herdr_hand_opened.go reports the state of an OpenCode its user typed into a Herdr pane, which no seat records.
 // herdr_seat_nested.go judges a hook whose engine is not its native seat's: one nested in the seat's engine reports nothing.
 // herdr_settle_process.go is the detached settle process: the mode a hook hands it and its
 // bounded, backing-off retry of a Herdr state the host's load left undelivered.
@@ -29,7 +37,15 @@
 // pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
 // --eval) by the paths it names, for pcm-guard, the literal paths a program's write calls name, and a
 // trusted script's code by those writes alone.
+// launch_kind.go asks Claude Code's help whether a one-word prompt is a command newer than pfm's list of them.
+// launch_typed.go starts the Claude chat launch.go decided a person typed, through crosschat (chatrouter.Verbs.Typed);
+// launch_wait.go waits for the end of one typed with no terminal to show it in, and gives its exit code.
+// codex_screen.go runs a Codex TUI pfm starts itself on a server of its own, through crosschat.
+// codex_typed.go is the shell's cx: a Codex chat in the terminal it is typed in.
+// seat_engine.go is what crosschat starts as the engine of a chat pfm launched, and, as its settings say, of one it starts itself, which it plans first: it keeps pfm's records of the
+// start and becomes the engine, or the native seat's host in Herdr (seat_engine_place.go: its pane or tmux server; seat_engine_record.go: what it keeps; seat_engine_codex_server.go: a Codex chat's own app server, no seat).
 // seathost_close.go decides what an ended engine does to its seat: restart the reload it awaits, hand its pane to the user's shell, or close it.
+// seat_engine_replaced.go retires, at a start, the seats of chats `reload --new` replaced.
 // seathost_shell.go hands the pane of a chat ended by a plain /exit to the user's shell, retiring its seat.
 // seathost_engine.go builds and runs a seat's foreground engine from its recipe and the current pane.
 // seathost_exit.go logs an engine's non-zero exit with the pane's last lines, and judges a resumed start that died.

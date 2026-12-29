@@ -1,2 +1,0 @@
-internal/mcpserv/actions.go 9
-internal/mcpserv/chat_link.go 2

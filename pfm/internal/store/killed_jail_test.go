@@ -62,16 +62,12 @@ func TestPromptBaselineKillThatCannotExpireStaysKilled(t *testing.T) {
 				t.Fatal(err)
 			}
 			state, err := sqlitedb.OpenReadWrite(database.state.Path(), time.Second)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			_, err = state.ExecContext(
 				ctx,
 				"CREATE TRIGGER hold_kill BEFORE DELETE ON hidden BEGIN "+test.trigger+"; END",
 			)
-			if err := errors.Join(err, state.Close()); err != nil {
-				t.Fatal(err)
-			}
+			must(t, errors.Join(err, state.Close()))
 			killed, err := database.KilledChats(ctx)
 			want := []Killed{{ID: id, Engine: pfmengine.Claude, KilledAt: 10, BaselinePrompts: &baseline}}
 			if err != nil || !reflect.DeepEqual(killed, want) {

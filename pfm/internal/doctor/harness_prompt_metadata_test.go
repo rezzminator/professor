@@ -28,7 +28,14 @@ func TestHarnessDoctorModelVersionAloneDoesNotWarn(t *testing.T) {
 		}, nil
 	}
 	var out bytes.Buffer
-	if warnings := printHarnessPromptDoctor(context.Background(), &out, home, config.Config{}, ""); warnings != 0 {
+	if warnings := printHarnessPromptDoctorWithDeps(
+		context.Background(),
+		&out,
+		home,
+		config.Config{},
+		"",
+		normalizeDependencies(Dependencies{}),
+	); warnings != 0 {
 		t.Fatalf("identity-only change warned: %s", &out)
 	}
 }
@@ -92,7 +99,14 @@ func TestHarnessDoctorChecksEachModelAndKeepsFailuresSeparate(t *testing.T) {
 				}, nil
 			}
 			var out bytes.Buffer
-			warnings := printHarnessPromptDoctor(context.Background(), &out, home, config.Config{}, "")
+			warnings := printHarnessPromptDoctorWithDeps(
+				context.Background(),
+				&out,
+				home,
+				config.Config{},
+				"",
+				normalizeDependencies(Dependencies{}),
+			)
 			if warnings != scenario.wantWarnings || strings.Join(calls, ",") != "sonnet,opus" {
 				t.Fatalf("warnings=%d calls=%v output=%s", warnings, calls, &out)
 			}
@@ -206,15 +220,18 @@ func TestHarnessBaselineUnavailableNamesItsPathAndCause(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			home := t.TempDir()
 			stageHarnessPromptBaseline(t, home)
-			dir, err := paths.HarnessBaselineDir(home)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := scenario.breakBaseline(dir); err != nil {
-				t.Fatal(err)
-			}
+			dir := mustValue(paths.HarnessBaselineDir(home))(t)
+			must(t, scenario.breakBaseline(dir))
 			var out bytes.Buffer
-			code := printModelHarnessPromptDoctor(context.Background(), &out, home, model)
+			code := printModelHarnessPromptDoctorWithDeps(
+				context.Background(),
+				&out,
+				home,
+				config.Config{},
+				model,
+				"",
+				normalizeDependencies(Dependencies{}),
+			)
 			if got := fmt.Sprintf("%d %s", code, rooted(out.String(), dir)); got != scenario.want {
 				t.Errorf("code and row = %q, want %q", got, scenario.want)
 			}

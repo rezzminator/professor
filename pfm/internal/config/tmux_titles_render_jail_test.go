@@ -26,14 +26,10 @@ func TestTmuxTitlesStringRendersOneNamePerTab(t *testing.T) {
 		t.Skip("tmux is not installed")
 	}
 	root, err := os.MkdirTemp("/tmp", "pfmtitlerender")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	tmuxDir := filepath.Join(root, "tmux-"+strconv.Itoa(os.Getuid()))
-	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(tmuxDir, 0o700))
 	socketPath := filepath.Join(tmuxDir, "probe-title-render")
 	env := append(os.Environ(), "TMUX=")
 

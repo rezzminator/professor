@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"cmp"
 	"fmt"
 	"sort"
 	"strings"
@@ -155,7 +156,7 @@ type cosmosBuilder struct {
 // live controls two linked things: whether every live pane row (liveRow)
 // earns a node up front, before the event walk runs at all — the user's
 // ruling is that an active pane IS a node whether or not it ever spoke
-// through the chat MCP, so a quiet live chat must not read as absent just
+// through a chat tool, so a quiet live chat must not read as absent just
 // because chatNode never had an event to resolve it from — and whether a
 // dead or hidden chat's node survives into the returned graph at all.
 // live=true is the sky of now: seed every live pane row, and drop every
@@ -381,7 +382,7 @@ func rowAddress(row Row) resolve.Address {
 		ID:      row.ID,
 		Session: row.Socket,
 		Pane:    row.PaneID,
-		Label:   row.Name,
+		Label:   row.ShownName(),
 	}
 }
 
@@ -455,7 +456,7 @@ func (builder *cosmosBuilder) chatNode(query resolve.Address) CosmosNode {
 // vanished from the roster converges on ONE ghost instead of one per side.
 func cosmosKey(answer resolve.Answer[Row]) string {
 	address := answer.Address
-	name := firstNonEmpty(address.Label, address.Text)
+	name := cmp.Or(address.Label, address.Text)
 	if answer.Found {
 		switch {
 		case address.ID != "":

@@ -26,9 +26,7 @@ func renderStyled(t *testing.T, payload string) (string, string) {
 		UID:      1000,
 		Env:      map[string]string{},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	lines := strings.Split(got, "\n")
 	if len(lines) < 2 {
 		t.Fatalf("render = %q, want at least two lines", got)

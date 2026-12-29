@@ -7,12 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/gather"
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // mergePluginDir moves the folder old to target: renamed when target is
@@ -85,11 +85,11 @@ func mergePluginEntry(from, to string, entry fs.DirEntry) error {
 }
 
 // pluginLogFile is a journal of rows or a rotated generation of one.
-var pluginLogFile = regexp.MustCompile(`\.jsonl(\.\d+)?$`)
+var pluginLogFile = lazyregexp.MustCompile(`\.jsonl(\.\d+)?$`)
 
 // pluginStateFile is one session's state file, whose keeper field is the pid of
 // the process that vouches for it while the chat runs.
-var pluginStateFile = regexp.MustCompile(`^state\..*\.json$`)
+var pluginStateFile = lazyregexp.MustCompile(`^state\..*\.json$`)
 
 // pluginEntryHeld reports whether a live process holds from or to: the keeper a
 // session's state file names, or the writer whose pid opens a folder's .lock.

@@ -3,44 +3,43 @@ package hookentry
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
-// TestSeatEngineEnded pins what an engine's end does to its seat: a reload
-// awaited after a clean run restarts with the stored seat, anything else goes
-// to closeSeat, a hangup keeping the seat for restoration.
+// TestSeatEngineEnded pins what an engine's end does to its seat: it goes to
+// closeSeat, a hangup keeping the seat for restoration, or to the user's shell.
 func TestSeatEngineEnded(t *testing.T) {
 	for _, tc := range []struct {
-		name          string
-		stored        bool
-		reloadPending bool
-		status        int
-		faulted       bool
-		wantReloading bool
-		wantCode      int
-		otherHost     bool
-		wantStderr    string
+		name       string
+		stored     bool
+		status     int
+		faulted    bool
+		wantCode   int
+		otherHost  bool
+		wantStderr string
 		// leads plays a seat host leading its session; wantRetired a seat whose
 		// row, recipe and reload record are gone while its pane stays.
 		leads       bool
 		wantRetired bool
 		wantExec    []string
+		// wrapped plays a seat host whose parent, crosschat's Codex screen wrapper, leads the pane; wantLeft
+		// is the program it leaves that wrapper.
+		wrapped  bool
+		wantLeft []string
 	}{
-		{name: "reload after a clean run restarts", stored: true, reloadPending: true, wantReloading: true},
-		{
-			name: "reload after a faulted run closes", stored: true, reloadPending: true, status: 129, faulted: true,
-			wantCode: 129,
-		},
 		{name: "hangup keeps the seat", stored: true, status: 129, wantCode: 129},
 		{name: "absent seat ends with the engine's status", status: 7, wantCode: 7},
 		{
@@ -48,6 +47,10 @@ func TestSeatEngineEnded(t *testing.T) {
 			wantStderr: "pfm internal seat-host: ended supervisor binding changed\n",
 		},
 		{name: "plain exit typed in a shell retires the seat and returns to it", stored: true, wantRetired: true},
+		{
+			name: "plain exit under a screen wrapper leaves it the login shell", stored: true, wrapped: true,
+			wantRetired: true, wantLeft: []string{"/fixture/bin/zsh", "-zsh"},
+		},
 		{
 			name: "plain exit in the pane's own command becomes the login shell", stored: true, leads: true,
 			wantRetired: true, wantCode: 1, wantExec: []string{"/fixture/bin/zsh", "-zsh"},
@@ -72,11 +75,22 @@ func TestSeatEngineEnded(t *testing.T) {
 				[]byte(seatHistoryLine("/exit", "session")), 0o600); err != nil {
 				t.Fatal(err)
 			}
+			fakeSeatCrosschat(t, func(chatrouter.FakeCall) chatrouter.FakeAnswer {
+				return chatrouter.FakeAnswer{Exit: 4, Text: "crosschat: no chat session"}
+			})
 			t.Chdir(root)
 			previousLeads, previousShell, previousExec := seatHostLeadsSession, seatAccountShell, LaunchExec
+			previousParent := seatParentLeadsSession
 			t.Cleanup(func() {
 				seatHostLeadsSession, seatAccountShell, LaunchExec = previousLeads, previousShell, previousExec
+				seatParentLeadsSession = previousParent
 			})
+			seatParentLeadsSession = func() bool { return tc.wrapped }
+			left := ""
+			if tc.wrapped {
+				left = filepath.Join(root, "then.json")
+			}
+			t.Setenv(paths.EnvCrosschatScreenThen, left)
 			seatHostLeadsSession = func() bool { return tc.leads }
 			seatAccountShell = func(context.Context) (string, error) { return "/fixture/bin/zsh", nil }
 			t.Setenv("PFM_AUTO_OPEN", "pfm")
@@ -101,7 +115,7 @@ func TestSeatEngineEnded(t *testing.T) {
 			}()
 			seat := fleetdb.Seat{
 				SeatID: "ended", SessionID: "session", Backend: "herdr", State: "live",
-				HerdrSocket: "/fixture/owner.sock", HerdrPane: "w6:p3", ReloadPending: tc.reloadPending,
+				HerdrSocket: "/fixture/owner.sock", HerdrPane: "w6:p3",
 				SeatHostPID: 4242, SeatHostStart: 7, Engine: string(pfmengine.Claude),
 			}
 			stored := seat
@@ -119,7 +133,7 @@ func TestSeatEngineEnded(t *testing.T) {
 				}
 			}
 			var stderr bytes.Buffer
-			next, reloading, code := seatEngineEnded(ctx, db, seat, tc.status, tc.faulted, &stderr,
+			code := seatEngineEnded(ctx, db, seat, tc.status, tc.faulted, &stderr,
 				config.Runtime{Paths: values})
 			read, found, err := db.Seat(ctx, seat.SeatID)
 			if err != nil {
@@ -146,18 +160,34 @@ func TestSeatEngineEnded(t *testing.T) {
 					)
 				}
 			}
-			if reloading != tc.wantReloading || code != tc.wantCode || stderr.String() != tc.wantStderr ||
-				found != (tc.stored && !tc.wantRetired) || (found && read != stored) || (tc.wantReloading && next != read) ||
-				(!tc.wantReloading && next != seat) {
+			if tc.wantLeft != nil {
+				raw, err := os.ReadFile(left)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var then screenThen
+				if err := json.Unmarshal(raw, &then); err != nil {
+					t.Fatal(err)
+				}
+				wantEnv := []string{"SHELL=/fixture/bin/zsh", "PWD=" + cwd}
+				kept := slices.ContainsFunc(then.Env, func(entry string) bool {
+					return strings.HasPrefix(entry, "PFM_AUTO_OPEN=") ||
+						strings.HasPrefix(entry, paths.EnvCrosschatScreenThen+"=")
+				})
+				if got := append([]string{then.Path}, then.Argv...); !slices.Equal(got, tc.wantLeft) ||
+					then.Dir != cwd || kept || !slices.Equal(then.Env[len(then.Env)-2:], wantEnv) {
+					t.Fatalf("left %q in %s, env tail %q (cleared names kept %t); want %q in %s, %q",
+						got, then.Dir, then.Env[max(0, len(then.Env)-2):], kept, tc.wantLeft, cwd, wantEnv)
+				}
+			}
+			if code != tc.wantCode || stderr.String() != tc.wantStderr ||
+				found != (tc.stored && !tc.wantRetired) || (found && read != stored) {
 				t.Fatalf(
-					"seatEngineEnded = %+v %t %d, stderr %q, stored %+v found=%t; want reloading %t code %d, stderr %q, seat %+v kept=%t",
-					next,
-					reloading,
+					"seatEngineEnded = %d, stderr %q, stored %+v found=%t; want code %d, stderr %q, seat %+v kept=%t",
 					code,
 					&stderr,
 					read,
 					found,
-					tc.wantReloading,
 					tc.wantCode,
 					tc.wantStderr,
 					stored,

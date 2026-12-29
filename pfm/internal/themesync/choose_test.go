@@ -27,10 +27,7 @@ type chooseHome struct {
 
 func newChooseHome(t *testing.T, claudeSettings, cc1Settings string) chooseHome {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir()) // a symlinked temp root would not read as ~/…
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := try(filepath.EvalSymlinks(t.TempDir()))(t) // a symlinked temp root would not read as ~/…
 	h := chooseHome{
 		t: t, home: root,
 		claude: filepath.Join(root, ".claude"),
@@ -43,12 +40,7 @@ func newChooseHome(t *testing.T, claudeSettings, cc1Settings string) chooseHome 
 
 func (h chooseHome) write(path, body string) {
 	h.t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		h.t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		h.t.Fatal(err)
-	}
+	writeFile(h.t, path, body)
 }
 
 // theme writes {dir}/themes/{stem}.json; title "" leaves the `name` field out.
@@ -69,10 +61,7 @@ func (h chooseHome) env() themesync.Env {
 
 func (h chooseHome) read(path string) string {
 	h.t.Helper()
-	content, err := os.ReadFile(path)
-	if err != nil {
-		h.t.Fatal(err)
-	}
+	content := try(os.ReadFile(path))(h.t)
 	return string(content)
 }
 
@@ -80,9 +69,7 @@ func (h chooseHome) read(path string) string {
 func (h chooseHome) themeKey(dir string) string {
 	h.t.Helper()
 	var document map[string]any
-	if err := json.Unmarshal([]byte(h.read(h.settings(dir))), &document); err != nil {
-		h.t.Fatal(err)
-	}
+	noErr(h.t, json.Unmarshal([]byte(h.read(h.settings(dir))), &document))
 	value, _ := document["theme"].(string)
 	return value
 }
@@ -208,14 +195,10 @@ func TestListThemesTurnsAThemesDirItCannotReadIntoAnErrorRow(t *testing.T) {
 		setup func(t *testing.T, themes string)
 	}{
 		{"not a directory", func(t *testing.T, themes string) {
-			if err := os.WriteFile(themes, []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.WriteFile(themes, []byte("x"), 0o644))
 		}},
 		{"a dangling symlink", func(t *testing.T, themes string) {
-			if err := os.Symlink(filepath.Join(filepath.Dir(themes), "gone"), themes); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Symlink(filepath.Join(filepath.Dir(themes), "gone"), themes))
 		}},
 	}
 	for _, tc := range cases {
@@ -288,9 +271,7 @@ func TestListThemesCurrentIsTheGoverningAccountsValue(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newChooseHome(t, `{"theme":"light"}`, `{"theme":"dark-ansi"}`)
-			if err := os.Chtimes(h.settings(h.cc1), older, older); err != nil {
-				t.Fatal(err)
-			}
+			noErr(t, os.Chtimes(h.settings(h.cc1), older, older))
 			state := tc.state(h)
 			stateFile := filepath.Join(h.env().StateDir, themesync.StateFileName)
 			if state != "" {
@@ -341,9 +322,7 @@ func TestUseThemeWritesEveryAccountAndKeepsTheOtherKeys(t *testing.T) {
 			t.Errorf("%s theme = %q, want custom:tokyo-night", dir, got)
 		}
 		var document map[string]any
-		if err := json.Unmarshal([]byte(content), &document); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, json.Unmarshal([]byte(content), &document))
 		if len(document) != 5 {
 			t.Errorf("%s holds keys %v, want the original five", dir, document)
 		}
@@ -466,9 +445,7 @@ func TestThemesDirsSymlinkedBetweenAccountsAreOneDirNoMissingAndOneErrorRow(t *t
 	h := newChooseHome(t, `{"theme":"dark"}`, `{"theme":"dark"}`)
 	h.theme(h.claude, "tokyo-night", "Tokyo Night · neon pink")
 	h.write(filepath.Join(h.claude, "themes", "broken.json"), `{`)
-	if err := os.Symlink(filepath.Join(h.claude, "themes"), filepath.Join(h.cc1, "themes")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Symlink(filepath.Join(h.claude, "themes"), filepath.Join(h.cc1, "themes")))
 	list := h.list()
 	if len(list.Errors) != 1 {
 		t.Errorf("Errors = %+v, want the one broken file once", list.Errors)
@@ -480,4 +457,26 @@ func TestThemesDirsSymlinkedBetweenAccountsAreOneDirNoMissingAndOneErrorRow(t *t
 	if err != nil || len(result.Written) != 2 || len(result.Refused) != 0 {
 		t.Fatalf("UseTheme = %+v, %v, want both accounts written", result, err)
 	}
+}
+
+// The in-package helpers, again for the external test package.
+func noErr(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func try[T any](value T, err error) func(testing.TB) T {
+	return func(t testing.TB) T {
+		t.Helper()
+		noErr(t, err)
+		return value
+	}
+}
+
+func writeFile(t testing.TB, path, content string) {
+	t.Helper()
+	noErr(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	noErr(t, os.WriteFile(path, []byte(content), 0o644))
 }

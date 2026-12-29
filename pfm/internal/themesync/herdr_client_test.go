@@ -31,9 +31,7 @@ func TestHerdrClientStartIsTheLastStartLineOfItsLogTail(t *testing.T) {
 		{"a handshake before the last start", start("1") + handshake + start("2"), strings.TrimSuffix(start("2"), "\n"), false},
 	} {
 		log := filepath.Join(dir, "log")
-		if err := os.WriteFile(log, []byte(tc.content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		noErr(t, os.WriteFile(log, []byte(tc.content), 0o644))
 		if got, attached, err := herdrClientStart(log); got != tc.want || attached != tc.attached || err != nil {
 			t.Errorf("%s: herdrClientStart = %q, %t, %v; want %q, %t",
 				tc.name, got, attached, err, tc.want, tc.attached)

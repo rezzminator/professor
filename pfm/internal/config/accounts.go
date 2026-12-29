@@ -100,10 +100,19 @@ func (config Config) ImplicitAccount() int {
 	return 1
 }
 
-// AccountForConfigDir returns the Claude account represented by configDir.
+// AccountForConfigDir returns the Claude account represented by configDir, the implicit account when
+// configDir is empty or no account's.
 func (config Config) AccountForConfigDir(configDir string) int {
+	if id := config.AccountOwningConfigDir(configDir); id != 0 {
+		return id
+	}
+	return config.ImplicitAccount()
+}
+
+// AccountOwningConfigDir is the id of the Claude account whose config dir is configDir, 0 when none is.
+func (config Config) AccountOwningConfigDir(configDir string) int {
 	if configDir == "" || len(config.Accounts) == 0 {
-		return config.ImplicitAccount()
+		return 0
 	}
 	if resolved, err := filepath.EvalSymlinks(configDir); err == nil {
 		configDir = resolved
@@ -118,7 +127,17 @@ func (config Config) AccountForConfigDir(configDir string) int {
 			return account.ID
 		}
 	}
-	return config.ImplicitAccount()
+	return 0
+}
+
+// CodexAccountOwningHome is the id of the Codex account whose home is home, 0 when none is.
+func (config Config) CodexAccountOwningHome(home string) int {
+	for _, account := range config.CodexAccounts {
+		if home != "" && filepath.Clean(account.Home) == filepath.Clean(home) {
+			return account.ID
+		}
+	}
+	return 0
 }
 
 // OpenCodeAccountIDs lists every OpenCode account id, in roster order.
@@ -166,4 +185,19 @@ func validateAccounts(values []rawAccount, home string) ([]Account, error) {
 		})
 	}
 	return accounts, nil
+}
+
+// EmojiFor returns the configured account badge or the honest unknown marker.
+func (config Config) EmojiFor(id int) string {
+	if account, ok := config.AccountByID(id); ok && account.Emoji != "" {
+		return account.Emoji
+	}
+	return "·"
+}
+
+func (config Config) CodexEmojiFor(id int) string {
+	if account, ok := config.CodexAccountByID(id); ok && account.Emoji != "" {
+		return account.Emoji
+	}
+	return "·"
 }

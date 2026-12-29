@@ -12,10 +12,19 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
-// herdrBirthGrace bounds a native birth between its reservation and the pane
-// address it publishes: an unpublished reservation younger than this may still
-// be in layout.apply, before its seat-host exists.
-const herdrBirthGrace = 2 * time.Minute
+// herdrStartGrace is how long a pane may run no seat-host of its seat before that is a fault: a seat just
+// reserved whose host has not started yet, or a pane its restarted Herdr server restored.
+const herdrStartGrace = 2 * time.Minute
+
+// herdrEndGrace is how long a recorded end may still finish once the seat's supervisor is dead: its worker,
+// or pfm restart, is on its last steps. Past it the one that recorded the end died with it.
+const herdrEndGrace = 2 * time.Minute
+
+// herdrEndLanding reports whether seat's end is in flight: recorded within herdrEndGrace of now, on either
+// side, so a clock stepped back never holds an end for as long as the step.
+func herdrEndLanding(seat fleetdb.Seat) bool {
+	return seat.EndPending && clock.Real.Now().Sub(time.Unix(seat.UpdatedAt, 0)).Abs() < herdrEndGrace
+}
 
 // herdrSeatLive is the one durable state a scan may retire.
 const herdrSeatLive = "live"
@@ -26,8 +35,9 @@ const herdrSeatLost = "lost"
 // retireDeadHerdrSeat writes the lost state pfm's restart retire writes, through
 // UpdateSeat's compare-and-set on the row the proof read: a concurrent bind,
 // restore or end changes that row and refuses this write. Only a live row
-// retires; a seat with an end or reload in flight belongs to that lifecycle,
-// and a reservation still inside its birth window has not yet had a pane to die in.
+// retires; a seat with an end in flight (herdrEndLanding) belongs to that
+// lifecycle, and an end nobody finished is cleared, or nothing would ever
+// retire or reopen the seat.
 // reason says how the death was proved (herdrHostExited, herdrSocketGone).
 func retireDeadHerdrSeat(
 	ctx context.Context,
@@ -35,14 +45,14 @@ func retireDeadHerdrSeat(
 	seat fleetdb.Seat,
 	reason string,
 ) (fleetdb.Seat, error) {
-	if seat.State != herdrSeatLive || seat.EndPending || seat.ReloadPending {
-		return seat, nil
-	}
-	if herdrBirthPending(seat) {
+	if seat.State != herdrSeatLive || herdrEndLanding(seat) {
 		return seat, nil
 	}
 	before := seat
-	seat.State = herdrSeatLost
+	if seat.EndPending {
+		reason += " before its end finished"
+	}
+	seat.State, seat.EndPending = herdrSeatLost, false
 	seat.LostNote = "retired by pfm scan: " + reason + "; resume recipe retained"
 	if err := db.UpdateSeat(ctx, before, seat); err != nil {
 		return before, fmt.Errorf("retire dead seat %s: %w", seat.SeatID, err)
@@ -50,36 +60,26 @@ func retireDeadHerdrSeat(
 	return seat, nil
 }
 
-// herdrBirthPending: a reservation inside its birth window that names no pane yet. SpawnHerdr reserves
-// the row before layout.apply answers with the pane, and the seat-host that answer starts waits for it.
-func herdrBirthPending(seat fleetdb.Seat) bool {
-	return seat.HerdrPane == "" && clock.Real.Now().Sub(time.Unix(seat.UpdatedAt, 0)) < herdrBirthGrace
-}
-
-// herdrReservationErr judges a seat with no saved supervisor that Herdr lists no pane for: a reservation that
-// names no pane yet is mid-birth inside its birth window (herdr.ErrSeatUnbound) and a failed birth past it
-// (errHerdrBirthFailed); nil for a seat that once named a pane, which its pane's absence judges.
+// herdrReservationErr judges a seat with no saved supervisor that Herdr lists no pane for: one that never named a
+// pane is a failed birth (errHerdrBirthFailed), left by a pfm that reserved a tab's seat before Herdr made the tab;
+// nil for a seat that once named a pane, which its pane's absence judges.
 func herdrReservationErr(seat fleetdb.Seat) error {
-	switch {
-	case seat.HerdrPane != "":
+	if seat.HerdrPane != "" {
 		return nil
-	case herdrBirthPending(seat):
-		return fmt.Errorf("seat %s %w", seat.SeatID, herdr.ErrSeatUnbound)
 	}
 	return fmt.Errorf("seat %s %w", seat.SeatID, errHerdrBirthFailed)
 }
 
-// retireFailedHerdrBirth retires a reservation that named no pane within its birth window as the failed birth
-// it is, the state a seat-host writes for its own failed birth, through UpdateSeat's compare-and-set on the
-// row the proof read, and logs one WARN naming the seat. A read-only listing, or a seat whose end or reload is
+// retireFailedHerdrBirth retires a reservation that names no pane as the failed birth it is, the state a seat-host writes for its own failed birth, through UpdateSeat's compare-and-set on the
+// row the proof read, and logs one WARN naming the seat. A read-only listing, or a seat whose end is
 // in flight, leaves the row as it is; a refused write is the listing's error.
 func retireFailedHerdrBirth(ctx context.Context, db *fleetdb.Store, seat fleetdb.Seat, readOnly bool) error {
-	if readOnly || seat.State != herdrSeatLive || seat.EndPending || seat.ReloadPending {
+	if readOnly || seat.State != herdrSeatLive || herdrEndLanding(seat) {
 		return nil
 	}
 	before := seat
-	seat.State = "failed"
-	seat.LostNote = "retired by pfm scan: birth failed: no pane within the " + herdrBirthGrace.String() + " birth window"
+	seat.State, seat.EndPending = "failed", false
+	seat.LostNote = "retired by pfm scan: birth failed: it names no pane"
 	if err := db.UpdateSeat(ctx, before, seat); err != nil {
 		return fmt.Errorf("HERDR ERROR %s: retire failed birth of seat %s: %w", seat.HerdrSocket, seat.SeatID, err)
 	}
@@ -88,23 +88,23 @@ func retireFailedHerdrBirth(ctx context.Context, db *fleetdb.Store, seat fleetdb
 	return nil
 }
 
-// herdrSupervisorUnproved is a seat whose pane runs no seat-host of it: herdr.ErrSeatUnbound, a birth whose
-// seat-host has not started yet, while the row changed inside the birth window; past it, a listing failure,
+// herdrSupervisorUnproved is a seat whose pane runs no seat-host of it: herdr.ErrSeatUnbound, a chat whose
+// seat-host has not started yet, while the row changed inside the start window; past it, a listing failure,
 // since a chat whose supervisor is gone from its pane is never hidden as "not a chat yet".
 func herdrSupervisorUnproved(seat fleetdb.Seat) error {
-	if clock.Real.Now().Sub(time.Unix(seat.UpdatedAt, 0)) < herdrBirthGrace {
+	if clock.Real.Now().Sub(time.Unix(seat.UpdatedAt, 0)) < herdrStartGrace {
 		return fmt.Errorf("seat %s %w", seat.SeatID, herdr.ErrSeatUnbound)
 	}
-	return fmt.Errorf("seat %s supervisor ownership unproved: its pane runs no seat-host past the %s birth window",
-		seat.SeatID, herdrBirthGrace)
+	return fmt.Errorf("seat %s supervisor ownership unproved: its pane runs no seat-host past the %s start window",
+		seat.SeatID, herdrStartGrace)
 }
 
 // ErrHerdrSeatGone marks a seat ended, replaced or moved off Herdr while it
 // was read: no longer a live native seat of that read, and never its failure.
 var ErrHerdrSeatGone = errors.New("ownership changed or disappeared")
 
-// errHerdrBirthFailed: a reservation that named no pane within its birth window, a birth that never finished.
-var errHerdrBirthFailed = errors.New("birth failed: no pane within the birth window")
+// errHerdrBirthFailed: a reservation that names no pane, a birth that never finished.
+var errHerdrBirthFailed = errors.New("birth failed: it names no pane")
 
 // herdrShellGone settles a proof whose pane answered with no shell: nil once
 // the seat's saved supervisor is positively dead and the answer was for the

@@ -31,8 +31,8 @@ func (runtime Runtime) Reload() (Runtime, error) {
 	}
 	runtime.Config = machine
 	if runtime.Paths.Roots != nil {
-		// The copy gets its own map: the shared MCP daemon reloads on every
-		// verb, concurrently, from the one runtime other verbs are reading.
+		// The copy gets its own map: other goroutines may be reading the
+		// runtime this one reloads from.
 		runtime.Paths.Roots = maps.Clone(runtime.Paths.Roots)
 		runtime.Paths.Roots[pfmengine.Codex] = machine.CodexHomes()
 	}

@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -16,36 +15,43 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-// A chat with no launch record resumed from the picker opens on its engine's
-// remembered account and that account's remembered cache, falling back to the
-// configured one.
+// killsInto makes snapshot's applier record every change it is handed.
+func killsInto(snapshot *Snapshot) *[]KillChange {
+	applied := &[]KillChange{}
+	snapshot.ApplyKill = func(change KillChange) error {
+		*applied = append(*applied, change)
+		return nil
+	}
+	return applied
+}
+
+func cursorInList(model Model) bool {
+	return len(model.filtered) == 0 || model.cursor >= 0 && model.cursor < len(model.filtered)
+}
+
+// A chat with no launch record resumes on its engine's remembered account and that account's cache.
 func TestResumeOpensOnTheRememberedAccountAndItsCache(t *testing.T) {
-	resume := compose.Row{Kind: compose.ResumeClaude, ID: "r", Name: "r", Project: "p"}
 	for _, test := range []struct {
-		name    string
-		last    fleetdb.LaunchMemory
-		primary int
-		want    bool
+		name string
+		last fleetdb.LaunchMemory
+		want bool
 	}{
-		{"configured cache when nothing is remembered", fleetdb.LaunchMemory{}, 2, true},
-		{"the remembered cache of the primary account", fleetdb.LaunchMemory{Cache1H: map[int]bool{2: false}}, 2, false},
-		{"another account's memory is not borrowed", fleetdb.LaunchMemory{Cache1H: map[int]bool{1: false}}, 2, true},
+		{"configured cache when nothing is remembered", fleetdb.LaunchMemory{}, true},
+		{"the remembered cache of the primary account", fleetdb.LaunchMemory{Cache1H: map[int]bool{2: false}}, false},
+		{"another account's memory is not borrowed", fleetdb.LaunchMemory{Cache1H: map[int]bool{1: false}}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			model := NewModel(Snapshot{
-				Rows:           []compose.Row{resume},
-				PrimaryAccount: test.primary, AccountIDs: []int{1, 2},
+				Rows:           []compose.Row{{Kind: compose.ResumeClaude, ID: "r", Name: "r", Project: "p"}},
+				PrimaryAccount: 2, AccountIDs: []int{1, 2},
 				Cache1H: true, Cache1HByAccount: map[int]bool{1: true, 2: true},
 				LastLaunch: test.last,
 			})
 			model, _, _ = enterThrough(t, model)
 			result := model.Result()
-			want := &ResumeChoice{Account: test.primary, Cache1H: test.want}
-			if result.Kind != OutcomeSelected || result.PrimaryAccount != test.primary ||
-				!reflect.DeepEqual(result.Resume, want) {
-				t.Fatalf("resume result account %d resume %+v, want primary %d and %+v",
-					result.PrimaryAccount, result.Resume, test.primary, want)
-			}
+			same(t, "kind", result.Kind, OutcomeSelected)
+			same(t, "primary account", result.PrimaryAccount, 2)
+			deep(t, "resume", result.Resume, &ResumeChoice{Account: 2, Cache1H: test.want})
 		})
 	}
 }
@@ -54,119 +60,82 @@ func TestModelKeysKillModifiersAndCancel(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
 	snapshot.InitialCursorID = snapshot.Rows[1].ID
 	model := NewModel(snapshot)
-	follow := model.SelectedKey()
-	visible := model.VisibleRows()
+	follow, visible := model.SelectedKey(), model.VisibleRows()
 	model, command := applyKey(t, model, controlKey('r'))
-	if command != nil || model.SelectedKey() != follow ||
-		!reflect.DeepEqual(model.VisibleRows(), visible) {
-		t.Fatalf(
-			"ctrl+r command=%v selected=%q rows_changed=%t",
-			command,
-			model.SelectedKey(),
-			!reflect.DeepEqual(model.VisibleRows(), visible),
-		)
-	}
+	check(t, command == nil, "ctrl+r returned a command")
+	same(t, "selection after ctrl+r", model.SelectedKey(), follow)
+	deep(t, "rows after ctrl+r", model.VisibleRows(), visible)
 
-	beforeRows := append([]compose.Row(nil), snapshot.Rows...)
-	model, _ = applyKey(t, model, controlKey('x'))
+	before := append([]compose.Row(nil), snapshot.Rows...)
+	model = press(t, model, controlKey('x'))
 	result := model.Result()
-	if model.SelectedKey() != follow ||
-		len(result.KillChanges) != 1 ||
-		!result.KillChanges[0].Killed ||
-		result.KillChanges[0].Engine != "cx" {
-		t.Fatalf("kill selected=%q result=%#v", model.SelectedKey(), result)
-	}
-	if !reflect.DeepEqual(snapshot.Rows, beforeRows) {
-		t.Fatal("pure model mutated input snapshot")
-	}
-	// A second ⌃X is an UNKILL, applied like the first one. The receipt keeps
-	// the row's final state rather than cancelling out to nothing: both writes
-	// really happened.
-	model, _ = applyKey(t, model, controlKey('x'))
+	same(t, "selection after ⌃X", model.SelectedKey(), follow)
+	check(t, len(result.KillChanges) == 1 && result.KillChanges[0].Killed && result.KillChanges[0].Engine == "cx",
+		"kill result = %#v", result)
+	deep(t, "input snapshot rows", snapshot.Rows, before)
+	// A second ⌃X unkills: the receipt keeps the final state, it does not cancel out to nothing.
+	model = press(t, model, controlKey('x'))
 	undo := model.Result()
-	if len(undo.KillChanges) != 1 || undo.KillChanges[0].Killed {
-		t.Fatalf("second ⌃X did not record an unkill: %#v", undo)
-	}
+	check(t, len(undo.KillChanges) == 1 && !undo.KillChanges[0].Killed, "second ⌃X did not record an unkill: %#v", undo)
 
 	ignored, command := applyKey(t, model, controlKey('t'))
-	if command != nil || ignored.Result().Kind != OutcomeNone {
-		t.Fatalf("ctrl+t command=%v result=%#v, want no-op", command, ignored.Result())
-	}
+	check(t, command == nil && ignored.Result().Kind == OutcomeNone, "ctrl+t was not a no-op: %#v", ignored.Result())
 	cancelled, command := applyKey(t, model, specialKey(tea.KeyEscape))
-	if command == nil || cancelled.Result().Kind != OutcomeCancelled {
-		t.Fatalf("cancel command=%v result=%#v", command, cancelled.Result())
-	}
+	check(t, command != nil && cancelled.Result().Kind == OutcomeCancelled, "cancel result = %#v", cancelled.Result())
 }
 
-func TestChatCursorWrapsUpFromFirstRowToLast(t *testing.T) {
+func TestChatCursorWrapsAndIsStillOnAnEmptyList(t *testing.T) {
 	model := NewModel(fixtureSnapshot(120))
-	if model.Cursor() != 0 || model.FilteredRowCount() < 2 {
-		t.Fatalf("setup cursor=%d rows=%d", model.Cursor(), model.FilteredRowCount())
+	check(
+		t,
+		model.cursor == 0 && len(model.filtered) >= 2,
+		"setup cursor=%d rows=%d",
+		model.cursor,
+		len(model.filtered),
+	)
+	last := len(model.filtered) - 1
+	for _, test := range []struct {
+		name string
+		from []tea.KeyPressMsg
+		key  rune
+		want int
+	}{
+		{"up from the first row", nil, tea.KeyUp, last},
+		{"down from the last row", []tea.KeyPressMsg{specialKey(tea.KeyEnd)}, tea.KeyDown, 0},
+	} {
+		moved := press(t, model, test.from...)
+		same(t, test.name+": setup cursor", moved.cursor, (last-test.want)%(last+1))
+		moved.actionIndex = 2
+		moved, command := applyKey(t, moved, specialKey(test.key))
+		check(t, command == nil, "%s returned a command", test.name)
+		same(t, test.name+": cursor", moved.cursor, test.want)
+		same(t, test.name+": action", moved.actionIndex, 0)
 	}
-	model.actionIndex = 2
-	model, command := applyKey(t, model, specialKey(tea.KeyUp))
-	if command != nil || model.Cursor() != model.FilteredRowCount()-1 || model.ActionIndex() != 0 {
-		t.Fatalf(
-			"up wrap command=%v cursor=%d/%d action=%d",
-			command,
-			model.Cursor(),
-			model.FilteredRowCount(),
-			model.ActionIndex(),
-		)
-	}
-}
 
-func TestChatCursorWrapsDownFromLastRowToFirst(t *testing.T) {
-	model := NewModel(fixtureSnapshot(120))
-	model, _ = applyKey(t, model, specialKey(tea.KeyEnd))
-	if model.Cursor() != model.FilteredRowCount()-1 || model.FilteredRowCount() < 2 {
-		t.Fatalf("setup cursor=%d rows=%d", model.Cursor(), model.FilteredRowCount())
-	}
-	model.actionIndex = 2
-	model, command := applyKey(t, model, specialKey(tea.KeyDown))
-	if command != nil || model.Cursor() != 0 || model.ActionIndex() != 0 {
-		t.Fatalf(
-			"down wrap command=%v cursor=%d action=%d",
-			command,
-			model.Cursor(),
-			model.ActionIndex(),
-		)
-	}
-}
-
-func TestChatCursorMovementIsNoOpForEmptyList(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
 	snapshot.Rows = nil
-	model := NewModel(snapshot)
+	model = NewModel(snapshot)
 	for _, key := range []tea.KeyPressMsg{specialKey(tea.KeyUp), specialKey(tea.KeyDown)} {
 		var command tea.Cmd
 		model, command = applyKey(t, model, key)
-		if command != nil || model.Cursor() != 0 || model.FilteredRowCount() != 0 {
-			t.Fatalf(
-				"empty move %q command=%v cursor=%d rows=%d",
-				key.String(),
-				command,
-				model.Cursor(),
-				model.FilteredRowCount(),
-			)
-		}
+		check(t, command == nil && model.cursor == 0 && len(model.filtered) == 0,
+			"empty move %q command=%v cursor=%d rows=%d", key.String(), command, model.cursor, len(model.filtered))
 	}
 }
 
 func TestChatActionCarouselAndTheLaunchRowArrows(t *testing.T) {
+	right, enter := specialKey(tea.KeyRight), specialKey(tea.KeyEnter)
 	snapshot := fixtureSnapshot(120)
 	snapshot.Rows = []compose.Row{
 		{Kind: compose.NewClaude, Name: "New Claude chat", Project: "new"},
 		{Kind: compose.NewCodex, Name: "New Codex chat", Project: "new"},
 	}
 	snapshot.MergeNewChat = true
-	model := NewModel(snapshot)
-	before := model
-	model, command := applyKey(t, model, specialKey(tea.KeyRight))
-	if command != nil || model.wizard.on || model.place != before.place || model.NewChatEngine() != pfmengine.Claude ||
-		model.ActionIndex() != 0 {
-		t.Fatalf("→ on the idle launch row changed something (command %v, wizard %t)", command, model.wizard.on)
-	}
+	before := NewModel(snapshot)
+	model, command := applyKey(t, before, right)
+	check(t, command == nil && !model.wizard.on && model.place == before.place &&
+		model.newChatEngine == pfmengine.Claude && model.actionIndex == 0,
+		"→ on the idle launch row changed something (command %v, wizard %t)", command, model.wizard.on)
 
 	snapshot.Rows = []compose.Row{{Kind: compose.LiveClaude, ID: "live", Name: "live", Project: "p", Socket: "s"}}
 	snapshot.InitialCursorID = "live"
@@ -175,127 +144,102 @@ func TestChatActionCarouselAndTheLaunchRowArrows(t *testing.T) {
 		deactivated = append(deactivated, row)
 		return nil
 	}
-	model = NewModel(snapshot)
-	model, command = applyKey(t, model, specialKey(tea.KeyRight))
-	if command != nil || model.ActionIndex() != 1 {
-		t.Fatalf("chat carousel index=%d command=%v", model.ActionIndex(), command)
-	}
-	model, command = applyKey(t, model, specialKey(tea.KeyEnter))
-	if command == nil || model.Result().Kind != OutcomeReboot {
-		t.Fatalf("chat carousel Enter result=%#v command=%v", model.Result(), command)
-	}
+	model, command = applyKey(t, NewModel(snapshot), right)
+	check(t, command == nil && model.actionIndex == 1, "chat carousel index=%d command=%v", model.actionIndex, command)
+	model, command = applyKey(t, model, enter)
+	check(t, command != nil && model.Result().Kind == OutcomeReboot, "carousel Enter result=%#v", model.Result())
 
 	model = NewModel(snapshot)
-	for step := 0; step < 3; step++ {
-		model, command = applyKey(t, model, specialKey(tea.KeyRight))
-		if command != nil {
-			t.Fatalf("deactive carousel step %d returned command", step)
-		}
+	for step := range 3 {
+		model, command = applyKey(t, model, right)
+		check(t, command == nil, "deactive carousel step %d returned a command", step)
 	}
-	model, command = applyKey(t, model, specialKey(tea.KeyEnter))
-	if command != nil || model.Result().Kind != OutcomeNone || len(deactivated) != 1 || deactivated[0].Socket != "s" {
-		t.Fatalf("deactive carousel Enter result=%#v command=%v deactivated=%#v", model.Result(), command, deactivated)
-	}
-	if row, ok := model.selectedRow(); !ok || row.ID != "live" || row.Kind.IsLiveSeat() || row.Socket != "" {
-		t.Fatalf("deactivated live row did not stay as a resumable row under the cursor: %#v", model.VisibleRows())
-	}
+	model, command = applyKey(t, model, enter)
+	check(
+		t,
+		command == nil && model.Result().Kind == OutcomeNone && len(deactivated) == 1 && deactivated[0].Socket == "s",
+		"deactive Enter result=%#v command=%v deactivated=%#v",
+		model.Result(),
+		command,
+		deactivated,
+	)
+	row, ok := model.selectedRow()
+	check(t, ok && row.ID == "live" && !row.Kind.IsLiveSeat() && row.Socket == "",
+		"deactivated row did not stay resumable under the cursor: %#v", model.VisibleRows())
 }
 
 func TestProfessorUpdateRowLeadsNewChatPersistsAcrossRefreshAndLaunchesChosenEngine(t *testing.T) {
+	home := testjail.Place("/home/test/.professor")
 	snapshot := Snapshot{
 		Rows: []compose.Row{
 			{
-				Kind: compose.ProfessorUpdate, ID: "pfm-update-v0.61.2",
-				Name: "Professor v0.61.2 available — update", Project: ".professor",
-				CWD: testjail.Place("/home/test/.professor"),
+				Kind:    compose.ProfessorUpdate,
+				ID:      "pfm-update-v0.61.2",
+				Name:    "Professor v0.61.2 available — update",
+				Project: ".professor",
+				CWD:     home,
 			},
-			{
-				Kind: compose.LiveClaude, ID: "professor-work", Name: "Professor work",
-				Project: ".professor", CWD: testjail.Place("/home/test/.professor"),
-			},
+			{Kind: compose.LiveClaude, ID: "professor-work", Name: "Professor work", Project: ".professor", CWD: home},
 			{Kind: compose.NewClaude, Name: "New Claude chat", Project: "project", CWD: "/work/project"},
 			{Kind: compose.NewCodex, Name: "New Codex chat", Project: "project", CWD: "/work/project"},
 			{Kind: compose.NewOpenCode, Name: "New OpenCode chat", Project: "project", CWD: "/work/project"},
 		},
-		View:                   compose.DefaultView,
-		PrimaryAccount:         1,
-		AccountIDs:             []int{1},
-		CodexPrimaryAccount:    2,
-		CodexAccountIDs:        []int{2},
-		OpenCodePrimaryAccount: 3,
-		OpenCodeAccountIDs:     []int{3},
-		MergeNewChat:           true,
-		NowNS:                  fixtureNowNS,
-		Width:                  120,
-		Height:                 20,
+		View:           compose.DefaultView,
+		PrimaryAccount: 1, AccountIDs: []int{1},
+		CodexPrimaryAccount: 2, CodexAccountIDs: []int{2},
+		OpenCodePrimaryAccount: 3, OpenCodeAccountIDs: []int{3},
+		MergeNewChat: true, NowNS: fixtureNowNS, Width: 120, Height: 20,
 	}
 	model := NewModel(snapshot)
 	visible := model.VisibleRows()
-	if len(visible) < 2 || visible[0].Kind != compose.ProfessorUpdate || !isNewChatActionKind(visible[1].Kind) {
-		t.Fatalf("visible order = %#v, want update immediately before merged new-chat row", visible)
-	}
+	check(t, len(visible) >= 2 && visible[0].Kind == compose.ProfessorUpdate && isNewChatActionKind(visible[1].Kind),
+		"visible order = %#v, want update immediately before the merged new-chat row", visible)
 	model, command := applyKey(t, model, controlKey('x'))
-	if command != nil || len(model.Result().KillChanges) != 0 || !strings.Contains(model.killStatus, "not a chat") {
-		t.Fatalf(
-			"update banner accepted hide: status=%q result=%#v command=%v",
-			model.killStatus,
-			model.Result(),
-			command,
-		)
-	}
+	check(t, command == nil && len(model.Result().KillChanges) == 0, "update banner accepted hide: %#v", model.Result())
+	has(t, model.killStatus, "not a chat")
 
 	refresh := snapshot
 	refresh.Rows = snapshot.Rows[1:]
-	updated, _ := model.Update(RefreshMsg{Snapshot: refresh})
-	model = updated.(Model)
+	model = send(model, RefreshMsg{Snapshot: refresh})
 	visible = model.VisibleRows()
-	if len(visible) == 0 || visible[0].Kind != compose.ProfessorUpdate {
-		t.Fatalf("refresh dropped cached update row: %#v", visible)
-	}
+	check(
+		t,
+		len(visible) != 0 && visible[0].Kind == compose.ProfessorUpdate,
+		"refresh dropped the update row: %#v",
+		visible,
+	)
 
 	model, command = applyKey(t, model, specialKey(tea.KeyRight))
-	if command != nil || model.NewChatEngine() != pfmengine.Codex {
-		t.Fatalf("update engine after Right = %q command=%v, want Codex", model.NewChatEngine(), command)
-	}
+	check(t, command == nil && model.newChatEngine == pfmengine.Codex, "engine after Right = %q", model.newChatEngine)
 	model, command = applyKey(t, model, specialKey(tea.KeyEnter))
 	result := model.Result()
-	if command == nil || result.Kind != OutcomeProfessorUpdate || result.Engine != pfmengine.Codex ||
-		result.PrimaryAccount != 2 || result.Row.CWD != testjail.Place("/home/test/.professor") {
-		t.Fatalf("update selection result=%#v command=%v", result, command)
-	}
+	check(t, command != nil && result.Kind == OutcomeProfessorUpdate && result.Engine == pfmengine.Codex &&
+		result.PrimaryAccount == 2 && result.Row.CWD == home, "update selection result=%#v command=%v", result, command)
 }
 
-// TestProfessorUpdateFailureRowPersistsAcrossRefresh: the failure row is
-// read once from the cache before the picker opens, exactly like the update
-// row; a refresh snapshot never carries it, so dropping it on the first
-// refresh turns a failing checker back into silence mid-session.
+// The failure row is read once before the picker opens; a refresh never carries it and must not drop it.
 func TestProfessorUpdateFailureRowPersistsAcrossRefresh(t *testing.T) {
+	home := testjail.Place("/home/test/.professor")
 	snapshot := Snapshot{
 		Rows: []compose.Row{
 			{
-				Kind: compose.ProfessorUpdateFailed, ID: "pfm-update-check-failed-2026-01-02T03:04:05Z",
-				Name: "failing since 2026-01-02 03:04 (network): 503", Project: ".professor",
-				CWD: testjail.Place("/home/test/.professor"),
+				Kind:    compose.ProfessorUpdateFailed,
+				ID:      "pfm-update-check-failed-2026-01-02T03:04:05Z",
+				Name:    "failing since 2026-01-02 03:04 (network): 503",
+				Project: ".professor",
+				CWD:     home,
 			},
-			{
-				Kind: compose.LiveClaude, ID: "professor-work", Name: "Professor work",
-				Project: ".professor", CWD: testjail.Place("/home/test/.professor"),
-			},
+			{Kind: compose.LiveClaude, ID: "professor-work", Name: "Professor work", Project: ".professor", CWD: home},
 		},
 		View:           compose.DefaultView,
-		PrimaryAccount: 1,
-		AccountIDs:     []int{1},
-		NowNS:          fixtureNowNS,
-		Width:          120,
-		Height:         20,
+		PrimaryAccount: 1, AccountIDs: []int{1},
+		NowNS: fixtureNowNS, Width: 120, Height: 20,
 	}
 	refresh := snapshot
 	refresh.Rows = snapshot.Rows[1:]
-	updated, _ := NewModel(snapshot).Update(RefreshMsg{Snapshot: refresh})
-	visible := updated.(Model).VisibleRows()
-	if len(visible) != 2 || visible[0].Kind != compose.ProfessorUpdateFailed {
-		t.Fatalf("refresh dropped the update-check failure row: %#v", visible)
-	}
+	visible := send(NewModel(snapshot), RefreshMsg{Snapshot: refresh}).VisibleRows()
+	check(t, len(visible) == 2 && visible[0].Kind == compose.ProfessorUpdateFailed,
+		"refresh dropped the update-check failure row: %#v", visible)
 }
 
 func TestProfessorUpdateBannerIsFullWidthGoldAndAnimated(t *testing.T) {
@@ -321,7 +265,8 @@ func TestProfessorUpdateBannerIsFullWidthGoldAndAnimated(t *testing.T) {
 }
 
 func TestNewChatUsesOnlyPresentEnginesAndAsksTheirOwnRoster(t *testing.T) {
-	codexOnly := Snapshot{
+	left, right, enter := specialKey(tea.KeyLeft), specialKey(tea.KeyRight), specialKey(tea.KeyEnter)
+	model := NewModel(Snapshot{
 		Rows: []compose.Row{
 			{Kind: compose.NewCodex, Name: "New Codex chat", CWD: "/work/new", Account: 7},
 		},
@@ -329,288 +274,145 @@ func TestNewChatUsesOnlyPresentEnginesAndAsksTheirOwnRoster(t *testing.T) {
 		CodexAccountIDs:     []int{7, 9},
 		MergeNewChat:        true,
 		NowNS:               fixtureNowNS,
-	}
-	model := NewModel(codexOnly)
-	if model.NewChatEngine() != pfmengine.Codex {
-		t.Fatalf("codex-only engine = %q", model.NewChatEngine())
-	}
-	model, _ = applyKey(t, model, specialKey(tea.KeyLeft))
-	if model.NewChatEngine() != pfmengine.Codex {
-		t.Fatalf("single-engine carousel exposed Claude: %q", model.NewChatEngine())
-	}
-	model, _ = applyKey(t, model, specialKey(tea.KeyEnter))
-	model, _ = applyKey(t, model, specialKey(tea.KeyRight))
-	selected, command := applyKey(t, model, specialKey(tea.KeyEnter))
-	if command == nil || selected.Result().Row.Kind != compose.NewCodex || selected.Result().PrimaryAccount != 9 {
-		t.Fatalf("Codex account step result = %#v", selected.Result())
-	}
+	})
+	same(t, "codex-only engine", model.newChatEngine, pfmengine.Codex)
+	model = press(t, model, left)
+	same(t, "single-engine carousel after ←", model.newChatEngine, pfmengine.Codex)
+	selected, command := applyKey(t, press(t, model, enter, right), enter)
+	check(t, command != nil && selected.Result().Row.Kind == compose.NewCodex && selected.Result().PrimaryAccount == 9,
+		"Codex account step result = %#v", selected.Result())
 
-	claudeOnly := Snapshot{
+	model = NewModel(Snapshot{
 		Rows:           []compose.Row{{Kind: compose.NewClaude, Name: "New Claude chat", CWD: "/work/new", Account: 2}},
-		PrimaryAccount: 2,
-		AccountIDs:     []int{2, 4},
-		MergeNewChat:   true,
-		NowNS:          fixtureNowNS,
-	}
-	model = NewModel(claudeOnly)
-	model, _ = applyKey(t, model, specialKey(tea.KeyRight))
-	if model.NewChatEngine() != pfmengine.Claude {
-		t.Fatalf("single-engine carousel exposed Codex: %q", model.NewChatEngine())
-	}
+		PrimaryAccount: 2, AccountIDs: []int{2, 4},
+		MergeNewChat: true, NowNS: fixtureNowNS,
+	})
+	same(t, "claude-only engine after →", press(t, model, right).newChatEngine, pfmengine.Claude)
 }
 
 func TestLiveSelectionKeepsBirthAccountSeparateFromSelectedAccount(t *testing.T) {
 	for _, test := range []struct {
-		name   string
-		row    compose.Row
-		make   func() Snapshot
-		chosen int
+		name     string
+		snapshot Snapshot
+		chosen   int
 	}{
-		{
-			name: "claude",
-			row:  compose.Row{Kind: compose.LiveClaude, Account: 2},
-			make: func() Snapshot {
-				return Snapshot{PrimaryAccount: 4, AccountIDs: []int{2, 4}}
-			},
-			chosen: 4,
-		},
-		{
-			name: "codex",
-			row:  compose.Row{Kind: compose.LiveCodex, Account: 7},
-			make: func() Snapshot {
-				return Snapshot{CodexPrimaryAccount: 9, CodexAccountIDs: []int{7, 9}}
-			},
-			chosen: 9,
-		},
+		{"claude", Snapshot{Rows: []compose.Row{{Kind: compose.LiveClaude, Account: 2}}, PrimaryAccount: 4, AccountIDs: []int{2, 4}}, 4},
+		{"codex", Snapshot{Rows: []compose.Row{{Kind: compose.LiveCodex, Account: 7}}, CodexPrimaryAccount: 9, CodexAccountIDs: []int{7, 9}}, 9},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			snapshot := test.make()
-			snapshot.Rows = []compose.Row{test.row}
-			snapshot.NowNS = fixtureNowNS
-			model := NewModel(snapshot)
-			selected, command := applyKey(t, model, specialKey(tea.KeyEnter))
+			test.snapshot.NowNS = fixtureNowNS
+			selected, command := applyKey(t, NewModel(test.snapshot), specialKey(tea.KeyEnter))
 			result := selected.Result()
-			if command == nil || result.Row.Account != test.row.Account || result.PrimaryAccount != test.chosen {
-				t.Fatalf(
-					"live handoff row account=%d selected=%d, want birth=%d selected=%d",
-					result.Row.Account,
-					result.PrimaryAccount,
-					test.row.Account,
-					test.chosen,
-				)
-			}
+			check(t, command != nil, "enter returned no command")
+			same(t, "birth account", result.Row.Account, test.snapshot.Rows[0].Account)
+			same(t, "selected account", result.PrimaryAccount, test.chosen)
 		})
 	}
 }
 
-// TestCancelKeepsAppliedKills pins what ⌃X acting immediately creates: Esc
-// can no longer take back a kill. Batching
-// the kill until quit meant the only exits that applied one were the ones that
-// launched something, so closing the list the natural way silently threw every
-// ⌃X away.
+// ⌃X applies at once, so Esc cannot take a kill back; it does revert the account.
 func TestCancelKeepsAppliedKills(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
 	snapshot.PrimaryAccount = 1
-	var applied []KillChange
-	snapshot.ApplyKill = func(change KillChange) error {
-		applied = append(applied, change)
-		return nil
-	}
-	model := NewModel(snapshot)
-
-	model, _ = applyKey(t, model, controlKey('x'))
-	if len(applied) != 1 || !applied[0].Killed {
-		t.Fatalf("⌃X did not apply on the keypress: %#v", applied)
-	}
+	applied := killsInto(&snapshot)
+	model := press(t, NewModel(snapshot), controlKey('x'))
+	check(t, len(*applied) == 1 && (*applied)[0].Killed, "⌃X did not apply on the keypress: %#v", *applied)
 	cancelled, command := applyKey(t, model, specialKey(tea.KeyEscape))
-	if command == nil {
-		t.Fatal("cancel returned no quit command")
-	}
+	check(t, command != nil, "cancel returned no quit command")
 	result := cancelled.Result()
-	if result.Kind != OutcomeCancelled ||
-		len(result.KillChanges) != 1 ||
-		!result.KillChanges[0].Killed ||
-		result.PrimaryAccount != 1 {
-		t.Fatalf(
-			"cancel result=%#v, want Cancelled/kill kept/account reverted to 1",
-			result,
-		)
-	}
-	if len(applied) != 1 {
-		t.Fatalf("Esc re-applied or reverted the kill: %#v", applied)
-	}
+	check(t, result.Kind == OutcomeCancelled && len(result.KillChanges) == 1 && result.KillChanges[0].Killed &&
+		result.PrimaryAccount == 1, "cancel result=%#v, want Cancelled, kill kept, account 1", result)
+	same(t, "applies after Esc", len(*applied), 1)
 }
 
-// TestHideAppliesImmediatelyWithoutEndingALiveChat separates visibility from
-// process lifecycle: hiding a row must not stop work that is still running.
+// Hiding a live chat must not deactivate its row.
 func TestHideAppliesImmediatelyWithoutEndingALiveChat(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	var live compose.Row
-	for _, row := range snapshot.Rows {
-		if row.Kind == compose.LiveClaude && row.Socket != "" {
-			live = row
-			break
-		}
-	}
-	if live.ID == "" {
-		t.Skip("fixture has no live claude row with a socket")
-	}
+	live := snapshot.Rows[0]
+	check(t, live.Kind == compose.LiveClaude && live.Socket != "" && live.ID != "", "setup: row 0 = %#v", live)
 	snapshot.Rows = []compose.Row{live}
 	snapshot.InitialCursorID = live.ID
-	var applied []KillChange
-	snapshot.ApplyKill = func(change KillChange) error {
-		applied = append(applied, change)
-		return nil
-	}
-	model := NewModel(snapshot)
-
-	model, _ = applyKey(t, model, controlKey('x'))
-	if len(applied) != 1 {
-		t.Fatalf("⌃X did not apply on the keypress: %#v", applied)
-	}
-	if !applied[0].Live || applied[0].Socket != live.Socket {
-		t.Fatalf("the kill had nothing to aim at: %#v", applied[0])
-	}
-	if got := model.rows[0]; got.Kind != live.Kind || got.Socket != live.Socket {
-		t.Fatalf("hidden row was incorrectly deactivated: %#v", got)
-	}
+	applied := killsInto(&snapshot)
+	model := press(t, NewModel(snapshot), controlKey('x'))
+	check(t, len(*applied) == 1, "⌃X did not apply on the keypress: %#v", *applied)
+	check(t, (*applied)[0].Live && (*applied)[0].Socket == live.Socket, "nothing to aim at: %#v", (*applied)[0])
+	got := model.rows[0]
+	check(t, got.Kind == live.Kind && got.Socket == live.Socket, "hidden row was deactivated: %#v", got)
 }
 
-// TestToggleKilledCarriesTheRowsPaneOnlyWhenItIsLive pins the other half of
-// the KillChange the applier now depends on: hiding a live chat must also end
-// it (manager.Kill's live gate), and the applier can only forward a pane it
-// actually received from toggleKilled. A resumable row has no pane to carry —
-// forwarding a stale or invented one would tell the applier a dead row is
-// live.
+// The applier can only end a pane it is handed: a live row carries its own, a resumable row none.
 func TestToggleKilledCarriesTheRowsPaneOnlyWhenItIsLive(t *testing.T) {
-	tests := []struct {
-		name string
-		row  compose.Row
-	}{
-		{
-			name: "live row",
-			row: compose.Row{
-				Kind:   compose.LiveClaude,
-				ID:     "11111111-1111-4111-8111-111111111111",
-				Socket: "cc-1800000000-1-1",
-				PaneID: "%3",
-				Name:   "live claude",
-			},
-		},
-		{
-			name: "resumable row",
-			row: compose.Row{
-				Kind: compose.ResumeClaude,
-				ID:   "44444444-4444-4444-8444-444444444444",
-				Name: "resume claude",
-			},
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
+	for _, row := range []compose.Row{
+		{Kind: compose.LiveClaude, ID: "11111111-1111-4111-8111-111111111111", Socket: "cc-1800000000-1-1", PaneID: "%3", Name: "live claude"},
+		{Kind: compose.ResumeClaude, ID: "44444444-4444-4444-8444-444444444444", Name: "resume claude"},
+	} {
+		t.Run(row.Name, func(t *testing.T) {
 			snapshot := fixtureSnapshot(120)
-			snapshot.Rows = []compose.Row{test.row}
-			snapshot.InitialCursorID = test.row.ID
-			var applied []KillChange
-			snapshot.ApplyKill = func(change KillChange) error {
-				applied = append(applied, change)
-				return nil
-			}
-			model := NewModel(snapshot)
-
-			_, _ = applyKey(t, model, controlKey('x'))
-			if len(applied) != 1 {
-				t.Fatalf("⌃X did not apply on the keypress: %#v", applied)
-			}
-			if applied[0].Socket != test.row.Socket || applied[0].PaneID != test.row.PaneID {
-				t.Fatalf(
-					"KillChange address = socket=%q pane=%q, want the row's own socket=%q pane=%q",
-					applied[0].Socket, applied[0].PaneID, test.row.Socket, test.row.PaneID,
-				)
-			}
-			isLiveRow := test.row.Kind == compose.LiveClaude
-			if isLiveRow && (applied[0].Socket == "" || applied[0].PaneID == "") {
-				t.Fatalf("a live row produced an empty live address: %#v", applied[0])
-			}
-			if !isLiveRow && (applied[0].Socket != "" || applied[0].PaneID != "") {
-				t.Fatalf("a resumable row produced a live address: %#v", applied[0])
-			}
+			snapshot.Rows = []compose.Row{row}
+			snapshot.InitialCursorID = row.ID
+			applied := killsInto(&snapshot)
+			press(t, NewModel(snapshot), controlKey('x'))
+			check(t, len(*applied) == 1, "⌃X did not apply on the keypress: %#v", *applied)
+			same(t, "socket", (*applied)[0].Socket, row.Socket)
+			same(t, "pane", (*applied)[0].PaneID, row.PaneID)
 		})
 	}
 }
 
-// TestKillThatCannotLandLeavesTheRowAlone: a ⌃X that fails must not pretend it
-// worked. The row keeps its state and the failure takes the status line.
+// A failed ⌃X flips nothing, records nothing and says why.
 func TestKillThatCannotLandLeavesTheRowAlone(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	snapshot.ApplyKill = func(KillChange) error {
-		return errors.New("store is locked")
-	}
+	snapshot.ApplyKill = func(KillChange) error { return errors.New("store is locked") }
 	model := NewModel(snapshot)
 	before := model.rows[model.filtered[model.cursor]].Killed
-
-	model, _ = applyKey(t, model, controlKey('x'))
-	if model.rows[model.filtered[model.cursor]].Killed != before {
-		t.Fatal("a failed ⌃X flipped the row anyway")
-	}
-	if len(model.Result().KillChanges) != 0 {
-		t.Fatalf("a failed ⌃X was recorded: %#v", model.Result().KillChanges)
-	}
-	if !strings.Contains(model.View().Content, "store is locked") {
-		t.Fatal("a failed ⌃X was invisible to the user")
-	}
+	model = press(t, model, controlKey('x'))
+	same(t, "row killed after a failed ⌃X", model.rows[model.filtered[model.cursor]].Killed, before)
+	same(t, "recorded changes", len(model.Result().KillChanges), 0)
+	has(t, model.View().Content, "store is locked")
 }
 
 func TestEnterOutcomeEveryKindAndLiveReboot(t *testing.T) {
 	for _, row := range fixtureSnapshot(120).Rows {
-		snapshot := Snapshot{
-			Rows:                []compose.Row{row},
-			View:                compose.AllView,
-			PrimaryAccount:      3,
-			AccountIDs:          []int{1, 2, 3},
-			CodexPrimaryAccount: 3,
-			CodexAccountIDs:     []int{1, 2, 3},
-			Cache1H:             true,
-			NowNS:               fixtureNowNS,
-		}
-		model := NewModel(snapshot)
+		model := NewModel(Snapshot{
+			Rows: []compose.Row{row}, View: compose.AllView,
+			PrimaryAccount: 3, AccountIDs: []int{1, 2, 3},
+			CodexPrimaryAccount: 3, CodexAccountIDs: []int{1, 2, 3},
+			Cache1H: true, NowNS: fixtureNowNS,
+		})
 		// A resumable chat's ⏎ walks its steps first; every other row selects at once.
 		selected, command, walked := enterThrough(t, model)
 		result := selected.Result()
 		resumable := row.Kind.IsResumable() && row.Backend != spawn.BackendHerdr
-		if command == nil || walked != resumable || (result.Resume != nil) != resumable ||
-			result.Kind != OutcomeSelected ||
-			compose.RowKey(result.Row) != compose.RowKey(row) ||
-			result.PrimaryAccount != 3 ||
-			!result.Cache1H {
-			t.Fatalf("%s enter command=%v result=%#v", row.Kind, command, result)
-		}
+		check(t, command != nil && walked == resumable && (result.Resume != nil) == resumable &&
+			result.Kind == OutcomeSelected && compose.RowKey(result.Row) == compose.RowKey(row) &&
+			result.PrimaryAccount == 3 && result.Cache1H, "%s enter command=%v result=%#v", row.Kind, command, result)
 
-		// Reboot is ⌃O, never ⌃B: the picker always runs inside tmux, and C-b is
-		// tmux's prefix — it never reaches the picker.
+		// Reboot is ⌃O, never ⌃B: C-b is tmux's prefix and never reaches the picker.
 		reboot, rebootCommand := applyKey(t, model, controlKey('o'))
 		if row.Kind.IsLiveSeat() {
-			if rebootCommand == nil ||
-				reboot.Result().Kind != OutcomeReboot ||
-				compose.RowKey(reboot.Result().Row) != compose.RowKey(row) {
-				t.Fatalf("%s reboot=%#v cmd=%v", row.Kind, reboot.Result(), rebootCommand)
-			}
-		} else if rebootCommand != nil || reboot.Result().Kind != OutcomeNone {
-			t.Fatalf("%s unexpectedly rebooted: %#v", row.Kind, reboot.Result())
+			check(t, rebootCommand != nil && reboot.Result().Kind == OutcomeReboot &&
+				compose.RowKey(reboot.Result().Row) == compose.RowKey(row), "%s reboot=%#v", row.Kind, reboot.Result())
+		} else {
+			check(
+				t,
+				rebootCommand == nil && reboot.Result().Kind == OutcomeNone,
+				"%s rebooted: %#v",
+				row.Kind,
+				reboot.Result(),
+			)
 		}
-
 		stale, staleCommand := applyKey(t, model, controlKey('b'))
-		if staleCommand != nil || stale.Result().Kind != OutcomeNone {
-			t.Fatalf("%s rebooted on the tmux prefix key: %#v", row.Kind, stale.Result())
-		}
+		check(
+			t,
+			staleCommand == nil && stale.Result().Kind == OutcomeNone,
+			"%s rebooted on ⌃B: %#v",
+			row.Kind,
+			stale.Result(),
+		)
 	}
 }
 
-// TestBootingRowIgnoresKillAndRebootButSelectsOnEnter is the pure-model half
-// of the booting-row fix: ⌃X and ⌃O must both be no-ops on a booting row —
-// its "id" is a crumbless socket, not a chat identity, and stops meaning
-// anything once the crumb lands — while Enter still selects it normally, the
-// one live operation (attach) this Kind supports.
+// A booting row's id is a crumbless socket, not a chat: ⌃X and ⌃O do nothing, Enter attaches.
 func TestBootingRowIgnoresKillAndRebootButSelectsOnEnter(t *testing.T) {
 	row := compose.Row{
 		Kind:    compose.Booting,
@@ -619,92 +421,54 @@ func TestBootingRowIgnoresKillAndRebootButSelectsOnEnter(t *testing.T) {
 		Name:    "booting…",
 		Project: "booting-project",
 	}
-	snapshot := Snapshot{
-		Rows:           []compose.Row{row},
-		View:           compose.DefaultView,
-		PrimaryAccount: 1,
-		NowNS:          fixtureNowNS,
-	}
-	model := NewModel(snapshot)
-
+	model := NewModel(
+		Snapshot{Rows: []compose.Row{row}, View: compose.DefaultView, PrimaryAccount: 1, NowNS: fixtureNowNS},
+	)
 	model, command := applyKey(t, model, controlKey('x'))
-	if command != nil || len(model.Result().KillChanges) != 0 || model.rows[0].Killed {
-		t.Fatalf(
-			"⌃X on a booting row was not a no-op: command=%v result=%#v",
-			command,
-			model.Result(),
-		)
-	}
-
-	reboot, rebootCommand := applyKey(t, model, controlKey('o'))
-	if rebootCommand != nil || reboot.Result().Kind != OutcomeNone {
-		t.Fatalf("⌃O on a booting row was not a no-op: %#v", reboot.Result())
-	}
-
-	selected, selectCommand := applyKey(t, model, specialKey(tea.KeyEnter))
+	check(t, command == nil && len(model.Result().KillChanges) == 0 && !model.rows[0].Killed,
+		"⌃X on a booting row was not a no-op: command=%v result=%#v", command, model.Result())
+	reboot, command := applyKey(t, model, controlKey('o'))
+	check(t, command == nil && reboot.Result().Kind == OutcomeNone, "⌃O was not a no-op: %#v", reboot.Result())
+	selected, command := applyKey(t, model, specialKey(tea.KeyEnter))
 	result := selected.Result()
-	if selectCommand == nil ||
-		result.Kind != OutcomeSelected ||
-		compose.RowKey(result.Row) != compose.RowKey(row) {
-		t.Fatalf("Enter on a booting row = command=%v result=%#v", selectCommand, result)
-	}
+	check(t, command != nil && result.Kind == OutcomeSelected && compose.RowKey(result.Row) == compose.RowKey(row),
+		"Enter on a booting row = command=%v result=%#v", command, result)
 }
 
+// A stale ~/.claude-primary naming an off-roster account opens the picker on account 1.
 func TestAccountsOffTheRosterFallBackToTheFirst(t *testing.T) {
-	// A stale ~/.claude-primary naming an off-roster account must open the
-	// picker on account 1, not on an account no launcher
-	// can reach.
-	for _, account := range []int{0, -1, 4, 9} {
+	for account, want := range map[int]int{0: 1, -1: 1, 4: 1, 9: 1, 1: 1, 2: 2, 3: 3} {
 		snapshot := fixtureSnapshot(120)
 		snapshot.PrimaryAccount = account
-		if got := NewModel(snapshot).PrimaryAccount(); got != 1 {
-			t.Fatalf("account %d became %d, want 1", account, got)
-		}
-	}
-	for account := 1; account <= 3; account++ {
-		snapshot := fixtureSnapshot(120)
-		snapshot.PrimaryAccount = account
-		if got := NewModel(snapshot).PrimaryAccount(); got != account {
-			t.Fatalf("account %d became %d", account, got)
-		}
+		check(
+			t,
+			NewModel(snapshot).primary == want,
+			"account %d became %d, want %d",
+			account,
+			NewModel(snapshot).primary,
+			want,
+		)
 	}
 }
 
 func TestFuzzyFilterAndRefreshCursorFollow(t *testing.T) {
 	snapshot := fixtureSnapshot(120)
-	snapshot.InitialCursorID = snapshot.Rows[3].ID
-	model := NewModel(snapshot)
-	for _, runeValue := range "needle" {
-		model, _ = applyKey(t, model, printableKey(runeValue))
-	}
+	target := snapshot.Rows[3].ID
+	snapshot.InitialCursorID = target
+	model := typed(t, NewModel(snapshot), "needle")
 	rows := model.VisibleRows()
-	if model.Query() != "needle" ||
-		len(rows) != 1 ||
-		rows[0].ID != snapshot.Rows[3].ID ||
-		!model.HasVisibleSelection() {
-		t.Fatalf("query=%q rows=%#v cursor=%d", model.Query(), rows, model.Cursor())
-	}
+	check(t, model.query.Value() == "needle" && len(rows) == 1 && rows[0].ID == target && cursorInList(model),
+		"query=%q rows=%#v cursor=%d", model.query.Value(), rows, model.cursor)
 
 	refresh := snapshot
 	refresh.Rows = append([]compose.Row(nil), snapshot.Rows...)
 	refresh.Rows[0], refresh.Rows[3] = refresh.Rows[3], refresh.Rows[0]
 	updated, command := model.Update(RefreshMsg{Snapshot: refresh})
-	if command != nil {
-		t.Fatalf("refresh command=%v", command)
-	}
-	model = updated.(Model)
-	if model.SelectedKey() != snapshot.Rows[3].ID {
-		t.Fatalf("refresh cursor moved to %q", model.SelectedKey())
-	}
+	check(t, command == nil, "refresh command=%v", command)
+	same(t, "selection after refresh", updated.(Model).SelectedKey(), target)
 
-	model = NewModel(snapshot)
-	for _, runeValue := range "agndl" {
-		model, _ = applyKey(t, model, printableKey(runeValue))
-	}
-	rows = model.VisibleRows()
-	if len(rows) != 1 || rows[0].ID != snapshot.Rows[3].ID {
-		t.Fatalf("non-contiguous fuzzy query rows=%#v", rows)
-	}
+	rows = typed(t, NewModel(snapshot), "agndl").VisibleRows()
+	check(t, len(rows) == 1 && rows[0].ID == target, "non-contiguous fuzzy query rows=%#v", rows)
 }
 
 func TestDefaultKillRemovesRowAndKeepsValidCursor(t *testing.T) {
@@ -712,144 +476,93 @@ func TestDefaultKillRemovesRowAndKeepsValidCursor(t *testing.T) {
 	snapshot.View = compose.DefaultView
 	snapshot.Rows = snapshot.Rows[:3]
 	snapshot.InitialCursorID = snapshot.Rows[1].ID
-	model := NewModel(snapshot)
-	model, _ = applyKey(t, model, controlKey('x'))
-	if len(model.VisibleRows()) != 2 ||
-		!model.HasVisibleSelection() ||
-		model.SelectedKey() == snapshot.Rows[1].ID {
-		t.Fatalf(
-			"rows=%d cursor=%d selected=%q",
-			len(model.VisibleRows()),
-			model.Cursor(),
-			model.SelectedKey(),
-		)
-	}
+	model := press(t, NewModel(snapshot), controlKey('x'))
+	check(t, len(model.VisibleRows()) == 2 && cursorInList(model) && model.SelectedKey() != snapshot.Rows[1].ID,
+		"rows=%d cursor=%d selected=%q", len(model.VisibleRows()), model.cursor, model.SelectedKey())
 }
 
 func TestTabsDefaultToChatsAndTabKeysWrap(t *testing.T) {
 	model := NewModel(fixtureSnapshot(120))
-	if model.Tab() != TabChats {
-		t.Fatalf("initial tab = %d, want Chats", model.Tab())
-	}
+	same(t, "initial tab", model.tab, TabChats)
 	selected := model.SelectedKey()
 	model, command := applyKey(t, model, specialKey(tea.KeyTab))
-	if command != nil || model.Tab() != TabStats || model.SelectedKey() != selected {
-		t.Fatalf("tab: tab=%d selected=%q command=%v", model.Tab(), model.SelectedKey(), command)
+	check(t, command == nil && model.tab == TabStats && model.SelectedKey() == selected,
+		"tab: tab=%d selected=%q command=%v", model.tab, model.SelectedKey(), command)
+	// Entering Stats puts the focus on its subtabs, so → moves the subtab and stays on the tab.
+	same(t, "entering Stats focus", model.statsFocus, StatsFocusSubtab)
+	right := press(t, model, specialKey(tea.KeyRight))
+	same(t, "tab after → on the subtabs", right.tab, TabStats)
+	same(t, "subtab after →", right.statsSubtab, StatsDocker)
+	for _, want := range []struct {
+		key tea.KeyPressMsg
+		tab any
+	}{
+		{specialKey(tea.KeyTab), TabLimits},
+		{specialKey(tea.KeyTab), TabCosmos},
+		{specialKey(tea.KeyTab), TabChats},
+		{tea.KeyPressMsg(tea.Key{Code: tea.KeyTab, Mod: tea.ModShift}), TabCosmos},
+	} {
+		model = press(t, model, want.key)
+		check(
+			t,
+			reflect.DeepEqual(any(model.tab), want.tab),
+			"%s: tab = %d, want %v",
+			want.key.String(),
+			model.tab,
+			want.tab,
+		)
 	}
-	model, _ = applyKey(t, model, specialKey(tea.KeyTab))
-	if model.Tab() != TabLimits {
-		t.Fatalf("tab: tab=%d, want Limits", model.Tab())
-	}
-	model, _ = applyKey(t, model, specialKey(tea.KeyTab))
-	if model.Tab() != TabCosmos {
-		t.Fatalf("tab: tab=%d, want Cosmos", model.Tab())
-	}
-	model, _ = applyKey(t, model, specialKey(tea.KeyTab))
-	if model.Tab() != TabChats {
-		t.Fatalf("tab wrap = %d, want Chats", model.Tab())
-	}
-	model, _ = applyKey(t, model, tea.KeyPressMsg(tea.Key{Code: tea.KeyTab, Mod: tea.ModShift}))
-	if model.Tab() != TabCosmos {
-		t.Fatalf("shift+tab wrap = %d, want Cosmos", model.Tab())
-	}
-}
-
-func TestEnteringStatsTabDefaultsFocusToSubtabs(t *testing.T) {
-	model := NewModel(fixtureSnapshot(120))
-	model, _ = applyKey(t, model, specialKey(tea.KeyTab))
-	if model.statsFocus != StatsFocusSubtab {
-		t.Fatalf("entering Stats statsFocus = %d, want StatsFocusSubtab", model.statsFocus)
-	}
-	model, _ = applyKey(t, model, specialKey(tea.KeyRight))
-	if model.Tab() != TabStats {
-		t.Fatalf("right from subtab focus left Stats: tab=%d, want TabStats", model.Tab())
-	}
-	if model.statsSubtab != StatsDocker {
-		t.Fatalf("right from subtab focus statsSubtab = %d, want StatsDocker", model.statsSubtab)
-	}
-}
-
-func applyKey(
-	t *testing.T,
-	model Model,
-	message tea.KeyMsg,
-) (Model, tea.Cmd) {
-	t.Helper()
-	updated, command := model.Update(message)
-	result, ok := updated.(Model)
-	if !ok {
-		t.Fatalf("Update returned %T", updated)
-	}
-	return result, command
-}
-
-func controlKey(runeValue rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg(tea.Key{Code: runeValue, Mod: tea.ModCtrl})
-}
-
-func printableKey(runeValue rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg(tea.Key{
-		Code: runeValue,
-		Text: string(runeValue),
-	})
-}
-
-func specialKey(code rune) tea.KeyPressMsg {
-	return tea.KeyPressMsg(tea.Key{Code: code})
 }
 
 func TestNativeLifecycleUsesBackendAwareAppliers(t *testing.T) {
+	row := compose.Row{
+		Kind:    compose.LiveClaude,
+		ID:      "native",
+		Name:    "NATIVE",
+		Backend: "herdr",
+		Socket:  "/fixture/herdr.sock",
+		PaneID:  "w6:p3",
+	}
 	for _, action := range []string{"kill", "reboot", "reboot-menu", "deactivate"} {
 		t.Run(action, func(t *testing.T) {
-			row := compose.Row{
-				Kind:    compose.LiveClaude,
-				ID:      "native",
-				Name:    "NATIVE",
-				Backend: "herdr",
-				Socket:  "/fixture/herdr.sock",
-				PaneID:  "w6:p3",
-			}
 			model := NewModel(Snapshot{Rows: []compose.Row{row}})
 			kills, stops := 0, 0
 			model.applyKill = func(change KillChange) error {
 				kills++
-				if change.Socket != row.Socket || change.PaneID != row.PaneID || change.ID != row.ID {
-					t.Fatalf("kill lost native address: %+v", change)
-				}
+				check(t, change.Socket == row.Socket && change.PaneID == row.PaneID && change.ID == row.ID,
+					"kill lost the native address: %+v", change)
 				return nil
 			}
 			model.applyDeactivate = func(got compose.Row) error {
 				stops++
-				if got.PaneID != row.PaneID {
-					t.Fatalf("stop lost native pane: %+v", got)
-				}
+				same(t, "stopped pane", got.PaneID, row.PaneID)
 				return nil
 			}
 			switch action {
 			case "kill":
 				model.toggleKilled()
+				check(t, kills == 1 && len(model.killChanges) == 1 && model.rows[0].Killed,
+					"kill not applied: calls=%d status=%q", kills, model.killStatus)
+				return
 			case "deactivate":
 				model.deactivate(row)
+				check(
+					t,
+					stops == 1 && len(model.rows) == 1 && !model.rows[0].Kind.IsLiveSeat() &&
+						model.rows[0].PaneID == "",
+					"deactivate not applied: calls=%d status=%q",
+					stops,
+					model.killStatus,
+				)
+				return
 			case "reboot":
-				model, _ = applyKey(t, model, controlKey('o'))
+				model = press(t, model, controlKey('o'))
 			case "reboot-menu":
 				model.actionIndex = 1
-				model, _ = applyKey(t, model, specialKey(tea.KeyEnter))
+				model = press(t, model, specialKey(tea.KeyEnter))
 			}
-			switch action {
-			case "kill":
-				if kills != 1 || len(model.killChanges) != 1 || !model.rows[0].Killed {
-					t.Fatalf("kill not applied: calls=%d status=%q", kills, model.killStatus)
-				}
-			case "deactivate":
-				if stops != 1 || len(model.rows) != 1 || model.rows[0].Kind.IsLiveSeat() || model.rows[0].PaneID != "" {
-					t.Fatalf("deactivate not applied: calls=%d status=%q", stops, model.killStatus)
-				}
-			default:
-				if model.outcome != OutcomeReboot || model.outcomeRow.PaneID != row.PaneID {
-					t.Fatalf("reboot outcome=%v row=%+v", model.outcome, model.outcomeRow)
-				}
-			}
+			check(t, model.outcome == OutcomeReboot && model.outcomeRow.PaneID == row.PaneID,
+				"reboot outcome=%v row=%+v", model.outcome, model.outcomeRow)
 		})
 	}
 }
@@ -875,7 +588,10 @@ func TestNativeDeactivationKeepsSiblingPaneAfterRefresh(t *testing.T) {
 			live = append(live, row.ID)
 		}
 	}
-	if len(rows) != 2 || len(live) != 1 || live[0] != b.ID {
-		t.Fatalf("native deactivate hid sibling or revived stopped pane: %+v", rows)
-	}
+	check(
+		t,
+		len(rows) == 2 && len(live) == 1 && live[0] == b.ID,
+		"native deactivate hid sibling or revived the stopped pane: %+v",
+		rows,
+	)
 }

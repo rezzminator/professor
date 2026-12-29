@@ -2,7 +2,6 @@ package herdr
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -43,8 +42,7 @@ func TestEngineForegroundEvidence(t *testing.T) {
 		{name: "null", processes: `null`, diagnostic: "foreground evidence unavailable"},
 		{name: "shell", processes: `[{"pid":7,"name":"zsh"}]`},
 		{name: "engine", processes: `[{"pid":7,"argv0":"claude"}]`, want: true},
-		// Herdr now and then answers a live Claude's row with an empty argv; its
-		// name is the native binary's file name, Claude's version.
+		// Herdr may answer a live Claude's row with an empty argv; its name is then Claude's version.
 		{name: "version-named-without-argv", processes: `[{"pid":3300341,"name":"2.1.330","argv":[]}]`, want: true},
 		{name: "partial", processes: `[{"pid":7,"name":"claude"},{"pid":0,"name":"zsh"}]`, want: true},
 		{name: "unidentified-beside-shell", processes: `[{"pid":7,"name":"zsh"},{"pid":8}]`, diagnostic: "valid pid or identity"},
@@ -53,9 +51,7 @@ func TestEngineForegroundEvidence(t *testing.T) {
 			body := `{"type":"pane_process_info","process_info":{"pane_id":"w6:p3","foreground_processes":` + tc.processes + `}}`
 			got, err := foregroundOf(body, "w6:p3", pfmengine.Claude)
 			if tc.diagnostic != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
-					t.Fatalf("foreground=%t err=%v; want %s", got, err, tc.diagnostic)
-				}
+				wantErr(t, err, tc.diagnostic, "foreground=%t err", got)
 				return
 			}
 			if err != nil || got != tc.want {
@@ -65,10 +61,7 @@ func TestEngineForegroundEvidence(t *testing.T) {
 	}
 }
 
-// TestProcessRunsEngineByItsOwnCommand: a row runs the engine when its argv0,
-// else its argv, else its name is the engine's; a child Claude native runs
-// under argv0 rg carries Claude's version as its name, so IsEngine still
-// counts it as presence while RunsEngine never takes it for the engine.
+// argv0, else argv, else name decides; a native Claude's rg child has a version name: present, not running it.
 func TestProcessRunsEngineByItsOwnCommand(t *testing.T) {
 	for _, tc := range []struct {
 		name          string

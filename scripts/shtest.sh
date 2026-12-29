@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The one harness every fixture-driven shell test in this repo sources: a
-# trap-cleaned scratch dir $T, the ok/bad counters, and shtest_end, the verdict.
+# trap-cleaned scratch dir $T, the ok/bad counters with eq, the exact-value assertion, and shtest_end, the verdict.
 #   SHTEST_TAG=my-suite; source …/scripts/shtest.sh; …; shtest_end
 # shtest_unset_gate_env clears the gate and profiler knobs a suite can inherit.
 # shtest_clean_also <path>... makes the EXIT trap remove those paths too, beside $T and every earlier call's; a suite never sets its own trap.
@@ -30,6 +30,7 @@ PASS=0
 FAIL=0
 ok() { printf 'PASS  %s\n' "$1"; PASS=$((PASS + 1)); }
 bad() { printf 'FAIL  %s\n' "$1" >&2; shift; [ $# -gt 0 ] && printf '      %s\n' "$@" >&2; FAIL=$((FAIL + 1)); }
+eq() { if [ "$3" = "$2" ]; then ok "$1"; else bad "$1" "expected: $2" "actual:   $3"; fi; } # eq <name> <expected> <actual>
 shtest_compose_config() { # shtest_compose_config <build-context>
   cat <<EOF
 services:

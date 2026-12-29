@@ -92,14 +92,10 @@ func TestRowCacheRereadsOnlyWrittenRows(t *testing.T) {
 			[]string{"2", "1", "1", "1", "1"},
 		},
 		{"a delete reads the keys", func() {
-			if err := store.DeleteTranscript(ctx, "b"); err != nil {
-				t.Fatal(err)
-			}
+			must(t, store.DeleteTranscript(ctx, "b"))
 		}, []string{"a superseded=false size=10", "c superseded=false size=31"}, []string{"2", "1", "1", "1", "1", "0", "1", "2"}},
 		{"a delete and an insert of equal count read the keys", func() {
-			if err := store.DeleteTranscript(ctx, "a"); err != nil {
-				t.Fatal(err)
-			}
+			must(t, store.DeleteTranscript(ctx, "a"))
 			upsert("d", "", 40)
 		}, []string{"c superseded=false size=31", "d superseded=false size=40"}, []string{
 			"2", "1", "1", "1", "1", "0", "1", "2", "1", "1", "2",
@@ -153,9 +149,7 @@ func TestRowCacheReadsBesideAWriter(t *testing.T) {
 			return nil
 		})
 	}
-	if err := write(0); err != nil {
-		t.Fatal(err)
-	}
+	must(t, write(0))
 	written := make(chan error, 1)
 	go func() {
 		for size := int64(1); size <= last; size++ {
@@ -169,16 +163,12 @@ func TestRowCacheReadsBesideAWriter(t *testing.T) {
 	for done := false; !done; {
 		select {
 		case err := <-written:
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			done = true
 		default:
 		}
 		transcripts, err := reader.Transcripts(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if len(transcripts) != 2 || transcripts[0].Size != transcripts[1].Size {
 			t.Fatalf("read beside the writer = %+v, want two rows of one commit", transcripts)
 		}
@@ -193,9 +183,7 @@ func TestRowCacheReadsBesideAWriter(t *testing.T) {
 func TestStoreWithoutRowCacheReadsWhole(t *testing.T) {
 	store := openTestStore(t)
 	ctx, recorder := obs.Test(t)
-	if err := store.UpsertTranscript(ctx, Transcript{UUID: "a", Path: "/fixture/a.jsonl", PromptCount: 1}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.UpsertTranscript(ctx, Transcript{UUID: "a", Path: "/fixture/a.jsonl", PromptCount: 1}))
 	for range 2 {
 		if got := transcriptStates(t, ctx, store); !reflect.DeepEqual(got, []string{"a superseded=false size=0"}) {
 			t.Fatalf("transcripts = %q, want the one written row", got)

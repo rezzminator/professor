@@ -11,11 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 // The sidebar state indicators pfm paints into Herdr. Herdr's own state_icon
@@ -716,15 +716,15 @@ func (painter *indicatorPainter) takeBlinkerLock() (release func(), held bool, e
 	if err != nil {
 		return nil, false, fmt.Errorf("herdr indicators: open blinker lock %s: %w", path, err)
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := filelock.Try(file); err != nil {
 		closeErr := file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if errors.Is(err, filelock.ErrHeld) {
 			return nil, false, nil
 		}
 		return nil, false, errors.Join(fmt.Errorf("herdr indicators: lock %s: %w", path, err), closeErr)
 	}
 	return func() {
-		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN); err != nil {
+		if err := filelock.Unlock(file); err != nil {
 			painter.logf("herdr indicators: unlock %s: %v", path, err)
 		}
 		if err := file.Close(); err != nil {

@@ -115,7 +115,7 @@ func TestDoctorEngineCapabilities(t *testing.T) {
 	if warnings := PrintEngineCapabilities(&stdout, testDependencies()); warnings != 0 {
 		t.Fatalf("printEngineCapabilities() warnings=%d output=%q", warnings, stdout.String())
 	}
-	want := "doctor: engines cc=index,launcher,matcher,usage,headless,ask cx=index,launcher,matcher,usage,headless,ask ox=index,matcher\n"
+	want := "doctor: engines cc=index,launcher,matcher,usage,headless cx=index,launcher,matcher,usage,headless ox=index,matcher\n"
 	if stdout.String() != want {
 		t.Fatalf("printEngineCapabilities()=%q, want %q", stdout.String(), want)
 	}

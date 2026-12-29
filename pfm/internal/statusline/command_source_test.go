@@ -85,9 +85,7 @@ func TestFifteenChatsRunAConfiguredSourceOncePerTTL(t *testing.T) {
 func TestCommandRowMarksWhatTheDaemonHolds(t *testing.T) {
 	value := func(line string) json.RawMessage {
 		body, err := json.Marshal(line)
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		return body
 	}
 	for _, tc := range []struct {

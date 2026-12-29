@@ -108,6 +108,9 @@ type Runtime struct {
 	// leaves the main line's own dollars unpriced, "$?".
 	Prices *pricing.Prices
 
+	// Memory carries what renders of one process share; nil reads everything.
+	Memory *Memory
+
 	// Warn takes the render's diagnostic lines; nil is os.Stderr. Every line
 	// also reaches the activity log (loggedWarn).
 	Warn io.Writer
@@ -179,7 +182,8 @@ func EngineFromEnvironment(getenv func(string) string) (pfmengine.ID, error) {
 
 // UseConfig takes the state database and any load error from the machine
 // runtime the config loader produced, so a render never re-resolves either,
-// and loads the machine's served price table, its failure told on stderr.
+// and loads the machine's served price table (through Memory, set before),
+// its failure told on stderr.
 func (runtime *Runtime) UseConfig(machine pfmconfig.Runtime, stderr io.Writer) {
 	runtime.StateDB = machine.Paths.StateDB
 	runtime.ConfigError = machine.ConfigError
@@ -187,7 +191,7 @@ func (runtime *Runtime) UseConfig(machine pfmconfig.Runtime, stderr io.Writer) {
 	for _, spec := range machine.Config.Statusline.Sources {
 		runtime.CommandSources = append(runtime.CommandSources, spec.Name)
 	}
-	runtime.Prices = LoadServedPrices(machine.Paths.Home, machine.Config.Path, stderr, "pfm statusline")
+	runtime.Prices = runtime.Memory.servedPrices(machine.Paths.Home, machine.Config.Path, stderr, "pfm statusline")
 }
 
 func (runtime Runtime) getenv(name string) string {
@@ -231,6 +235,7 @@ func (runtime Runtime) normalized() Runtime {
 	runtime.Warn = loggedWarn(runtime.Warn)
 	if runtime.scans.warn == nil { // once: a second normalize must not restart the budget
 		runtime.scans = newTranscriptScans(runtime.CacheDir, runtime.Warn)
+		runtime.scans.memory = runtime.Memory
 	}
 	if runtime.contextCatalog == nil {
 		runtime.contextCatalog = newContextCatalog(runtime.Home, runtime.getenv, runtime.now(), runtime.Warn)

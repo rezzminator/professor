@@ -59,7 +59,7 @@ func Exec(ctx context.Context, binary, socketPath string, arguments ...string) *
 func ExecWithin(ctx context.Context, timeout time.Duration, binary, socketPath string, arguments ...string) *Cmd {
 	var cancel context.CancelFunc
 	if _, bounded := ctx.Deadline(); !bounded {
-		ctx, cancel = boundedWithin(ctx, timeout)
+		ctx, cancel = boundedWithin(ctx, socketPath, timeout)
 	}
 	if binary == "" && runnerFrom(ctx) != nil {
 		binary = Binary // the runner resolves it, so its argv never names a host path

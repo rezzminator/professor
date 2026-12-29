@@ -1,6 +1,4 @@
 internal/agentrole/agentrole_test.go TestUnreadableDirectoryIsAnError
 internal/claudelaunch/parse_test.go TestNewSessionIDIsV4
-internal/mockengine/claude_test.go TestClaudeHoldStaysBusyUntilTheGateFileIsGone
 internal/professor/store_test.go TestAdoptGitFiltersInheritedRepository
-internal/spawn/tmux_test.go TestNewSessionLeavesTheThemeOffWithoutState
 internal/ui/listpanel_test.go TestSelectedRowStaysInViewWhileTheCursorWalksTheFleet

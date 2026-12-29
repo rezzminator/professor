@@ -5,15 +5,16 @@ package journey
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// childNew: in the chat's own tab the owner asks it to spawn a child through pfm's MCP `new` tool,
+// childNew: in the chat's own tab the owner asks it to spawn a child through crosschat's `new` tool,
 // not waiting for the child's answer, with a first prompt the child works on until a file the owner
 // holds is gone. The chat's reply paints while the child still works (escape chat-mesh/
-// mcp-new-returns-before-child-ready); the receipt names the child on the chat's own Herdr socket;
+// mcp-new-returns-before-child-ready); the answer names the child on the chat's own Herdr socket;
 // Herdr opens the child's tab; the child is one live Claude chat with its own seat and pane in the
 // chat's workspace, its engine under the session's Herdr server, carrying its own pane variable, the
 // chat's TERM, and no tmux pane, colour-off or project-directory variable inherited from the chat that
@@ -45,7 +46,7 @@ func childNew(c *harness.Ctx, s State) State {
 	if r := c.Read("test", "-e", hold); r.Code != 0 {
 		c.Failf("the hold file %s is gone before the step released it", hold)
 	}
-	receipt := mcpReceipt(c, s.Name, s.Chat.Session)
+	said := mcpSaid(c, s.Name, s.Chat.Session)
 	awaitTopTab(term, "working", s.Mesh.ChildName)
 	child := s
 	c.Poll("one live Claude chat named "+s.Mesh.ChildName+" with its own live seat on "+sock,
@@ -69,9 +70,10 @@ func childNew(c *harness.Ctx, s State) State {
 			s.Mesh.ChildPane = seat[1]
 			return true, seen
 		})
-	want := fmt.Sprintf("cc\t%s\therdr\t%s\t%s\tstarting", s.Mesh.ChildName, sock, s.Mesh.ChildPane)
-	if receipt.Status != "ok" || receipt.Code != 0 || receipt.Message != want {
-		c.Failf("MCP new's receipt = %+v, want status ok, code 0, message %q", receipt, want)
+	started := `started "` + regexp.QuoteMeta(s.Mesh.ChildName) + `" \([0-9a-f-]+\) in herdr:` +
+		regexp.QuoteMeta(sock) + `:term_[0-9a-f]+`
+	if problem := matches(0, started)(said); problem != "" {
+		c.Failf("crosschat's new answered code %d, text %q; %s", said.Code, said.Text, problem)
 	}
 	child.Chat.Engine = engineOf(c, child)
 	s.Mesh.Child = child.Chat

@@ -16,11 +16,11 @@ func (model *Model) deactivate(row compose.Row) {
 		return
 	}
 	if err := model.applyDeactivate(row); err != nil {
-		model.killStatus = fmt.Sprintf("deactive failed — %s: %v", row.Name, err)
+		model.killStatus = fmt.Sprintf("deactive failed — %s: %v", row.ShownName(), err)
 		return
 	}
 	model.deactivatedSockets[compose.LiveSeatKey(row)] = true
-	model.killStatus = "deactivated — " + row.Name + " — ready to resume"
+	model.killStatus = "deactivated — " + row.ShownName() + " — ready to resume"
 	key := compose.RowKey(row)
 	fallback := model.cursor
 	// A split window with no conversation id has nothing to resume and goes.
@@ -132,7 +132,7 @@ func (model *Model) settleDeactivated(rows []compose.Row) ([]compose.Row, bool) 
 // booting row is an unknown engine's error row, with no tmux pane to close.
 func (model *Model) endBooting(row compose.Row, fallback int) {
 	if !bootingEndable(row) {
-		model.killStatus = "⌃X refused — " + row.Name + " is still booting and has no pane to close yet"
+		model.killStatus = "⌃X refused — " + row.ShownName() + " is still booting and has no pane to close yet"
 		return
 	}
 	if model.applyKill == nil {
@@ -145,13 +145,13 @@ func (model *Model) endBooting(row compose.Row, fallback int) {
 		Socket: row.Socket,
 		PaneID: row.PaneID,
 		Live:   true,
-		Name:   row.Name,
+		Name:   row.ShownName(),
 	}
 	if err := model.applyKill(change); err != nil {
-		model.killStatus = fmt.Sprintf("⌃X failed — %s: %v", row.Name, err)
+		model.killStatus = fmt.Sprintf("⌃X failed — %s: %v", row.ShownName(), err)
 		return
 	}
-	model.killStatus = "ended — " + row.Name
+	model.killStatus = "ended — " + row.ShownName()
 	model.endedBooting[endedBootingKey(row)] = true
 	model.rows, _ = model.dropEndedBooting(model.rows)
 	model.rebuild("", fallback)

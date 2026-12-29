@@ -27,14 +27,9 @@ import (
 // database, the way a scanned chat does.
 func indexChatIn(t *testing.T, cwds ...string) {
 	t.Helper()
-	database, err := store.Open(store.WithWarningWriter(io.Discard))
-	if err != nil {
-		t.Fatal(err)
-	}
+	database := mustValue(store.Open(store.WithWarningWriter(io.Discard)))(t)
 	defer func() {
-		if err := database.Close(); err != nil {
-			t.Fatal(err)
-		}
+		must(t, database.Close())
 	}()
 	for index, cwd := range cwds {
 		transcript := store.Transcript{
@@ -42,9 +37,7 @@ func indexChatIn(t *testing.T, cwds ...string) {
 			Path: filepath.Join(t.TempDir(), "t.jsonl"),
 			CWD:  cwd,
 		}
-		if err := database.UpsertTranscript(context.Background(), transcript); err != nil {
-			t.Fatal(err)
-		}
+		must(t, database.UpsertTranscript(context.Background(), transcript))
 	}
 }
 
@@ -77,12 +70,8 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 	// UPDATED: upstream moved a pinned template; NEW: upstream added one.
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/settings.json", "{\"changed\": true}\n")
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/commands/added.md", "# added upstream\n")
-	if err := os.MkdirAll(filepath.Join(open, "sub", "dir"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(open, ".worktrees", "flight-x"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(open, "sub", "dir"))
+	mkdir(t, filepath.Join(open, ".worktrees", "flight-x"))
 	indexChatIn(
 		t,
 		filepath.Join(open, "sub", "dir"),
@@ -95,19 +84,11 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 	)
 	// The adopted-projects rule is pfm install's: left as install would
 	// leave it, so only the project rows could move the code.
-	rule, err := installer.PlanAdoptedProjects(
+	rule := mustValue(installer.PlanAdoptedProjects(
 		runtime.Paths.Home, installer.ClaudeStore(runtime.Paths.Home),
 		installer.ReadAdoptedProjectsInput(context.Background(), runtime.Config),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(rule.Path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(rule.Path, []byte(rule.Next), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	))(t)
+	writeFile(t, rule.Path, rule.Next)
 
 	var stdout, stderr bytes.Buffer
 	code := runDoctor(nil, &stdout, &stderr, runtime)
@@ -242,13 +223,9 @@ func TestDoctorLedgerBoundsAProjectThatNeverAnswers(t *testing.T) {
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/commands/added.md", "# added upstream\n")
 	writeProjectUpdatesFixture(t, open, "scripts/legacy.sh", "#!/bin/sh\nclaude -p '/wave:refine'\n")
 	stuck := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(stuck, ".professor"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(stuck, ".professor"))
 	fifo := filepath.Join(stuck, ".professor", "baseline.json")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, syscall.Mkfifo(fifo, 0o600))
 	t.Cleanup(func() {
 		// Release the abandoned reader: a writer that opens and closes gives it EOF.
 		if writer, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {

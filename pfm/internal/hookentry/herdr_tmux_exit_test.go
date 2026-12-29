@@ -17,8 +17,8 @@ import (
 // TestHerdrTmuxExitClose pins which session ends close the terminals a tmux
 // chat is attached from, on the chat's own server: a kill, or `/exit d|e`
 // typed since the session was created in the chat's own config dir's history;
-// a plain /exit, an earlier run's `/exit d`, a /clear, a reload's own /exit
-// and an end while a reload awaits the seat close none.
+// a plain /exit, an earlier run's `/exit d`, and a /clear
+// close none.
 func TestHerdrTmuxExitClose(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -27,8 +27,6 @@ func TestHerdrTmuxExitClose(t *testing.T) {
 		reason  string
 		history string
 		killed  bool
-		reload  bool
-		pending bool
 		created string
 		// readsStart: the end reaches the history question, so tmux is asked the session's start.
 		readsStart bool
@@ -39,9 +37,7 @@ func TestHerdrTmuxExitClose(t *testing.T) {
 		{name: "plain exit keeps the shell", engine: pfmengine.Claude, history: "/exit", readsStart: true},
 		{name: "a killed codex chat closes", engine: pfmengine.Codex, killed: true, want: true},
 		{name: "a clear ends no chat", engine: pfmengine.Claude, reason: herdrReasonClear, history: "/exit d"},
-		{name: "a reload's own exit ends no chat", engine: pfmengine.Claude, killed: true, reload: true},
 		{name: "a start closes nothing", engine: pfmengine.Claude, event: herdr.EventStart, history: "/exit d"},
-		{name: "an end while a reload awaits closes nothing", engine: pfmengine.Claude, history: "/exit d", pending: true},
 		{
 			name: "an earlier run's exit d keeps the shell", engine: pfmengine.Claude, history: "/exit d",
 			created: "1796324029", readsStart: true,
@@ -73,25 +69,9 @@ func TestHerdrTmuxExitClose(t *testing.T) {
 				}
 			}
 			socket := filepath.Join(root, "cc-exit")
-			if tc.pending {
-				db := fleetdb.OpenSharedState(ctx, values)
-				seat := fleetdb.Seat{
-					SeatID: "cc-exit", SessionID: "session", Engine: "cc", Backend: "tmux",
-					State: "live", ReloadPending: true,
-				}
-				if err := db.PutSeat(ctx, seat); err != nil {
-					t.Fatal(err)
-				}
-				if err := db.Close(); err != nil {
-					t.Fatal(err)
-				}
-			}
 			created := tc.created
 			if created == "" {
 				created = "1796324000"
-			}
-			if tc.reload {
-				holdReload(t, root, "cc-exit", "%0", true)
 			}
 			event := tc.event
 			if event == "" {
@@ -104,8 +84,8 @@ func TestHerdrTmuxExitClose(t *testing.T) {
 			reporter := herdrReporter{
 				options: herdrOptions{engine: tc.engine, event: event},
 				deps: herdrDeps{
-					seatPaths: &values, sidDir: root,
-					getenv: func(key string) string { return env[key] },
+					seatPaths: &values,
+					getenv:    func(key string) string { return env[key] },
 					tmux: func(_ context.Context, socket string, args ...string) (string, error) {
 						calls = append(calls, append([]string{socket}, args...))
 						if len(args) != 0 && args[0] == "display-message" {

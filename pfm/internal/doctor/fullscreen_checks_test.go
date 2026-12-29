@@ -16,15 +16,11 @@ func TestFullscreenDoctorNamesEachAccount(t *testing.T) {
 	write := func(id int, name, content string) {
 		dir := filepath.Join(home, ".cc", string(rune('0'+id)))
 		dirs[id] = dir
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, dir)
 		if content == "" {
 			return
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		must(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
 	}
 	fullscreen := `{"tui":"fullscreen"}`
 	write(1, "settings.json", fullscreen)
@@ -34,9 +30,7 @@ func TestFullscreenDoctorNamesEachAccount(t *testing.T) {
 	write(3, "settings.json", `{"tui":"default"}`)
 	write(4, "settings.json", fullscreen)
 	// A directory where the file belongs fails the read for any uid.
-	if err := os.MkdirAll(filepath.Join(dirs[4], ".claude.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(dirs[4], ".claude.json"))
 	write(5, "", "")
 	write(6, "settings.json", `{"tui":`)
 	// A null tui in claude.settings leaves the renderer to each account's settings.json.

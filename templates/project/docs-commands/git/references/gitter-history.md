@@ -4,7 +4,7 @@ Reference data for gitter. Behavioral merge gotchas live in `gitter-phase-merge.
 
 ## Confirmation Templates
 
-Every gitter phase ends with the matching confirmation:
+Every gitter phase ends with the matching confirmation, one that committed or merged adding `Pushed: {branch} to {remote}/{branch} ({n} commits)` or `Not pushed: {reason}`:
 
 - **SETUP** — `Worktrees ready. Pipeline: $PIPELINE.\n  Branch: pipeline/$PIPELINE -> $WORKTREE (ports {per-roster-project})`
 - **MERGE** — `Merge complete. Pipeline: $PIPELINE.\n  Merged: pipeline/$PIPELINE -> main\n  Worktrees: cleaned up\n  Commit: <short-hash>`

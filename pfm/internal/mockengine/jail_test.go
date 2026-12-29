@@ -9,17 +9,14 @@ import (
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-func TestJailBindingsAreWhatGatherAndReloadRead(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureSession})
+func TestJailBindingsAreWhatGatherReads(t *testing.T) {
+	fix := play(t, Scenario{SessionID: fixtureSession})
 	socket := filepath.Join(fix.root, "tmux-"+strconv.Itoa(os.Getuid()), "cc-1700000000-4242-7")
 	session := fix.startTUI("claude", claudeArgs(), map[string]string{"TMUX": socket + ",4242,0", "TMUX_PANE": "%0"})
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	session.see("❯")
 
 	proc := gather.RealProcFS{Root: fix.procRoot}
 	pid := os.Getpid()
@@ -38,20 +35,14 @@ func TestJailBindingsAreWhatGatherAndReloadRead(t *testing.T) {
 	if err != nil || environment["CLAUDE_CONFIG_DIR"] != fix.configDir {
 		t.Fatalf("environ = %v err=%v, want CLAUDE_CONFIG_DIR", environment, err)
 	}
-	id, transcriptPath, err := reload.SessionFromCrumb(fix.sidDir, "cc-1700000000-4242-7", "%0")
-	if err != nil || id != fixtureSession || transcriptPath != fix.claudeTranscript(fixtureSession) {
-		t.Fatalf("crumb = (%q, %q, %v), want the session and its transcript path", id, transcriptPath, err)
-	}
 	for _, name := range []string{"cc-1700000000-4242-7", "cc-1700000000-4242-7.%0"} {
-		if _, err := os.Stat(filepath.Join(fix.sidDir, name)); err != nil {
-			t.Fatalf("crumb %s missing: %v", name, err)
+		got := strings.TrimSpace(readFile(t, filepath.Join(fix.sidDir, name)))
+		if want := fix.claudeTranscript(fixtureSession); got != want {
+			t.Fatalf("crumb %s names %q, want %q", name, got, want)
 		}
 	}
 
-	session.typeLine("/exit")
-	if code := session.waitExit(); code != 0 {
-		t.Fatalf("exit = %d", code)
-	}
+	session.quit()
 	entry := filepath.Join(fix.procRoot, strconv.Itoa(pid))
 	gone := "the proc entry to go with the engine — a dead chat would keep looking alive"
 	testwait.Until(t, gone, func() (bool, string) {
@@ -61,11 +52,9 @@ func TestJailBindingsAreWhatGatherAndReloadRead(t *testing.T) {
 }
 
 func TestCodexJailEntryLinksTheRolloutAsAnOpenDescriptor(t *testing.T) {
-	fix := newFixture(t)
-	t.Chdir(fix.work)
-	fix.write(Scenario{SessionID: fixtureThread, Pane: codexShapes})
+	fix := play(t, Scenario{SessionID: fixtureThread, Pane: codexShapes})
 	session := fix.startTUI("codex", codexArgs(), map[string]string{"TMUX": "/x/cx-1700000000-4242-8,1,0"})
-	session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "›") })
+	session.see("›")
 	proc := gather.RealProcFS{Root: fix.procRoot}
 	cmdline, err := proc.Cmdline(os.Getpid())
 	if err != nil || !gather.IsCodexCommand(cmdline) {

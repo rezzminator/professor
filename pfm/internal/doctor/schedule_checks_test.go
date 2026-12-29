@@ -295,22 +295,14 @@ func TestPrintScheduleDoctorScheduleDrift(t *testing.T) {
 	timer := filepath.Join(home, ".config", "systemd", "user", "pfm-schedule.timer")
 	plist := filepath.Join(home, "Library", "LaunchAgents", "com.professor.pfm.schedule.plist")
 	for _, path := range []string{timer, plist} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("stale\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		mkdir(t, filepath.Dir(path))
+		must(t, os.WriteFile(path, []byte("stale\n"), 0o644))
 	}
 	values := paths.Values{Home: home, StateDB: filepath.Join(home, "state.db")}
 	ctx := context.Background()
 	store := fleetdb.OpenSharedState(ctx, values)
-	if err := store.Degraded(); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, store.Degraded())
+	must(t, store.Close())
 	path := timer
 	if goRuntime.GOOS == "darwin" {
 		path = plist

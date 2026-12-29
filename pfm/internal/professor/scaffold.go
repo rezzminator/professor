@@ -24,12 +24,11 @@ const ClaudeInstructionsFile = "CLAUDE.md"
 var initTemplatePaths = []struct {
 	source string
 	target string
-	skip   string
 }{
 	{source: "project/settings.json", target: ".claude/settings.json"},
 	{source: "project/rumdl-policy.toml", target: ".rumdl.toml"},
 	{source: "project/pfm.config.json", target: pfmconfig.FileName},
-	{source: "project/commands", target: ".claude/commands", skip: "per-project"},
+	{source: "project/commands", target: ".claude/commands"},
 	{source: "project/agents", target: ".claude/agents"},
 	{source: "project/scripts", target: ".claude/scripts"},
 	{source: "project/skills", target: ".claude/skills"},
@@ -43,6 +42,9 @@ var initTemplatePaths = []struct {
 // target each was deployed to and the one its successor deploys to. A pin of
 // the old template reads MOVED, naming the successor, never GONE-UPSTREAM next
 // to an unrelated NEW row; keep the targets in step with initTemplatePaths.
+// A template the interview deploys under a project's own name has no fixed old
+// target (left empty), and its newTarget holds {project}, filled from each
+// pinned copy's own path (renamedTarget).
 var renamedProjectTemplates = []struct {
 	oldTemplate, newTemplate string
 	oldTarget, newTarget     string
@@ -54,17 +56,40 @@ var renamedProjectTemplates = []struct {
 		"docs/agents/standards.md",
 		"docs/standards.md",
 	},
+	{
+		"project/commands/per-project/testing-manual.md",
+		"project/rules/per-project/testing.md",
+		"",
+		".claude/rules/{project}-testing.md",
+	},
 }
 
-// deprecatedProjectTemplates are the project templates a release retired
-// because their rule now ships once machine-global, with the target each was
-// deployed to and the successor that loads in its place. A project copy loads
-// the rule twice, so it reads DEPRECATED, pinned or not, never GONE-UPSTREAM.
-var deprecatedProjectTemplates = []struct{ template, local, successor string }{
+// deprecatedTemplate is a project template a release retired because what it
+// held now ships once machine-global: the target it was deployed to, the
+// successor that serves in its place, and what the project does before it
+// deletes its copy. pinnedOnly is a path a project may hold a file of its own
+// at, so only a pinned copy is the template's.
+type deprecatedTemplate struct {
+	template, local, successor, first string
+	pinnedOnly                        bool
+}
+
+// deprecatedProjectTemplates read DEPRECATED in a project that holds a copy,
+// never GONE-UPSTREAM.
+var deprecatedProjectTemplates = []deprecatedTemplate{
 	{
-		"project/rules/git-writes-through-gitter.md",
-		".claude/rules/git-writes-through-gitter.md",
-		"the machine-global rule ~/.claude/rules/git-writes-through-gitter.md",
+		template:  "project/rules/git-writes-through-gitter.md",
+		local:     ".claude/rules/git-writes-through-gitter.md",
+		successor: "the machine-global rule ~/.claude/rules/git-writes-through-gitter.md",
+		first:     "so the project loads the rule twice — move any project-only lines into their own rule",
+	},
+	{
+		template:  "project/scripts/worktree.sh",
+		local:     ".claude/scripts/worktree.sh",
+		successor: "the machine-global script ~/.claude/scripts/worktree.sh",
+		first: "which reads this project's settings from .claude/scripts/worktree.conf — write the copy's values there," +
+			" a commit proof as its check, a verb of its own as a verb line, and commit it with the deletion",
+		pinnedOnly: true,
 	},
 }
 
@@ -177,13 +202,6 @@ func planInitCopies(store Store) ([]initCopy, error) {
 				return err
 			}
 			if relative == "." {
-				return nil
-			}
-			if mapping.skip != "" &&
-				(relative == mapping.skip || strings.HasPrefix(relative, mapping.skip+string(filepath.Separator))) {
-				if entry.IsDir() {
-					return filepath.SkipDir
-				}
 				return nil
 			}
 			if entry.IsDir() {

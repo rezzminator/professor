@@ -93,13 +93,13 @@ func serviceDefinitions(c *harness.Ctx) string {
 printf '== %s\n' "$f"; cat "$f"; done; shasum -a 256 "$1"`, "sh", agent)
 }
 
-// floorServiceBounds gives every job the service manager starts from now on the environment
-// assignment floor, and returns once no theme run started without it is left; teardown takes it back.
-func floorServiceBounds(c *harness.Ctx, floor string) {
-	name, value, _ := strings.Cut(floor, "=")
+// exactServiceBounds gives every job the service manager starts from now on the environment
+// assignment exact, and returns once no theme run started without it is left; teardown takes it back.
+func exactServiceBounds(c *harness.Ctx, exact string) {
+	name, value, _ := strings.Cut(exact, "=")
 	read(c, "launchctl", "setenv", name, value)
 	c.Cleanup(func() { read(c, "launchctl", "unsetenv", name) })
-	c.Poll("the theme sync run older than the floor to end", func() (bool, string) {
+	c.Poll("the theme sync run older than the assignment to end", func() (bool, string) {
 		out := read(c, "sh", "-c", `launchctl print "gui/$(id -u)/$1" 2>/dev/null || true`, "sh",
 			"com.professor.pfm.theme")
 		return !strings.Contains(out, "state = running"), out

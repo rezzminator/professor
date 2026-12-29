@@ -13,7 +13,6 @@
 //   - server.go: Server, the socket, the single-instance lock and the reasons the daemon leaves.
 //   - reader.go: Reader, the asking side, told once when the daemon is down.
 //   - starter.go: Managed, whether a service runs the daemon here, and Starter, its detached start where none does.
-//   - lock.go: TakeLock, a file lock taken without waiting.
 package source
 
 import (

@@ -14,9 +14,7 @@ import (
 
 func TestLogDefaultsToTheBuildLevelAndTheShippedRotation(t *testing.T) {
 	got, err := loadTmuxConfig(t, "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got.Log.Level != "" {
 		t.Fatalf("Log.Level = %q, want empty — an unset level means the build decides", got.Log.Level)
 	}
@@ -34,9 +32,7 @@ func TestLogDefaultsToTheBuildLevelAndTheShippedRotation(t *testing.T) {
 func TestLogKeysFromFile(t *testing.T) {
 	got, err := loadTmuxConfig(t, `, "log": {"level": "WARNING", "keepFiles": 2, "maxMB": 16, "keepDays": 0,
 		"components": {"mcp": "debug", "db": "off", "tmux": "Warning", "database": "off"}}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got.Log.Level != "warn" || got.Log.KeepFiles != 2 || got.Log.MaxMB != 16 {
 		t.Fatalf(
 			"Log = %+v, want warn/2/16, keepDays read and ignored — warning is stored as its canonical warn",
@@ -62,9 +58,7 @@ func TestLogLevelsIsTheOneList(t *testing.T) {
 		t.Fatalf("LogLevels = %v, want obs.LevelNames %v", LogLevels, obs.LevelNames)
 	}
 	got, err := loadTmuxConfig(t, `, "log": {"level": "off"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if got.Log.Level != "off" {
 		t.Fatalf("Log.Level = %q, want off", got.Log.Level)
 	}
@@ -74,9 +68,7 @@ func TestLogLevelsIsTheOneList(t *testing.T) {
 // fresh `pfm config init` pins: {"level": "info"}, one source.
 func TestInstallLogBlockIsTheSpecDefault(t *testing.T) {
 	encoded, err := json.Marshal(InstallLogBlock())
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(encoded) != `{"level":"info"}` {
 		t.Fatalf("InstallLogBlock = %s", encoded)
 	}
@@ -87,18 +79,14 @@ func TestInstallLogBlockIsTheSpecDefault(t *testing.T) {
 		Level: InstallLogLevel, KeepFiles: 5, MaxMB: 8, Components: map[string]string{"db": "off"},
 	})
 	encoded, err = json.Marshal(block)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(encoded) != `{"components":{"db":"off"},"keepFiles":5,"level":"info","maxMB":8}` {
 		t.Fatalf("MarshalLog = %s", encoded)
 	}
 	// An unset level is "the build decides": Marshal leaves the key out
 	// rather than writing an empty string the loader would read as the same.
 	encoded, err = json.Marshal(MarshalLog(Log{KeepFiles: 5, MaxMB: 8}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if string(encoded) != `{"keepFiles":5,"maxMB":8}` {
 		t.Fatalf("MarshalLog(unset level) = %s", encoded)
 	}
@@ -122,9 +110,7 @@ func TestLogDefaultInsertion(t *testing.T) {
 		!strings.Contains(string(content), `"theme": "dark"`) {
 		t.Fatalf("content = %s", content)
 	}
-	if err := os.WriteFile(path, content, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, content, 0o600))
 	if _, err := Load(path, filepath.Join(directory, "home"), nil); err != nil {
 		t.Fatalf("the strict loader refused the inserted block: %v", err)
 	}

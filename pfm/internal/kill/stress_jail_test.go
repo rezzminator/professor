@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -136,7 +137,25 @@ func TestStressTwentyKillUnkillProcesses(t *testing.T) {
 
 type killStressProcess struct {
 	command *exec.Cmd
-	output  bytes.Buffer
+	output  killStressOutput
+}
+
+// killStressOutput is read for a diagnosis while the helper is still writing it.
+type killStressOutput struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (o *killStressOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buffer.Write(p)
+}
+
+func (o *killStressOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.buffer.String()
 }
 
 func waitKillStressPaths(t *testing.T, paths []string, processes []*killStressProcess) {

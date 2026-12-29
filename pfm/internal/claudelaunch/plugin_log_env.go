@@ -125,7 +125,8 @@ func readPluginLogDir(path string) (string, bool, error) {
 }
 
 // PluginLogEnv is the PluginLogDirEnv assignment a launch whose engine reads no
-// Claude settings.json (Codex, OpenCode) adds, so the plugins it starts log
+// Claude settings.json (Codex, OpenCode) adds, and with a nil environ the one the
+// OpenCode plugin install stages carries into a chat typed by hand, so the plugins it starts log
 // where the Claude chats do: environ's own absolute value wins; else the first
 // absolute value the settings.json of configDirs sets (ReadPluginLogEnv), the
 // value install writes into every Claude account; else none. err names a

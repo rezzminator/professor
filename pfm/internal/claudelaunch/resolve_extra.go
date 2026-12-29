@@ -38,14 +38,14 @@ func WriteResolved(w io.Writer, machine pfmconfig.Config, account int) {
 // ResolveExtraSettings is every claude.settings value of account (0: the
 // machine) a launch carries that no registry row targets, sorted: an env
 // variable as env.{NAME}, any other key by its name. A null is left out, as
-// the launch drops it (dropNullSettings).
+// the launch drops it (pfmconfig.DropNullClaudeSettings).
 func ResolveExtraSettings(machine pfmconfig.Config, account int) []Resolved {
 	claude := machine.Claude.Settings
 	if account != 0 {
 		claude = machine.EffectiveClaude(account).Settings
 	}
 	named := map[string]bool{}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		for _, target := range strings.Split(knob.Target, "|") {
 			named[target] = true
 		}
@@ -89,6 +89,11 @@ func layeredDefault(knob Knob, claude map[string]any) (any, bool) {
 			return value, set
 		}
 		value, set := claude[knob.Target]
+		if _, entries := value.(map[string]any); entries {
+			// An object default merges entry by entry (skillOverrides): show the shipped and configured
+			// entries. Which of them a user's own files take out depends on the chat's directory.
+			return EffectiveSettings(claude)[knob.Target], true
+		}
 		return value, set
 	}
 	return nil, false

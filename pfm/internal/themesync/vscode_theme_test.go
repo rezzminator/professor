@@ -7,9 +7,9 @@ import (
 )
 
 func TestVSCodeColourRegistryParses(t *testing.T) {
-	if len(vscodeColorIDs) < 900 || !vscodeColorIDs["editor.background"] ||
-		!vscodeColorIDs["terminal.ansiBrightWhite"] {
-		t.Fatalf("vscodeColorIDs holds %d ids, want VS Code's whole registry", len(vscodeColorIDs))
+	if len(vscodeColorIDs()) < 900 || !vscodeColorIDs()["editor.background"] ||
+		!vscodeColorIDs()["terminal.ansiBrightWhite"] {
+		t.Fatalf("vscodeColorIDs holds %d ids, want VS Code's whole registry", len(vscodeColorIDs()))
 	}
 	for _, bad := range []string{"editor.background\neditor.background\n", "editor..background\n"} {
 		func() {
@@ -109,10 +109,7 @@ func TestRenderVSCodeThemeNamesAndLayersTheTheme(t *testing.T) {
 		`"surfaces":{"vscode":{"chrome":{"statusBar.background":"#112233"},"theme":{` +
 		`"colors":{"sideBar.background":"#2a0f1c","titleBar.activeBackground":"#445566","terminal.background":"#010203"},` +
 		`"tokenColors":[{"scope":["comment"],"settings":{"foreground":"#a87d90","fontStyle":"italic"}}]}}}}`
-	file, err := RenderVSCodeTheme("tokyo-night", []byte(profile))
-	if err != nil {
-		t.Fatal(err)
-	}
+	file := try(RenderVSCodeTheme("tokyo-night", []byte(profile)))(t)
 	if file.ID != "professor-tokyo-night" || file.Label != "Professor · Tokyo Night" ||
 		file.UITheme != "vs-dark" ||
 		file.Path != "./themes/professor-tokyo-night.json" ||
@@ -120,9 +117,7 @@ func TestRenderVSCodeThemeNamesAndLayersTheTheme(t *testing.T) {
 		t.Errorf("file = %+v", file)
 	}
 	var document renderedDocument
-	if err := json.Unmarshal(file.Content, &document); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, json.Unmarshal(file.Content, &document))
 	if document.Name != file.Label || document.Type != "dark" {
 		t.Errorf("document name/type = %q/%q", document.Name, document.Type)
 	}

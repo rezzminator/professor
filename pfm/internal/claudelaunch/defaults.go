@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 )
 
@@ -39,13 +41,14 @@ type launchDefaults struct {
 	settings, env, registry, userSettings []defaultValue
 }
 
-var defaults = func() launchDefaults {
+// defaults is the embedded file, parsed at its first use: most pfm processes launch nothing.
+var defaults = sync.OnceValue(func() launchDefaults {
 	parsed, err := parseDefaults(defaultsJSON)
 	if err != nil {
 		panic(fmt.Sprintf("claudelaunch: embedded defaults.json: %v", err))
 	}
 	return parsed
-}()
+})
 
 // parseDefaults decodes a defaults file, refusing an unknown key, a settings env that is not an
 // object of strings, a user setting naming no top-level settings value, a value without a reason and a
@@ -136,12 +139,12 @@ func (value defaultValue) decode() any {
 // defaultSettings is a fresh copy of the default settings, the env block apart, for a launch to
 // build its own on.
 func defaultSettings() (settings map[string]any, env map[string]string) {
-	settings = make(map[string]any, len(defaults.settings))
-	for _, value := range defaults.settings {
+	settings = make(map[string]any, len(defaults().settings))
+	for _, value := range defaults().settings {
 		settings[value.key] = value.decode()
 	}
-	env = make(map[string]string, len(defaults.env))
-	for _, value := range defaults.env {
+	env = make(map[string]string, len(defaults().env))
+	for _, value := range defaults().env {
 		env[value.key] = value.decode().(string)
 	}
 	return settings, env
@@ -149,11 +152,11 @@ func defaultSettings() (settings map[string]any, env map[string]string) {
 
 // defaultKnobs are the registry rows of the default settings.
 func defaultKnobs() []Knob {
-	rows := make([]Knob, 0, len(defaults.settings)+len(defaults.env))
-	for _, value := range defaults.settings {
+	rows := make([]Knob, 0, len(defaults().settings)+len(defaults().env))
+	for _, value := range defaults().settings {
 		rows = append(rows, Knob{value.key, WireSettings, value.key, SourceConstant, value.decode(), value.reason})
 	}
-	for _, value := range defaults.env {
+	for _, value := range defaults().env {
 		target := settingsEnvKey + "." + value.key
 		rows = append(rows, Knob{target, WireSettings, target, SourceConstant, value.decode(), value.reason})
 	}
@@ -161,10 +164,10 @@ func defaultKnobs() []Knob {
 }
 
 // DefaultSettingKeys are the top-level --settings keys every launch carries from the defaults, env
-// apart: a project's or caller's settings can change their values but never drop them.
+// apart: a project's or caller's settings change their values, and only a null drops one.
 func DefaultSettingKeys() []string {
-	keys := make([]string, 0, len(defaults.settings))
-	for _, value := range defaults.settings {
+	keys := make([]string, 0, len(defaults().settings))
+	for _, value := range defaults().settings {
 		keys = append(keys, value.key)
 	}
 	return keys
@@ -180,8 +183,8 @@ type RegistryDefault struct {
 
 // RegistryDefaults are the defaults file's registry values, sorted by key.
 func RegistryDefaults() []RegistryDefault {
-	list := make([]RegistryDefault, 0, len(defaults.registry))
-	for _, value := range defaults.registry {
+	list := make([]RegistryDefault, 0, len(defaults().registry))
+	for _, value := range defaults().registry {
 		list = append(list, RegistryDefault{value.key, slices.Clone(value.value), value.reason})
 	}
 	return list
@@ -193,40 +196,43 @@ func RegistryDefaults() []RegistryDefault {
 func EffectiveSettings(claude map[string]any) map[string]any {
 	settings, env := defaultSettings()
 	settings[settingsEnvKey] = env
-	layered, err := LayerSettings(claude)
+	layered, err := pfmconfig.LayerClaudeSettings(claude)
 	if err != nil {
 		// The shipped defaults stand; the launch's own --settings refuses the same layer.
 		obs.Logger(context.Background()).Error("claudelaunch: layer claude.settings", obs.FieldErr, err.Error())
 		return settings
 	}
-	mergeOwnerSettings(settings, layered)
-	dropNullSettings(settings)
+	pfmconfig.MergeClaudeSettings(settings, layered)
+	pfmconfig.DropNullClaudeSettings(settings)
 	return settings
 }
 
-// EffectiveEnv is EffectiveSettings' env block, each value as Claude reads it: a string kept, a null
-// left out, any other JSON value in its JSON text.
+// EnvText is a claude.settings env value as Claude reads it: a string kept, else its JSON text; false for a null.
+func EnvText(value any) (string, bool) {
+	if text, isText := value.(string); isText {
+		return text, true
+	}
+	if value == nil {
+		return "", false
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", false // a value json.Unmarshal produced always marshals
+	}
+	return string(encoded), true
+}
+
+// EffectiveEnv is EffectiveSettings' env block, each value as EnvText renders it, a null left out.
 func EffectiveEnv(claude map[string]any) map[string]string {
 	result := map[string]string{}
 	switch env := EffectiveSettings(claude)[settingsEnvKey].(type) {
 	case map[string]string:
-		for name, value := range env {
-			result[name] = value
-		}
+		maps.Copy(result, env)
 	case map[string]any:
 		for name, value := range env {
-			if text, isText := value.(string); isText {
+			if text, set := EnvText(value); set {
 				result[name] = text
-				continue
 			}
-			if value == nil {
-				continue
-			}
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				continue // a value json.Unmarshal produced always marshals
-			}
-			result[name] = string(encoded)
 		}
 	}
 	return result

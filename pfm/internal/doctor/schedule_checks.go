@@ -29,8 +29,7 @@ type scheduleTimerDrift struct {
 }
 
 // ScheduleTimerProbeOverride lets tests exercise printScheduleDoctor
-// without a real service manager, as ServiceManagerProbeOverride does for the
-// MCP row. Production leaves it nil.
+// without a real service manager. Production leaves it nil.
 var ScheduleTimerProbeOverride func(context.Context, deps.Runner) ServiceManagerReport
 
 func configuredScheduleTimerProbe(ctx context.Context, runner deps.Runner) ServiceManagerReport {
@@ -47,13 +46,13 @@ type scheduleSource interface {
 	ScheduleProblems(context.Context, time.Time, time.Duration) ([]fleetdb.Schedule, error)
 }
 
-// printSupervisionDoctor prints the supervision rows: the MCP daemon, the
-// status-line source daemon, the schedule timer and the launch agents' launcher. It returns their warnings.
+// printSupervisionDoctor prints the supervision rows: the status-line source
+// daemon, the chat memory limit, the schedule timer and the launch agents' launcher. It returns their warnings.
 func printSupervisionDoctor(
 	ctx context.Context, stdout io.Writer, dependencies Dependencies, runtime config.Runtime,
 ) int {
-	return printServiceManagerDoctor(ctx, stdout, dependencies.Runner, runtime) +
-		printStatuslineServiceDoctor(ctx, stdout, dependencies.Runner) +
+	return printStatuslineServiceDoctor(ctx, stdout, dependencies.Runner) +
+		hostChatMemoryProbe(stdout, dependencies, runtime).print(ctx, stdout, runtime.Config.Chat.MemoryLimitGB) +
 		printScheduleDoctor(ctx, stdout, dependencies.Runner, runtime.Paths, dependencies.Clock.Now()) +
 		printLaunchAgentsDoctor(stdout, runtime.Paths.Home)
 }
@@ -70,8 +69,7 @@ func printScheduleDoctor(
 	store := fleetdb.OpenSharedStateReadOnly(ctx, values)
 	defer func() {
 		if err := store.Close(); err != nil {
-			fmt.Fprintf(stdout, "doctor: schedules close state db=%s error=%v\n", values.StateDB, err)
-			warnings++
+			warnings += printRow(stdout, "doctor: schedules close state db=%s error=%v\n", values.StateDB, err)
 		}
 	}()
 	schedule := configuredScheduleTimerProbe(ctx, runner)
@@ -211,8 +209,7 @@ var StatuslineProbeOverride func(context.Context, deps.Runner) ServiceManagerRep
 // statuslineUnmanaged is what a host with no service manager does instead.
 const statuslineUnmanaged = "a chat's status line starts the source daemon itself"
 
-// printStatuslineServiceDoctor reports the status-line source daemon's service
-// in the MCP daemon row's states; every chat draws from it, so it is never
+// printStatuslineServiceDoctor reports the status-line source daemon's service; every chat draws from it, so it is never
 // disabled by config.
 func printStatuslineServiceDoctor(ctx context.Context, stdout io.Writer, runner deps.Runner) int {
 	if runner == nil {

@@ -16,9 +16,9 @@ func TestStrayDir(t *testing.T) {
 	writeFile(t, filepath.Join(filled, "keep"), "data")
 	writeFile(t, file, "data")
 	assertRows(t, detect(t, "stray-dir", env),
-		Row{Warn, "stray-dir", empty, "empty stray dir", "rmdir " + empty},
-		Row{Warn, "stray-dir", filled, "stray dir holds 1 entries", "inspect, then rm -r " + filled},
-		Row{Warn, "stray-dir", file, "not a directory", "inspect, then rm -r " + file})
+		warn("stray-dir", empty, "empty stray dir", "rmdir "+empty),
+		warn("stray-dir", filled, "stray dir holds 1 entries", "inspect, then rm -r "+filled),
+		warn("stray-dir", file, "not a directory", "inspect, then rm -r "+file))
 	t.Run("unreadable", func(t *testing.T) {
 		env := fixtureEnv(t)
 		root := filepath.Dir(config.DefaultAccountDir(env.Home, 1))

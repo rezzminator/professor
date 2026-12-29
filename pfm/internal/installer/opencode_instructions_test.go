@@ -44,7 +44,7 @@ func TestInstallWiresOpenCodeInstructions(t *testing.T) {
 		Mode:               ModeApply,
 		Home:               home,
 		SourceRepo:         clone,
-		MCPConfigPath:      configPath,
+		ConfigPath:         configPath,
 		Runner:             &fakeRunner{},
 		Stdout:             io.Discard,
 		OpenCodeConfigPath: config,
@@ -73,7 +73,7 @@ func TestInstallWiresOpenCodeInstructions(t *testing.T) {
 		Mode:               ModeApply,
 		Home:               home,
 		SourceRepo:         clone,
-		MCPConfigPath:      configPath,
+		ConfigPath:         configPath,
 		Runner:             &fakeRunner{},
 		Stdout:             io.Discard,
 		OpenCodeConfigPath: config,
@@ -91,7 +91,7 @@ func TestInstallWiresOpenCodeInstructions(t *testing.T) {
 		Mode:               ModeUninstall,
 		Home:               home,
 		SourceRepo:         clone,
-		MCPConfigPath:      configPath,
+		ConfigPath:         configPath,
 		Runner:             &fakeRunner{},
 		Stdout:             io.Discard,
 		OpenCodeConfigPath: config,
@@ -171,7 +171,7 @@ func TestFirstInstallWiresOpenCodeInstructions(t *testing.T) {
 			var output strings.Builder
 			options := Options{
 				Mode: ModeApply, Home: home, SourceRepo: source,
-				MCPConfigPath: configPath, Runner: &fakeRunner{},
+				ConfigPath: configPath, Runner: &fakeRunner{},
 				Stdout: &output, OpenCodeConfigPath: config,
 			}
 			if _, err := Run(context.Background(), options); err != nil {
@@ -259,7 +259,7 @@ func TestOpenCodeInstructionsOtherClones(t *testing.T) {
 			}
 			writeFixture(t, config, string(raw))
 			if _, err := Run(context.Background(), Options{
-				Mode: mode, Home: home, SourceRepo: clone, MCPConfigPath: testConfigPath(t),
+				Mode: mode, Home: home, SourceRepo: clone, ConfigPath: testConfigPath(t),
 				Runner: &fakeRunner{nameSyncIdle: true}, Stdout: io.Discard, CodexHomes: []string{},
 				OpenCodeConfigPath: config,
 			}); err != nil {
@@ -376,13 +376,10 @@ func TestOpenCodePendingOwnershipSurvivesFullUninstall(t *testing.T) {
 			Home:               home,
 			OpenCodeConfigPath: config,
 			SourceRepo:         clone,
-			MCPPort:            8456,
 			Stdout:             io.Discard,
 		},
 	}
-	if err := e.writeMCPOpenCodeJSON([]string{"chat-professor"}); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, config, `{"mcp":{"mine":{"type":"local","command":["operator"]}}}`)
 	receipt := filepath.Join(e.managedRoot, "opencode-instructions.json")
 	e.options.Stdout = &storeMutationWriter{match: "  change  rewrite " + config, mutate: func() {
 		if err := os.MkdirAll(receipt, 0o700); err != nil {
@@ -402,7 +399,7 @@ func TestOpenCodePendingOwnershipSurvivesFullUninstall(t *testing.T) {
 			Home:               home,
 			SourceRepo:         clone,
 			OpenCodeConfigPath: config,
-			MCPConfigPath:      testConfigPath(t),
+			ConfigPath:         testConfigPath(t),
 			Runner:             &fakeRunner{},
 			Stdout:             io.Discard,
 		},

@@ -1,15 +1,14 @@
 package run
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,307 +17,156 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
-func headlessJail(t *testing.T) {
-	t.Helper()
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	t.Setenv("PFM_SID_DIR", t.TempDir())
-	t.Setenv("PFM_HOME", t.TempDir())
-}
-
-func claudeMachine(binary, configDir string) pfmconfig.Config {
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		panic(fmt.Sprintf("fixture account dir %s: %v", configDir, err))
-	}
-	return pfmconfig.Config{
-		Claude: pfmconfig.ClaudePrefs{Binary: binary}, Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: configDir}},
-	}
-}
-
-func multiClaudeMachine(topBinary, accountBinary, firstDir, secondDir string) pfmconfig.Config {
-	for _, dir := range []string{firstDir, secondDir} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			panic(fmt.Sprintf("fixture account dir %s: %v", dir, err))
-		}
-	}
-	return pfmconfig.Config{
-		Claude: pfmconfig.ClaudePrefs{Binary: topBinary},
-		Accounts: []pfmconfig.Account{
-			{ID: 1, ConfigDir: firstDir},
-			{ID: 2, ConfigDir: secondDir, Claude: &pfmconfig.ClaudePrefs{Binary: accountBinary}},
-		},
-	}
-}
-
-func codexMachine(binary, home string) pfmconfig.Config {
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		panic(fmt.Sprintf("fixture Codex home %s: %v", home, err))
-	}
-	if err := os.WriteFile(
-		filepath.Join(home, "auth.json"),
-		[]byte(`{"tokens":{"access_token":"fixture","account_id":"fixture"}}`),
-		0o600,
-	); err != nil {
-		panic(fmt.Sprintf("fixture Codex auth %s: %v", home, err))
-	}
-	return pfmconfig.Config{
-		Codex: pfmconfig.CodexPrefs{Binary: binary}, CodexAccounts: []pfmconfig.CodexAccount{{ID: 1, Home: home}},
-	}
-}
-
-func testEnv(captureDir string, values ...string) []string {
-	environment := append([]string(nil), os.Environ()...)
-	environment = append(environment, "CAPTURE_DIR="+captureDir)
-	return append(environment, values...)
-}
-
-func capturedLines(t *testing.T, path string) []string {
-	t.Helper()
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = bytes.TrimSuffix(body, []byte("\n"))
-	if len(body) == 0 {
-		return nil
-	}
-	return strings.Split(string(body), "\n")
-}
-
-func containsPair(args []string, key, value string) bool {
-	for index := 0; index+1 < len(args); index++ {
-		if args[index] == key && args[index+1] == value {
-			return true
-		}
-	}
-	return false
-}
-
-func stringPtr(value string) *string { return &value }
+const answerSchema = `{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}`
 
 func TestRunUsesRosterBinaryAndSanitizesParentIdentity(t *testing.T) {
 	headlessJail(t)
 	parent := t.TempDir()
-	wrong := engineBinary(t)
-	right := engineBinary(t)
+	wrong, right := engineBinary(t), engineBinary(t)
+	first, second := filepath.Join(parent, "cc-1"), filepath.Join(parent, "cc-2")
+	machine := claudeMachine(wrong, first)
+	fixtureDirs(second)
+	machine.Accounts = append(
+		machine.Accounts,
+		pfmconfig.Account{ID: 2, ConfigDir: second, Claude: &pfmconfig.ClaudePrefs{Binary: right}},
+	)
 	runner := fakeEngine(deps.StartOutput{
 		Stdout: `{"result":"selected","usage":{"input_tokens":2,"output_tokens":1},"total_cost_usd":null}` + "\n",
 	})
-	request := Request{
-		Config: multiClaudeMachine(wrong, right, filepath.Join(parent, "cc-1"), filepath.Join(parent, "cc-2")),
-		Engine: pfmengine.Claude, Account: 2, Prompt: "hello", Runner: runner, Env: hostEnv(
+	result := mustRun(t, Request{
+		Config: machine, Engine: pfmengine.Claude, Account: 2, Prompt: "hello", Runner: runner, Env: hostEnv(
 			"CLAUDE_CODE_SESSION_ID=parent-session", "CLAUDECODE=1", "CLAUDE_CODE_CHILD_SESSION=1",
 			"CLAUDE_CONFIG_DIR=parent-config", "CODEX_THREAD_ID=parent-thread",
 			"ANTHROPIC_BASE_URL=http://proxy.test", "ANTHROPIC_AUTH_TOKEN=token-test"),
-	}
-	result, err := Run(context.Background(), request)
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-	if result.Answer != "selected" {
-		t.Fatalf("answer = %q, want selected", result.Answer)
-	}
+	})
+	equal(t, "answer", result.Answer, "selected")
 	start := onlyStart(t, runner)
-	if start.Argv[0] != right {
-		t.Fatalf("launched %q, want the account binary %q", start.Argv[0], right)
-	}
-	if got := lastEnvironmentValue(start.Opts.Env, "CLAUDE_CONFIG_DIR"); got != filepath.Join(parent, "cc-2") {
-		t.Fatalf("CLAUDE_CONFIG_DIR = %q, want account 2 dir", got)
-	}
-	for name, want := range map[string]string{"ANTHROPIC_BASE_URL": "http://proxy.test", "ANTHROPIC_AUTH_TOKEN": "token-test"} {
-		if got := lastEnvironmentValue(start.Opts.Env, name); got != want {
-			t.Fatalf("explicit %s = %q, want %q", name, got, want)
-		}
+	equal(t, "launched binary", start.Argv[0], right)
+	for name, want := range map[string]string{
+		"CLAUDE_CONFIG_DIR": second, "ANTHROPIC_BASE_URL": "http://proxy.test", "ANTHROPIC_AUTH_TOKEN": "token-test",
+	} {
+		equal(t, name, lastEnvironmentValue(start.Opts.Env, name), want)
 	}
 	for _, name := range []string{"CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CODEX_THREAD_ID"} {
 		if envHas(start.Opts.Env, name) {
-			t.Fatalf("parent identity leaked through %s: %q", name, lastEnvironmentValue(start.Opts.Env, name))
+			t.Errorf("parent identity leaked through %s: %q", name, lastEnvironmentValue(start.Opts.Env, name))
 		}
 	}
 }
 
 func TestRunStripsAmbientProviderSecretsButPreservesExplicitOverrides(t *testing.T) {
 	headlessJail(t)
-	for _, entry := range []string{
-		"ANTHROPIC_API_KEY=ambient-anthropic",
-		"OPENAI_API_KEY=ambient-openai",
-		"OPENAI_BASE_URL=http://ambient-openai",
-		"CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=ambient-simple",
-	} {
-		name, value, ok := strings.Cut(entry, "=")
-		if !ok {
-			t.Fatalf("invalid fixture %q", entry)
-		}
-		t.Setenv(name, value)
+	ambientNames := []string{
+		"ANTHROPIC_API_KEY",
+		"OPENAI_API_KEY",
+		"OPENAI_BASE_URL",
+		"CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
+		"OTHER_OVERLAY",
 	}
-	runner := fakeEngine(deps.StartOutput{Stdout: `{"result":"ok"}` + "\n"})
+	for _, name := range ambientNames {
+		t.Setenv(name, "ambient")
+	}
 	configDir := filepath.Join(t.TempDir(), "cc")
 	machine := claudeMachine(engineBinary(t), configDir)
-	result, err := Run(context.Background(), Request{
-		Config: machine, Engine: pfmengine.Claude, Prompt: "ambient", Env: nil, Runner: runner,
+	machine.Accounts = append(machine.Accounts, pfmconfig.Account{
+		ID: 2, ConfigDir: filepath.Join(t.TempDir(), "other"), Claude: &pfmconfig.ClaudePrefs{
+			Settings: map[string]any{"env": map[string]any{"OTHER_OVERLAY": "other"}},
+		},
 	})
-	if err != nil {
-		t.Fatalf("ambient Run() error = %v", err)
+	run := func(prompt string, environment []string) []string {
+		runner := fakeEngine(deps.StartOutput{Stdout: `{"result":"ok"}` + "\n"})
+		result := mustRun(
+			t,
+			Request{Config: machine, Engine: pfmengine.Claude, Prompt: prompt, Env: environment, Runner: runner},
+		)
+		equal(t, prompt+" answer", result.Answer, "ok")
+		return onlyStart(t, runner).Opts.Env
 	}
-	if result.Answer != "ok" {
-		t.Fatalf("ambient answer = %q", result.Answer)
+	ambient := run("ambient", nil)
+	equal(t, "ambient CLAUDE_CONFIG_DIR", lastEnvironmentValue(ambient, "CLAUDE_CONFIG_DIR"), configDir)
+	for _, name := range ambientNames {
+		equal(t, "ambient "+name, lastEnvironmentValue(ambient, name), "")
 	}
-	ambient := onlyStart(t, runner).Opts.Env
-	if got := lastEnvironmentValue(ambient, "CLAUDE_CONFIG_DIR"); got != configDir {
-		t.Fatalf("ambient run CLAUDE_CONFIG_DIR = %q, want %q", got, configDir)
-	}
-	for _, name := range []string{
-		"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
-	} {
-		if value := lastEnvironmentValue(ambient, name); value != "" {
-			t.Fatalf("ambient provider control leaked into child: %s=%q", name, value)
-		}
-	}
-	explicit := []string{
+	explicit := run("explicit", []string{
 		"ANTHROPIC_API_KEY=explicit-anthropic",
 		"OPENAI_API_KEY=explicit-openai",
 		"OPENAI_BASE_URL=http://explicit-openai",
 		"CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0",
 		"CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=1",
-	}
-	explicitRunner := fakeEngine(deps.StartOutput{Stdout: `{"result":"ok"}` + "\n"})
-	if _, err := Run(context.Background(), Request{
-		Config: machine, Engine: pfmengine.Claude, Prompt: "explicit", Env: explicit, Runner: explicitRunner,
-	}); err != nil {
-		t.Fatalf("explicit Run() error = %v", err)
-	}
-	values := onlyStart(t, explicitRunner).Opts.Env
+	})
 	for name, want := range map[string]string{
-		"ANTHROPIC_API_KEY":                "explicit-anthropic",
-		"OPENAI_API_KEY":                   "explicit-openai",
-		"OPENAI_BASE_URL":                  "http://explicit-openai",
-		"CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT": "1",
+		"ANTHROPIC_API_KEY": "explicit-anthropic", "OPENAI_API_KEY": "explicit-openai",
+		"OPENAI_BASE_URL": "http://explicit-openai", "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT": "1",
 	} {
-		if got := lastEnvironmentValue(values, name); got != want {
-			t.Fatalf("explicit %s = %q, want %q", name, got, want)
-		}
+		equal(t, "explicit "+name, lastEnvironmentValue(explicit, name), want)
 	}
 }
 
 func TestResolveWithoutAccountUsesExplicitEngineHome(t *testing.T) {
 	configDir := t.TempDir()
 	headlessJail(t)
-	binary := engineBinary(t)
 	resolved, err := Resolve(Request{
-		Config: pfmconfig.Config{Claude: pfmconfig.ClaudePrefs{Binary: binary}}, Engine: pfmengine.Claude,
+		Config: pfmconfig.Config{Claude: pfmconfig.ClaudePrefs{Binary: engineBinary(t)}}, Engine: pfmengine.Claude,
 		WithoutAccount: true, Env: hostEnv("CLAUDE_CONFIG_DIR=" + configDir),
 	})
-	if err != nil {
-		t.Fatalf("Resolve() error = %v", err)
-	}
-	if resolved.ConfigDir != configDir {
-		t.Fatalf("config dir = %q, want explicit engine home", resolved.ConfigDir)
-	}
+	must(t, err)
+	equal(t, "config dir", resolved.ConfigDir, configDir)
 }
 
 func TestRunNormalizesClaudeAndCodexWithNullCost(t *testing.T) {
 	headlessJail(t)
-	schema := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}`)
-	cases := []struct {
-		name   string
-		engine pfmengine.ID
-		stdout string
-		config func(string) pfmconfig.Config
-		want   string
+	schema := json.RawMessage(answerSchema)
+	for _, row := range []struct {
+		engine       pfmengine.ID
+		stdout, want string
 	}{
 		{
-			name:   "claude envelope",
-			engine: pfmengine.Claude,
-			stdout: `{"engine":"cc","result":"hello","structured_output":{"answer":"hello"},"usage":{"prompt_tokens":4,"cache_read_input_tokens":2,"completion_tokens":3},"total_cost_usd":null}` + "\n",
-			config: func(binary string) pfmconfig.Config { return claudeMachine(binary, filepath.Join(t.TempDir(), "cc")) },
-			want:   "hello",
+			pfmengine.Claude,
+			`{"engine":"cc","result":"hello","structured_output":{"answer":"hello"},"usage":{"prompt_tokens":4,"cache_read_input_tokens":2,"completion_tokens":3},"total_cost_usd":null}` + "\n",
+			"hello",
 		},
 		{
-			name:   "codex jsonl",
-			engine: pfmengine.Codex,
-			stdout: `{"type":"thread.started","engine":"cx"}` + "\n" +
+			pfmengine.Codex,
+			`{"type":"thread.started","engine":"cx"}` + "\n" +
 				`{"type":"item.completed","item":{"type":"agent_message","text":"{\"answer\":\"hello\"}"}}` + "\n" +
 				`{"type":"turn.completed","usage":{"input_tokens":4,"cached_input_tokens":2,"output_tokens":3}}` + "\n",
-			config: func(binary string) pfmconfig.Config { return codexMachine(binary, filepath.Join(t.TempDir(), "cx")) },
-			want:   `{"answer":"hello"}`,
+			`{"answer":"hello"}`,
 		},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			request := Request{
-				Config: testCase.config(engineBinary(t)), Engine: testCase.engine, Prompt: "hello", Schema: schema,
-				Runner: fakeEngine(deps.StartOutput{Stdout: testCase.stdout}),
-			}
-			result, err := Run(context.Background(), request)
-			if err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
-			if result.Answer != testCase.want {
-				t.Fatalf("answer = %q, want %q", result.Answer, testCase.want)
-			}
-			if result.Engine != testCase.engine {
-				t.Fatalf("engine = %q, want canonical %q", result.Engine, testCase.engine)
-			}
-			if result.Usage == nil || result.Usage.Input != 4 || result.Usage.CachedInput != 2 ||
-				result.Usage.Output != 3 {
-				t.Fatalf("usage = %#v", result.Usage)
-			}
-			if result.TotalCostUSD != nil {
-				t.Fatalf("absent/null cost became %v, want nil", *result.TotalCostUSD)
-			}
-			if err := validateInstance(schema, result.StructuredOutput); err != nil {
-				t.Fatalf("structured output failed the requested schema: %v", err)
-			}
+	} {
+		t.Run(string(row.engine), func(t *testing.T) {
+			result := mustRun(t, Request{
+				Config: machineFor(t, row.engine), Engine: row.engine, Prompt: "hello", Schema: schema,
+				Runner: fakeEngine(deps.StartOutput{Stdout: row.stdout}),
+			})
+			equal(t, "answer", result.Answer, row.want)
+			equal(t, "engine", result.Engine, row.engine)
+			equal(t, "usage", result.Usage, &TokenUsage{Input: 4, CachedInput: 2, Output: 3})
+			equal(t, "absent cost", result.TotalCostUSD, (*float64)(nil))
+			must(t, validateInstance(schema, result.StructuredOutput))
 		})
 	}
 }
 
-func TestCodexReconnectDiagnosticCanRecover(t *testing.T) {
+// A Codex error event before completion is a recovered diagnostic; after it, the run failed.
+func TestCodexDiagnosticsAroundCompletion(t *testing.T) {
 	headlessJail(t)
-	request := Request{
-		Config: codexMachine(engineBinary(t), filepath.Join(t.TempDir(), "cx")),
-		Engine: pfmengine.Codex, Prompt: "hello",
-		Runner: fakeEngine(deps.StartOutput{Stdout: `{"type":"error","message":"Reconnecting... 2/5"}` + "\n" +
-			`{"type":"item.completed","item":{"type":"agent_message","text":"recovered answer"}}` + "\n" +
-			`{"type":"turn.completed"}` + "\n"}),
+	run := func(stdout string) (Result, error) {
+		return Run(context.Background(), Request{
+			Config: machineFor(t, pfmengine.Codex), Engine: pfmengine.Codex, Prompt: "hello",
+			Runner: fakeEngine(deps.StartOutput{Stdout: stdout}),
+		})
 	}
-	result, err := Run(context.Background(), request)
-	if err != nil {
-		t.Fatalf("recoverable Codex diagnostic returned error: %v", err)
-	}
-	if result.Answer != "recovered answer" {
-		t.Fatalf("answer = %q, want recovered answer", result.Answer)
-	}
-	if len(result.Diagnostics) != 1 || result.Diagnostics[0] != "Reconnecting... 2/5" {
-		t.Fatalf("diagnostics = %#v, want the reconnect message", result.Diagnostics)
-	}
-}
-
-func TestCodexDiagnosticAfterCompletionIsFailure(t *testing.T) {
-	headlessJail(t)
-	request := Request{
-		Config: codexMachine(engineBinary(t), filepath.Join(t.TempDir(), "cx")),
-		Engine: pfmengine.Codex,
-		Prompt: "hello",
-		Runner: fakeEngine(
-			deps.StartOutput{
-				Stdout: `{"type":"item.completed","item":{"type":"agent_message","text":"answer"}}` + "\n" +
-					`{"type":"turn.completed"}` + "\n" +
-					`{"type":"error","message":"late failure"}` + "\n",
-			},
-		),
-	}
-	result, err := Run(context.Background(), request)
-	if err == nil || err.Error() != "missing terminal success event in headless output from Codex" {
-		t.Fatalf("late Codex diagnostic error = %v, want missing terminal failure", err)
-	}
-	if !result.IsError {
-		t.Fatal("late Codex diagnostic returned a successful result")
-	}
+	result, err := run(`{"type":"error","message":"Reconnecting... 2/5"}` + "\n" + codexAnswer("recovered answer"))
+	must(t, err)
+	equal(t, "answer", result.Answer, "recovered answer")
+	equal(t, "diagnostics", result.Diagnostics, []string{"Reconnecting... 2/5"})
+	result, err = run(codexAnswer("answer") + `{"type":"error","message":"late failure"}` + "\n")
+	equal(t, "late diagnostic error", errText(err), "missing terminal success event in headless output from Codex")
+	equal(t, "late diagnostic is an error", result.IsError, true)
 }
 
 func TestRunReportsMalformedAbsentAndEngineErrorOutputs(t *testing.T) {
 	headlessJail(t)
-	schema := json.RawMessage(`{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"]}`)
 	cases := []struct {
 		name       string
 		engine     pfmengine.ID
@@ -346,245 +194,181 @@ func TestRunReportsMalformedAbsentAndEngineErrorOutputs(t *testing.T) {
 		{
 			"Codex started agent message",
 			pfmengine.Codex,
-			`{"type":"item.started","item":{"type":"agent_message","text":"started"}}` + "\n" +
-				`{"type":"turn.completed"}` + "\n",
+			`{"type":"item.started","item":{"type":"agent_message","text":"started"}}` + "\n" + `{"type":"turn.completed"}` + "\n",
 			false,
 			"",
 		},
 		{"Codex terminal without answer", pfmengine.Codex, `{"type":"turn.completed"}` + "\n", false, ""},
 		{"Codex engine error", pfmengine.Codex, `{"type":"turn.failed"}` + "\n", false, "event turn.failed"},
 	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			binary := engineBinary(t)
-			var machine pfmconfig.Config
-			if testCase.engine == pfmengine.Claude {
-				machine = claudeMachine(binary, filepath.Join(t.TempDir(), "cc"))
-			} else {
-				machine = codexMachine(binary, filepath.Join(t.TempDir(), "cx"))
-			}
+	for _, row := range cases {
+		t.Run(row.name, func(t *testing.T) {
 			request := Request{
-				Config: machine, Engine: testCase.engine, Prompt: "hello",
-				Runner: fakeEngine(deps.StartOutput{Stdout: testCase.stdout}),
+				Config: machineFor(t, row.engine), Engine: row.engine, Prompt: "hello",
+				Runner: fakeEngine(deps.StartOutput{Stdout: row.stdout}),
 			}
-			if testCase.withSchema {
-				request.Schema = schema
+			if row.withSchema {
+				request.Schema = json.RawMessage(answerSchema)
 			}
 			result, err := Run(context.Background(), request)
-			if err == nil || (testCase.want != "" && !strings.Contains(err.Error(), testCase.want)) {
-				t.Fatalf("error = %v, want substring %q", err, testCase.want)
+			if err == nil || !strings.Contains(err.Error(), row.want) {
+				t.Fatalf("error = %v, want substring %q", err, row.want)
 			}
-			if !result.IsError {
-				t.Fatal("malformed/absent/error output returned without an error state")
-			}
+			equal(t, "error state", result.IsError, true)
 			// output pfm could not read is shown, never dropped
-			if testCase.name == "Claude malformed JSON" &&
-				!reflect.DeepEqual(result.Diagnostics, []string{"stdout: not json"}) {
-				t.Fatalf("diagnostics = %#v, want the unread stdout", result.Diagnostics)
+			if row.name == "Claude malformed JSON" {
+				equal(t, "diagnostics", result.Diagnostics, []string{"stdout: not json"})
 			}
 		})
 	}
 }
 
+// scratchGone checks a sealed run's cwd: a temporary child of base, removed afterwards.
+func scratchGone(t *testing.T, pwd, base string) {
+	t.Helper()
+	if !insideTempBase(t, pwd, base) {
+		t.Errorf("sealed cwd = %q, want a temporary child of %q", pwd, base)
+	}
+	if _, err := os.Stat(pwd); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("sealed scratch cwd was not removed: stat err=%v", err)
+	}
+}
+
 func TestSealedClaudeOwnsScratchAndEmptyInheritedControls(t *testing.T) {
 	headlessJail(t)
-	base := t.TempDir()
-	requestedCWD := t.TempDir()
-	system := "replacement system"
-	var systemSeen string
+	base, requestedCWD := t.TempDir(), t.TempDir()
+	system, systemSeen := "replacement system", ""
 	runner := fakeEngine(deps.StartOutput{
 		Stdout: `{"result":"sealed"}` + "\n",
 		AtStart: func(argv []string, _ deps.StartOptions) {
-			for index := 0; index+1 < len(argv); index++ {
-				if argv[index] == "--system-prompt-file" {
-					body, err := os.ReadFile(argv[index+1])
-					if err != nil {
-						t.Errorf("read the system prompt file the engine was given: %v", err)
-					}
-					systemSeen = strings.TrimSpace(string(body))
-				}
+			if index := slices.Index(argv, "--system-prompt-file"); index >= 0 && index+1 < len(argv) {
+				systemSeen = captured(t, argv[index+1])
 			}
 		},
 	})
-	request := Request{
+	result := mustRun(t, Request{
 		Config: claudeMachine(engineBinary(t), filepath.Join(base, "account-config")), Engine: pfmengine.Claude,
 		Prompt: "hello", CWD: requestedCWD, TempDir: base, SystemPrompt: &system, Sealed: true, Runner: runner,
 		Env: hostEnv("CLAUDE_CONFIG_DIR=parent-config", "CLAUDECODE=parent"),
-	}
-	result, err := Run(context.Background(), request)
-	if err != nil {
-		t.Fatalf("sealed Run() error = %v", err)
-	}
-	if result.Answer != "sealed" {
-		t.Fatalf("answer = %q", result.Answer)
-	}
+	})
+	equal(t, "answer", result.Answer, "sealed")
 	start := onlyStart(t, runner)
-	pwd := start.Opts.Dir
-	if filepath.Clean(pwd) == filepath.Clean(requestedCWD) || !insideTempBase(t, pwd, base) {
-		t.Fatalf("sealed cwd = %q, want a temporary child of %q", pwd, base)
-	}
-	if _, err := os.Stat(pwd); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("sealed scratch cwd was not removed: stat err=%v", err)
+	scratchGone(t, start.Opts.Dir, base)
+	if filepath.Clean(start.Opts.Dir) == filepath.Clean(requestedCWD) {
+		t.Errorf("sealed run used the requested cwd %q", requestedCWD)
 	}
 	args := start.Argv[1:]
-	for _, pair := range [][2]string{{"--tools", ""}, {"--setting-sources", ""}} {
-		if !containsPair(args, pair[0], pair[1]) {
-			t.Fatalf("sealed args missing %s=%q: %#v", pair[0], pair[1], args)
+	for _, flag := range []string{"--tools", "--setting-sources"} {
+		if !containsPair(args, flag, "") {
+			t.Errorf("sealed args missing %s=\"\": %#v", flag, args)
 		}
 	}
-	if !contains(args, "--system-prompt-file") {
-		t.Fatalf("sealed args missing system prompt file: %#v", args)
-	}
-	if systemSeen != system {
-		t.Fatalf("sealed system prompt = %q, want %q", systemSeen, system)
-	}
-	for _, flag := range []string{"--strict-mcp-config", "--no-session-persistence", "--safe-mode"} {
-		if !contains(args, flag) {
-			t.Fatalf("sealed args missing %s: %#v", flag, args)
+	for _, flag := range []string{"--system-prompt-file", "--strict-mcp-config", "--no-session-persistence", "--safe-mode"} {
+		if !slices.Contains(args, flag) {
+			t.Errorf("sealed args missing %s: %#v", flag, args)
 		}
 	}
+	equal(t, "sealed system prompt", systemSeen, system)
 }
 
 func TestCodexIsolationCapabilityErrorsHappenBeforeLaunch(t *testing.T) {
 	headlessJail(t)
-	cases := []struct {
-		name   string
-		mutate func(*Request)
-		want   string
+	for _, row := range []struct {
+		name        string
+		mutate      func(*Request)
+		unsupported string
 	}{
+		{"tools", func(request *Request) { request.Tools = stringPtr("none") }, "--tools"},
+		{"settings", func(request *Request) { request.SettingsSources = stringPtr("") }, "--setting-sources"},
+		{"strict MCP", func(request *Request) { request.StrictMCP = true }, "--strict-mcp-config"},
 		{
-			"tools",
-			func(request *Request) { value := "none"; request.Tools = &value },
-			"headless runs with Codex cannot guarantee tools or settings isolation: unsupported --tools; use --allow-unsupported to continue without these controls",
+			"sealed", func(request *Request) { request.Sealed, request.SystemPrompt = true, stringPtr("system") },
+			"--sealed (full isolation), --tools, --setting-sources, --strict-mcp-config",
 		},
-		{
-			"settings",
-			func(request *Request) { value := ""; request.SettingsSources = &value },
-			"headless runs with Codex cannot guarantee tools or settings isolation: unsupported --setting-sources; use --allow-unsupported to continue without these controls",
-		},
-		{
-			"strict MCP",
-			func(request *Request) { request.StrictMCP = true },
-			"headless runs with Codex cannot guarantee tools or settings isolation: unsupported --strict-mcp-config; use --allow-unsupported to continue without these controls",
-		},
-		{
-			"sealed",
-			func(request *Request) { request.Sealed = true; value := "system"; request.SystemPrompt = &value },
-			"headless runs with Codex cannot guarantee tools or settings isolation: unsupported --sealed (full isolation), --tools, --setting-sources, --strict-mcp-config; use --allow-unsupported to continue without these controls",
-		},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
+	} {
+		t.Run(row.name, func(t *testing.T) {
 			runner := fakeEngine(deps.StartOutput{})
 			request := Request{
-				Config: codexMachine(engineBinary(t), filepath.Join(t.TempDir(), "cx")), Engine: pfmengine.Codex,
-				Prompt: "hello", Env: hostEnv(), Runner: runner,
+				Config: machineFor(t, pfmengine.Codex),
+				Engine: pfmengine.Codex,
+				Prompt: "hello",
+				Env:    hostEnv(),
+				Runner: runner,
 			}
-			testCase.mutate(&request)
+			row.mutate(&request)
 			_, err := Run(context.Background(), request)
-			if got := fmt.Sprint(err); got != testCase.want {
-				t.Fatalf("error = %q, want %q", got, testCase.want)
-			}
-			if starts := runner.Starts(); len(starts) != 0 {
-				t.Fatalf("Codex capability refusal launched the engine: %v", starts)
-			}
+			equal(
+				t,
+				"error",
+				fmt.Sprint(err),
+				"headless runs with Codex cannot guarantee tools or settings isolation: unsupported "+
+					row.unsupported+"; use --allow-unsupported to continue without these controls",
+			)
+			equal(t, "engine starts", len(runner.Starts()), 0)
 		})
 	}
 }
 
 func TestCodexAllowUnsupportedKeepsSupportedControlsAndReportsDiagnostics(t *testing.T) {
 	headlessJail(t)
-	runner := fakeEngine(deps.StartOutput{
-		Stdout: `{"type":"item.completed","item":{"type":"agent_message","text":"{\"ok\":true}"}}` + "\n" +
-			`{"type":"turn.completed"}` + "\n",
-	})
-	system := "supported system"
+	runner := fakeEngine(deps.StartOutput{Stdout: codexAnswer(`{"ok":true}`)})
 	request := Request{
-		Config: codexMachine(engineBinary(t), filepath.Join(t.TempDir(), "cx")),
-		Engine: pfmengine.Codex, Prompt: "hello",
-		SystemPrompt: &system,
-		Schema: json.RawMessage(
-			`{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}`,
-		),
-		Tools: stringPtr("none"), SettingsSources: stringPtr(""), StrictMCP: true, NoSessionPersistence: true,
+		Config: machineFor(t, pfmengine.Codex), Engine: pfmengine.Codex, Prompt: "hello",
+		SystemPrompt: stringPtr("supported system"),
+		Schema:       json.RawMessage(`{"type":"object","required":["ok"],"properties":{"ok":{"type":"boolean"}}}`),
+		Tools:        stringPtr("none"), SettingsSources: stringPtr(""), StrictMCP: true, NoSessionPersistence: true,
 		AllowUnsupported: true, Env: hostEnv(), Runner: runner,
 	}
-	result, err := Run(context.Background(), request)
-	if err != nil {
-		t.Fatalf("opted-in Codex run failed: %v", err)
-	}
-	if err := validateInstance(request.Schema, result.StructuredOutput); err != nil {
-		t.Fatalf("supported schema rejected: %v", err)
-	}
+	result := mustRun(t, request)
+	must(t, validateInstance(request.Schema, result.StructuredOutput))
 	args := regexp.MustCompile(`model_instructions_file=\S+|--output-schema \S+`).
 		ReplaceAllString(strings.Join(onlyStart(t, runner).Argv[1:], " "), "{file}")
-	if got, want := strings.Join(
-		result.Diagnostics,
-		"\n",
-	)+"\n"+args, "unsupported control not applied for Codex: --tools\nunsupported control not applied for Codex: --setting-sources\nunsupported control not applied for Codex: --strict-mcp-config\nexec -c {file} --json {file} --ephemeral --skip-git-repo-check --color never"; got != want {
-		t.Fatalf("diagnostics and argv = %q, want %q", got, want)
-	}
+	equal(t, "diagnostics and argv", strings.Join(result.Diagnostics, "\n")+"\n"+args,
+		"unsupported control not applied for Codex: --tools\n"+
+			"unsupported control not applied for Codex: --setting-sources\n"+
+			"unsupported control not applied for Codex: --strict-mcp-config\n"+
+			"exec -c {file} --json {file} --ephemeral --skip-git-repo-check --color never")
 }
 
 func TestCodexSealedAllowUnsupportedKeepsScratchAndWarnings(t *testing.T) {
 	headlessJail(t)
 	base := t.TempDir()
-	runner := fakeEngine(deps.StartOutput{
-		Stdout: `{"type":"item.completed","item":{"type":"agent_message","text":"sealed"}}` + "\n" +
-			`{"type":"turn.completed"}` + "\n",
-	})
-	system := "sealed replacement"
-	result, err := Run(context.Background(), Request{
+	runner := fakeEngine(deps.StartOutput{Stdout: codexAnswer("sealed")})
+	result := mustRun(t, Request{
 		Config: codexMachine(engineBinary(t), filepath.Join(base, "cx")), Engine: pfmengine.Codex,
-		Prompt: "hello", TempDir: base, SystemPrompt: &system, Sealed: true,
-		AllowUnsupported: true, Args: []string{"-c", "openai_base_url=http://proxy"}, Env: hostEnv(),
-		Runner: runner,
+		Prompt: "hello", TempDir: base, SystemPrompt: stringPtr("sealed replacement"), Sealed: true,
+		AllowUnsupported: true, Args: []string{"-c", "openai_base_url=http://proxy"}, Env: hostEnv(), Runner: runner,
 	})
-	if err != nil {
-		t.Fatalf("sealed opt-in Codex run failed: %v", err)
-	}
 	start := onlyStart(t, runner)
-	pwd := start.Opts.Dir
-	if !insideTempBase(t, pwd, base) {
-		t.Fatalf("sealed Codex cwd = %q, want child of %q", pwd, base)
-	}
-	if _, err := os.Stat(pwd); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("sealed Codex scratch cwd was not removed: %v", err)
-	}
+	scratchGone(t, start.Opts.Dir, base)
 	args := start.Argv[1:]
 	for _, want := range []string{"--ephemeral", "--ignore-user-config", "--ignore-rules"} {
-		if !contains(args, want) {
-			t.Fatalf("sealed Codex argv missing %q: %#v", want, args)
+		if !slices.Contains(args, want) {
+			t.Errorf("sealed Codex argv missing %q: %#v", want, args)
 		}
 	}
 	if !containsPair(args, "-c", "openai_base_url=http://proxy") {
-		t.Fatalf("sealed Codex opt-in did not preserve native proxy argument: %#v", args)
+		t.Errorf("sealed Codex opt-in did not preserve native proxy argument: %#v", args)
 	}
 	for _, forbidden := range []string{"--tools", "--setting-sources", "--strict-mcp-config"} {
-		if contains(args, forbidden) {
-			t.Fatalf("sealed unsupported control reached Codex argv: %q in %#v", forbidden, args)
+		if slices.Contains(args, forbidden) {
+			t.Errorf("sealed unsupported control reached Codex argv: %q in %#v", forbidden, args)
 		}
 	}
-	if !contains(result.Diagnostics, "unsupported control not applied for Codex: --sealed (full isolation)") {
-		t.Fatalf("sealed warning missing: %#v", result.Diagnostics)
+	if !slices.Contains(result.Diagnostics, "unsupported control not applied for Codex: --sealed (full isolation)") {
+		t.Errorf("sealed warning missing: %#v", result.Diagnostics)
 	}
 }
 
 func TestSchemaFileIsRemovedAfterCodexRun(t *testing.T) {
 	headlessJail(t)
-	runner := fakeEngine(deps.StartOutput{
-		Stdout: `{"type":"item.completed","item":{"type":"agent_message","text":"{\"answer\":\"ok\"}"}}` + "\n" +
-			`{"type":"turn.completed"}` + "\n",
-	})
-	request := Request{
-		Config: codexMachine(engineBinary(t), filepath.Join(t.TempDir(), "cx")), Engine: pfmengine.Codex,
+	runner := fakeEngine(deps.StartOutput{Stdout: codexAnswer(`{"answer":"ok"}`)})
+	mustRun(t, Request{
+		Config: machineFor(t, pfmengine.Codex), Engine: pfmengine.Codex,
 		Prompt: "hello", Schema: json.RawMessage(`{"type":"object"}`), Env: hostEnv(), Runner: runner,
-	}
-	if _, err := Run(context.Background(), request); err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
+	})
 	args := onlyStart(t, runner).Argv[1:]
-	index := indexOf(args, "--output-schema")
+	index := slices.Index(args, "--output-schema")
 	if index < 0 || index+1 >= len(args) {
 		t.Fatalf("output schema path missing from args: %#v", args)
 	}
@@ -595,148 +379,63 @@ func TestSchemaFileIsRemovedAfterCodexRun(t *testing.T) {
 
 func TestArgumentsAllowFutureFlagsAndValidateSchemaBeforeLaunch(t *testing.T) {
 	headlessJail(t)
-	args, err := arguments(
-		Request{
-			Engine: pfmengine.Claude, Args: []string{"--new-future-flag", "value"},
-			Schema: json.RawMessage(`{"type":"string"}`),
-		},
+	args, err := arguments(Request{
+		Engine: pfmengine.Claude,
+		Args:   []string{"--new-future-flag", "value"},
+		Schema: json.RawMessage(`{"type":"string"}`),
+	})
+	must(t, err)
+	if !containsPair(args, "--new-future-flag", "value") || !containsPair(args, "--json-schema", `{"type":"string"}`) {
+		t.Fatalf("future args rejected or reordered, or the schema not passed losslessly: %#v", args)
+	}
+	// The account's claude.settings rides the run's --settings, under a caller's own.
+	machine := claudeMachine("claude", filepath.Join(t.TempDir(), "overlaid"))
+	machine.Accounts[0].Claude = &pfmconfig.ClaudePrefs{
+		Settings: map[string]any{"env": map[string]any{"OWN_OVERLAY": "own", "MODEL": "account"}},
+	}
+	for _, row := range []struct {
+		args  []string
+		model string
+	}{{nil, "account"}, {[]string{"--settings", `{"env":{"MODEL":"caller"}}`}, "caller"}} {
+		args, err := arguments(Request{Engine: pfmengine.Claude, Config: machine, Account: 1, Args: row.args})
+		must(t, err)
+		index := slices.Index(args, "--settings")
+		var payload struct {
+			Env map[string]string `json:"env"`
+		}
+		if index < 0 || index+1 >= len(args) || json.Unmarshal([]byte(args[index+1]), &payload) != nil ||
+			payload.Env["OWN_OVERLAY"] != "own" || payload.Env["MODEL"] != row.model {
+			t.Errorf("args = %q, want one --settings with OWN_OVERLAY=own and MODEL=%s", args, row.model)
+		}
+	}
+	_, err = Resolve(
+		Request{Config: machineFor(t, pfmengine.Claude), Engine: pfmengine.Claude, Schema: json.RawMessage(`not-json`)},
 	)
-	if err != nil {
-		t.Fatalf("arguments() error = %v", err)
-	}
-	if !containsPair(args, "--new-future-flag", "value") {
-		t.Fatalf("future args rejected or reordered: %#v", args)
-	}
-	if !containsPair(args, "--json-schema", `{"type":"string"}`) {
-		t.Fatalf("Claude schema was not passed losslessly: %#v", args)
-	}
-	binary := engineBinary(t)
-	if _, err := Resolve(
-		Request{
-			Config: claudeMachine(binary, filepath.Join(t.TempDir(), "cc")), Engine: pfmengine.Claude,
-			Schema: json.RawMessage(`not-json`),
-		},
-	); err == nil ||
-		err.Error() != "invalid output schema: invalid character 'o' in literal null (expecting 'u')" {
-		t.Fatalf("invalid schema was accepted: %v", err)
-	}
-}
-
-func mustRead(t *testing.T, path string) []byte {
-	t.Helper()
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return body
-}
-
-func contains(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
-}
-
-func indexOf(values []string, wanted string) int {
-	for index, value := range values {
-		if value == wanted {
-			return index
-		}
-	}
-	return -1
-}
-
-// insideTempBase reports whether a captured working directory lies under base.
-//
-// The child reports its cwd PHYSICALLY: on macOS /var is a symlink to
-// /private/var, so a scratch dir Go created under a /var/folders/… temp base
-// comes back spelled /private/var/folders/…. Comparing the two spellings
-// directly fails for a reason that has nothing to do with sealing — the very
-// behavior under test — so base is resolved through the same symlinks before
-// the prefix test. It is base that gets resolved and not the cwd because the
-// scratch dir is already gone by the time this runs; that removal is the next
-// assertion at every call site.
-func insideTempBase(t *testing.T, pwd, base string) bool {
-	t.Helper()
-	candidates := []string{filepath.Clean(base)}
-	if resolved, err := filepath.EvalSymlinks(base); err == nil {
-		candidates = append(candidates, filepath.Clean(resolved))
-	}
-	cleaned := filepath.Clean(pwd)
-	for _, candidate := range candidates {
-		if strings.HasPrefix(cleaned, candidate+string(os.PathSeparator)) {
-			return true
-		}
-	}
-	return false
-}
-
-func TestClaudeMachineAccountDirs(t *testing.T) {
-	for _, multiple := range []bool{false, true} {
-		t.Run(fmt.Sprint(multiple), func(t *testing.T) {
-			first, second := filepath.Join(t.TempDir(), "first"), filepath.Join(t.TempDir(), "second")
-			machine := claudeMachine("claude", first)
-			if multiple {
-				machine = multiClaudeMachine("claude", "claude", first, second)
-			}
-			for _, account := range machine.Accounts {
-				info, err := os.Stat(account.ConfigDir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !info.IsDir() || info.Mode().Perm() != 0o700 {
-					t.Fatalf("account dir %s: mode %v", account.ConfigDir, info.Mode())
-				}
-			}
-		})
-	}
-}
-
-func TestClaudeMachineAccountDirFailure(t *testing.T) {
-	for index, makeMachine := range []func(string) pfmconfig.Config{
-		func(dir string) pfmconfig.Config { return claudeMachine("claude", dir) },
-		func(dir string) pfmconfig.Config { return multiClaudeMachine("claude", "claude", t.TempDir(), dir) },
-	} {
-		t.Run(fmt.Sprint(index), func(t *testing.T) {
-			blocked := filepath.Join(t.TempDir(), "blocked")
-			if err := os.WriteFile(blocked, nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			wantErr := os.MkdirAll(blocked, 0o700)
-			defer func() {
-				got := fmt.Sprint(recover())
-				want := fmt.Sprintf("fixture account dir %s: %v", blocked, wantErr)
-				if got != want {
-					t.Fatalf("fixture panic = %q, want %q", got, want)
-				}
-			}()
-			makeMachine(blocked)
-		})
-	}
+	equal(
+		t,
+		"invalid schema",
+		errText(err),
+		"invalid output schema: invalid character 'o' in literal null (expecting 'u')",
+	)
 }
 
 func TestRunCodexLoginSelection(t *testing.T) {
-	for _, name := range []string{"native roster logged out", "without account"} {
-		t.Run(name, func(t *testing.T) {
+	for _, withoutAccount := range []bool{false, true} {
+		t.Run(fmt.Sprint("without account ", withoutAccount), func(t *testing.T) {
 			headlessJail(t)
 			home := t.TempDir()
 			runner := fakeEngine(deps.StartOutput{})
 			request := Request{
-				Engine: pfmengine.Codex, Native: true, Prompt: "hello", Runner: runner,
+				Engine: pfmengine.Codex, Native: true, Prompt: "hello", Runner: runner, WithoutAccount: withoutAccount,
 				Config: pfmconfig.Config{Codex: pfmconfig.CodexPrefs{Binary: engineBinary(t)}},
 				Env:    hostEnv("CODEX_HOME=" + home),
 			}
-			if name == "without account" {
-				request.WithoutAccount = true
-			} else {
+			if !withoutAccount {
 				request.Config.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: home}}
 			}
 			result, err := Run(context.Background(), request)
 			starts := runner.Starts()
-			if name == "without account" {
+			if withoutAccount {
 				if err != nil || result.ExitCode != 0 || result.IsError || len(starts) != 1 {
 					t.Fatalf("without-account result=%+v error=%v starts=%v", result, err, starts)
 				}

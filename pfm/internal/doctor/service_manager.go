@@ -6,9 +6,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
@@ -29,10 +27,8 @@ type serviceManagerUnitState struct {
 	Err     error
 }
 
-// ServiceManagerReport is what probeServiceManager returns: the manager this
-// host uses, whether it could be asked at all, and the pfm MCP daemon unit's
-// state under it (assets/systemd/pfm-mcp.service, M47;
-// assets/launchd/com.professor.pfm.mcp.plist, M48).
+// ServiceManagerReport is one service's state: the manager this host uses,
+// whether it could be asked at all, and the unit's state under it.
 type ServiceManagerReport struct {
 	Manager string
 	Present bool
@@ -40,14 +36,13 @@ type ServiceManagerReport struct {
 }
 
 // serviceManagerProbe is one service manager's doctor rows: the manager word
-// the rows print, its binary, the MCP daemon and schedule units it supervises,
+// the rows print, its binary, the schedule and status-line units it supervises,
 // how one unit is asked about, and when the schedule unit counts as armed.
 // service_manager_systemd.go and service_manager_launchd.go define one each;
 // serviceManagerFor picks between them, so both run in a Linux test.
 type serviceManagerProbe struct {
 	manager      string
 	binary       string
-	mcpUnit      string
 	scheduleUnit string
 	// statuslineUnit is the status-line source daemon's service.
 	statuslineUnit string
@@ -80,30 +75,14 @@ func (probe serviceManagerProbe) report(ctx context.Context, runner deps.Runner,
 	return report
 }
 
-// service asks the manager about the pfm MCP daemon unit.
-func (probe serviceManagerProbe) service(ctx context.Context, runner deps.Runner) ServiceManagerReport {
-	return probe.report(ctx, runner, probe.mcpUnit)
-}
-
 // schedule asks the manager about the pfm schedule unit.
 func (probe serviceManagerProbe) schedule(ctx context.Context, runner deps.Runner) ServiceManagerReport {
 	return probe.report(ctx, runner, probe.scheduleUnit)
 }
 
-// probeServiceManager asks this host's manager about the pfm MCP daemon unit.
-func probeServiceManager(ctx context.Context, runner deps.Runner) ServiceManagerReport {
-	return hostServiceManager.service(ctx, runner)
-}
-
 // probeScheduleTimer asks this host's manager about the pfm schedule unit.
 func probeScheduleTimer(ctx context.Context, runner deps.Runner) ServiceManagerReport {
 	return hostServiceManager.schedule(ctx, runner)
-}
-
-// serviceManagerIdentity names the manager and MCP unit the row reports
-// without asking the manager anything.
-func serviceManagerIdentity() (manager, unit string) {
-	return hostServiceManager.manager, hostServiceManager.mcpUnit
 }
 
 // scheduleTimerIdentity names the manager and schedule unit the schedules row
@@ -115,52 +94,10 @@ func scheduleTimerIdentity() (manager, unit string) {
 // scheduleTimerArmed reports whether this host's schedule unit fires.
 func scheduleTimerArmed(unit serviceManagerUnitState) bool { return hostServiceManager.armed(unit) }
 
-// ServiceManagerProbeOverride lets tests exercise printServiceManagerDoctor's
-// three-state formatting without depending on the build's own platform probe
-// (systemd on Linux, launchd on Darwin) or a real service manager on the
-// host running the test. Production leaves it nil.
-var ServiceManagerProbeOverride func(context.Context, deps.Runner) ServiceManagerReport
-
-func configuredServiceManagerProbe(ctx context.Context, runner deps.Runner) ServiceManagerReport {
-	if ServiceManagerProbeOverride != nil {
-		return ServiceManagerProbeOverride(ctx, runner)
-	}
-	return probeServiceManager(ctx, runner)
-}
-
-// printServiceManagerDoctor reports the pfm MCP daemon's user-service
-// supervision — the row `pfm doctor` had zero of before this (root-cause
-// hand-off §3, confirmed absence: no systemd/launchd/unit/is-enabled/
-// is-active row anywhere in this package). Three distinct states reach
-// stdout, never collapsed into one another:
-//
-//   - the manager present, with the unit's enabled/active facts;
-//   - "no service manager on this host" when the manager binary itself is
-//     absent or platform-gated (StateUnavailable) — an expected container
-//     or unmanaged-host state, never a failure;
-//   - "could not ask" carrying the probe's own error when the manager
-//     answered nothing at all.
-//
-// With every MCP server disabled in config there is no daemon to supervise:
-// the row says disabled-in-config and the manager is never asked.
-func printServiceManagerDoctor(ctx context.Context, stdout io.Writer, runner deps.Runner, runtime config.Runtime) int {
-	if !mcpConfigured(runtime) {
-		manager, unit := serviceManagerIdentity()
-		fmt.Fprintf(stdout, "doctor: service-manager=%s unit=%s disabled-in-config\n", manager, unit)
-		return 0
-	}
-	if runner == nil {
-		runner = obs.Runner(deps.RealRunner{})
-	}
-	return printServiceUnit(
-		stdout,
-		configuredServiceManagerProbe(ctx, runner),
-		"the pfm daemon must be started by hand",
-	)
-}
-
 // printServiceUnit writes one long-running service's row and returns its
-// warnings.
+// warnings. Three states reach stdout, never collapsed into one another: the
+// unit's own facts; no service manager on this host, an expected container or
+// unmanaged host, never a failure; and "could not ask" with the probe's error.
 func printServiceUnit(stdout io.Writer, report ServiceManagerReport, unmanaged string) int {
 	if !report.Present {
 		fmt.Fprintf(
@@ -173,12 +110,11 @@ func printServiceUnit(stdout io.Writer, report ServiceManagerReport, unmanaged s
 	}
 	unit := report.Unit
 	if unit.Err != nil {
-		fmt.Fprintf(
+		return printRow(
 			stdout,
 			"doctor: service-manager=%s unit=%s could_not_ask error=%v\n",
 			report.Manager, unit.Unit, unit.Err,
 		)
-		return 1
 	}
 	if unit.Present && unit.Enabled && unit.Active {
 		fmt.Fprintf(
@@ -196,12 +132,11 @@ func printServiceUnit(stdout io.Writer, report ServiceManagerReport, unmanaged s
 	if unit.Present {
 		hint = "start with: " + serviceManagerStartHint(report.Manager, unit.Unit)
 	}
-	fmt.Fprintf(
+	return printRow(
 		stdout,
 		"doctor: service-manager=%s unit=%s present=%t enabled=%t active=%s — %s\n",
 		report.Manager, unit.Unit, unit.Present, unit.Enabled, state, hint,
 	)
-	return 1
 }
 
 // probeUnanswered is the could-not-ask error for a manager probe that ran but

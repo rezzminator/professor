@@ -7,7 +7,9 @@
   "--root",
   "{HOME}/alias"
  ],
- "dirs": [],
+ "homes": [
+  "base"
+ ],
  "links": {
   "alias": "extra"
  }

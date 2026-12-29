@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 func TestClaudeForkRecoversParentTitleAndAnnouncesNewIdentity(t *testing.T) {
@@ -28,28 +26,22 @@ func TestClaudeForkRecoversParentTitleAndAnnouncesNewIdentity(t *testing.T) {
 	s := fix.startTUI("claude", claudeArgs("--fork-session", "--resume", fixtureSession), map[string]string{
 		"TMUX": "/fixture/fork-seat,42,0", "TMUX_PANE": "%0",
 	})
-	s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+	s.see("❯")
 	start := decodeEnvelope(t, fix.waitRecorded(hookSessionStart, 1)[0])
 	if start.Source != sourceResume || start.SessionID == fixtureSession ||
 		start.TranscriptPath != fix.claudeTranscript(start.SessionID) {
 		t.Fatalf("fork SessionStart: %+v", start)
 	}
-	id, transcript, err := reload.SessionFromCrumb(fix.sidDir, "fork-seat", "%0")
-	if err != nil || id != start.SessionID || transcript != start.TranscriptPath {
-		t.Fatalf("crumb %q %q %v", id, transcript, err)
+	transcript := strings.TrimSpace(readFile(t, filepath.Join(fix.sidDir, "fork-seat.%0")))
+	if transcript != start.TranscriptPath {
+		t.Fatalf("crumb names %q, want %q", transcript, start.TranscriptPath)
 	}
-	if _, err := os.Stat(transcript); !os.IsNotExist(err) {
-		t.Fatalf("the fork's transcript exists before its first prompt (stat: %v)", err)
-	}
-	s.typeLine("first")
-	s.waitFrame("the reply", func(frame string) bool { return strings.Contains(frame, DefaultReply) })
+	wantAbsent(t, "the fork's transcript exists before its first prompt", transcript)
+	s.ask("first", DefaultReply)
 	if got := readFile(t, transcript); !strings.Contains(got, `"customTitle":"P-NAME"`) {
 		t.Fatalf("fork title: %s", got)
 	}
-	s.typeLine("/exit")
-	if code := s.waitExit(); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
+	s.quit()
 }
 
 func TestClaudeResumeRecoversTitle(t *testing.T) {
@@ -59,10 +51,7 @@ func TestClaudeResumeRecoversTitle(t *testing.T) {
 	fix.write(Scenario{BusyMS: intPtr(0)})
 	first := fix.startTUI("claude", claudeArgs("--session-id", fixtureSession, "--name", "worker 7"), nil)
 	first.waitFrame("composer", func(s string) bool { return strings.Contains(s, "❯") })
-	first.typeLine("/exit")
-	if code := first.waitExit(); code != 0 {
-		t.Fatal(code)
-	}
+	first.quit()
 	second := fix.startTUI("claude", claudeArgs("--resume", fixtureSession), nil)
 	second.waitFrame("composer", func(s string) bool { return strings.Contains(s, "❯") })
 	second.typeLine("go")
@@ -95,7 +84,7 @@ func TestClaudeResumeTitleStatuslineCases(t *testing.T) {
 			fix := newFixture(t)
 			t.Chdir(fix.work)
 			fix.installHooks()
-			fix.write(Scenario{BusyMS: intPtr(0), NoTranscript: test.noTranscript})
+			fix.write(Scenario{NoTranscript: test.noTranscript})
 			path := fix.claudeTranscript(fixtureSession)
 			if test.record != "" {
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -109,10 +98,8 @@ func TestClaudeResumeTitleStatuslineCases(t *testing.T) {
 			if test.explicit != "" {
 				args = claudeArgs("--resume", fixtureSession, "--name", test.explicit)
 			}
-			s := fix.startTUI("claude", args, nil)
-			s.waitFrame("composer", func(frame string) bool { return strings.Contains(frame, "❯") })
-			s.typeLine("go")
-			s.waitFrame("reply", func(frame string) bool { return strings.Contains(frame, DefaultReply) })
+			s := fix.open("claude", args)
+			s.ask("go", DefaultReply)
 			lines := fix.waitRecorded("statusline", 1)
 			var input map[string]any
 			if err := json.Unmarshal([]byte(lines[len(lines)-1]), &input); err != nil {
@@ -145,10 +132,7 @@ func TestClaudeInAppResumeSwitchesThePane(t *testing.T) {
 	fix.write(Scenario{BusyMS: intPtr(0)})
 	first := fix.startTUI("claude", claudeArgs("--session-id", fixtureSession, "--name", "worker 7"), nil)
 	first.waitFrame("composer", func(s string) bool { return strings.Contains(s, "❯") })
-	first.typeLine("/exit")
-	if code := first.waitExit(); code != 0 {
-		t.Fatal(code)
-	}
+	first.quit()
 	second := fix.startTUI("claude", nil, nil)
 	second.waitFrame("composer", func(s string) bool { return strings.Contains(s, "❯") })
 	second.typeLine("/resume " + absent)

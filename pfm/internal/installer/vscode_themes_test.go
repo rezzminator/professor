@@ -74,9 +74,7 @@ func TestInstallContributesOneVSCodeColorThemePerInstalledTheme(t *testing.T) {
 		}
 		stem := strings.TrimPrefix(want[index].ID, vscodeThemeFilePrefix)
 		rendered, err := themesync.RenderVSCodeTheme(stem, []byte(contents(t, themesync.ProfilePath(host.home, stem))))
-		if err != nil {
-			t.Fatal(err)
-		}
+		must(t, err)
 		if on := contents(
 			t,
 			filepath.Join(host.extensionDir(), filepath.FromSlash(want[index].Path)),
@@ -138,18 +136,14 @@ func TestInstallWithoutThemesStagesAnEmptyThemeList(t *testing.T) {
 	}
 }
 
-// TestUninstallKeepsAThemeDirectoryHoldingAStrayFileAndGoesOn: a file pfm
-// never wrote in the rendered-theme directory keeps that directory, reported
-// as a skip, and uninstall still removes what follows it.
+// TestUninstallKeepsAThemeDirectoryHoldingAStrayFileAndGoesOn.
 func TestUninstallKeepsAThemeDirectoryHoldingAStrayFileAndGoesOn(t *testing.T) {
 	t.Parallel()
 	host := newProfileHost(t)
 	host.seed(map[string]string{"pinned-night": pinnedProfile})
 	host.run(ModeApply)
 	stray := filepath.Join(host.extensionDir(), themesync.VSCodeThemeDir, "notes.txt")
-	if err := os.WriteFile(stray, []byte("mine\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixture(t, stray, "mine\n")
 	_, output := host.run(ModeUninstall)
 	if !strings.Contains(output, "leave non-empty VS Code theme directory") {
 		t.Fatalf("uninstall must report the kept theme directory:\n%s", output)
@@ -180,9 +174,7 @@ func TestVSCodeThemeRenderSkipsAThemeThatWillNotRenderByNameAndPath(t *testing.T
 		claude := filepath.Join(home, ".claude", "themes", name+".json")
 		records[name] = themeOwnershipRecord{Path: claude, SHA256: contentSHA256([]byte(name))}
 	}
-	if err := writeThemeOwnership(filepath.Join(root, themeOwnershipName), records); err != nil {
-		t.Fatal(err)
-	}
+	must(t, writeThemeOwnership(filepath.Join(root, themeOwnershipName), records))
 	var output bytes.Buffer
 	installer := &engine{options: Options{Home: home, Stdout: &output}, managedRoot: root}
 	themes := installer.renderVSCodeThemes()
@@ -203,15 +195,11 @@ func TestVSCodeThemeRenderSkipsAThemeThatWillNotRenderByNameAndPath(t *testing.T
 func TestVSCodeExtensionManifestMarkerIsFilledExactlyOnce(t *testing.T) {
 	t.Parallel()
 	content, err := readAsset(vscodeExtensionSource + "/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	rendered, err := renderVSCodeExtensionManifest(content, []themesync.VSCodeThemeFile{
 		{ID: "professor-a", Label: `Professor · "A"`, UITheme: "vs", Path: "./themes/professor-a.json"},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var manifest map[string]any
 	if err := json.Unmarshal(rendered, &manifest); err != nil {
 		t.Fatalf("rendered package.json does not parse: %v\n%s", err, rendered)
@@ -222,10 +210,7 @@ func TestVSCodeExtensionManifestMarkerIsFilledExactlyOnce(t *testing.T) {
 	}
 }
 
-// TestVSCodeListsTheProfilesAloneNotAKeptClaudeFile: the Color Theme picker
-// holds the Professor themes alone. A ledger record with no profile copy —
-// the Claude file a removed fetched theme left, kept because an account still
-// selects it — is no Professor theme, and renders none.
+// TestVSCodeListsTheProfilesAloneNotAKeptClaudeFile: the Color Theme picker holds the Professor themes alone.
 func TestVSCodeListsTheProfilesAloneNotAKeptClaudeFile(t *testing.T) {
 	t.Parallel()
 	host := newProfileHost(t)

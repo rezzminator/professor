@@ -177,9 +177,7 @@ func TestPluginServiceSwap(t *testing.T) {
 			var out bytes.Buffer
 			runner := &harvesterRunner{daemon: test.daemon, old: test.old, stuck: test.stuck}
 			info, err := os.Stat(binary)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			runner.started = info.ModTime().Add(time.Second)
 			if test.before {
 				runner.started = info.ModTime().Add(-time.Second)

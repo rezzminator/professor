@@ -352,7 +352,7 @@ func (model Model) chatsHeaderLine(width int) string {
 	if len(model.accountIDs) == 0 {
 		if len(model.codexAccountIDs) != 0 {
 			headerAccount = model.codexPrimary
-			headerMedal = codexAccountMedal(headerAccount)
+			headerMedal = accountEmoji(pfmengine.Codex, headerAccount)
 		} else if len(model.openCodeAccountIDs) != 0 {
 			headerAccount = model.openCodePrimary
 			headerMedal = accountMedal(headerAccount)

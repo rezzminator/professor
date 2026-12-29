@@ -46,18 +46,18 @@ func TestLaunchAgentWritesTheRenderedPlist(t *testing.T) {
 		want string
 	}{
 		{
-			name: "mcp",
-			wire: func(e *engine) error { return e.wireMCPLaunchAgent(context.Background()) },
-			path: (*engine).mcpLaunchAgentPath,
+			name: "statusline",
+			wire: func(e *engine) error { return e.wireStatuslineLaunchAgent(context.Background()) },
+			path: (*engine).statuslineLaunchAgentPath,
 			want: `<plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.professor.pfm.mcp</string>
+	<string>com.professor.pfm.statusline</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>{home}/.local/libexec/pfm/pfm-agent</string>
-		<string>mcp</string>
-		<string>serve</string>
+		<string>internal</string>
+		<string>statusline-source</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
@@ -71,9 +71,9 @@ func TestLaunchAgentWritesTheRenderedPlist(t *testing.T) {
 	<key>KeepAlive</key>
 	<true/>
 	<key>StandardOutPath</key>
-	<string>{home}/Library/Logs/pfm/mcp.log</string>
+	<string>{home}/Library/Logs/pfm/statusline.log</string>
 	<key>StandardErrorPath</key>
-	<string>{home}/Library/Logs/pfm/mcp.log</string>
+	<string>{home}/Library/Logs/pfm/statusline.log</string>
 </dict>
 </plist>`,
 		},
@@ -123,19 +123,18 @@ func TestLaunchAgentWritesTheRenderedPlist(t *testing.T) {
 			home := t.TempDir()
 			installer := &engine{
 				options: Options{
-					Home: home, Stdout: &bytes.Buffer{}, MCPEnabled: map[string]bool{"chat": true},
+					Home: home, Stdout: &bytes.Buffer{},
 					Runner: &loadedRunner{}, Sleep: func(time.Duration) {},
 				},
-				apply: true,
-				stamp: "test",
+				managedRoot: managedRootForHome(home),
+				apply:       true,
+				stamp:       "test",
 			}
 			if err := tc.wire(installer); err != nil {
 				t.Fatalf("wire %s: %v", tc.name, err)
 			}
 			written, err := os.ReadFile(tc.path(installer))
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			if got := serviceUnitBody(written, home); got != tc.want {
 				t.Errorf("%s =\n%s\nwant\n%s", tc.path(installer), got, tc.want)
 			}
@@ -147,7 +146,7 @@ func TestLaunchAgentWritesTheRenderedPlist(t *testing.T) {
 // unit that starts pfm: each carries paths.ServicePath and this install's
 // mark exactly once, so a stop of pfm-launched processes can prove the unit's
 // daemon is its own; each launchd agent logs to its own file, each systemd
-// service starts the pfm verb that applies, and the MCP daemon returns after
+// service starts the pfm verb that applies, and the status-line daemon returns after
 // login (WantedBy=default.target).
 func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 	t.Parallel()
@@ -159,7 +158,6 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 	)
 	plistLog := func(name string) string { return "\t<string>__PFM_HOME__/Library/Logs/pfm/" + name + "</string>" }
 	want := map[string][]string{
-		"launchd/com.professor.pfm.mcp.plist": {plistPath, plistMark, plistLog("mcp.log"), plistLog("mcp.log")},
 		"launchd/com.professor.pfm.name-sync.plist": {
 			plistPath,
 			plistMark,
@@ -178,8 +176,8 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 			plistLog("schedule.log"),
 			plistLog("schedule.log"),
 		},
-		"systemd/pfm-mcp.service": {
-			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm mcp serve", "WantedBy=default.target",
+		"systemd/pfm-chat-memory.service": {
+			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm internal chat-memory", "WantedBy=default.target",
 		},
 		"systemd/pfm-statusline.service": {
 			unitPath, unitMark, "ExecStart=%h/.local/bin/pfm internal statusline-source", "WantedBy=default.target",
@@ -220,9 +218,7 @@ func TestEveryServiceUnitTakesTheOneServicePath(t *testing.T) {
 		)
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, name := range slices.Sorted(func(yield func(string) bool) {
 		for name := range want {
 			if !yield(name) {
@@ -270,33 +266,5 @@ func TestLaunchdLogDir(t *testing.T) {
 		if gotDir := err == nil && info.IsDir(); gotDir != tc.wantDir {
 			t.Errorf("apply=%v: log dir exists = %v (%v), want %v", tc.apply, gotDir, err, tc.wantDir)
 		}
-	}
-}
-
-// TestMCPLaunchAgentRemovalNamesTheConfigItReadEnabledFrom: a launch agent
-// removed because no MCP server is enabled names the config that said so.
-func TestMCPLaunchAgentRemovalNamesTheConfigItReadEnabledFrom(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	var stdout strings.Builder
-	installer := &engine{
-		options: Options{
-			Home:          home,
-			Stdout:        &stdout,
-			MCPEnabled:    map[string]bool{"chat": false},
-			MCPConfigPath: filepath.Join(home, "pfm.config.json"),
-			Runner:        &loadedRunner{},
-			Sleep:         func(time.Duration) {},
-		},
-		stamp: "test",
-	}
-	writeFixture(t, installer.mcpLaunchAgentPath(), "<plist/>")
-	if err := installer.wireMCPLaunchAgent(context.Background()); err != nil {
-		t.Fatalf("wireMCPLaunchAgent() error = %v", err)
-	}
-	want := "  change  remove {home}/Library/LaunchAgents/com.professor.pfm.mcp.plist" +
-		" (no MCP server is enabled in {home}/pfm.config.json)\n"
-	if got := strings.ReplaceAll(stdout.String(), home, "{home}"); got != want {
-		t.Fatalf("wireMCPLaunchAgent() output = %q, want %q", got, want)
 	}
 }

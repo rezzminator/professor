@@ -18,12 +18,8 @@ import (
 func TestAgents(t *testing.T) {
 	quiet := []string{`{"type":"user","timestamp":"2026-09-24T10:02:00Z","message":{"role":"user","content":"go"}}`}
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "file"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "file", "subagents"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(dir, "file"), 0o700))
+	must(t, os.WriteFile(filepath.Join(dir, "file", "subagents"), nil, 0o600))
 	cases := []struct {
 		name    string
 		session func(t *testing.T) string

@@ -2,7 +2,6 @@ package installer
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -38,19 +37,14 @@ func TestCommandPreviewSurvivesDanglingGlobalCommandLink(t *testing.T) {
 			// The retired namespace: a host link whose blueprint target the
 			// release deleted. os.Lstat sees it, EvalSymlinks cannot resolve it.
 			dangling := filepath.Join(home, ".claude", "commands", "p")
-			if err := os.MkdirAll(filepath.Dir(dangling), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Join(source, "p"), dangling); err != nil {
-				t.Fatal(err)
-			}
+			linkFixture(t, filepath.Join(source, "p"), dangling)
 
 			if _, err := Run(context.Background(), Options{
-				MCPConfigPath: testConfigPath(t),
-				Mode:          mode.mode,
-				Home:          home,
-				ConfigDir:     filepath.Join(home, ".claude"),
-				Runner:        &fakeRunner{},
+				ConfigPath: testConfigPath(t),
+				Mode:       mode.mode,
+				Home:       home,
+				ConfigDir:  filepath.Join(home, ".claude"),
+				Runner:     &fakeRunner{},
 			}); err != nil {
 				t.Fatalf("install aborted on a dangling global-command link it was about to retire: %v", err)
 			}

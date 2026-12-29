@@ -37,9 +37,7 @@ const appServerReleaseFD = 3
 func readFromAppServerFixture(t *testing.T, ctx context.Context) ([]byte, error) {
 	t.Helper()
 	held, release, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() {
 		_ = held.Close()
 		_ = release.Close()
@@ -68,9 +66,7 @@ func readFromAppServerFixture(t *testing.T, ctx context.Context) ([]byte, error)
 		waited = blocked
 		return blocked, state
 	})
-	if err := release.Close(); err != nil {
-		t.Fatalf("release the App Server fixture: %v", err)
-	}
+	must(t, release.Close())
 	got, _ := testwait.Receive(t, "the App Server read to return", done)
 	if got.err != nil && !waited {
 		t.Logf("the read returned before the parent was seen waiting on the App Server's answer")
@@ -80,9 +76,7 @@ func readFromAppServerFixture(t *testing.T, ctx context.Context) ([]byte, error)
 
 func TestAppServerHandshakeCarriesJSONRPCAndReadsIDOne(t *testing.T) {
 	body, err := readFromAppServerFixture(t, testwait.Context(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	parsed, err := parseCodexRateLimits(body)
 	if err != nil || parsed["planType"] != "plus" {
 		t.Fatalf("parsed=%#v err=%v", parsed, err)
@@ -103,21 +97,15 @@ while IFS= read -r line; do
 done
 exit 2
 `
-	if err := testjail.WriteExecutable(codex, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, testjail.WriteExecutable(codex, []byte(script), 0o700))
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	firstHome := filepath.Join(t.TempDir(), "codex-one")
 	secondHome := filepath.Join(t.TempDir(), "codex-two")
 
 	first, err := ReadCodexRateLimitsWithBinaryAtHome(context.Background(), "codex", firstHome)
-	if err != nil {
-		t.Fatalf("first App Server read: %v", err)
-	}
+	must(t, err)
 	second, err := ReadCodexRateLimitsWithBinaryAtHome(context.Background(), "codex", secondHome)
-	if err != nil {
-		t.Fatalf("second App Server read: %v", err)
-	}
+	must(t, err)
 	got := strings.NewReplacer(firstHome, "{first}", secondHome, "{second}").
 		Replace(string(first) + "\n" + string(second))
 	if want := "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"rateLimits\":{\"planType\":\"{first}\",\"primary\":{\"usedPercent\":10}}}}\n\n{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"rateLimits\":{\"planType\":\"{second}\",\"primary\":{\"usedPercent\":10}}}}\n"; got != want {
@@ -150,17 +138,13 @@ while IFS= read -r line; do
 done
 exit 2
 `
-			if err := testjail.WriteExecutable(filepath.Join(binDir, "codex"), []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			must(t, testjail.WriteExecutable(filepath.Join(binDir, "codex"), []byte(script), 0o700))
 			t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			if _, err := ReadCodexRateLimitsWithBinaryAtHome(context.Background(), "codex", codexHome); err != nil {
 				t.Fatalf("App Server read: %v", err)
 			}
 			raw, err := os.ReadFile(record)
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			env := map[string]string{}
 			for _, line := range strings.Split(string(raw), "\n") {
 				name, value, _ := strings.Cut(line, "=")

@@ -12,15 +12,22 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
+// script writes an executable shell script named name in a new temporary directory.
+func script(t *testing.T, name, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := testjail.WriteExecutable(path, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // TestCommandAddressesTheSocketAndClearsTMUX pins the runner's contract: the
 // explicit socket first, the caller's arguments after it, the named binary,
 // and $TMUX defined but empty whatever the caller's environment holds.
 func TestCommandAddressesTheSocketAndClearsTMUX(t *testing.T) {
 	t.Setenv("TMUX", "/tmp/caller-server,1,0")
-	binary := filepath.Join(t.TempDir(), "tmux-fake")
-	if err := testjail.WriteExecutable(binary, []byte("#!/bin/sh\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	binary := script(t, "tmux-fake", "")
 	command := Command(context.Background(), binary, "/sockets/cc-1", "list-panes", "-a")
 	if command.Path != binary {
 		t.Fatalf("binary = %q, want %q", command.Path, binary)
@@ -47,14 +54,7 @@ func TestCommandAddressesTheSocketAndClearsTMUX(t *testing.T) {
 // exactly as configured, never swapped for a registry-resolved (and
 // process-cached) path.
 func TestCommandRunsAConfiguredBinaryAsGiven(t *testing.T) {
-	directory := t.TempDir()
-	if err := testjail.WriteExecutable(
-		filepath.Join(directory, "tmux-configured"),
-		[]byte("#!/bin/sh\n"),
-		0o700,
-	); err != nil {
-		t.Fatal(err)
-	}
+	directory := filepath.Dir(script(t, "tmux-configured", ""))
 	t.Setenv("PATH", directory+string(os.PathListSeparator)+os.Getenv("PATH"))
 	path, _, _ := Invocation("tmux-configured", "/sockets/cc-1")
 	if path != "tmux-configured" {
@@ -74,14 +74,7 @@ func TestCouldNotRunSeparatesAnUnstartableTmuxFromAFailingServer(t *testing.T) {
 	if err := os.WriteFile(notExecutable, []byte("#!/bin/sh\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	exitsNonZero := filepath.Join(directory, "tmux-exits-1")
-	if err := testjail.WriteExecutable(
-		exitsNonZero,
-		[]byte("#!/bin/sh\necho 'no server running' >&2\nexit 1\n"),
-		0o700,
-	); err != nil {
-		t.Fatal(err)
-	}
+	exitsNonZero := script(t, "tmux-exits-1", "echo 'no server running' >&2\nexit 1\n")
 	t.Setenv("PATH", directory)
 	for _, test := range []struct {
 		name   string

@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
 // word is one shell word evaluated against the literal variables known so
@@ -27,7 +28,7 @@ type word struct {
 const maxExpansions = 64
 
 // digits matches a decimal integer, an optional sign included.
-var digits = regexp.MustCompile(`^[+-]?\d+$`)
+var digits = lazyregexp.MustCompile(`^[+-]?\d+$`)
 
 // eval evaluates a word to its values. An unquoted expansion holding a
 // blank word-splits on the default IFS: alone in its word, each value is

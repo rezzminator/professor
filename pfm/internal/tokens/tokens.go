@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
@@ -126,6 +128,10 @@ type auditor struct {
 	ledgerDir   string
 	transcripts []string
 	ledgers     *ledgerReport
+	ledgered    map[string]bool         // the sessions with a ledger
+	facts       map[string]*ledgerFacts // by transcript, until its session is measured
+	owners      map[string]string       // the owner of each call several transcripts hold (callIndex.owners)
+	writeScope  string                  // --tree: where a written byte counts
 }
 
 // Audit audits per opts.Args and returns the exit code.
@@ -155,7 +161,7 @@ func newAuditor(opts Options, parsed flags, host string) *auditor {
 		since: now - float64(parsed.hours*3600e3), hours: parsed.hours,
 		claudeRoots: opts.ClaudeRoots, codexHomes: opts.CodexHomes, openCodeRoot: opts.OpenCodeRoots,
 		ledgerDir: opts.LedgerDir, env: opts.Env,
-		scan: newScanState(), global: newGlobals(),
+		scan: newScanState(), global: newGlobals(), ledgered: map[string]bool{}, facts: map[string]*ledgerFacts{},
 	}
 	if a.loc == nil {
 		a.loc = time.Local
@@ -215,4 +221,20 @@ func Main(args []string, stdout, stderr io.Writer, runtime config.Runtime) int {
 		OpenCodeRoots: runtime.Paths.Roots[pfmengine.OpenCode], Served: modelcost.MachineOptions(runtime),
 		LedgerDir: paths.CostLedgerDir(paths.OSEnv{}, runtime.Paths.Home),
 	})
+}
+
+// uniqueTranscripts keeps the same ownership root for replay and whole-session joins.
+func uniqueTranscripts(transcripts []string) (files []string, duplicates int) {
+	seen := map[string]bool{}
+	for _, path := range transcripts {
+		parts := strings.Split(path, string(filepath.Separator))
+		key := strings.Join(parts[max(0, len(parts)-3):], "/")
+		if seen[key] {
+			duplicates++
+			continue
+		}
+		seen[key] = true
+		files = append(files, path)
+	}
+	return files, duplicates
 }

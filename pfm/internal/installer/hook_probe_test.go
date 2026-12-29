@@ -9,25 +9,33 @@ import (
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// stageOpenCodeGuard stages home's OpenCode engine-guard plugin as install
-// does, so a probe test of another hook sees only that hook's rows.
-func stageOpenCodeGuard(t *testing.T, home string) {
+// stageOpenCodePlugins stages home's OpenCode plugins as install does, so a
+// probe test of another hook sees only that hook's rows.
+func stageOpenCodePlugins(t *testing.T, home string) {
 	t.Helper()
-	path, binary := openCodeEngineGuardStaging(home, OpenCodeConfigPath(home))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := workbench.StageOpenCodeEngineGuardPlugin(path, binary); err != nil {
-		t.Fatal(err)
+	for _, plugin := range openCodePlugins {
+		carried, err := plugin.carried(home, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if carried == "" {
+			continue
+		}
+		path := plugin.staging(OpenCodeConfigPath(home))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := plugin.stage(path, carried); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
 func TestReportHooksChecksLaunchExecutableOnce(t *testing.T) {
 	home := t.TempDir()
-	stageOpenCodeGuard(t, home)
+	stageOpenCodePlugins(t, home)
 	binary := filepath.Join(home, ".local", "bin", "pfm")
 	machine := pfmconfig.Config{Accounts: []pfmconfig.Account{{ID: 1, ConfigDir: filepath.Join(home, ".claude")}}}
 	for _, testCase := range []struct {
@@ -55,9 +63,10 @@ func TestReportHooksChecksLaunchExecutableOnce(t *testing.T) {
 			testCase.setup(t)
 			var output bytes.Buffer
 			_, failures := ReportHooks(&output, home, machine, false)
-			if failures != 1 || strings.Count(output.String(), "what=executable") != 1 ||
+			// The other failure is crosschat's OpenCode plugin, which this home never got.
+			if failures != 2 || strings.Count(output.String(), "what=executable") != 1 ||
 				!strings.Contains(output.String(), "want="+binary+" got="+testCase.got) ||
-				strings.Contains(output.String(), " MISSING") {
+				strings.Count(output.String(), " MISSING") != 1 {
 				t.Fatalf("failures=%d output=%s", failures, output.String())
 			}
 		})
@@ -67,12 +76,12 @@ func TestReportHooksChecksLaunchExecutableOnce(t *testing.T) {
 // TestReportHooksOutput pins the whole doctor report ReportHooks prints for
 // each hook state a host can hold, with its warning and failure counts.
 func TestReportHooksOutput(t *testing.T) {
-	const claudeNone = "doctor: hook claude none — no Claude config dir is configured in the machine config\n"
+	const claudeNone = "doctor: hook WARN claude none — no Claude config dir is configured in the machine config\n"
 	const untrusted = " UNTRUSTED no Codex trust is recorded for the hook, so Codex may refuse to run it — run pfm install --yes\n"
 	const missing = " MISSING — run pfm install --yes\n"
 	stageBinaryHome := func(t *testing.T) string {
 		home := t.TempDir()
-		stageOpenCodeGuard(t, home)
+		stageOpenCodePlugins(t, home)
 		binary := filepath.Join(home, ".local", "bin", "pfm")
 		writeFixture(t, binary, "binary")
 		if err := os.Chmod(binary, 0o700); err != nil {
@@ -96,8 +105,8 @@ func TestReportHooksOutput(t *testing.T) {
 		{
 			// The receipt carries history; its unknown native trust and the stale
 			// clear-hide handler (put in after install would remove it) are both
-			// visible, beside the seven Herdr handlers and the engine guard it does
-			// not record.
+			// visible, beside the Herdr and crosschat handlers and the engine guard it
+			// does not record.
 			name: "codex residue",
 			stage: func(t *testing.T) (string, pfmconfig.Config) {
 				home := stageBinaryHome(t)
@@ -111,38 +120,48 @@ func TestReportHooksOutput(t *testing.T) {
 				return home, pfmconfig.Config{CodexAccounts: []pfmconfig.CodexAccount{{ID: 1, Home: codex}}}
 			},
 			wantWarnings: 2,
-			wantFailures: 9,
+			wantFailures: 14,
 			want: claudeNone +
-				"doctor: hook codex[1] hooks.json SessionStart resume-unkill NATIVE-TRUST-UNKNOWN native trust is unknown: Codex binary is not configured\n" +
-				"doctor: hook codex[1] hooks.json SessionStart herdr-start-SessionStart" + untrusted +
-				"doctor: hook codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + untrusted +
-				"doctor: hook codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + untrusted +
-				"doctor: hook codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + untrusted +
-				"doctor: hook codex[1] hooks.json Stop herdr-idle-Stop" + untrusted +
-				"doctor: hook codex[1] hooks.json Interrupt herdr-idle-Interrupt" + untrusted +
-				"doctor: hook codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + untrusted +
-				"doctor: hook codex[1] hooks.json PreToolUse engine-guard" + untrusted +
-				"doctor: hook codex[1] hooks.json SessionStart clear-hide STALE clear-hide — run pfm install\n",
+				"doctor: hook WARN codex[1] hooks.json SessionStart resume-unkill NATIVE-TRUST-UNKNOWN native trust is unknown: Codex binary is not configured\n" +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart herdr-start-SessionStart" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json Interrupt herdr-idle-Interrupt" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart crosschat-SessionStart" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit crosschat-UserPromptSubmit" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json Stop crosschat-Stop" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd crosschat-SessionEnd" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard" + untrusted +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart clear-hide STALE clear-hide — run pfm install\n",
 		},
 		{
-			name: "every herdr handler missing",
+			name: "every event handler missing",
 			stage: func(t *testing.T) (string, pfmconfig.Config) {
 				home, machine, hooksPath := stageCodexProbeHome(t, "")
 				writeFixture(t, hooksPath, resumeUnkillHooksBody(home))
 				return home, machine
 			},
 			wantWarnings: 1,
-			wantFailures: 9,
+			wantFailures: 14,
 			want: claudeNone +
-				"doctor: hook codex[1] hooks.json SessionStart herdr-start-SessionStart" + missing +
-				"doctor: hook codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + missing +
-				"doctor: hook codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + missing +
-				"doctor: hook codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + missing +
-				"doctor: hook codex[1] hooks.json Stop herdr-idle-Stop" + missing +
-				"doctor: hook codex[1] hooks.json Interrupt herdr-idle-Interrupt" + missing +
-				"doctor: hook codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + missing +
-				"doctor: hook codex[1] hooks.json PreToolUse engine-guard" + missing +
-				"doctor: hook codex[1] hooks.json SessionStart resume-unkill" + untrusted,
+				"doctor: hook FAIL codex[1] hooks.json SessionStart herdr-start-SessionStart" + missing +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PostToolUse herdr-working-PostToolUse" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest herdr-blocked-PermissionRequest" + missing +
+				"doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop" + missing +
+				"doctor: hook FAIL codex[1] hooks.json Interrupt herdr-idle-Interrupt" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd herdr-end-SessionEnd" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart crosschat-SessionStart" + missing +
+				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit crosschat-UserPromptSubmit" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + missing +
+				"doctor: hook FAIL codex[1] hooks.json Stop crosschat-Stop" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionEnd crosschat-SessionEnd" + missing +
+				"doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard" + missing +
+				"doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill" + untrusted,
 		},
 		{
 			// A hook the operator disabled is a warning that promises no install repair.
@@ -156,7 +175,7 @@ func TestReportHooksOutput(t *testing.T) {
 				return t.TempDir(), pfmconfig.Config{}
 			},
 			wantWarnings: 1,
-			want:         "doctor: hook codex[1] hooks.json   DISABLED — operator choice preserved; re-enable in Codex only if wanted\n",
+			want:         "doctor: hook WARN codex[1] hooks.json   DISABLED — operator choice preserved; re-enable in Codex only if wanted\n",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -191,7 +210,7 @@ func resumeUnkillKey(t *testing.T, account, body string) string {
 func stageCodexProbeHome(t *testing.T, hooksBody string) (home string, machine pfmconfig.Config, hooksPath string) {
 	t.Helper()
 	home = t.TempDir()
-	stageOpenCodeGuard(t, home)
+	stageOpenCodePlugins(t, home)
 	binary := filepath.Join(home, ".local", "bin", "pfm")
 	writeFixture(t, binary, "binary")
 	if err := os.Chmod(binary, 0o700); err != nil {
@@ -213,8 +232,8 @@ func resumeUnkillHooksBody(home string) string {
 		resumeUnkillCommand(home) + `","timeout":30}]}]}}`
 }
 
-// ownedHooksBody is a hooks.json carrying every handler pfm owns (resume-unkill
-// and the Herdr reporter's), after the personal entries of extra, if any.
+// ownedHooksBody is a hooks.json carrying every handler pfm owns (resume-unkill,
+// the Herdr reporter's, crosschat's and the engine guard), after the personal entries of extra, if any.
 func ownedHooksBody(t *testing.T, home, extra string) string {
 	t.Helper()
 	if extra == "" {
@@ -247,9 +266,9 @@ func TestProbeCodexHooksReportsTheResumeUnkillHookMissing(t *testing.T) {
 		rows int
 	}{
 		"no hooks.json":     {"", 1},
-		"no resume handler": {`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo personal"}]}]}}`, 9},
+		"no resume handler": {`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo personal"}]}]}}`, 14},
 		"wrong matcher": {`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[` +
-			`{"type":"command","command":"@CMD@"}]}]}}`, 9},
+			`{"type":"command","command":"@CMD@"}]}]}}`, 14},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -274,7 +293,7 @@ func TestProbeCodexHooksReportsTheResumeUnkillHookMissing(t *testing.T) {
 				}
 			}
 			var output bytes.Buffer
-			missing := "doctor: hook codex[1] hooks.json SessionStart resume-unkill MISSING"
+			missing := "doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill MISSING"
 			if _, failures := ReportHooks(&output, home, machine, false); failures != test.rows ||
 				!strings.Contains(output.String(), missing) || !strings.Contains(output.String(), "pfm install --yes") {
 				t.Fatalf("failures=%d output=%s", failures, output.String())
@@ -293,10 +312,13 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 	var output bytes.Buffer
 	warnings, failures := ReportHooks(&output, home, machine, false)
 	// The one warning is the missing Claude config of this machine config.
-	if warnings != 1 || failures != 9 ||
-		!strings.Contains(output.String(), "doctor: hook codex[1] hooks.json SessionStart resume-unkill UNTRUSTED") ||
-		!strings.Contains(output.String(), "doctor: hook codex[1] hooks.json PreToolUse engine-guard UNTRUSTED") ||
-		!strings.Contains(output.String(), "doctor: hook codex[1] hooks.json Stop herdr-idle-Stop UNTRUSTED") ||
+	if warnings != 1 || failures != 14 ||
+		!strings.Contains(
+			output.String(),
+			"doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill UNTRUSTED",
+		) ||
+		!strings.Contains(output.String(), "doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard UNTRUSTED") ||
+		!strings.Contains(output.String(), "doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop UNTRUSTED") ||
 		!strings.Contains(output.String(), "pfm install --yes") {
 		t.Fatalf("warnings=%d failures=%d output=%s", warnings, failures, output.String())
 	}
@@ -318,7 +340,7 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 	if rows := codexProbeRows(
 		home,
 		machine,
-	); len(rows) != 9 || rows[0].Hook.Name != "resume-unkill" || rows[0].State != "native-trust-unknown" ||
+	); len(rows) != 14 || rows[0].Hook.Name != "resume-unkill" || rows[0].State != "native-trust-unknown" ||
 		!strings.Contains(rows[0].Error, "native trust is unknown") {
 		t.Fatalf("historical trust must stay visibly unknown: %+v", rows)
 	}
@@ -330,7 +352,7 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 			unknownLine = line
 		}
 	}
-	if warnings != 2 || failures != 8 || unknownLine == "" || strings.Contains(unknownLine, "pfm install --yes") {
+	if warnings != 2 || failures != 13 || unknownLine == "" || strings.Contains(unknownLine, "pfm install --yes") {
 		t.Fatalf(
 			"unknown native trust must be an explicit warning, without promising readback: warnings=%d failures=%d output=%s",
 			warnings,
@@ -433,19 +455,19 @@ func TestProbeCodexHooksReportsAHerdrHandlerTimeoutDrift(t *testing.T) {
 		"healthy": {func(t *testing.T, home string) string { return ownedHooksBody(t, home, "") }, nil},
 		"an Interrupt timeout of 5": {
 			func(t *testing.T, home string) string { return withHerdrTimeout(t, home, "Interrupt", 5) },
-			[]string{"doctor: hook codex[1] hooks.json Interrupt herdr-idle-Interrupt DRIFT what=timeout want=3 got=5"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json Interrupt herdr-idle-Interrupt DRIFT what=timeout want=3 got=5"},
 		},
 		"a Stop timeout of 3": {
 			func(t *testing.T, home string) string { return withHerdrTimeout(t, home, "Stop", 3) },
-			[]string{"doctor: hook codex[1] hooks.json Stop herdr-idle-Stop DRIFT what=timeout want=5 got=3"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop DRIFT what=timeout want=5 got=3"},
 		},
 		"a SessionEnd with no timeout": {
 			func(t *testing.T, home string) string { return withHerdrTimeout(t, home, "SessionEnd", nil) },
-			[]string{"doctor: hook codex[1] hooks.json SessionEnd herdr-end-SessionEnd DRIFT what=timeout want=3 got=absent"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json SessionEnd herdr-end-SessionEnd DRIFT what=timeout want=3 got=absent"},
 		},
 		"an unreadable file": {
 			func(*testing.T, string) string { return `{"hooks":` },
-			[]string{"doctor: hook codex[1] hooks.json UNREADABLE"},
+			[]string{"doctor: hook FAIL codex[1] hooks.json UNREADABLE"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

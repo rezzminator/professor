@@ -1,6 +1,8 @@
 package testjail
 
 import (
+	"context"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -8,6 +10,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -91,6 +94,44 @@ func TestUnitNetTMPDIRMovesIntoTheNetOnlyAboveMacOSSocketBudget(t *testing.T) {
 	} {
 		if got := unitNetTMPDIR("/r", "/r/u1", tc.bytes); got != tc.want {
 			t.Errorf("unitNetTMPDIR(/r, /r/u1, %d) = %q, want %q", tc.bytes, got, tc.want)
+		}
+	}
+}
+
+// TestUnitNetKeychainIsEmpty: in the unit tier the registry's keychain command answers in process, on
+// either kernel: a find-generic-password finds no item (exit 44, security's own stderr line), anything
+// else is a named refusal. The machine tier serves nothing in process: there the stand-in is asked
+// directly.
+func TestUnitNetKeychainIsEmpty(t *testing.T) {
+	var runner deps.Runner = deps.RealRunner{}
+	if !UnitNetArmed() {
+		runner = unitNetKeychain{}
+	}
+	var command string
+	registry := deps.Registry()
+	for index := range registry {
+		if registry[index].Name == deps.KeychainCommand {
+			command = registry[index].Command
+		}
+	}
+	for _, row := range []struct {
+		argv []string
+		want string
+	}{
+		{
+			[]string{command, "find-generic-password", "-s", "Claude Code-credentials-0a1b2c3d", "-w"},
+			"exit 44 stderr \"security: SecKeychainSearchCopyNext: The specified item could not be found in the" +
+				" keychain.\\n\" err <nil>",
+		},
+		{
+			[]string{command, "dump-keychain"},
+			"exit 1 stderr \"\" err testjail: the unit net's keychain plays only find-generic-password, not [\"" +
+				command + "\" \"dump-keychain\"]: fake it at the caller's runner seam",
+		},
+	} {
+		result, err := runner.Run(context.Background(), row.argv, deps.RunOptions{})
+		if got := fmt.Sprintf("exit %d stderr %q err %v", result.ExitCode, result.Stderr, err); got != row.want {
+			t.Errorf("Run(%q) = %s, want %s", row.argv, got, row.want)
 		}
 	}
 }

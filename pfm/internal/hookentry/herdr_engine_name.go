@@ -56,6 +56,17 @@ func (reporter *herdrReporter) usableTitle(title string) string {
 	return title
 }
 
+// titleFromEngine marks a title OpenCode wrote itself, or that stood before this
+// OpenCode ran: no user gave it now.
+const titleFromEngine = "engine"
+
+// yieldsTo reports whether payload's title leaves the chat's present name
+// standing: a title no user gave replaces only no name at all, or the title of
+// the chat the same window showed before.
+func (payload herdrPayload) yieldsTo(name string) bool {
+	return payload.TitleSource == titleFromEngine && name != "" && name != strings.TrimSpace(payload.TitleReplaces)
+}
+
 func (reporter *herdrReporter) syncTmuxEngineName(ctx context.Context, payload herdrPayload) error {
 	if !reporter.firedByEngine() || reporter.options.event == herdr.EventEnd {
 		return nil
@@ -85,7 +96,7 @@ func (reporter *herdrReporter) syncNativeEngineName(
 	payload herdrPayload,
 ) (returnErr error) {
 	name, err := reporter.engineName(ctx, payload)
-	if err != nil || name == "" || name == seat.Name {
+	if err != nil || name == "" || name == seat.Name || payload.yieldsTo(seat.Name) {
 		return err
 	}
 	state := fleetdb.OpenSharedState(ctx, *reporter.deps.seatPaths)

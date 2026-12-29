@@ -6,6 +6,9 @@ import (
 	"uuid"
 )
 
+// claudeBackgroundTitle is argv[0], one word, of the process Claude Code runs a background agent in.
+const claudeBackgroundTitle = "claude bg-spare"
+
 // MatchCommand is the one executable matcher for engine registry matchers and process scanners.
 // VersionNamed enables
 // Claude's native-install convention where argv[0] is a dotted version number.
@@ -16,7 +19,7 @@ func MatchCommand(id ID, argv []string, versionNamed bool, binaries ...string) b
 	descriptor := MustLookup(id)
 	executable := filepath.ToSlash(argv[0])
 	name := filepath.Base(executable)
-	if name == descriptor.Binary {
+	if name == descriptor.Binary || id == Claude && name == claudeBackgroundTitle {
 		return true
 	}
 	for _, hint := range descriptor.BinaryPathHints {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/rezzminator/professor/pfm/internal/costledger"
 	"github.com/rezzminator/professor/pfm/internal/pricing"
 	"github.com/rezzminator/professor/pfm/internal/pricing/modelcost"
 )
@@ -166,4 +167,60 @@ func readRate(row pricing.Row, rates pricing.Rates) *float64 {
 		return rates.Cached
 	}
 	return rates.Hit
+}
+
+// microsDollars is a ledger amount as the report's $ column writes it; a cost
+// under a cent is named, never rendered $0.00.
+func microsDollars(micros int64) string {
+	switch {
+	case micros < 0:
+		return "-" + microsDollars(-micros)
+	case micros > 0 && micros < 5000:
+		return "<$0.01"
+	}
+	return dollars(float64(micros) / 1e6)
+}
+
+func countWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func addTotals(left, right costledger.Totals) costledger.Totals {
+	return costledger.Totals{
+		Micros:      left.Micros + right.Micros,
+		UnknownCost: left.UnknownCost + right.UnknownCost,
+		Rows:        left.Rows + right.Rows,
+	}
+}
+
+// sourceLine is one row of the per-query_source split.
+type sourceLine struct {
+	source  string
+	micros  int64
+	rows    int
+	unknown int
+}
+
+// sourceLines is the per-query_source split, dearest first.
+func sourceLines(rows []costledger.Row) []sourceLine {
+	var lines []sourceLine
+	at := map[string]int{}
+	for index := range rows {
+		source := firstText(rows[index].QuerySource, noModel)
+		i, seen := at[source]
+		if !seen {
+			i = len(lines)
+			at[source] = i
+			lines = append(lines, sourceLine{source: source})
+		}
+		sum := costledger.Sum(rows[index : index+1])
+		lines[i].micros += sum.Micros
+		lines[i].rows += sum.Rows
+		lines[i].unknown += sum.UnknownCost
+	}
+	stableSort(lines, func(left, right sourceLine) float64 { return float64(right.micros - left.micros) })
+	return lines
 }

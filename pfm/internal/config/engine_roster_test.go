@@ -2,66 +2,58 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
+func writeCodexAuthFixture(t *testing.T, home string) {
+	t.Helper()
+	writeFile(t, filepath.Join(home, "auth.json"),
+		`{"tokens":{"access_token":"fixture-token","account_id":"fixture-account"}}`)
+}
+
 func TestLoadEngineRosterMatrixAndDefaultEngine(t *testing.T) {
-	for _, testCase := range []struct {
-		name        string
-		claude      bool
-		codex       bool
-		askEngine   string
-		wantCounts  EngineCounts
-		wantDefault pfmengine.ID
-		wantError   string
+	for _, row := range []struct {
+		name          string
+		claude, codex bool
+		ask           string
+		counts        EngineCounts
+		engine        pfmengine.ID
+		err           string
 	}{
-		{name: "0/0", wantCounts: EngineCounts{}, wantError: "Claude roster empty"},
-		{name: "N/0", claude: true, wantCounts: EngineCounts{pfmengine.Claude: 1}, wantDefault: pfmengine.Claude},
-		{name: "0/N", codex: true, wantCounts: EngineCounts{pfmengine.Codex: 1}, wantDefault: pfmengine.Codex},
-		{name: "N/N", claude: true, codex: true, askEngine: "claude", wantCounts: EngineCounts{pfmengine.Claude: 1, pfmengine.Codex: 1}, wantDefault: pfmengine.Claude},
+		{"0/0", false, false, "", EngineCounts{}, "", "Claude roster empty"},
+		{"N/0", true, false, "", EngineCounts{pfmengine.Claude: 1}, pfmengine.Claude, ""},
+		{"0/N", false, true, "", EngineCounts{pfmengine.Codex: 1}, pfmengine.Codex, ""},
+		{
+			"N/N", true, true, `,"ask":{"engine":"claude"}`,
+			EngineCounts{pfmengine.Claude: 1, pfmengine.Codex: 1},
+			pfmengine.Claude, "",
+		},
 	} {
-		t.Run(testCase.name, func(t *testing.T) {
+		t.Run(row.name, func(t *testing.T) {
 			home := t.TempDir()
-			if testCase.codex {
+			if row.codex {
 				writeCodexAuthFixture(t, filepath.Join(home, ".codex"))
 			}
 			accounts := "[]"
-			if testCase.claude {
+			if row.claude {
 				accounts = `[{"id":7,"configDir":"~/claude-seven","emoji":"C"}]`
 			}
-			ask := ""
-			if testCase.askEngine != "" {
-				ask = fmt.Sprintf(`,"ask":{"engine":%q}`, testCase.askEngine)
-			}
-			path := filepath.Join(t.TempDir(), "config.json")
-			content := fmt.Sprintf(`{"version":2,"accounts":%s%s}`, accounts, ask)
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			machine, err := Load(path, home, nil)
-			if err != nil {
-				t.Fatalf("Load() error=%v", err)
-			}
-			if got := machine.Engines(); !reflect.DeepEqual(got, testCase.wantCounts) {
-				t.Fatalf("Engines()=%#v, want %#v", got, testCase.wantCounts)
-			}
-			engine, defaultErr := machine.DefaultEngine()
-			if testCase.wantError != "" {
-				if defaultErr == nil || !strings.Contains(defaultErr.Error(), testCase.wantError) ||
-					!strings.Contains(defaultErr.Error(), "Codex roster empty") {
-					t.Fatalf("DefaultEngine()=(%q,%v), want error naming both empty rosters", engine, defaultErr)
+			machine := loadBody(t, home, fmt.Sprintf(`{"version":2,"accounts":%s%s}`, accounts, row.ask))
+			wantEqual(t, "Engines()", machine.Engines(), row.counts)
+			engine, err := machine.DefaultEngine()
+			if row.err != "" {
+				if err == nil || !strings.Contains(err.Error(), row.err) ||
+					!strings.Contains(err.Error(), "Codex roster empty") {
+					t.Fatalf("DefaultEngine()=(%q,%v), want error naming both empty rosters", engine, err)
 				}
 				return
 			}
-			if defaultErr != nil || engine != testCase.wantDefault {
-				t.Fatalf("DefaultEngine()=(%q,%v), want (%q,nil)", engine, defaultErr, testCase.wantDefault)
-			}
+			must(t, err)
+			wantEqual(t, "DefaultEngine()", engine, row.engine)
 		})
 	}
 }
@@ -71,174 +63,62 @@ func TestConfiguredCodexHomesAreCredentialedRosterEntriesWithPrefs(t *testing.T)
 	writeCodexAuthFixture(t, filepath.Join(home, ".codex"))
 	extra := filepath.Join(home, "codex-two")
 	writeCodexAuthFixture(t, extra)
-	path := filepath.Join(t.TempDir(), "config.json")
-	content := `{
-  "version": 2,
-  "accounts": [],
-  "codex": {
-    "binary": "codex-global",
-    "homes": [{
-      "id": 2,
-      "home": "~/codex-two",
-      "emoji": "X",
-      "prefs": {"yolo": false, "binary": "codex-two"}
-    }]
-  }
-}`
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	machine, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []CodexAccount{
+	machine := loadBody(t, home, `{"version":2,"accounts":[],"codex":{"binary":"codex-global",
+		"homes":[{"id":2,"home":"~/codex-two","emoji":"X","prefs":{"yolo":false,"binary":"codex-two"}}]}}`)
+	wantEqual(t, "CodexAccounts", machine.CodexAccounts, []CodexAccount{
 		{ID: 1, Home: filepath.Join(home, ".codex"), Emoji: "🥇"},
 		{ID: 2, Home: extra, Emoji: "X", Prefs: &CodexPrefs{Yolo: false, Binary: "codex-two"}},
-	}
-	if !reflect.DeepEqual(machine.CodexAccounts, want) {
-		t.Fatalf("CodexAccounts=%#v, want %#v", machine.CodexAccounts, want)
-	}
-	if got := machine.EffectiveCodex(2); got != (CodexPrefs{Yolo: false, Binary: "codex-two"}) {
-		t.Fatalf("EffectiveCodex(2)=%#v", got)
-	}
-	if got := machine.EffectiveCodex(1); got != (CodexPrefs{Yolo: true, Binary: "codex-global"}) {
-		t.Fatalf("EffectiveCodex(1)=%#v", got)
-	}
-	if !reflect.DeepEqual(machine.CodexAccountIDs(), []int{1, 2}) || machine.CodexEmojiFor(2) != "X" {
-		t.Fatalf("Codex ids/emojis=%v %q", machine.CodexAccountIDs(), machine.CodexEmojiFor(2))
-	}
+	})
+	wantEqual(t, "EffectiveCodex(2)", machine.EffectiveCodex(2), CodexPrefs{Yolo: false, Binary: "codex-two"})
+	wantEqual(t, "EffectiveCodex(1)", machine.EffectiveCodex(1), CodexPrefs{Yolo: true, Binary: "codex-global"})
+	wantEqual(t, "CodexAccountIDs", machine.CodexAccountIDs(), []int{1, 2})
+	wantEqual(t, "CodexEmojiFor(2)", machine.CodexEmojiFor(2), "X")
 }
 
-// An explicitly present empty roster is an operator decision, not a request
-// to rediscover the default home. This is the config-level exclusion path for
-// a host that has Codex state on disk but does not want PFM to use it.
-func TestExplicitlyEmptyCodexHomesClearsDiscoveredDefault(t *testing.T) {
+// An explicitly present empty roster is an operator decision, not a request to rediscover
+// the default home, and it survives a Marshal round trip.
+func TestExplicitlyEmptyCodexHomesClearsDiscoveredDefaultAndSurvivesMarshal(t *testing.T) {
 	home := t.TempDir()
 	writeCodexAuthFixture(t, filepath.Join(home, ".codex"))
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"version":2,"accounts":[],"codex":{"homes":[]}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	machine, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatalf("Load() error=%v", err)
-	}
-	if len(machine.CodexAccounts) != 0 {
-		t.Fatalf("CodexAccounts=%#v, want an authoritative empty roster", machine.CodexAccounts)
-	}
-	if machine.Source("codex.homes") != SourceFile {
-		t.Fatalf("Source(codex.homes)=%q, want %q", machine.Source("codex.homes"), SourceFile)
-	}
-}
-
-func TestExplicitlyEmptyCodexHomesSurvivesMarshalRoundTrip(t *testing.T) {
-	home := t.TempDir()
-	writeCodexAuthFixture(t, filepath.Join(home, ".codex"))
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"version":2,"accounts":[],"codex":{"homes":[]}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	machine, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatalf("initial Load() error=%v", err)
-	}
+	machine := loadBody(t, home, `{"version":2,"accounts":[],"codex":{"homes":[]}}`)
+	wantEqual(t, "CodexAccounts count", len(machine.CodexAccounts), 0)
+	wantEqual(t, "Source(codex.homes)", machine.Source("codex.homes"), SourceFile)
 	encoded, err := Marshal(machine, false)
-	if err != nil {
-		t.Fatalf("Marshal() error=%v", err)
-	}
-	roundTripPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(roundTripPath, encoded, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	roundTrip, err := Load(roundTripPath, home, nil)
-	if err != nil {
-		t.Fatalf("round-trip Load() error=%v\n%s", err, encoded)
-	}
-	if len(roundTrip.CodexAccounts) != 0 {
-		t.Fatalf("round-trip CodexAccounts=%#v, want authoritative empty roster\n%s", roundTrip.CodexAccounts, encoded)
-	}
+	must(t, err)
+	wantEqual(t, "round-trip CodexAccounts count", len(loadBody(t, home, string(encoded)).CodexAccounts), 0)
 }
 
 func TestConfiguredCodexHomeRehomesAutoDiscoveredAccount(t *testing.T) {
-	for _, testCase := range []struct {
-		name      string
-		metadata  string
-		wantEmoji string
-		wantPrefs *CodexPrefs
+	for _, row := range []struct {
+		name, metadata, emoji string
+		prefs                 *CodexPrefs
 	}{
-		{name: "default metadata", wantEmoji: DefaultEmoji(1)},
+		{"default metadata", "", DefaultEmoji(1), nil},
 		{
-			name:      "explicit metadata",
-			metadata:  `,"emoji":"X","prefs":{"yolo":false,"binary":"codex-replacement"}`,
-			wantEmoji: "X",
-			wantPrefs: &CodexPrefs{Yolo: false, Binary: "codex-replacement"},
+			"explicit metadata", `,"emoji":"X","prefs":{"yolo":false,"binary":"codex-replacement"}`,
+			"X", &CodexPrefs{Yolo: false, Binary: "codex-replacement"},
 		},
 	} {
-		t.Run(testCase.name, func(t *testing.T) {
+		t.Run(row.name, func(t *testing.T) {
 			t.Setenv("TMUX_TMPDIR", t.TempDir())
 			home := t.TempDir()
-			oldHome := filepath.Join(home, ".codex")
 			replacement := filepath.Join(home, "codex-replacement")
-			writeCodexAuthFixture(t, oldHome)
+			writeCodexAuthFixture(t, filepath.Join(home, ".codex"))
 			writeCodexAuthFixture(t, replacement)
-
-			path := filepath.Join(t.TempDir(), "config.json")
-			content := fmt.Sprintf(
+			machine := loadBody(t, home, fmt.Sprintf(
 				`{"version":2,"accounts":[],"codex":{"homes":[{"id":1,"home":"~/codex-replacement"%s}]}}`,
-				testCase.metadata,
-			)
-			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
-
-			machine, err := Load(path, home, nil)
-			if err != nil {
-				t.Fatalf("Load() error=%v", err)
-			}
-			if len(machine.CodexAccounts) != 1 {
-				t.Fatalf("CodexAccounts=%#v, want exactly one account", machine.CodexAccounts)
-			}
-			got := machine.CodexAccounts[0]
-			if got.ID != 1 || got.Home != replacement || got.Home == oldHome {
-				t.Fatalf(
-					"CodexAccounts=%#v, want id 1 at replacement %q and not old home %q",
-					machine.CodexAccounts,
-					replacement,
-					oldHome,
-				)
-			}
-			if got.Emoji != testCase.wantEmoji {
-				t.Fatalf("Codex emoji=%q, want %q", got.Emoji, testCase.wantEmoji)
-			}
-			if !reflect.DeepEqual(got.Prefs, testCase.wantPrefs) {
-				t.Fatalf("Codex prefs=%#v, want %#v", got.Prefs, testCase.wantPrefs)
-			}
+				row.metadata))
+			wantEqual(t, "CodexAccounts", machine.CodexAccounts,
+				[]CodexAccount{{ID: 1, Home: replacement, Emoji: row.emoji, Prefs: row.prefs}})
 		})
 	}
 }
 
-// TestCodexAuthAccountIDNestedUnderTokensIsDiscovered pins a regression: the
-// real Codex CLI never writes account_id at the TOP level of auth.json — it
-// writes it INSIDE tokens, alongside id_token/access_token/refresh_token. A
-// Codex home carrying only that real shape must still be discovered as one
-// valid, credentialed account: Engines().Codex == 1 and DefaultEngine()
-// returns "codex" when ask.engine is codex. Before the fix this fails Load()
-// itself with 'ask.engine "codex" has zero Codex accounts', because
-// hasValidCodexCredentials (config.go) only ever looked at a top-level
-// account_id field that the real CLI does not produce.
+// The real Codex CLI writes account_id inside tokens, never at the top level of auth.json:
+// a home of that shape is a credentialed account. The values are invented placeholders.
 func TestCodexAuthAccountIDNestedUnderTokensIsDiscovered(t *testing.T) {
 	home := t.TempDir()
-	codexHome := filepath.Join(home, ".codex")
-	if err := os.MkdirAll(codexHome, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	// Keys only, invented placeholder values — never real tokens. Mirrors the
-	// real Codex CLI's auth.json shape: account_id lives under tokens, not
-	// at the top level.
-	content := `{
+	writeFile(t, filepath.Join(home, ".codex", "auth.json"), `{
   "auth_mode": "chatgpt",
   "OPENAI_API_KEY": null,
   "tokens": {
@@ -248,38 +128,10 @@ func TestCodexAuthAccountIDNestedUnderTokensIsDiscovered(t *testing.T) {
     "account_id": "regression-account-id"
   },
   "last_refresh": "2026-01-01T00:00:00Z"
-}`
-	if err := os.WriteFile(filepath.Join(codexHome, "auth.json"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"version":2,"accounts":[],"ask":{"engine":"codex"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	machine, err := Load(path, home, nil)
-	if err != nil {
-		t.Fatalf(
-			"Load() error=%v, want nil — a Codex auth.json with account_id nested under tokens (the real CLI shape) must be discovered",
-			err,
-		)
-	}
-	if got := machine.Engines(); !reflect.DeepEqual(got, EngineCounts{pfmengine.Codex: 1}) {
-		t.Fatalf("Engines()=%#v, want {Codex: 1} — the .codex account with a real-shape auth.json was not counted", got)
-	}
-	if engine, defaultErr := machine.DefaultEngine(); defaultErr != nil || engine != pfmengine.Codex {
-		t.Fatalf("DefaultEngine()=(%q,%v), want (%q, nil)", engine, defaultErr, pfmengine.Codex)
-	}
-}
-
-func writeCodexAuthFixture(t *testing.T, home string) {
-	t.Helper()
-	if err := os.MkdirAll(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	content := `{"tokens":{"access_token":"fixture-token","account_id":"fixture-account"}}`
-	if err := os.WriteFile(filepath.Join(home, "auth.json"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+}`)
+	machine := loadBody(t, home, `{"version":2,"accounts":[],"ask":{"engine":"codex"}}`)
+	wantEqual(t, "Engines()", machine.Engines(), EngineCounts{pfmengine.Codex: 1})
+	engine, err := machine.DefaultEngine()
+	must(t, err)
+	wantEqual(t, "DefaultEngine()", engine, pfmengine.Codex)
 }

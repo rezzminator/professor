@@ -5,6 +5,7 @@ package mockengine
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,6 +50,11 @@ func TestClaudeTurnEndsShortOfAReply(t *testing.T) {
 			t.Chdir(fix.work)
 			stopped := filepath.Join(fix.root, "stopped")
 			project := `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"touch ` + stopped + `"}]}]}}`
+			// A message the cut-short turn's prompt hook handed over ends with that turn.
+			mailed := string(mustJSON(t, map[string]any{"hookSpecificOutput": map[string]string{
+				"hookEventName": hookUserPromptSubmit, "additionalContext": handedMail("mailed"),
+			}}))
+			fix.account(map[string]any{hookUserPromptSubmit: commandHook(answerTimes(t, fix, mailed, 1, 0, 1))})
 			if err := os.MkdirAll(filepath.Join(fix.work, ".claude"), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -62,8 +68,7 @@ func TestClaudeTurnEndsShortOfAReply(t *testing.T) {
 			fix.write(
 				Scenario{SessionID: fixtureSession, Steps: append(tc.steps, Step{Type: StepTurn, Reply: "after"})},
 			)
-			session := fix.startTUI("claude", claudeArgs(), nil)
-			session.waitFrame("the composer", func(frame string) bool { return strings.Contains(frame, "❯") })
+			session := fix.claude()
 			session.typeLine("go")
 			if tc.escape {
 				session.waitFrame("the busy footer", pfmcall.IsBusy)
@@ -79,10 +84,13 @@ func TestClaudeTurnEndsShortOfAReply(t *testing.T) {
 			if _, err := os.Stat(stopped); !os.IsNotExist(err) {
 				t.Fatalf("a Stop hook ran for a turn that ended short of its reply (stat %s: %v)", stopped, err)
 			}
-			session.typeLine("again")
-			session.waitFrame("the next reply", func(frame string) bool { return strings.Contains(frame, "⏺ after") })
+			session.ask("again", "⏺ after")
 			if _, err := os.Stat(stopped); err != nil {
 				t.Fatalf("the next turn's Stop hook did not run: %v", err)
+			}
+			want := slices.Concat(tc.entries, []string{"user:again", "assistant:after"})
+			if got := entries(t, path); strings.Join(got, "\n") != strings.Join(want, "\n") {
+				t.Fatalf("transcript %s entries after the next turn = %q, want %q", path, got, want)
 			}
 		})
 	}

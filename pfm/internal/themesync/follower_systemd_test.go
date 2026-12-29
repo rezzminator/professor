@@ -26,9 +26,7 @@ func newLinuxHarness(t *testing.T) *harness {
 	h.platform = linuxPlatform
 	h.write(linuxServerVscode, fixtureVscode)
 	h.rearm()
-	if err := os.RemoveAll(h.path("Library")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.RemoveAll(h.path("Library")))
 	return h
 }
 
@@ -43,6 +41,15 @@ func systemctlCalls(h *harness, from int) []string {
 		}
 	}
 	return ran
+}
+
+func wantNoUnits(t *testing.T, h *harness) {
+	t.Helper()
+	for _, unit := range []string{"pfm-theme.service", "pfm-theme.path", "pfm-theme.timer"} {
+		if h.exists(linuxUnitDir + unit) {
+			t.Errorf("off left %s", unit)
+		}
+	}
 }
 
 func wantNoLaunchd(t *testing.T, h *harness) {
@@ -85,10 +92,7 @@ func TestLinuxFollowerIsASystemdUnitTrioNeverALaunchAgent(t *testing.T) {
 	}
 	pathUnit := h.read(linuxUnitDir + "pfm-theme.path")
 	for _, rel := range []string{settingsRel, ".claude/themes"} {
-		watched, err := filepath.EvalSymlinks(h.path(rel))
-		if err != nil {
-			t.Fatal(err)
-		}
+		watched := try(filepath.EvalSymlinks(h.path(rel)))(t)
 		if !strings.Contains(pathUnit, "PathModified="+watched+"\n") {
 			t.Errorf("pfm-theme.path does not watch %s:\n%s", watched, pathUnit)
 		}
@@ -174,30 +178,20 @@ func TestLinuxFollowerOffDisablesAndRemovesTheUnits(t *testing.T) {
 		t.Error("on left the launch agent plist an earlier pfm wrote on Linux")
 	}
 	calls := len(h.runner.Calls())
-	off, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := try(Off(context.Background(), h.env))(t)
 	wantVerdict(t, off, "follower", VerdictRestored, "")
 	if got, want := strings.Join(systemctlCalls(h, calls), "; "),
 		"daemon-reload; disable --now pfm-theme.path pfm-theme.timer; daemon-reload"; got != want {
 		t.Errorf("off ran systemctl --user %q, want %q", got, want)
 	}
-	for _, unit := range []string{"pfm-theme.service", "pfm-theme.path", "pfm-theme.timer"} {
-		if h.exists(linuxUnitDir + unit) {
-			t.Errorf("off left %s", unit)
-		}
-	}
+	wantNoUnits(t, h)
 	for _, call := range h.runner.Calls() {
 		if call.Argv[0] == "launchctl" {
 			t.Errorf("a Linux run ran %q", strings.Join(call.Argv, " "))
 		}
 	}
 	calls = len(h.runner.Calls())
-	again, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	again := try(Off(context.Background(), h.env))(t)
 	wantVerdict(t, again, "follower", VerdictAbsent, "no systemd units installed")
 	if ran := systemctlCalls(h, calls); len(ran) != 0 {
 		t.Errorf("an off with no units ran systemctl --user %q", ran)
@@ -210,29 +204,20 @@ func TestLinuxFollowerOffDisablesAndRemovesTheUnits(t *testing.T) {
 func TestLinuxFollowerOffWithATriggerFileGoneDisablesTheRest(t *testing.T) {
 	h := newLinuxHarness(t)
 	h.on()
-	if err := os.Remove(h.path(linuxUnitDir + "pfm-theme.timer")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(h.path(linuxUnitDir+"pfm-theme.timer")))
 	h.runner.Script(
 		[]string{"systemctl", "--user", "disable", "--now", "pfm-theme.path", "pfm-theme.timer"},
 		deps.RunResult{ExitCode: 1, Stderr: []byte("Failed to disable unit: Unit pfm-theme.timer does not exist")},
 		nil,
 	)
 	calls := len(h.runner.Calls())
-	off, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := try(Off(context.Background(), h.env))(t)
 	wantVerdict(t, off, "follower", VerdictRestored, "")
 	if got, want := strings.Join(systemctlCalls(h, calls), "; "),
 		"daemon-reload; disable --now pfm-theme.path; daemon-reload"; got != want {
 		t.Errorf("off ran systemctl --user %q, want %q", got, want)
 	}
-	for _, unit := range []string{"pfm-theme.service", "pfm-theme.path", "pfm-theme.timer"} {
-		if h.exists(linuxUnitDir + unit) {
-			t.Errorf("off left %s", unit)
-		}
-	}
+	wantNoUnits(t, h)
 }
 
 // On Linux the vscode row finds the settings this host has — the VS Code
@@ -278,9 +263,7 @@ func TestLinuxVscodeFindsTheServerAndDesktopSettings(t *testing.T) {
 	}
 
 	bare := newLinuxHarness(t)
-	if err := os.RemoveAll(bare.path(".vscode-server")); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.RemoveAll(bare.path(".vscode-server")))
 	absent := row(t, bare.on(), "vscode")
 	if absent.Verdict != VerdictAbsent || !strings.Contains(absent.Detail, bare.path(linuxServerVscode)) ||
 		!strings.Contains(absent.Detail, bare.path(".config/Code/User/settings.json")) ||
@@ -304,9 +287,7 @@ func TestLinuxVscodeFindsTheServerAndDesktopSettings(t *testing.T) {
 // reads the contract and acks it, so the row judges that ack, never ABSENT.
 func TestLinuxVscodeServerWithoutMachineSettingsIsPresent(t *testing.T) {
 	h := newLinuxHarness(t)
-	if err := os.Remove(h.path(linuxServerVscode)); err != nil {
-		t.Fatal(err)
-	}
+	noErr(t, os.Remove(h.path(linuxServerVscode)))
 	h.rearm()
 	if got := row(t, h.on(), "vscode"); got.Verdict == VerdictAbsent {
 		t.Errorf("on: vscode row = %s %q with ~/.vscode-server present", got.Verdict, got.Detail)
@@ -314,10 +295,7 @@ func TestLinuxVscodeServerWithoutMachineSettingsIsPresent(t *testing.T) {
 	if got := row(t, h.status(), "vscode"); got.Verdict == VerdictAbsent {
 		t.Errorf("status: vscode row = %s %q with ~/.vscode-server present", got.Verdict, got.Detail)
 	}
-	off, err := Off(context.Background(), h.env)
-	if err != nil {
-		t.Fatal(err)
-	}
+	off := try(Off(context.Background(), h.env))(t)
 	if got := row(t, off, "vscode"); got.Verdict == VerdictAbsent {
 		t.Errorf("off: vscode row = %s %q with ~/.vscode-server present", got.Verdict, got.Detail)
 	}

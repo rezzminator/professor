@@ -1,11 +1,23 @@
 // Package gather probes live tmux and process state without indexing files.
+// The screen of a Codex chat that runs on an app server of its own is paired with it in codexscreen.go.
+// The durable Herdr seats are listed, and their proofs run, in herdrlisting.go.
 // A native Herdr seat's pane is the one holding its saved terminal (herdrpanes.go).
 // A seat is judged dead, its supervisor exited or its Herdr socket file gone, in herdrgone.go.
 // A seat whose pane a restarted Herdr server restored, its restored launch not started yet, is judged in herdrrestore.go.
 // The Gatherer, its Dependencies and New, which builds it from the caller's paths, live in gatherer.go.
+// A recorded native seat is read, and its supervisor's birth stamped on it, in herdrseat.go.
+// What Claude records of a process of its own, a background agent among them, is read in agents_bgjob.go.
 // What an OpenCode terminal title says of its chat is read in opencodetitle.go.
+// A polling loop's hint that a process ended is GoneWake, in gonewake.go.
 // Many options of a tmux server are read at once in tmuxoptions.go.
+// A Claude server's panes and its chat's screen are read in one tmux process in panescreens.go.
 // A Linux-shaped proc table reads each /proc/<pid> file in procfs_read.go, a process exiting mid-read reading as gone.
+// The folder a process works in, and whether it is deleted, is read in workingdir.go.
+// What a /proc/<pid>/status file says of who a process is is parsed in procstatus.go.
+// Linux control groups, who runs in them, a process's memory and its standing when the kernel must kill one are in
+// cgroup.go, a group's memory and its limits in cgroup_memory.go.
+// The processes begun since a look before are told, without listing all, in births.go, each kernel's way in
+// births_linux.go and births_darwin.go.
 package gather
 
 import (
@@ -24,18 +36,22 @@ import (
 func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 	var tmuxProbe TmuxSnapshot
 	var err error
+	tmux := gatherer.tmux
+	if probe, plain := tmux.(TmuxProbe); plain && !gatherer.noRenames {
+		tmux = newPaneScreens(probe)
+	}
 	if gatherer.readOnly {
 		tmuxProbe, err = ProbeTmuxReadOnly(
 			ctx,
 			gatherer.paths.TmuxDir,
-			gatherer.tmux,
+			tmux,
 			gatherer.now(),
 		)
 	} else {
 		tmuxProbe, err = ProbeTmux(
 			ctx,
 			gatherer.paths.TmuxDir,
-			gatherer.tmux,
+			tmux,
 			gatherer.now(),
 		)
 	}
@@ -44,7 +60,7 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 	}
 
 	// Fetched once and shared: the Codex, agent and Claude detectors used to
-	// enumerate every /proc pid separately. One walk feeds all three.
+	// enumerate every /proc pid separately. One walk feeds them and OpenCode's.
 	cmdlines, err := processCmdlines(gatherer.proc)
 	if err != nil {
 		return Snapshot{}, err
@@ -59,8 +75,8 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 	var paneLabels []PaneLabel
 	group, _ := errgroup.WithContext(ctx)
 	group.Go(func() error {
-		capturer, ok := gatherer.tmux.(PaneCapturer)
-		if !ok {
+		capturer, ok := tmux.(PaneCapturer)
+		if !ok || gatherer.noRenames {
 			return nil
 		}
 		paneLabels = CaptureClaudeLabels(ctx, capturer, tmuxProbe.Panes, gatherer.labelEmojis)
@@ -126,20 +142,25 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 		tmuxProbe.Panes,
 	)
 
-	return Snapshot{
-		Panes:           append([]ProbePane(nil), tmuxProbe.Panes...),
-		Crumbs:          append([]Crumb(nil), crumbs.Crumbs...),
-		Codex:           append([]LiveCodex(nil), codex...),
-		OpenCode:        append([]LiveOpenCode(nil), openCode...),
-		ClaudeProcesses: append([]ClaudeProcess(nil), claudeProcesses...),
-		Agents:          append([]Agent(nil), agents...),
-		Renames: computeWindowRenames(
+	var renames []WindowRename
+	if !gatherer.noRenames {
+		renames = computeWindowRenames(
 			tmuxProbe.Panes,
 			codex,
 			paneLabels,
 			gatherer.codexName,
 			gatherer.codexIDName,
-		),
+		)
+	}
+
+	return Snapshot{
+		Panes:             append([]ProbePane(nil), tmuxProbe.Panes...),
+		Crumbs:            append([]Crumb(nil), crumbs.Crumbs...),
+		Codex:             append([]LiveCodex(nil), codex...),
+		OpenCode:          append([]LiveOpenCode(nil), openCode...),
+		ClaudeProcesses:   append([]ClaudeProcess(nil), claudeProcesses...),
+		Agents:            append([]Agent(nil), agents...),
+		Renames:           renames,
 		CrumblessLive:     append([]CrumblessLive(nil), crumblessLive...),
 		CorpseSwept:       append([]string(nil), tmuxProbe.CorpseSwept...),
 		StaleSwept:        append([]string(nil), crumbs.StaleSwept...),

@@ -32,15 +32,12 @@ func TestClaudeBackgroundJobContinuesUnderANewSession(t *testing.T) {
 	prompt := `go mock-engine: [{"type":"background_job"},{"type":"turn","reply":"job-reply"}]`
 	tui.typeLine(prompt)
 	tui.waitFrame("reply", func(s string) bool { return strings.Contains(s, "⏺ job-reply") })
-	tui.typeLine("/exit")
-	if code := tui.waitExit(); code != 0 {
-		t.Fatalf("exit=%d stderr=%s", code, tui.stderr.String())
-	}
+	tui.quit()
 	if started[0] != fix.configDir || !pfmengine.IsUUID(started[1]) {
 		t.Fatalf("background job started as (config, session) %q, want (%s, a session UUID)", started, fix.configDir)
 	}
 	launch, successor := fix.claudeTranscript(fixtureSession), fix.claudeTranscript(started[1])
-	lines := strings.Split(strings.TrimSpace(readFile(t, launch)), "\n")
+	lines := lines(readFile(t, launch))
 	var last map[string]any
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
 		t.Fatal(err)

@@ -18,6 +18,7 @@ func stageGlobalSource(t *testing.T, repo string) {
 	writeFixture(t, filepath.Join(repo, "templates", "global", "commands", "tools", "go.md"), "# go command\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "skills", "pcm", "SKILL.md"), "# pcm skill\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "rules", "careful.md"), "# careful rule\n")
+	writeFixture(t, filepath.Join(repo, "templates", "global", "scripts", "worktree.sh"), "#!/bin/sh\n")
 }
 
 // TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink checks store teardown, including a dead retired skill.
@@ -29,8 +30,8 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 	accounts := []string{ClaudeStore(home)}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeApply, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeApply, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +46,16 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 			filepath.Join(config, "rules", "careful.md"),
 			filepath.Join(repo, "templates", "global", "rules", "careful.md"))
 		assertLink(t,
+			filepath.Join(config, "scripts", "worktree.sh"),
+			filepath.Join(repo, "templates", "global", "scripts", "worktree.sh"))
+		assertLink(t,
 			filepath.Join(config, "skills", "pcm"),
 			filepath.Join(repo, "templates", "global", "skills", "pcm"))
 	}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +64,7 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 			filepath.Join("commands", "tokens.md"),
 			filepath.Join("commands", "tools"),
 			filepath.Join("rules", "careful.md"),
+			filepath.Join("scripts", "worktree.sh"),
 			filepath.Join("skills", "pcm"),
 		} {
 			path := filepath.Join(config, relative)
@@ -131,8 +136,8 @@ func TestUninstallRemovesGlobalAgentLinks(t *testing.T) {
 	}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -181,8 +186,8 @@ func TestUninstallKeepsAndNamesAForeignGlobalLink(t *testing.T) {
 
 	var transcript bytes.Buffer
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{}, Stdout: &transcript,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: []string{}, Stdout: &transcript,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -232,8 +237,8 @@ func TestUninstallRemovesGlobalAgentVariantLinks(t *testing.T) {
 	}
 
 	if _, err := Run(context.Background(), Options{
-		MCPConfigPath: testConfigPath(t),
-		Mode:          ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
+		ConfigPath: testConfigPath(t),
+		Mode:       ModeUninstall, Home: home, Runner: &fakeRunner{}, CodexHomes: codexHomes,
 	}); err != nil {
 		t.Fatal(err)
 	}

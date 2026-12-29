@@ -22,14 +22,10 @@ func TestDoctorRemoteControlManagedPolicy(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			runtime := buildCleanDoctorHome(t)
 			dir := runtime.Paths.ManagedSettingsDir
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			mkdir(t, dir)
 			if test.unread {
 				// A visible JSON symlink to a directory is unreadable for any uid.
-				if err := os.Symlink(t.TempDir(), filepath.Join(dir, "remote-control-policy.json")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(t.TempDir(), filepath.Join(dir, "remote-control-policy.json")))
 			} else if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "managed-settings.json"),
 				[]byte(`{"disableRemoteControl":true}`), 0o600); err != nil {
 				t.Fatal(err)
@@ -83,35 +79,22 @@ func TestRemoteControlDoctorManagedSources(t *testing.T) {
 			root := t.TempDir()
 			for name, content := range test.files {
 				path := filepath.Join(root, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, path, content)
 			}
 			for name, target := range test.links {
 				path := filepath.Join(root, name)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(filepath.Join(root, target), path); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, filepath.Dir(path))
+				must(t, os.Symlink(filepath.Join(root, target), path))
 			}
 			for _, name := range test.dirs {
-				if err := os.MkdirAll(filepath.Join(root, name), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				mkdir(t, filepath.Join(root, name))
 			}
 			account := t.TempDir()
 			settings := test.account
 			if settings == "" {
 				settings = `{}`
 			}
-			if err := os.WriteFile(filepath.Join(account, "settings.json"), []byte(settings), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, os.WriteFile(filepath.Join(account, "settings.json"), []byte(settings), 0o600))
 			machine := config.Config{
 				Claude:   config.ClaudePrefs{RemoteControl: true},
 				Accounts: []config.Account{{ID: 1, ConfigDir: account}},

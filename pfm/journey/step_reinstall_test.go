@@ -27,6 +27,7 @@ func reinstall(c *harness.Ctx, s State) State {
 	term := c.Terminal("reinstall")
 	term.WaitFor(prompt)
 	swapBinary(c, s)
+	jobsAtRest(c, "the reinstall")
 	out := filepath.Join(s.Home, "reinstall.out")
 	code := shellRun(term, "reinstall", "clear && (cd ~/.professor && pfm install --yes) > ~/reinstall.out 2>&1")
 	text := read(c, "cat", out)

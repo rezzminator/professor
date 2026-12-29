@@ -27,9 +27,7 @@ func TestSeatRunRecipe(t *testing.T) {
 		Binary: "/fixture/engine", Args: []string{"--resume"}, Env: []string{"A=1"}, Unset: []string{"B"},
 		EnvDelta: true, CWD: "/fixture",
 	}
-	if err := file.WriteSeatRun("seat-1", run); err != nil {
-		t.Fatal(err)
-	}
+	must(t, file.WriteSeatRun("seat-1", run))
 	recipe := filepath.Join(dir, "seats", "seat-1.json")
 	if info, err := os.Stat(recipe); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("recipe %s: %v, %v; want a 0600 file", recipe, info, err)
@@ -37,9 +35,7 @@ func TestSeatRunRecipe(t *testing.T) {
 	if got, err := file.ReadSeatRun("seat-1"); err != nil || !reflect.DeepEqual(got, run) {
 		t.Fatalf("ReadSeatRun() = %#v, %v; want %#v", got, err, run)
 	}
-	if err := file.DeleteSeatRun("seat-1"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, file.DeleteSeatRun("seat-1"))
 	if _, err := os.Stat(recipe); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("deleted recipe %s: %v, want gone", recipe, err)
 	}

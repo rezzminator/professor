@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/filelock"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -177,17 +177,11 @@ func withFlock(ctx context.Context, lockPath, what string, work func() error) (r
 		return err
 	}
 	defer func() { returnErr = errors.Join(returnErr, file.Close()) }()
-	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			return fmt.Errorf("lock %s: %w", what, err)
-		}
-		if err := clock.Real.Sleep(ctx, 10*time.Millisecond); err != nil {
-			return fmt.Errorf("wait for %s lock: %w", what, err)
-		}
+	switch lockErr, waitErr := filelock.LockPolling(ctx, clock.Real, file, 10*time.Millisecond); {
+	case lockErr != nil:
+		return fmt.Errorf("lock %s: %w", what, lockErr)
+	case waitErr != nil:
+		return fmt.Errorf("wait for %s lock: %w", what, waitErr)
 	}
 	return work()
 }
@@ -274,11 +268,13 @@ func writeSoleTabLabel(
 			}
 			return nil
 		}
-		if !record.owns(info.Label) {
+		base := TabLabel(label)
+		// The bare new name is crosschat's: it titles the tab before this rename reaches pfm, and the state pfm
+		// marks the tab with still holds. The painter that would mark it again may not be running.
+		if !record.owns(info.Label) && info.Label != base {
 			record = tabLabelRecord{}
 		}
 		// An explicit rename: the name is pfm's again, whoever set the label before.
-		base := TabLabel(label)
 		switch {
 		case explicit:
 			record.UnseenExplicit = record.Seen == ""

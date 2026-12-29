@@ -11,7 +11,7 @@ import (
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/reload"
+	"github.com/rezzminator/professor/pfm/internal/seatrecipe"
 	"github.com/rezzminator/professor/pfm/internal/statusline/source"
 )
 
@@ -21,7 +21,7 @@ type appServerRead func(ctx context.Context, binary, codexHome string) ([]byte, 
 // codexBinaries is each Codex home's configured command.
 func codexBinaries(machine pfmconfig.Config) func(home string) string {
 	return func(home string) string {
-		return machine.EffectiveCodex(reload.CodexHomeAccount(machine, home)).Binary
+		return machine.EffectiveCodex(seatrecipe.CodexHomeAccount(machine, home)).Binary
 	}
 }
 

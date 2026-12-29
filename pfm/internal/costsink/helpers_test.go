@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -122,11 +121,4 @@ func contains(haystack string, needles ...string) bool {
 		}
 	}
 	return false
-}
-
-func chtimes(path string, when time.Time) error { return os.Chtimes(path, when, when) }
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

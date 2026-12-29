@@ -120,7 +120,7 @@ func seatPathWords(args []string) []string {
 // seatScreen reads seat's pane through the call engine's visible-screen door.
 func seatScreen(runtime config.Runtime, seat fleetdb.Seat) func(context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
-		engine, err := pfmchat.NewCallEngine(false, &runtime)
+		engine, err := pfmchat.NewCallEngine(&runtime)
 		if err != nil {
 			return "", fmt.Errorf("build the pane reader: %w", err)
 		}

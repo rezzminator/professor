@@ -175,17 +175,22 @@ func TestReportEngineSyncCompatibilityAndVersionSeats(t *testing.T) {
 					seat = filepath.Join(account, "settings.json") + " (ENGINE_SYNC_BIN=/elsewhere/engine-sync)"
 				case "two versions unreadable seat":
 					seat = filepath.Join(account, "settings.json") + " (ENGINE_SYNC_BIN unset)"
-					seatFailure = "doctor: engine-sync state=FAIL seat settings: parse " + storeSettings
+					seatFailure = "doctor: engine-sync FAIL seat settings: parse " + storeSettings
 				case "two versions fifo seat":
 					seat = filepath.Join(account, "settings.json") + " (ENGINE_SYNC_BIN unset)"
-					seatFailure = "doctor: engine-sync state=FAIL seat settings " + storeSettings + ": not a regular file"
+					seatFailure = "doctor: engine-sync FAIL seat settings: read " + storeSettings + ": not a regular file\n"
 				}
 				if seatFailure == "" && failures != 0 ||
 					seatFailure != "" && (failures == 0 || !strings.Contains(text, seatFailure)) {
 					t.Fatalf("doctor %d/%d, want seat failure %q: %s", warnings, failures, seatFailure, text)
 				}
-				want := "two versions can write the same roots: stable 0.4.0-alpha at " + binary +
-					"; plugin cache 0.1.0 at " + filepath.Join(esHome, "versions", "0.1.0", "engine-sync") +
+				want := "doctor: engine-sync WARN two versions can write the same roots: stable 0.4.0-alpha at " + binary +
+					"; plugin cache 0.1.0 at " + filepath.Join(
+					esHome,
+					"versions",
+					"0.1.0",
+					"engine-sync",
+				) +
 					"; seats running the plugin without ENGINE_SYNC_BIN on the stable binary: " + seat +
 					" — set ENGINE_SYNC_BIN to the stable binary for the plugin seat or disable that seat on this development host\n"
 				if warnings == 0 || !strings.Contains(text, want) {

@@ -62,21 +62,6 @@ func PrintConfig(stdout io.Writer, runtime config.Runtime) (int, int) {
 		runtime.Config.Codex.Binary,
 		runtime.Config.Source("codex.binary"),
 	)
-	for _, name := range config.RegisteredMCPServers() {
-		fmt.Fprintf(
-			stdout,
-			"doctor: config %s=%t (%s)\n",
-			config.MCPServerKey(name),
-			runtime.Config.MCPServers[name].Enabled,
-			runtime.Config.MCPServerSource(name),
-		)
-	}
-	fmt.Fprintf(
-		stdout,
-		"doctor: config mcp.http.port=%d (%s)\n",
-		runtime.Config.MCP.HTTP.Port,
-		runtime.Config.Source("mcp.http.port"),
-	)
 	for _, account := range runtime.Config.CodexAccounts {
 		path := filepath.Join(account.Home, "auth.json")
 		if err := config.CodexLoginError(account.Home); err != nil {
@@ -190,8 +175,7 @@ func printConfigFileRows(stdout io.Writer, runtime config.Runtime) (warnings, fa
 		}
 	}
 	for _, warning := range runtime.Config.RetiredKeyWarnings(claudelaunch.RetiredKnobChangesLaunch) {
-		fmt.Fprintf(stdout, "doctor: config: %s (%s)\n", warning, path)
-		warnings++
+		warnings += printRow(stdout, "doctor: config: %s (%s)\n", warning, path)
 	}
 	return warnings, 0
 }
@@ -220,13 +204,12 @@ func printDuplicateSeatLogins(stdout io.Writer, runtime config.Runtime, env path
 			continue
 		}
 		if err != nil {
-			fmt.Fprintf(
+			warnings += printRow(
 				stdout,
 				"doctor: duplicate-seat-login registry=%s state=unavailable error=%v\n",
 				registry.Path,
 				err,
 			)
-			warnings++
 			continue
 		}
 		var document struct {
@@ -235,13 +218,12 @@ func printDuplicateSeatLogins(stdout io.Writer, runtime config.Runtime, env path
 			} `json:"oauthAccount"`
 		}
 		if err := json.Unmarshal(raw, &document); err != nil {
-			fmt.Fprintf(
+			warnings += printRow(
 				stdout,
 				"doctor: duplicate-seat-login registry=%s state=unreadable error=%v\n",
 				registry.Path,
 				err,
 			)
-			warnings++
 			continue
 		}
 		email := strings.TrimSpace(document.OAuthAccount.EmailAddress)
@@ -265,8 +247,7 @@ func printDuplicateSeatLogins(stdout io.Writer, runtime config.Runtime, env path
 			labels = append(labels, fmt.Sprintf("%d:%s", value.id, value.path))
 		}
 		sort.Strings(labels)
-		warnings++
-		fmt.Fprintf(
+		warnings += printRow(
 			stdout,
 			"doctor: duplicate-seat-login email=%s seats=%s advisory=these seats share one OAuth usage cap; reload onto one of them does not change capacity\n",
 			email,

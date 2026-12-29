@@ -14,6 +14,9 @@ func (session *claudeSession) finish(reason string) error {
 		err = errors.Join(err, session.seat.release())
 		session.seat = nil
 	}
+	if reason != "clear" && reason != sourceResume { // those go on in the same process
+		err = errors.Join(err, session.goDark())
+	}
 	return err
 }
 

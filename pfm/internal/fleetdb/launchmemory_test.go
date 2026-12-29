@@ -55,9 +55,7 @@ func TestLaunchMemoryFailuresAreErrors(t *testing.T) {
 	if err := state.RememberLaunch(ctx, "", 1, nil, 1); err == nil {
 		t.Fatal("RememberLaunch without an engine succeeded")
 	}
-	if err := state.SetMeta(ctx, LaunchMemoryKey, "{not json", 1); err != nil {
-		t.Fatal(err)
-	}
+	must(t, state.SetMeta(ctx, LaunchMemoryKey, "{not json", 1))
 	if _, err := state.LaunchMemory(ctx); err == nil {
 		t.Fatal("a corrupt launch memory row read as an empty memory")
 	}

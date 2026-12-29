@@ -148,3 +148,18 @@ func TestAgentFileMatchesTheFrontmatterName(t *testing.T) {
 		}
 	}
 }
+
+// A settings path holding anything but a regular file is refused by name,
+// judged on the opened file, never read into the parser.
+func TestReadSettingsRefusesANonRegularFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.Symlink(os.DevNull, path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadSettings(path)
+	want := "read " + path + ": not a regular file"
+	if err == nil || err.Error() != want || got != nil {
+		t.Fatalf("ReadSettings = %+v, %v; want nil, %q", got, err, want)
+	}
+}

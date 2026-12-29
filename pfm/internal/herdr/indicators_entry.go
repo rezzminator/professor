@@ -18,8 +18,9 @@ import (
 // until nothing is or a signal ends it. paint is PaintIndicators, a seam for
 // the entry's test; it writes its own errors to stderr (Herdr's plugin log). A
 // failure is exit 1. The first SIGINT or SIGTERM cancels the painter, which
-// restores what it decorated within its restore budget; the next one kills
-// the process at once.
+// restores what it decorated within its restore budget, or leaves it to the
+// successor replacing it (HandOverIndicators); the next one kills the process
+// at once.
 func IndicatorsEntry(
 	stderr io.Writer,
 	env paths.Env,

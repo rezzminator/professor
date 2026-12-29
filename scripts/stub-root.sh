@@ -3,7 +3,7 @@
 # $R (a fake repository named $NAME, so its logs land under /tmp/$NAME, removed at exit by
 # shtest_clean_also), $BIN (tool stubs that record argv to $REC and exit as $RULES says), and a stub
 # .claude/scripts/dev.sh that records its argv and PFM_FENCE_NET to $REC.env (go its GOFLAGS, GOPROXY and PFM_TEST_ARTIFACT_DIR,
-# python3 its PYTHONPATH, there too) and whose `iso run` executes its command string with
+# python3 its PYTHONPATH, there too; a python3 call on scripts/check/ runs the real one, unrecorded) and whose `iso run` executes its command string with
 # PFM_DEV_FENCE=1. A `go test -v` call no rule matched prints one
 # `--- PASS` line, as a real run of a test does; a matching rule prints only its own output. The
 # cleanup is shtest_clean_also, which keeps shtest.sh's PID guard: a command forked from the suite and
@@ -11,6 +11,8 @@
 # BROKEN STATE: an unset NAME, T or SHTEST_PID stops the sourcing suite under set -u before any assertion.
 R="$T/$NAME"
 BIN="$T/bin"
+REAL_PYTHON3="$(command -v python3)"
+export REAL_PYTHON3
 REC="$T/rec"
 RULES="$T/rules"
 STUBLIB="$T/stublib.sh"
@@ -20,7 +22,11 @@ mkdir -p "$BIN" "$R/.claude/scripts"
 
 # --- stubs: every tool the SUT calls records its argv to $REC and exits as $RULES tells it ---------
 cat >"$STUBLIB" <<'EOF'
-stub_record() { local n="$1"; shift; { printf '%s' "$n"; printf ' %q' "$@"; printf '\n'; } >>"$REC"; }
+stub_record() { # one write a line: the tools run side by side
+  local row="$1" word; shift
+  for word in "$@"; do printf -v word ' %q' "$word"; row+="$word"; done
+  printf '%s\n' "$row" >>"$REC"
+}
 stub_rule() { # sets RULE_RC and RULE_MATCHED; prints the matching rule's output
   local name="$1" joined t sub rc out; shift; joined="$*"
   RULE_RC=0; RULE_MATCHED=0
@@ -36,10 +42,14 @@ EOF
 { printf '#!%s\n' "$BASH"; cat <<'EOF'; } >"$BIN/.stub"
 source "$STUBLIB"
 n="${0##*/}"
+# The command under test is itself Python (scripts/check/): its own files run for real, unrecorded.
+if [ "$n" = python3 ]; then case "$*" in *scripts/check/*.py*) exec "$REAL_PYTHON3" "$@" ;; esac; fi
 stub_record "$n" "$@"
 [ "$n" != go ] || printf 'GOFLAGS=%s GOPROXY=%s ARTIFACT=%s %s\n' "${GOFLAGS-}" "${GOPROXY-}" "${PFM_TEST_ARTIFACT_DIR-}" "$*" >>"$REC.env"
 [ "$n" != python3 ] || printf 'python3 PYTHONPATH=%s %s\n' "${PYTHONPATH-}" "$*" >>"$REC.env"
 stub_rule "$n" "$@"
+# A formatter with nothing to fix gives back what it reads.
+case "$n $*" in 'rumdl fmt '* | 'golangci-lint fmt --stdin') [ "$RULE_MATCHED" = 1 ] || cat ;; esac
 if [ "$n" = go ] && [ "$RULE_MATCHED" = 0 ]; then
   case " $* " in *' test -v '*) echo '--- PASS: TestStub (0.00s)' ;; esac
 fi

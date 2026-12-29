@@ -97,7 +97,7 @@ func TestPickerOpensOnThePlaceWearingItsHerdrSpaceLabel(t *testing.T) {
 		{space: "nowhere", place: "/src/app", launch: "/src/app"}, // no such place: compose's choice stands
 		{space: "", place: "/src/app", launch: "/src/app"},
 		// A picker in a space opens on the space's folder, where its new chat
-		// runs; the chat is born in the space (spawn.BirthSpace).
+		// runs; the chat is born in the space (spawn.InheritedSpace).
 		{space: "glass", place: "/src/app", launch: "/src/app"},
 	} {
 		rows, dirs := placeFixtureRows()

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ type composer struct {
 	rolloutByID      map[string]store.Rollout
 	rolloutByPath    map[string]store.Rollout
 	codexLineages    []store.CodexLineage
-	lineageByRoot    map[string]store.CodexLineage
+	lineageByRoot    map[string]*store.CodexLineage
 	lineageRootByID  map[string]string
 	killedByID       map[string]store.Killed
 	panesBySocket    map[string][]gather.ProbePane
@@ -102,6 +103,10 @@ func Compose(input Input) Output {
 		}
 	}
 
+	// Every resume row may be listed: grown one by one, the rows were copied as
+	// often as they were written.
+	output.Rows = slices.Grow(output.Rows,
+		len(input.Transcripts)+len(current.codexLineages)+len(input.OpenCodeSessions))
 	for index := range input.Transcripts {
 		transcript := input.Transcripts[index]
 		if _, live := current.liveTranscripts[transcript.UUID]; live {
@@ -156,13 +161,17 @@ func Compose(input Input) Output {
 }
 
 func (current *composer) buildIndexes() {
-	current.codexLineages, current.lineageRootByID = store.ResolveCodexLineages(current.input.Rollouts)
+	if conversations := current.input.Conversations; conversations != nil {
+		current.codexLineages, current.lineageRootByID = conversations.Lineages, conversations.Roots
+	} else {
+		current.codexLineages, current.lineageRootByID = store.ResolveCodexLineages(current.input.Rollouts)
+	}
 	current.lineageByRoot = make(
-		map[string]store.CodexLineage,
+		map[string]*store.CodexLineage,
 		len(current.codexLineages),
 	)
 	for index := range current.codexLineages {
-		lineage := current.codexLineages[index]
+		lineage := &current.codexLineages[index]
 		current.lineageByRoot[lineage.RootID] = lineage
 	}
 
@@ -203,15 +212,15 @@ func (current *composer) buildIndexes() {
 		}
 	}
 	for index := range current.input.Transcripts {
-		transcript := current.input.Transcripts[index]
+		transcript := &current.input.Transcripts[index]
 		_, wantedAgent := wantedAgentIDs[transcript.UUID]
 		_, wantedLive := wantedTranscriptIDs[transcript.UUID]
 		if wantedAgent || wantedLive {
-			current.transcriptByID[transcript.UUID] = transcript
+			current.transcriptByID[transcript.UUID] = *transcript
 		}
 		normalizedPath := cleanPath(transcript.Path)
 		if _, wanted := wantedTranscriptPaths[normalizedPath]; wanted {
-			current.transcriptByPath[normalizedPath] = transcript
+			current.transcriptByPath[normalizedPath] = *transcript
 		}
 		rememberProjectDir(current.projects, directories, transcript.CWD, transcript.EffectiveActivityNS())
 	}
@@ -221,13 +230,15 @@ func (current *composer) buildIndexes() {
 	current.rolloutByPath = make(map[string]store.Rollout, len(wantedRolloutPaths))
 	current.rolloutByID = make(map[string]store.Rollout, len(wantedRolloutIDs))
 	for index := range current.input.Rollouts {
-		rollout := current.input.Rollouts[index]
-		normalizedPath := cleanPath(rollout.Path)
-		if _, wanted := wantedRolloutPaths[normalizedPath]; wanted {
-			current.rolloutByPath[normalizedPath] = rollout
+		rollout := &current.input.Rollouts[index]
+		if len(wantedRolloutPaths) > 0 {
+			normalizedPath := cleanPath(rollout.Path)
+			if _, wanted := wantedRolloutPaths[normalizedPath]; wanted {
+				current.rolloutByPath[normalizedPath] = *rollout
+			}
 		}
 		if _, wanted := wantedRolloutIDs[rollout.ID]; wanted {
-			current.rolloutByID[rollout.ID] = rollout
+			current.rolloutByID[rollout.ID] = *rollout
 		}
 		if rollout.UserThread {
 			rememberProjectDir(current.projects, directories, rollout.CWD, rollout.MTimeNS)
@@ -796,8 +807,8 @@ func (current *composer) agentRows() []Row {
 	return rows
 }
 
-// nameless shows a chat no source names as a live tmux row does: under its
-// last prompt, else as unnamed, with the folder its pane stands in.
+// nameless marks a chat no source names, which a listing shows as a live tmux
+// row is (ShownName), and gives it the folder its pane stands in.
 func (current *composer) nameless(row *Row) {
 	if row.CWD == "" {
 		if pane, found := current.paneByTarget[targetKey(row.Socket, row.PaneID)]; found {
@@ -805,7 +816,7 @@ func (current *composer) nameless(row *Row) {
 			row.Project = current.projects.of(pane.CurrentPath)
 		}
 	}
-	row.Name = row.ListedName()
+	row.Nameless = true
 }
 
 // ListedName is the name a chat listing shows: the row's own, else its last
@@ -813,6 +824,14 @@ func (current *composer) nameless(row *Row) {
 // seat, since callers sign with it and a restart names the seat by it.
 func (row *Row) ListedName() string {
 	return naming.LiveFallback(row.Name, "", "", "", row.LastPrompt, false)
+}
+
+// ShownName is what the picker shows: Name, or a Nameless row's ListedName.
+func (row *Row) ShownName() string {
+	if row.Nameless {
+		return row.ListedName()
+	}
+	return row.Name
 }
 
 func (current *composer) transcriptRow(
@@ -905,7 +924,7 @@ func (current *composer) applyKill(row Row, engine pfmengine.ID) Row {
 	// tested BEFORE every id-shaped guard below and applies to a live chat the
 	// index has never seen. A split row is the one exclusion: its Name is a
 	// join of its panes' names, not a label anyone set on one chat.
-	if row.Kind != LiveSplit && naming.LabelKilled(row.Name) {
+	if row.Kind != LiveSplit && naming.LabelKilled(row.ShownName()) {
 		row.Killed = true
 		row.NameKilled = true
 		return row
@@ -1113,23 +1132,14 @@ func agentSortKey(agent gather.Agent) string {
 	return agent.Socket + "\x00" + agent.PaneID + "\x00" + strconv.Itoa(agent.PID)
 }
 
-func sortRowsByActivity(rows []Row) {
-	sort.Slice(rows, func(left, right int) bool {
-		return rowComesBefore(rows[left], rows[right])
-	})
-}
-
-func rowComesBefore(left, right Row) bool {
-	if left.ActivityNS != right.ActivityNS {
-		return left.ActivityNS > right.ActivityNS
-	}
-	if left.ID != right.ID {
-		return left.ID < right.ID
-	}
-	if left.Socket != right.Socket {
-		return left.Socket < right.Socket
-	}
-	return left.Kind < right.Kind
+// compareByActivity orders rows newest first.
+func compareByActivity(left, right *Row) int {
+	return cmp.Or(
+		cmp.Compare(right.ActivityNS, left.ActivityNS),
+		cmp.Compare(left.ID, right.ID),
+		cmp.Compare(left.Socket, right.Socket),
+		cmp.Compare(left.Kind, right.Kind),
+	)
 }
 
 func cleanPath(path string) string {

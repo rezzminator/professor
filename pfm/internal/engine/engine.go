@@ -1,5 +1,6 @@
 // Package engine is the one place pfm knows which chat engines exist. Every
 // other package asks this one; none of them spells an engine name.
+// codex_own.go reads the private socket of a Codex screen and app server pair crosschat runs.
 package engine
 
 import (
@@ -29,7 +30,8 @@ type Descriptor struct {
 	Short             string // "Claude" — the one-word label pickers and the statusline show
 	// Binary is the executable's base name; BinaryPathHints are substrings of
 	// an executable path that also identify the engine (Claude's versioned
-	// installs live under ".../claude/versions/<v>/claude").
+	// installs live under ".../claude/versions/<v>/claude", and the npm package's
+	// binary is ".../@anthropic-ai/claude-code/bin/claude.exe" on every OS).
 	Binary          string
 	BinaryPathHints []string
 	// SocketPrefix names the tmux servers this engine's chats run on ("cc-").
@@ -166,7 +168,8 @@ func MustLookup(id ID) Descriptor {
 // FromSocket resolves an engine from its tmux socket name. Unknown socket
 // prefixes are named absence, never a fallback to another engine.
 func FromSocket(name string) (ID, bool) {
-	for _, id := range All() {
+	// In any order: Register refuses a prefix that begins another.
+	for id := range registry {
 		if strings.HasPrefix(name, registry[id].SocketPrefix) {
 			return id, true
 		}

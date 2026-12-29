@@ -17,8 +17,9 @@ shtest_isolate_host
 F="$T/tree"
 mkdir -p "$F/scripts" "$F/infra" "$F/.claude/scripts" "$F/pfm/scripts" "$T/bin"
 cp -R "$ROOT/infra/fence" "$F/infra/"
+cp -R "$ROOT/scripts/check" "$F/scripts/"
 cp "$ROOT/scripts/shtest.sh" "$F/scripts/"
-cp "$ROOT/.claude/scripts/dev.sh" "$ROOT/.claude/scripts/test.sh" "$ROOT/.claude/scripts/unit-path.sh" "$F/.claude/scripts/"
+cp "$ROOT/.claude/scripts/dev.sh" "$ROOT/.claude/scripts/unit-path.sh" "$F/.claude/scripts/"
 cp "$ROOT/pfm/scripts/repo-git.sh" "$F/pfm/scripts/"
 { cat "$ROOT/scripts/platform.sh"; printf '%s\n' 'platform_in_fence() { return 1; }'; } >"$F/scripts/platform.sh"
 # A refused dev.sh re-runs itself through `iso`, which asks docker first: this one never starts a fence.
@@ -45,7 +46,7 @@ refuses() {
 }
 
 refuses source-clone 1 'source-clone: requires the fence' bash "$F/infra/fence/source-clone.sh" "$ROOT" "$T/clone"
-refuses test-sh-fence-half 2 'test.sh: --fence runs inside the fence only' bash "$F/.claude/scripts/test.sh" --fence
+refuses check-fence-half 2 'check: fence.py runs inside the fence only' python3 -B "$F/scripts/check/fence.py"
 refuses dev-sh-test 1 'FENCE-ONLY: dev.sh test never runs on the host — running: dev.sh iso test pfm' \
   bash "$F/.claude/scripts/dev.sh" test pfm
 refuses dev-sh-e2e 1 'FENCE-ONLY: dev.sh e2e never runs on the host — running: dev.sh iso e2e pfm' \

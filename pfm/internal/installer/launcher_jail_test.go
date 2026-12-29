@@ -13,16 +13,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-// TestClaudeLauncherShimDefaultsConfigDir runs the staged shim with a fake
-// pfm that prints the environment it got: an unset CLAUDE_CONFIG_DIR takes the
-// login default pfm install wrote, with its sentinel, so the real Claude never
-// writes ~/.claude.json; a set value and a host without the default pass through.
+// Without the login default the real Claude writes ~/.claude.json.
 func TestClaudeLauncherShimDefaultsConfigDir(t *testing.T) {
 	t.Parallel()
 	body, err := readAsset("bin/claude")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	for _, test := range []struct {
 		name, set, want string
 		file            bool
@@ -36,29 +31,19 @@ func TestClaudeLauncherShimDefaultsConfigDir(t *testing.T) {
 			home := t.TempDir()
 			shim := filepath.Join(home, "shim", "claude")
 			for _, dir := range []string{filepath.Dir(shim), filepath.Join(home, ".local", "bin")} {
-				if err := os.MkdirAll(dir, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, dir)
 			}
-			if err := testjail.WriteExecutable(shim, body, 0o755); err != nil {
-				t.Fatal(err)
-			}
+			must(t, testjail.WriteExecutable(shim, body, 0o755))
 			fake := "#!/bin/sh\nprintf 'dir=%s sentinel=%s args=%s' \"${CLAUDE_CONFIG_DIR:-}\" \"${PFM_CLAUDE_CONFIG_DIR_DEFAULT:-}\" \"$*\"\n"
-			if err := testjail.WriteExecutable(
+			must(t, testjail.WriteExecutable(
 				filepath.Join(home, ".local", "bin", "pfm"),
 				[]byte(fake),
 				0o755,
-			); err != nil {
-				t.Fatal(err)
-			}
+			))
 			if test.file {
 				path := loginDefaultEnvironmentPath(home)
-				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(loginDefaultEnvironment("/fixture/acct/1")), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				makeDirs(t, filepath.Dir(path))
+				must(t, os.WriteFile(path, []byte(loginDefaultEnvironment("/fixture/acct/1")), 0o600))
 			}
 			command := exec.Command(shim, "-p", "hi")
 			command.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}

@@ -22,9 +22,7 @@ func TestOpenMemoryMatchesOpen(t *testing.T) {
 	file := openFileTestStore(t)
 	t.Cleanup(func() { _ = file.Close() })
 	memory, err := OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = memory.Close() })
 	if got, want := schemaObjects(t, memory), schemaObjects(t, file); !slices.Equal(got, want) {
 		t.Fatalf("in-memory cache schema =\n%s\nwant Open's\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -41,17 +39,13 @@ func TestOpenMemoryMatchesOpen(t *testing.T) {
 	if memory.Path() == memory.SharedPath() {
 		t.Fatalf("cache and shared state share the database %s", memory.Path())
 	}
-	if err := memory.Kill(ctx, Killed{ID: "memory-kill", KilledAt: 42}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, memory.Kill(ctx, Killed{ID: "memory-kill", KilledAt: 42}))
 	killed, found, err := memory.Killed(ctx, "memory-kill")
 	if err != nil || !found || killed.KilledAt != 42 {
 		t.Fatalf("Killed() = %#v, %v, %v; want killed at 42", killed, found, err)
 	}
 	other, err := OpenMemory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = other.Close() })
 	if _, found, err := other.Killed(ctx, "memory-kill"); err != nil || found {
 		t.Fatalf("a second OpenMemory store saw the first's kill: found=%v err=%v", found, err)
@@ -64,9 +58,7 @@ func schemaObjects(t *testing.T, store *Store) []string {
 	t.Helper()
 	rows, err := store.db.Query(
 		"SELECT type||' '||name||' '||tbl_name||' '||COALESCE(sql,'') FROM sqlite_master ORDER BY type, name")
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var objects []string
 	for rows.Next() {
 		var object string
@@ -75,8 +67,6 @@ func schemaObjects(t *testing.T, store *Store) []string {
 		}
 		objects = append(objects, object)
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, errors.Join(rows.Err(), rows.Close()))
 	return objects
 }

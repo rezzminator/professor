@@ -2,6 +2,7 @@ package mockengine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -30,7 +31,7 @@ func (session *claudeSession) interrupt() error {
 }
 
 // apiError writes Claude Code's synthetic reply to a refused turn and returns
-// the text its pane shows. Claude fires no Stop hook for it.
+// the text its pane shows. Claude fires StopFailure for it, no Stop.
 func (session *claudeSession) apiError(step Step) (string, error) {
 	text, kind := step.Reply, step.Error
 	if text == "" {
@@ -42,7 +43,13 @@ func (session *claudeSession) apiError(step Step) (string, error) {
 	record := session.assistantRecord([]contentPart{{Type: blockText, Text: text}}, Tokens{}, false)
 	record.Message.Model = claudeSyntheticModel
 	record.IsAPIErrorMessage, record.Error = true, kind
-	return text, session.write(record)
+	if err := session.write(record); err != nil {
+		return text, err
+	}
+	payload := session.payload(hookStopFailure)
+	payload.Error, payload.LastAnswer = kind, text
+	_, err := session.fire(hookStopFailure, "", payload)
+	return text, err
 }
 
 // aiTitle writes Claude Code's automatic title record.
@@ -73,7 +80,7 @@ func (loop *paneLoop) failTurn(running *script, step Step, started time.Time) (i
 	if err != nil {
 		warn(loop.proc.stderr, "record API error: %v", err)
 	}
-	loop.screen.footer = ""
+	loop.screen.footer, loop.proc.unplayed = "", nil
 	loop.screen.say("⎿ " + text)
 	loop.paint()
 	return 0, false
@@ -102,7 +109,7 @@ func (session *claudeSession) headlessAPIError(prompt string, step Step) int {
 		text = defaultAPIErrorText
 	}
 	if !session.call.noSessionPersistence {
-		if err := session.recordUser(prompt); err != nil {
+		if err := session.recordAsked(prompt); err != nil {
 			warn(proc.stderr, "%v", err)
 			return ExitUsage
 		}
@@ -124,4 +131,43 @@ func (session *claudeSession) headlessAPIError(prompt string, step Step) int {
 	}
 	fmt.Fprintln(proc.stdout, string(encoded))
 	return 1
+}
+
+// stop fires Stop at the turn's end and keeps the answers; a block's reason joins the transcript and is played next.
+func (session *claudeSession) stop() error {
+	if session.proc.script.Quiet || len(session.hooks[hookStop]) == 0 {
+		return nil
+	}
+	payload := session.payload(hookStop)
+	active := session.proc.stopBlocks > 0
+	payload.LastAnswer, payload.StopHookActive = session.answer, &active
+	answers, fireErr := session.fire(hookStop, "", payload)
+	type recordedAnswer struct {
+		ExitCode int        `json:"exit_code"`
+		Stderr   string     `json:"stderr,omitempty"`
+		Answer   hookAnswer `json:"answer"`
+	}
+	record := struct {
+		Answers []recordedAnswer `json:"answers"`
+		Error   string           `json:"error,omitempty"`
+	}{}
+	for index := range answers {
+		record.Answers = append(
+			record.Answers,
+			recordedAnswer{answers[index].exitCode, answers[index].stderr, answers[index]},
+		)
+	}
+	if fireErr != nil {
+		record.Error = fireErr.Error()
+	}
+	if told := session.proc.goOn(answers); told != "" && !session.call.noSessionPersistence {
+		feedback := session.userRecord("Stop hook feedback:\n"+told, true)
+		feedback.PromptSource = ""
+		fireErr = errors.Join(fireErr, session.write(feedback))
+	}
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		return errors.Join(fireErr, fmt.Errorf("encode Stop hook answers: %w", err))
+	}
+	return errors.Join(fireErr, session.proc.recorder.write("hook-Stop.json", string(encoded)+"\n"))
 }

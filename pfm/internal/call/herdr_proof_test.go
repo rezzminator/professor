@@ -22,8 +22,6 @@ func TestHerdrDoorsRequireDurableOwnership(t *testing.T) {
 		{"raw", unproved},
 		{"literal", unproved},
 		{"keys", unproved},
-		{"wait", unproved},
-		{"prompt", "ABORT: Herdr ownership could not be proved; nothing was typed: " + unproved},
 	} {
 		door := testCase.door
 		t.Run(door, func(t *testing.T) {
@@ -39,28 +37,20 @@ func TestHerdrDoorsRequireDurableOwnership(t *testing.T) {
 					return nativeAgent("agent_info", "idle"), ""
 				}
 			})
-			engine := newTestEngine(t, "cc-1-2-3", &fakeTmux{})
+			engine := newTestEngine(t, Dependencies{})
 			target := Target{Backend: "herdr", SocketPath: socket.path, Pane: "w1:p2", Engine: "cc"}
 			ctx, cancel := context.WithCancel(testwait.Context(t))
 			defer cancel()
 			var err error
 			switch door {
 			case "capture":
-				_, err = engine.CaptureTarget(ctx, target, 10)
+				_, err = engine.CaptureScreen(ctx, target)
 			case "raw":
 				_, err = herdrRawCapture(ctx, target, "")
 			case "literal":
 				err = engine.SendLiteral(ctx, target, "text")
 			case "keys":
 				err = engine.SendKey(ctx, target, "Enter")
-			case "wait":
-				err = engine.waitHerdrTurn(ctx, target, herdrTurn{SawWorking: true})
-			case "prompt":
-				result, callErr := engine.CallTarget(ctx, target, Request{Message: "hello"})
-				err = callErr
-				if err == nil && result.Code != 0 {
-					err = fmt.Errorf("%s", result.Message)
-				}
 			}
 			if err == nil || err.Error() != testCase.want {
 				t.Fatalf("%s without owner: %v; want %q", door, err, testCase.want)
@@ -170,11 +160,11 @@ func TestHerdrPaneOwnerAwaitingRestoredLaunch(t *testing.T) {
 		want          string
 	}{
 		{
-			name: "restored pane inside the birth window", serverStarted: 10 * time.Second,
+			name: "restored pane inside the start window", serverStarted: 10 * time.Second,
 			want: "herdr seat native-fixture ownership unproved: awaiting its restored launch: supervisor ownership unproved",
 		},
 		{
-			name: "restored pane past the birth window", serverStarted: 3 * time.Minute,
+			name: "restored pane past the start window", serverStarted: 3 * time.Minute,
 			want: "herdr seat native-fixture ownership unproved: supervisor retired or unbound pane absent: no durable owner",
 		},
 	} {

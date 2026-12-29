@@ -64,22 +64,16 @@ func TestRunIndexesPastAFailedSource(t *testing.T) {
 	database := openIndexStore(t)
 	t.Cleanup(func() { _ = database.Close() })
 	raw, err := sqlitedb.OpenReadWrite(database.Path(), 5*time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	if _, err := raw.Exec("DROP TABLE transcripts"); err != nil { // the Claude pass's own table
 		t.Fatal(errors.Join(err, raw.Close()))
 	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, raw.Close())
 	indexer, err := NewWithRoots(database, paths.Values{}, map[pfmengine.ID][]string{
 		pfmengine.Claude: {claudeRoot},
 		pfmengine.Codex:  {codexHome},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 
 	_, err = indexer.Run(context.Background(), Options{})
 	var partial *PartialError

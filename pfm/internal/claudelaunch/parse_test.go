@@ -36,7 +36,7 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 	if !slices.Equal(parsed.Rest, request.Args) {
 		t.Errorf("rest=%q", parsed.Rest)
 	}
-	for _, knob := range Knobs {
+	for _, knob := range Knobs() {
 		t.Run(knob.Name, func(t *testing.T) {
 			if knob.Wire == WireUnset {
 				if !slices.Contains(launch.Unset, knob.Target) {
@@ -172,6 +172,13 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 				if parsed.SettingsEnv["GOD_SPEED_COLOR"] != "claude" {
 					t.Errorf("GOD_SPEED_COLOR=%q, want claude", parsed.SettingsEnv["GOD_SPEED_COLOR"])
 				}
+			case "skillOverrides":
+				if skills, _ := parsed.Settings["skillOverrides"].(map[string]any); !reflect.DeepEqual(
+					skills,
+					skillsBut(nil),
+				) {
+					t.Errorf("skillOverrides=%#v, want the shipped entries", parsed.Settings["skillOverrides"])
+				}
 			case "tui":
 				if parsed.Settings["tui"] != "fullscreen" {
 					t.Errorf("tui=%#v, want fullscreen", parsed.Settings["tui"])
@@ -194,7 +201,9 @@ func TestParseRoundTripEveryKnob(t *testing.T) {
 					t.Error("status line missing")
 				}
 			case "mcp":
-				assertChatMCP(t, home, parsed.MCPConfig)
+				if payload := mcpPayload(t, parsed.MCPConfig); payload != notesPayload {
+					t.Errorf("mcp-config = %s, want %s", payload, notesPayload)
+				}
 			case "permissionMode":
 				if !parsed.Autonomy {
 					t.Error("autonomy missing")

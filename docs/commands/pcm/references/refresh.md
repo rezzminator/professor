@@ -32,7 +32,7 @@ Cross-conversation context persists via **Epics** — initiative-level manifest 
 
 ### Tier assignments
 
-**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (worktree.sh, alloc-ports.sh), per-project testing manuals (`/{project}-testing-manual`) and the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
+**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (alloc-ports.sh), the worktree settings (worktree.conf), per-project testing rules (`.claude/rules/{project}-testing.md`) and the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
 
 ### Preservation (untouchable across tiers)
 
@@ -102,7 +102,7 @@ Exports an interview Claude conducts before touching files. Structure:
 6. Compliance frame (regulation, jurisdiction, legal-entity type)
 7. Sacred ground ("do no harm" in your domain)
 
-**Phase 2 — Customization:** Rewrite every template replacing placeholders with interview answers. The per-project blocks MUST be materialized from the actual project roster: one testing manual per entry, a specialist block only where that project wants one; delete every block for a project the roster does not list, and fail if any referenced agent or manual path does not exist.
+**Phase 2 — Customization:** Rewrite every template replacing placeholders with interview answers. The per-project blocks MUST be materialized from the actual project roster: one testing rule per entry with a testing fact beyond its commands, a specialist block only where that project wants one; delete every block for a project the roster does not list, and fail if any referenced agent or rule path does not exist.
 
 **Phase 2.5 — Skill Knowledge Hydration (domain-hydrated skills):**
 
@@ -133,7 +133,7 @@ Skills ship as **empty shells** when their content is project-specific — the s
 
 **Phase 2.6 — Blueprint repo target:** If the user has push access to the canonical repo, set `{BLUEPRINT_REPO}`/`{GH_USER}`/`{BLUEPRINT_CLONE_PATH}` to it; otherwise have them fork it and use the fork. The git-host bridge is the machine-global `/h:gh` (`templates/global/commands/h/gh.md`, GitHub only), never a project file: the interview writes no `.claude/commands/h/` or `.claude/skills/host-*`.
 
-**Phase 3 — Smoke test:** Run each roster entry's test command from its testing manual, then one tiny `flights:foreman-sonnet` fix and watch its project checks.
+**Phase 3 — Smoke test:** Run each roster entry's test command from its `CLAUDE.md` § Runtime, then one tiny `flights:foreman-sonnet` fix and watch its project checks.
 
 ## 5. Public README
 
@@ -264,7 +264,7 @@ Model and effort per the fleet prompt § Model Selection: **`sonnet`, effort Hig
 
 #### The worker brief
 
-Every dispatch carries all five briefing fields (root `CLAUDE.md` § Dispatch), plus one input the 2-file cap makes it impossible for a worker to fetch:
+Every dispatch carries every briefing field (root `CLAUDE.md` § Dispatch), plus one input the 2-file cap makes it impossible for a worker to fetch:
 
 **Quote the source project's commit messages for this live file into the brief** — `git -C {live-root} log --format='%h %s%n%b' {last-sync}.. -- {source}`, where `{last-sync}` is the `Source:` trailer of the newest `refresh:` commit on `develop` — before the first one, of the newest commit on `develop` that carries one (`git log develop --grep='^Source: ' -1`); none at all → brief every file as never synced. Those messages are where that project ALREADY ruled the change framework-bound, and a worker that cannot see them will read a generic mechanism as install-specific topology and rule it LOCAL. A file with no commits since `{last-sync}` is briefed as such, so "no message quoted" means the orchestrator looked, not that it skipped.
 
@@ -299,7 +299,7 @@ Reconcile telemetry per batch: workers dispatched vs reports received, and the c
 ### Step 5 — Close
 
 1. `bash scripts/refresh-scope.sh regen {live-project-root}` — fresh hashes are the next pass's baseline. Only after every ruling from Step 2 has landed; regen over an unruled MISSING-SOURCE re-baselines a zombie.
-2. `gitter` Phase COMMIT names the refreshed `templates/**` paths and `templates/refresh-map.json`: `refresh: re-derive templates from the live source @{live sha7}` with a `Source: {live sha}` trailer, the source project never named — the trailer is the next pass's `{last-sync}`. A SYNC set needs no ledger entry of its own: that commit's message carries the note's substance, and `changelogger` writes the bullet from it at the next cut.
+2. The main chat's `worktree.sh commit` names the refreshed `templates/**` paths and `templates/refresh-map.json`: `refresh: re-derive templates from the live source @{live sha7}` with a `Source: {live sha}` trailer, the source project never named — the trailer is the next pass's `{last-sync}`. A SYNC set needs no ledger entry of its own: that commit's message carries the note's substance, and `changelogger` writes the bullet from it at the next cut.
 3. Report: templates re-derived / skipped-unchanged / ruled, the per-verdict hunk totals, every UNRULED hunk and how it was ruled, workers dispatched vs reports received, leak-check status, and what a reader must verify by hand.
 
 ### Rules

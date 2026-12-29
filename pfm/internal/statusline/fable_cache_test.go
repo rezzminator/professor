@@ -42,9 +42,7 @@ func fableRuntime(root string, account int, now time.Time) Runtime {
 func writeFableCacheRecord(t *testing.T, cacheDir string, uid, account int, record usagehook.CacheRecord) {
 	t.Helper()
 	path := usagehook.CachePath(usagehook.UsageCacheDir(cacheDir, uid), account)
-	if err := usagehook.WriteCacheRecord(path, record); err != nil {
-		t.Fatalf("seed usage cache: %v", err)
-	}
+	must(t, usagehook.WriteCacheRecord(path, record))
 }
 
 func fableScopedLimit(percent float64, resetsAt string, active bool) usagehook.ScopedLimit {
@@ -97,9 +95,7 @@ func TestFableWindowFallsBackToUsageCacheWhenHarnessOmitsLimits(t *testing.T) {
 		FetchedAt: &now,
 	})
 	got, err := Render(context.Background(), harnessPayloadWithFiveAndSeven(now, ""), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	plain := stripANSICodes(got)
 	if plain != `🥈 ◆ Opus 4·effort unknown │ ~ │ · ·
 🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/? ctx unknown │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools
@@ -136,9 +132,7 @@ func TestFableWindowPrefersHarnessLimitsOverCache(t *testing.T) {
 			Format(time.RFC3339) +
 		`","scope":{"model":{"display_name":"Fable"}},"is_active":true}]`
 	got, err := Render(context.Background(), harnessPayloadWithFiveAndSeven(now, limits), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	plain := stripANSICodes(got)
 	if plain != `🥈 ◆ Opus 4·effort unknown │ ~ │ · ·
 🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/? ctx unknown │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools
@@ -176,9 +170,7 @@ func TestFableWindowPresentButEmptyLimitsArrayIsNotCacheFallback(t *testing.T) {
 		FetchedAt: &now,
 	})
 	got, err := Render(context.Background(), harnessPayloadWithFiveAndSeven(now, "[]"), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	plain := stripANSICodes(got)
 	if plain != `🥈 ◆ Opus 4·effort unknown │ ~ │ · ·
 🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/? ctx unknown │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools
@@ -220,9 +212,7 @@ func TestHarnessMainWindowsTakePrecedenceOverCache(t *testing.T) {
 		FetchedAt: &now,
 	})
 	got, err := Render(context.Background(), harnessPayloadWithFiveAndSeven(now, ""), runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	plain := stripANSICodes(got)
 	if plain != `🥈 ◆ Opus 4·effort unknown │ ~ │ · ·
 🟢 ▱▱▱▱▱▱▱▱ ················ ?%      ?/? ctx unknown │ ⏳ 0s │ Σ $? · ? in · ? out · ? tools
@@ -289,16 +279,12 @@ func TestRecordRateLimitsPersistsAValidFableWithoutUsableFlatWindows(t *testing.
 				}
 				return
 			}
-			if err != nil {
-				t.Fatalf("valid Fable did not authorize snapshot: %v", err)
-			}
+			must(t, err)
 			var snapshot struct {
 				FableUsed     int64 `json:"fable_used"`
 				FableResetsAt int64 `json:"fable_resets_at"`
 			}
-			if err := json.Unmarshal(body, &snapshot); err != nil {
-				t.Fatal(err)
-			}
+			must(t, json.Unmarshal(body, &snapshot))
 			if snapshot.FableUsed != int64(testcase.fable) || snapshot.FableResetsAt != testcase.fableReset.Unix() {
 				t.Fatalf(
 					"snapshot=%#v, want Fable %d resetting at %d",

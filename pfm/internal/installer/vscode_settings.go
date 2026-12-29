@@ -75,6 +75,24 @@ func (installer *engine) writeVSCodeOwnership(
 	})
 }
 
+// uniqueAbsolutePaths copies one of the ledger's path lists, refusing a
+// relative entry (invalid names it) and a repeated one (duplicate names it).
+func uniqueAbsolutePaths(listed []string, invalid, duplicate string) ([]string, error) {
+	unique := make([]string, 0, len(listed))
+	seen := make(map[string]bool, len(listed))
+	for _, path := range listed {
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("invalid %s %q", invalid, path)
+		}
+		if seen[path] {
+			return nil, fmt.Errorf("duplicate %s %s", duplicate, path)
+		}
+		seen[path] = true
+		unique = append(unique, path)
+	}
+	return unique, nil
+}
+
 func readVSCodeOwnership(path string) (map[string]vscodeOwnershipRecord, []string, []string, []byte, error) {
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -101,29 +119,14 @@ func readVSCodeOwnership(path string) (map[string]vscodeOwnershipRecord, []strin
 		}
 		records[record.Path] = record
 	}
-	extensions := make([]string, 0, len(document.Extensions))
-	seenExtensions := make(map[string]bool, len(document.Extensions))
-	for _, extension := range document.Extensions {
-		if !filepath.IsAbs(extension) {
-			return nil, nil, nil, nil, fmt.Errorf("invalid extension link path %q", extension)
-		}
-		if seenExtensions[extension] {
-			return nil, nil, nil, nil, fmt.Errorf("duplicate extension link %s", extension)
-		}
-		seenExtensions[extension] = true
-		extensions = append(extensions, extension)
+	extensions, err := uniqueAbsolutePaths(document.Extensions, "extension link path", "extension link")
+	if err != nil {
+		return nil, nil, nil, nil, err
 	}
-	indexRegistrations := make([]string, 0, len(document.IndexRegistrations))
-	seenIndexes := make(map[string]bool, len(document.IndexRegistrations))
-	for _, indexPath := range document.IndexRegistrations {
-		if !filepath.IsAbs(indexPath) {
-			return nil, nil, nil, nil, fmt.Errorf("invalid index registration path %q", indexPath)
-		}
-		if seenIndexes[indexPath] {
-			return nil, nil, nil, nil, fmt.Errorf("duplicate index registration %s", indexPath)
-		}
-		seenIndexes[indexPath] = true
-		indexRegistrations = append(indexRegistrations, indexPath)
+	indexRegistrations, err := uniqueAbsolutePaths(
+		document.IndexRegistrations, "index registration path", "index registration")
+	if err != nil {
+		return nil, nil, nil, nil, err
 	}
 	return records, extensions, indexRegistrations, raw, nil
 }

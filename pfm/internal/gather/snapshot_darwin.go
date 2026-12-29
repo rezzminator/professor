@@ -13,9 +13,9 @@ import (
 )
 
 // psSnapshotFormat is the one column list a macOS table reads: every column
-// RSS, CPU time and terminal lookups need, so one ps serves them all. comm is
+// RSS and CPU time lookups need, so one ps serves them all. comm is
 // last because it may hold spaces.
-const psSnapshotFormat = "pid=,ppid=,time=,rss=,tty=,comm="
+const psSnapshotFormat = "pid=,ppid=,time=,rss=,comm="
 
 // runPSSnapshot runs the table's one ps; a ps that could not be found or run
 // is an error, never an empty table.

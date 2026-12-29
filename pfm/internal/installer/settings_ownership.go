@@ -133,9 +133,9 @@ func nextSettingsHookOwnership(
 }
 
 // installerOwnedHookTemplates is every hook row the installer owns: the Claude
-// launch templates, the Codex Herdr reporter handlers and the engine guard.
+// launch templates, the Codex event handlers and the engine guard.
 func installerOwnedHookTemplates(home string) []ExpectedHook {
-	return append(append(claudeHookTemplates(home), codexHerdrHooks(home)...), codexEngineGuardHook(home))
+	return append(append(claudeHookTemplates(home), codexEventHooks(home)...), codexEngineGuardHook(home))
 }
 
 func installerOwnedHookCommand(command, pfmBinary string) bool {

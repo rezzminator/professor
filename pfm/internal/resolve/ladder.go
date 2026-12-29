@@ -24,26 +24,22 @@ type Seat struct {
 	Session        string `json:"session,omitempty"`
 }
 
-// LadderOptions select the raw namespaces and optional engine restriction.
+// LadderOptions select the raw namespaces.
 type LadderOptions struct {
-	RequiredEngine string
-	Kinds          []Kind
+	Kinds []Kind
 }
 
 // RosterResolver is the composed-fleet rung of Ladder.
 type RosterResolver interface {
-	ResolveRoster(context.Context, string, string) (Seat, int, string, error)
+	ResolveRoster(context.Context, string) (Seat, int, string, error)
 }
 
 // RosterFunc adapts a caller-owned roster implementation without importing it.
-type RosterFunc func(context.Context, string, string) (Seat, int, string, error)
+type RosterFunc func(context.Context, string) (Seat, int, string, error)
 
 // ResolveRoster implements RosterResolver.
-func (fn RosterFunc) ResolveRoster(
-	ctx context.Context,
-	name, requiredEngine string,
-) (Seat, int, string, error) {
-	return fn(ctx, name, requiredEngine)
+func (fn RosterFunc) ResolveRoster(ctx context.Context, name string) (Seat, int, string, error) {
+	return fn(ctx, name)
 }
 
 // RawResolver supplies the label/session/window namespaces.
@@ -68,12 +64,11 @@ type SessionReader interface {
 
 // Ladder owns the one target-resolution order shared by every chat surface.
 type Ladder struct {
-	Roster          RosterResolver
-	Raw             RawResolver
-	Self            SelfIdentifier
-	RequestIdentity *Identity
-	Env             Environment
-	Session         SessionReader
+	Roster  RosterResolver
+	Raw     RawResolver
+	Self    SelfIdentifier
+	Env     Environment
+	Session SessionReader
 }
 
 // Resolve applies empty, self, raw-pane, roster and raw namespace rungs.
@@ -86,25 +81,12 @@ func (ladder Ladder) Resolve(
 	if name == "" {
 		return Seat{}, CodeUnknown, "empty target", nil
 	}
-	if options.RequiredEngine != "" && options.RequiredEngine != string(pfmengine.Codex) {
-		return Seat{}, CodeUndelivered, "", fmt.Errorf(
-			"unsupported engine-scoped resolver %q", options.RequiredEngine,
-		)
-	}
-	if options.RequiredEngine == "" && (name == "self" || name == "me") {
+	if name == "self" || name == "me" {
 		return ladder.resolveSelf(ctx)
 	}
-	if options.RequiredEngine == "" && IsRawPane(name) {
+	if IsRawPane(name) {
 		socket := ""
-		if ladder.RequestIdentity != nil {
-			if ladder.RequestIdentity.Backend == nativeHerdrBackend {
-				return Seat{}, CodeUnknown, "raw tmux pane targets are unavailable to a Herdr caller; use a chat name or self", nil
-			}
-			socket = ladder.RequestIdentity.SocketPath
-			if socket == "" {
-				return Seat{}, CodeUnknown, "raw pane target request identity has no socket", nil
-			}
-		} else if ladder.Self != nil {
+		if ladder.Self != nil {
 			identity, err := ladder.Self.Identify(ctx)
 			if err != nil {
 				return Seat{}, CodeUndelivered, "", err
@@ -123,7 +105,7 @@ func (ladder Ladder) Resolve(
 	// dead chat says so instead of reading as no chat at all.
 	miss := fmt.Sprintf("target %q matched no live chat", name)
 	if ladder.Roster != nil {
-		seat, code, detail, err := ladder.Roster.ResolveRoster(ctx, name, options.RequiredEngine)
+		seat, code, detail, err := ladder.Roster.ResolveRoster(ctx, name)
 		if err != nil {
 			return Seat{}, CodeUndelivered, "", err
 		}
@@ -148,9 +130,6 @@ func (ladder Ladder) Resolve(
 	kinds := options.Kinds
 	if len(kinds) == 0 {
 		kinds = []Kind{Session, Label, CxWindow}
-	}
-	if options.RequiredEngine != "" {
-		kinds = []Kind{CxWindow}
 	}
 	for _, kind := range kinds {
 		outcome, err := ladder.Raw.Resolve(ctx, kind, name)

@@ -2,7 +2,6 @@ package statusline
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,15 +43,11 @@ func TestConfigWatchAsksForARestartOnlyOnAnEditTheSourcesAreBuiltFrom(t *testing
 	root := t.TempDir()
 	home, path := filepath.Join(root, "home"), filepath.Join(root, "config.json")
 	write := func(body string) {
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, path, body)
 	}
 	write(`{"version": 2}`)
 	machine, err := pfmconfig.Load(path, home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	var log bytes.Buffer
 	watch := &configWatch{runtime: pfmconfig.Runtime{Config: machine, Paths: paths.Values{Home: home}}, log: &log}
 	const added = `{"version": 2, "statusline": {"sources": [{"name": "weather", "argv": ["w"], "ttl": "5m", "timeout": "3s"}]}}`

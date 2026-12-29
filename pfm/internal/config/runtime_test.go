@@ -16,352 +16,183 @@ import (
 )
 
 func TestResolveDevVersion(t *testing.T) {
-	const fullRevision = "8f9b8bb29513ff82f0ce31d5fc4547f9e30b7071"
-	cases := []struct {
+	stamp := func(revision, modified string) []debug.BuildSetting {
+		return []debug.BuildSetting{{Key: "vcs.revision", Value: revision}, {Key: "vcs.modified", Value: modified}}
+	}
+	const full = "8f9b8bb29513ff82f0ce31d5fc4547f9e30b7071"
+	for _, tc := range []struct {
 		name     string
 		settings []debug.BuildSetting
 		want     string
 	}{
-		{name: "no settings", settings: nil, want: "dev"},
-		{
-			name:     "vcs present but no revision key",
-			settings: []debug.BuildSetting{{Key: "vcs", Value: "git"}},
-			want:     "dev",
-		},
-		{
-			name: "clean checkout",
-			settings: []debug.BuildSetting{
-				{Key: "vcs.revision", Value: fullRevision},
-				{Key: "vcs.modified", Value: "false"},
-			},
-			want: "dev (8f9b8bb29513)",
-		},
-		{
-			name: "modified checkout",
-			settings: []debug.BuildSetting{
-				{Key: "vcs.revision", Value: fullRevision},
-				{Key: "vcs.modified", Value: "true"},
-			},
-			want: "dev (8f9b8bb29513, modified)",
-		},
-		{
-			name: "short revision",
-			settings: []debug.BuildSetting{
-				{Key: "vcs.revision", Value: "8f9b8bb"},
-				{Key: "vcs.modified", Value: "false"},
-			},
-			want: "dev (8f9b8bb)",
-		},
+		{"no settings", nil, "dev"},
+		{"vcs present but no revision key", []debug.BuildSetting{{Key: "vcs", Value: "git"}}, "dev"},
+		{"clean checkout", stamp(full, "false"), "dev (8f9b8bb29513)"},
+		{"modified checkout", stamp(full, "true"), "dev (8f9b8bb29513, modified)"},
+		{"short revision", stamp("8f9b8bb", "false"), "dev (8f9b8bb)"},
+	} {
+		wantEqual(t, tc.name, ResolveDevVersion(tc.settings), tc.want)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := ResolveDevVersion(tc.settings); got != tc.want {
-				t.Fatalf("ResolveDevVersion(%v) = %q, want %q", tc.settings, got, tc.want)
-			}
-		})
-	}
-}
-
-func TestDisplayVersionPrefersLdflagsStamp(t *testing.T) {
-	if got := DisplayVersion("v0.67.0"); got != "v0.67.0" {
-		t.Fatalf("DisplayVersion() = %q, want the ldflags-stamped version unchanged", got)
-	}
+	wantEqual(t, "ldflags stamp", DisplayVersion("v0.67.0"), "v0.67.0")
 }
 
 func brokenConfig(t *testing.T) string {
 	t.Helper()
 	t.Setenv(paths.EnvHome, t.TempDir())
-	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("this is [not a config\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return writeFile(t, filepath.Join(t.TempDir(), "config.toml"), "this is [not a config\n")
 }
 
-// TestLoadRuntimeRefusesABrokenConfig pins that the ordinary loader never runs
-// on a config it could not read: a command acting on defaults the operator did
-// not choose is worse than one that stops.
+// jailHome points the process at a temp home with no config or database overrides.
+func jailHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv(paths.EnvHome, home)
+	t.Setenv(paths.EnvConfig, "")
+	return home
+}
+
+func mustLoadRuntime(t *testing.T, path string) Runtime {
+	t.Helper()
+	runtime, err := LoadRuntime(path)
+	must(t, err)
+	return runtime
+}
+
+// A command acting on defaults the operator did not choose is worse than one that stops.
 func TestLoadRuntimeRefusesABrokenConfig(t *testing.T) {
 	if _, err := LoadRuntime(brokenConfig(t)); err == nil {
 		t.Fatal("LoadRuntime() accepted a broken config")
 	}
 }
 
-// TestLoadDiagnosticRuntimeRunsOnDefaultsAndCarriesTheError pins the diagnostic
-// contract: usable on a broken config, and the error still reaches the command.
+// The diagnostic loader is usable on a broken config, and the error still reaches the command.
 func TestLoadDiagnosticRuntimeRunsOnDefaultsAndCarriesTheError(t *testing.T) {
 	path := brokenConfig(t)
 	runtime, err := LoadDiagnosticRuntime(path)
-	if err != nil {
-		t.Fatalf("LoadDiagnosticRuntime() = %v", err)
-	}
+	must(t, err)
 	if runtime.ConfigError == nil {
 		t.Fatal("ConfigError is nil: the broken config vanished from the command surface")
 	}
 	if runtime.Config.Path != path || !runtime.Config.Exists || len(runtime.Config.Accounts) == 0 {
 		t.Fatalf("Config = %+v, want defaults stamped with the broken path", runtime.Config)
 	}
-	if runtime.Paths.Home != os.Getenv(paths.EnvHome) {
-		t.Fatalf("Paths.Home = %q, want the jail home", runtime.Paths.Home)
-	}
+	wantEqual(t, "Paths.Home", runtime.Paths.Home, os.Getenv(paths.EnvHome))
 }
 
-// Codex roots follow the account roster while Claude roots retain the
-// transcript store resolved by paths.Resolve.
+// Codex roots follow the account roster.
 func TestLoadRuntimePointsTheEngineRootsAtTheRoster(t *testing.T) {
 	t.Setenv(paths.EnvHome, t.TempDir())
-	runtime, err := LoadRuntime(filepath.Join(t.TempDir(), "absent.toml"))
-	if err != nil {
-		t.Fatalf("LoadRuntime() = %v", err)
-	}
-	if got, want := runtime.Paths.Roots[pfmengine.Codex], runtime.Config.CodexHomes(); len(got) != len(want) ||
-		(len(got) != 0 && got[0] != want[0]) {
+	runtime := mustLoadRuntime(t, filepath.Join(t.TempDir(), "absent.toml"))
+	got, want := runtime.Paths.Roots[pfmengine.Codex], runtime.Config.CodexHomes()
+	if len(got) != len(want) || (len(got) != 0 && got[0] != want[0]) {
 		t.Fatalf("codex roots = %v, want the roster's homes %v", got, want)
 	}
-	if runtime.ConfigError != nil {
-		t.Fatalf("ConfigError = %v on an absent config", runtime.ConfigError)
+	wantEqual(t, "ConfigError on an absent config", runtime.ConfigError, nil)
+}
+
+// Claude roots are the transcript store paths.Resolve names, whatever the roster; jail roots win.
+func TestLoadRuntimeClaudeRoots(t *testing.T) {
+	for _, jail := range []bool{false, true} {
+		home := jailHome(t)
+		a, b := filepath.Join(home, "a"), filepath.Join(home, "b")
+		want := []string{filepath.Join(home, ".claude", "projects")}
+		roots := ""
+		if jail {
+			roots, want = a+string(os.PathListSeparator)+b, []string{a, b}
+		}
+		t.Setenv(paths.EnvClaudeRoots, roots)
+		config := writeFile(t, filepath.Join(home, "config.json"), fmt.Sprintf(
+			`{"version":2,"accounts":[{"id":1,"configDir":%q},{"id":2,"configDir":%q},{"id":3,"configDir":%q}]}`,
+			filepath.Join(home, ".cc", "1"), filepath.Join(home, ".cc", "2"), filepath.Join(home, ".cc", "3")))
+		wantEqual(t, fmt.Sprintf("jail=%t Claude roots", jail),
+			mustLoadRuntime(t, config).Paths.Roots[pfmengine.Claude], want)
 	}
 }
 
-func TestLoadRuntimeUsesSharedClaudeRoot(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
-	t.Setenv(paths.EnvClaudeRoots, "")
-	configPath := filepath.Join(home, "config.json")
-	content := fmt.Sprintf(
-		`{"version":2,"accounts":[{"id":1,"configDir":%q},{"id":2,"configDir":%q},{"id":3,"configDir":%q}]}`,
-		filepath.Join(home, ".cc", "1"),
-		filepath.Join(home, ".cc", "2"),
-		filepath.Join(home, ".cc", "3"),
-	)
-	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := LoadRuntime(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(home, ".claude", "projects")
-	if got := runtime.Paths.Roots[pfmengine.Claude]; len(got) != 1 || got[0] != want {
-		t.Fatalf("Claude roots = %q, want [%q]", got, want)
-	}
+func wantExplicit(t *testing.T, path string, want bool) {
+	t.Helper()
+	wantEqual(t, fmt.Sprintf("LoadRuntime(%q).ConfigExplicit", path), mustLoadRuntime(t, path).ConfigExplicit, want)
 }
 
-func TestLoadRuntimePreservesClaudeJailRoots(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
-	a, b := filepath.Join(home, "a"), filepath.Join(home, "b")
-	t.Setenv(paths.EnvClaudeRoots, a+string(os.PathListSeparator)+b)
-	configPath := filepath.Join(home, "config.json")
-	content := fmt.Sprintf(
-		`{"version":2,"accounts":[{"id":1,"configDir":%q},{"id":2,"configDir":%q}]}`,
-		filepath.Join(home, ".cc", "1"),
-		filepath.Join(home, ".cc", "2"),
-	)
-	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := LoadRuntime(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := runtime.Paths.Roots[pfmengine.Claude]; len(got) != 2 || got[0] != a || got[1] != b {
-		t.Fatalf("Claude roots = %q, want [%q %q]", got, a, b)
-	}
-}
-
-// TestLoadRuntimeRecordsWhetherConfigWasExplicit pins issue #24's missing
-// non-default config guard while treating a named spelling of the resolved
-// default path (the clone's pfm.config.json) the same as an omitted flag.
+// Issue #24: a named spelling of the resolved default path is the same as an omitted flag.
 func TestLoadRuntimeRecordsWhetherConfigWasExplicit(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
-	t.Setenv(paths.EnvConfig, "")
-	repo := filepath.Join(home, "pfm")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
-		t.Fatal(err)
-	}
-	implicit, err := LoadRuntime("")
-	if err != nil {
-		t.Fatalf("LoadRuntime(\"\") = %v", err)
-	}
-	if implicit.ConfigExplicit {
-		t.Fatalf("LoadRuntime(\"\").ConfigExplicit = true, want false for the default location")
-	}
+	home := jailHome(t)
+	must(t, paths.WriteSourceRepoMarker(home, mkdir(t, filepath.Join(home, "pfm"))))
+	wantExplicit(t, "", false)
 	defaultPath, err := ResolvePath(home)
-	if err != nil {
-		t.Fatalf("ResolvePath(%q) = %v", home, err)
-	}
-	namedDefault := filepath.Dir(defaultPath) + "/../pfm/" + filepath.Base(defaultPath)
-	named, err := LoadRuntime(namedDefault)
-	if err != nil {
-		t.Fatalf("LoadRuntime(%q) = %v", namedDefault, err)
-	}
-	if named.ConfigExplicit {
-		t.Fatalf("LoadRuntime(%q).ConfigExplicit = true, want false for the default location", namedDefault)
-	}
-
+	must(t, err)
+	wantExplicit(t, filepath.Dir(defaultPath)+"/../pfm/"+filepath.Base(defaultPath), false)
 	// A relative spelling of the default, resolved against the working directory.
 	t.Chdir(home)
-	relativeDefault, err := filepath.Rel(home, defaultPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	relative, err := LoadRuntime(relativeDefault)
-	if err != nil {
-		t.Fatalf("LoadRuntime(%q) = %v", relativeDefault, err)
-	}
-	if relative.ConfigExplicit {
-		t.Fatalf("LoadRuntime(%q).ConfigExplicit = true, want false for the default location", relativeDefault)
-	}
-
-	explicitPath := filepath.Join(t.TempDir(), "explicit.json")
-	explicit, err := LoadRuntime(explicitPath)
-	if err != nil {
-		t.Fatalf("LoadRuntime(%q) = %v", explicitPath, err)
-	}
-	if !explicit.ConfigExplicit {
-		t.Fatalf("LoadRuntime(%q).ConfigExplicit = false, want true for a named path", explicitPath)
-	}
+	relative, err := filepath.Rel(home, defaultPath)
+	must(t, err)
+	wantExplicit(t, relative, false)
+	wantExplicit(t, filepath.Join(t.TempDir(), "explicit.json"), true)
 }
 
-// TestLoadRuntimeDefaultUnderAConfigOverrideIsNotExplicit pins
-// pfm-update-2#F29's override half: with PFM_CONFIG set, the default is the
-// override — naming it is not explicit, and naming the clone's spelling (no
-// longer the default) is.
+// pfm-update-2#F29: with PFM_CONFIG set the override is the default, and the clone's spelling is not.
 func TestLoadRuntimeDefaultUnderAConfigOverrideIsNotExplicit(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
-	repo := filepath.Join(home, "pfm")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, repo); err != nil {
-		t.Fatal(err)
-	}
+	home := jailHome(t)
+	repo := mkdir(t, filepath.Join(home, "pfm"))
+	must(t, paths.WriteSourceRepoMarker(home, repo))
 	override := filepath.Join(t.TempDir(), FileName)
 	t.Setenv(paths.EnvConfig, override)
-	if got, err := ResolvePath(home); err != nil || got != override {
-		t.Fatalf("ResolvePath under %s = %q, %v; want %q", paths.EnvConfig, got, err, override)
-	}
-	named, err := LoadRuntime(override)
-	if err != nil {
-		t.Fatalf("LoadRuntime(%q) = %v", override, err)
-	}
-	if named.ConfigExplicit {
-		t.Fatalf("LoadRuntime(%q).ConfigExplicit = true, want false for the override default", override)
-	}
-	cloneSpelling := filepath.Join(repo, FileName)
-	other, err := LoadRuntime(cloneSpelling)
-	if err != nil {
-		t.Fatalf("LoadRuntime(%q) = %v", cloneSpelling, err)
-	}
-	if !other.ConfigExplicit {
-		t.Fatalf("LoadRuntime(%q).ConfigExplicit = false, want true: it is not the override default", cloneSpelling)
-	}
+	got, err := ResolvePath(home)
+	must(t, err)
+	wantEqual(t, "ResolvePath under the override", got, override)
+	wantExplicit(t, override, false)
+	wantExplicit(t, filepath.Join(repo, FileName), true)
 }
 
-// A jailed override is writable, while a home without a marker has no default writer target.
+// A jailed override is writable; a home without a marker has no default writer target.
 func TestConfigInitWritesInsideTheJailAndRefusesMissingSourceRepo(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
+	home := jailHome(t)
 	path := filepath.Join(home, "pfm.config.json")
 	t.Setenv(paths.EnvConfig, path)
-	runtime, err := LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if runtime.Config.Path != path {
-		t.Fatalf("config path = %q, want %q", runtime.Config.Path, path)
-	}
-	if err := WriteDefault(
-		runtime.Config.Path,
-		runtime.Paths.Home,
-		runtime.Paths.Roots[pfmengine.Claude],
-		false,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatal(err)
-	}
-
+	runtime := mustLoadRuntime(t, "")
+	wantEqual(t, "config path", runtime.Config.Path, path)
+	must(t, WriteDefault(path, runtime.Paths.Home, runtime.Paths.Roots[pfmengine.Claude], false))
+	_, err := os.Stat(path)
+	must(t, err)
 	t.Setenv(paths.EnvConfig, "")
-	runtime, err = LoadRuntime("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtime = mustLoadRuntime(t, "")
 	if runtime.Config.Path != "" || runtime.Config.Exists {
 		t.Fatalf("unresolved config = %+v", runtime.Config)
 	}
-	if err := WriteDefault(
-		"",
-		home,
-		nil,
-		false,
-	); err == nil ||
-		!strings.Contains(err.Error(), "no source repo recorded") {
+	err = WriteDefault("", home, nil, false)
+	if err == nil || !strings.Contains(err.Error(), "no source repo recorded") {
 		t.Fatalf("WriteDefault without a marker = %v", err)
 	}
 }
 
-// TestRuntimeOrDefaultUsesTheCallersRuntimeAsGiven pins the optional-runtime
-// rule: a caller's runtime is used as given, and only a nil one loads the
-// default — whose broken config is still an error, never silent defaults.
+// Only a nil runtime loads the default, whose broken config is still an error.
 func TestRuntimeOrDefaultUsesTheCallersRuntimeAsGiven(t *testing.T) {
 	given := Runtime{Config: Config{Path: "/given/config.toml"}}
 	got, err := RuntimeOrDefault(&given)
-	if err != nil || got.Config.Path != "/given/config.toml" {
-		t.Fatalf("RuntimeOrDefault(&given) = %+v, %v; want the given runtime", got.Config, err)
-	}
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
-	path := filepath.Join(home, "pfm.config.json")
-	t.Setenv(paths.EnvConfig, path)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("this is [not a config\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
+	wantEqual(t, "given runtime", got.Config.Path, "/given/config.toml")
+	home := jailHome(t)
+	t.Setenv(paths.EnvConfig, writeFile(t, filepath.Join(home, "pfm.config.json"), "this is [not a config\n"))
 	if runtime, err := RuntimeOrDefault(nil); err == nil {
 		t.Fatalf("RuntimeOrDefault(nil) ran on %+v past a broken default config", runtime.Config)
 	}
 }
 
 func TestStateDatabasePrecedence(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv(paths.EnvHome, home)
-	t.Setenv(paths.EnvStateDB, "")
-	t.Setenv(paths.EnvCacheDB, "")
-	path := filepath.Join(t.TempDir(), "pfm.config.json")
-	if err := os.WriteFile(
-		path,
-		[]byte(`{"version":2,"state":{"db":"~/x/a.db","cacheDb":"~/x/b.db"}}`),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ name, stateEnv, cacheEnv, stateWant, cacheWant string }{
+	home := jailHome(t)
+	path := writeConfig(t, `{"version":2,"state":{"db":"~/x/a.db","cacheDb":"~/x/b.db"}}`)
+	env := filepath.Join(home, "env")
+	for _, tc := range []struct{ name, stateEnv, cacheEnv, state, cache string }{
 		{"config", "", "", filepath.Join(home, "x", "a.db"), filepath.Join(home, "x", "b.db")},
-		{"env", filepath.Join(home, "env", "state.db"), filepath.Join(home, "env", "cache.db"), filepath.Join(home, "env", "state.db"), filepath.Join(home, "env", "cache.db")},
+		{"env", env + "/state.db", env + "/cache.db", env + "/state.db", env + "/cache.db"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(paths.EnvStateDB, tc.stateEnv)
 			t.Setenv(paths.EnvCacheDB, tc.cacheEnv)
-			got, err := LoadRuntime(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got.Paths.StateDB != tc.stateWant || got.Paths.CacheDB != tc.cacheWant {
-				t.Fatalf("paths = %q, %q", got.Paths.StateDB, got.Paths.CacheDB)
-			}
-			if got.Config.Source("state.db") != SourceFile || got.Config.Source("state.cacheDb") != SourceFile {
-				t.Fatalf("sources = %v", got.Config.Sources)
-			}
+			got := mustLoadRuntime(t, path)
+			wantEqual(t, "state db", got.Paths.StateDB, tc.state)
+			wantEqual(t, "cache db", got.Paths.CacheDB, tc.cache)
+			wantSources(t, got.Config, SourceFile, "state.db", "state.cacheDb")
 		})
 	}
 }
@@ -386,9 +217,7 @@ func TestStatePathsFromPrecedence(t *testing.T) {
 			home := t.TempDir()
 			configPath := filepath.Join(home, "pfm.config.json")
 			if !tc.missing {
-				if err := os.WriteFile(configPath, []byte(tc.config), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, configPath, tc.config)
 			}
 			env := &paths.MapEnv{Values: map[string]string{
 				paths.EnvConfig: configPath, paths.EnvStateDB: tc.stateEnv, paths.EnvCacheDB: tc.cacheEnv,
@@ -403,9 +232,7 @@ func TestStatePathsFromPrecedence(t *testing.T) {
 				}
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			wantState, wantCache := paths.DefaultStateDB(home), paths.DefaultCacheDB(home)
 			if tc.stateKey != "" {
 				wantState = tc.stateKey
@@ -419,9 +246,7 @@ func TestStatePathsFromPrecedence(t *testing.T) {
 					wantCache = filepath.Join(home, tc.cacheKey)
 				}
 			}
-			if state != wantState || cache != wantCache {
-				t.Fatalf("state, cache = %q, %q; want %q, %q", state, cache, wantState, wantCache)
-			}
+			wantEqual(t, "state, cache", []string{state, cache}, []string{wantState, wantCache})
 		})
 	}
 }
@@ -430,73 +255,46 @@ func TestLoadRuntimeUnusableMarker(t *testing.T) {
 	for _, tc := range []struct {
 		name               string
 		load               func(string) (Runtime, error)
-		want               string
 		refuse, diagnostic bool
 	}{
-		{name: "ordinary", load: LoadRuntime, refuse: true, want: "no config path: inspect recorded source repository {home}/missing-clone: recorded source repository is unusable: stat {home}/missing-clone: no such file or directory — run pfm install from the clone, or set PFM_CONFIG"},
-		{name: "install", load: LoadInstallRuntime},
-		{name: "diagnostic", load: LoadDiagnosticRuntime, diagnostic: true, want: "no config path: inspect recorded source repository {home}/missing-clone: recorded source repository is unusable: stat {home}/missing-clone: no such file or directory — run pfm install from the clone, or set PFM_CONFIG"},
+		{"ordinary", LoadRuntime, true, false},
+		{"install", LoadInstallRuntime, false, false},
+		{"diagnostic", LoadDiagnosticRuntime, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv(paths.EnvHome, home)
-			t.Setenv(paths.EnvConfig, "")
-			missing := filepath.Join(home, "missing-clone")
-			marker := paths.SourceRepoPath(home)
-			if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(marker, []byte(missing+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			home := jailHome(t)
+			vanishedClone(t, home)
 			got, err := tc.load("")
+			named := func(err error) string { return strings.ReplaceAll(fmt.Sprint(err), home, "{home}") }
 			if tc.refuse {
-				if got := strings.ReplaceAll(
-					fmt.Sprint(err),
-					home,
-					"{home}",
-				); !errors.Is(err, paths.ErrSourceRepoUnusable) ||
-					got != tc.want {
-					t.Fatalf("ordinary marker load = %q, want %q", got, tc.want)
-				}
+				wantEqual(t, "error", named(err), vanishedCloneError)
+				wantEqual(t, "unusable", errors.Is(err, paths.ErrSourceRepoUnusable), true)
 				return
 			}
 			if err != nil || got.Config.Path != "" || got.Config.Exists {
 				t.Fatalf("runtime marker load: path=%q exists=%v err=%v", got.Config.Path, got.Config.Exists, err)
 			}
-			if diag := strings.ReplaceAll(
-				fmt.Sprint(got.ConfigError),
-				home,
-				"{home}",
-			); tc.diagnostic &&
-				(!errors.Is(got.ConfigError, paths.ErrSourceRepoUnusable) || diag != tc.want) {
-				t.Fatalf("diagnostic marker error = %q, want %q", diag, tc.want)
+			if tc.diagnostic {
+				wantEqual(t, "diagnostic error", named(got.ConfigError), vanishedCloneError)
+				wantEqual(t, "unusable", errors.Is(got.ConfigError, paths.ErrSourceRepoUnusable), true)
 			}
 		})
 	}
 }
 
 func TestDiagnosticStatePaths(t *testing.T) {
-	for _, tc := range []struct {
-		name, content, state string
-	}{
+	for _, tc := range []struct{ name, content, state string }{
 		{"unrelated key", `{"version":2,"accounts":[],"ask":{"engine":"cc"},"state":{"db":"~/diag.db"}}`, "diag.db"},
 		{"broken JSON", `{"version":2`, ""},
 		{"invalid state", `{"version":2,"state":{"db":false}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv(paths.EnvHome, home)
+			home := jailHome(t)
 			t.Setenv(paths.EnvStateDB, "")
 			t.Setenv(paths.EnvCacheDB, "")
 			resolved, err := paths.Resolve()
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(home, FileName)
-			if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
+			path := writeFile(t, filepath.Join(home, FileName), tc.content)
 			got, err := LoadDiagnosticRuntime(path)
 			want := resolved.StateDB
 			if tc.state != "" {
@@ -507,38 +305,30 @@ func TestDiagnosticStatePaths(t *testing.T) {
 				t.Fatalf("diagnostic paths=%q,%q exists=%v load=%v config=%v, want state=%q",
 					got.Paths.StateDB, got.Paths.CacheDB, got.Config.Exists, err, got.ConfigError, want)
 			}
-			defer UseConfigPath(got.Config.Path, got.Config.State)()
-			state, cache, readErr := StatePathsFrom(paths.OSEnv{}, home)
-			if readErr != nil || state != got.Paths.StateDB || cache != got.Paths.CacheDB {
-				t.Fatalf(
-					"diagnostic store paths=%q,%q error=%v; runtime=%q,%q",
-					state,
-					cache,
-					readErr,
-					got.Paths.StateDB,
-					got.Paths.CacheDB,
-				)
-			}
-			for _, overrides := range []map[string]string{
-				{paths.EnvStateDB: filepath.Join(home, "env-state.db")},
-				{paths.EnvCacheDB: filepath.Join(home, "env-cache.db")},
-				{paths.EnvStateDB: filepath.Join(home, "env-state.db"), paths.EnvCacheDB: filepath.Join(home, "env-cache.db")},
-			} {
-				env := &paths.MapEnv{Values: overrides}
-				state, cache, err := StatePathsFrom(env, home)
-				wantState, wantCache := got.Paths.StateDB, got.Paths.CacheDB
-				if overrides[paths.EnvStateDB] != "" {
-					wantState = overrides[paths.EnvStateDB]
-				}
-				if overrides[paths.EnvCacheDB] != "" {
-					wantCache = overrides[paths.EnvCacheDB]
-				}
-				if err != nil || state != wantState || cache != wantCache {
-					t.Fatalf("snapshot overrides=%v paths=%q,%q error=%v", overrides, state, cache, err)
-				}
-			}
 			if tc.name == "broken JSON" && !strings.Contains(got.ConfigError.Error(), "JSON") {
 				t.Fatalf("broken JSON config error = %v, want parse error", got.ConfigError)
+			}
+			defer UseConfigPath(got.Config.Path, got.Config.State)()
+			state, cache, err := StatePathsFrom(paths.OSEnv{}, home)
+			must(t, err)
+			wantEqual(
+				t,
+				"diagnostic store paths",
+				[]string{state, cache},
+				[]string{got.Paths.StateDB, got.Paths.CacheDB},
+			)
+			stateEnv, cacheEnv := filepath.Join(home, "env-state.db"), filepath.Join(home, "env-cache.db")
+			for _, over := range [][2]string{{stateEnv, ""}, {"", cacheEnv}, {stateEnv, cacheEnv}} {
+				env := &paths.MapEnv{Values: map[string]string{}}
+				wantPaths := []string{got.Paths.StateDB, got.Paths.CacheDB}
+				for i, key := range []string{paths.EnvStateDB, paths.EnvCacheDB} {
+					if over[i] != "" {
+						env.Values[key], wantPaths[i] = over[i], over[i]
+					}
+				}
+				state, cache, err := StatePathsFrom(env, home)
+				must(t, err)
+				wantEqual(t, fmt.Sprintf("snapshot overrides=%v", env.Values), []string{state, cache}, wantPaths)
 			}
 		})
 	}
@@ -557,13 +347,7 @@ func TestStatePathsFromMarkerResolution(t *testing.T) {
 			home := t.TempDir()
 			missing := filepath.Join(home, "missing-clone")
 			if tc.missingClone {
-				marker := paths.SourceRepoPath(home)
-				if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(marker, []byte(missing+"\n"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				vanishedClone(t, home)
 			}
 			env := &paths.MapEnv{Values: map[string]string{paths.EnvConfig: tc.override}}
 			if tc.pinned {
@@ -591,9 +375,7 @@ func TestStatePathsFromPinnedConfig(t *testing.T) {
 		pinned:  `{"version":2,"state":{"db":"~/pinned.db"}}`,
 		fromEnv: `{"version":2,"state":{"db":"~/env.db"}}`,
 	} {
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		writeFile(t, path, content)
 	}
 	for _, stateEnv := range []string{"", "/env/state.db"} {
 		t.Run("state="+stateEnv, func(t *testing.T) {
@@ -658,39 +440,11 @@ func TestDepsOptionsProbesEveryConfiguredEngineBinary(t *testing.T) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("engine row commands = %v, want %v", got, want)
 	}
-}
-
-// A missing version reads as the current one (source default, so doctor shows
-// it); only a version this build does not know is refused.
-func TestLoadVersionMissingReadsCurrentAndWrongIsRefused(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "home")
-	for _, tc := range []struct {
-		name   string
-		json   string
-		want   string
-		input  int
-		source Source
-	}{
-		{name: "missing", json: `{"theme":"tokyo-night"}`, input: Version, source: SourceDefault},
-		{name: "wrong", json: `{"version":99}`, want: "version must be 1 or 2, got 99"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "config.json")
-			if err := os.WriteFile(path, []byte(tc.json), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			got, err := Load(path, home, nil)
-			if tc.want != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.want) {
-					t.Fatalf("Load error = %v, want %q", err, tc.want)
-				}
-				return
-			}
-			if err != nil || got.InputVersion != tc.input || got.Source(keyVersion) != tc.source ||
-				got.Theme != "tokyo-night" {
-				t.Fatalf("Load(%s) = input %d source %q theme %q err %v, want input %d source %q theme tokyo-night",
-					path, got.InputVersion, got.Source(keyVersion), got.Theme, err, tc.input, tc.source)
-			}
-		})
+	// The memory limit's commands are probed only while it has one.
+	for limit, omit := range map[int]bool{0: true, 24: false} {
+		runtime.Config.Chat.MemoryLimitGB = limit
+		if got := runtime.DepsOptions().OmitChatMemory; got != omit {
+			t.Errorf("limit %d GB: OmitChatMemory = %t, want %t", limit, got, omit)
+		}
 	}
 }

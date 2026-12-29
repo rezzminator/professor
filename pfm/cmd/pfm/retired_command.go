@@ -13,11 +13,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/update"
 )
 
-// answerRetiredCommand answers a retired `pfm {command}` from the clone's
-// retired list alone, reading no machine config: one stderr line naming the
-// successor and the port step, exit 2, nothing run. It reports false for a command the list
-// does not retire, and for a list it could not read, named only when reportUnread (hooks stay quiet).
-func answerRetiredCommand(command string, stderr io.Writer, reportUnread bool) (int, bool) {
+// answerRetiredCommand answers a retired `pfm {command}` with no machine config: an older pfm's chat server as
+// itself, else from the clone's retired list, one stderr line naming the successor and the port step, exit 2. False:
+// a command not retired, or a list it could not read, named only when reportUnread (hooks stay quiet).
+func answerRetiredCommand(args []string, stderr io.Writer, reportUnread bool) (int, bool) {
+	if code, held := retired.RunChatServer(args, version, stderr); held {
+		return code, true
+	}
 	home, err := paths.Home()
 	var lists retired.Lists
 	if err == nil {
@@ -26,15 +28,12 @@ func answerRetiredCommand(command string, stderr io.Writer, reportUnread bool) (
 	if err != nil && reportUnread {
 		fmt.Fprintf(stderr, "pfm: retired commands unread: %v\n", err)
 	}
-	name, successor, found := update.RetiredPfmCommand(lists.Names, command)
+	name, successor, found := update.RetiredPfmCommand(lists.Names, args[0])
 	if err != nil || !found {
 		return 0, false
 	}
-	fmt.Fprintf(
-		stderr,
-		"pfm: %q is retired — run \"%s ...\"; port this project's files with \"pfm doctor --project-updates\"\n",
-		name, successor,
-	)
+	fmt.Fprintf(stderr, "pfm: %q is retired — run \"%s ...\"; "+
+		"port this project's files with \"pfm doctor --project-updates\"\n", name, successor)
 	return 2, true
 }
 

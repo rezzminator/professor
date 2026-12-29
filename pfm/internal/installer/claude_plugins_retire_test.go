@@ -15,12 +15,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
-// TestRetireClaudePlugins is install's removal of a plugin retired with no
-// successor over two accounts whose settings.json and plugins/ link into the
-// store: each row seeds the store's records, Claude's copies and the plugin log
-// folder, asserts the gaps doctor reads before the step, runs the step, asserts
-// its rows, every record after it, which paths remain and the gaps after it,
-// then runs it again and asserts it changes nothing more.
+// Each row also checks doctor's gaps around the step and that a second run changes nothing.
 func TestRetireClaudePlugins(t *testing.T) {
 	const (
 		otherInstalls = `"tinsel@other":[{"scope":"user","installPath":"{cc1}/plugins/cache/other/tinsel/2.0"}]`
@@ -32,6 +27,8 @@ func TestRetireClaudePlugins(t *testing.T) {
 	}
 	otherCopies := []string{"{store}/plugins/cache/other/tinsel/2.0", "{store}/plugins/data/tinsel-other"}
 	ownTraces := "enabledPlugins in {cc1}/settings.json, plugins in {cc1}/plugins/installed_plugins.json, " +
+		"{cc1}/plugins/cache/professor/tinsel/1.0, {cc1}/plugins/cache/professor/tinsel, {cc1}/plugins/data/tinsel-professor"
+	keptTraces := "plugins in {cc1}/plugins/installed_plugins.json, " +
 		"{cc1}/plugins/cache/professor/tinsel/1.0, {cc1}/plugins/cache/professor/tinsel, {cc1}/plugins/data/tinsel-professor"
 	ownRows := []string{
 		"  change  remove tinsel@professor from enabledPlugins in {cc1}/settings.json",
@@ -56,8 +53,14 @@ func TestRetireClaudePlugins(t *testing.T) {
 	keptRow := "  skip    claude plugins: {ownlogs}/tinsel kept — it holds files other than plugin logs, under a " +
 		"PLUGIN_LOG_DIR other than pfm's own default; remove the retired plugin's logs there by hand"
 	localSkipRow := "  skip    claude plugins: parse {cc2}/settings.local.json: unexpected EOF — pfm only retires " +
-		"plugins there, so the file stays as it is; a retired plugin it enables stays enabled until the file reads " +
-		"and pfm install --yes runs again"
+		"plugins there, so the file stays as it is; every retired plugin's install record and copies stay too, " +
+		"so one it enables keeps working, until the file reads and pfm install --yes runs again"
+	blockedGap := func(id, traces string) ClaudePluginGap {
+		blocked := gap(id, traces)
+		blocked.Fix = "repair or remove the unreadable file first, then " + blocked.Fix
+		return blocked
+	}
+	devTraces := ", plugins in {dev}/.claude-plugin/marketplace.json, {dev}/plugins/tinsel"
 	localGap := ClaudePluginGap{
 		Problem: "parse {cc2}/settings.local.json: unexpected EOF, so pfm cannot tell whether it still enables a " +
 			"retired plugin",
@@ -87,6 +90,8 @@ func TestRetireClaudePlugins(t *testing.T) {
 		// gapErr is doctor's exact error before the step.
 		ledger, local, wantLocal, gapErr string
 		dangling                         bool
+		// devListed is the local professor marketplace's manifest, "" none.
+		devListed string
 	}{
 		{
 			name:   "a folder under a PLUGIN_LOG_DIR pfm.config chose that holds more than plugin logs stays",
@@ -110,20 +115,22 @@ func TestRetireClaudePlugins(t *testing.T) {
 			gaps: []ClaudePluginGap{gap("tinsel@professor", "enabledPlugins in {cc2}/settings.local.json")},
 		},
 		{
-			name: "a settings.local.json that does not parse is a skip row, the store's copies go and the log folder stays",
+			name: "a settings.local.json that does not parse is a skip row, every copy and install record stays",
 			ids:  []string{"tinsel@professor"}, settings: `{"enabledPlugins":{"tinsel@professor":false},"theme":"dark"}`,
 			installs: `{"version":2,"plugins":{` + ownInstalls + `}}`,
 			local:    `{"enabledPlugins":`, wantLocal: `{"enabledPlugins":`,
-			rows: append(slices.Clone(ownRows), localSkipRow, "  skip    claude plugins: {logs}/tinsel kept — "+
+			rows: append([]string{ownRows[0]}, localSkipRow, "  skip    claude plugins: {logs}/tinsel kept — "+
 				"{cc2}/settings.local.json blocks the check that no other plugin named tinsel still writes there: "+
 				"parse {cc2}/settings.local.json: unexpected EOF"),
 			again: []string{localSkipRow, "  skip    claude plugins: {logs}/tinsel kept — " +
 				"{cc2}/settings.local.json blocks the check that no other plugin named tinsel still writes there: " +
 				"parse {cc2}/settings.local.json: unexpected EOF"},
-			wantSettings: `{"theme":"dark"}`, wantInstalls: `{"version":2,"plugins":{}}`,
-			gaps:      []ClaudePluginGap{gap("tinsel@professor", ownTraces), localGap},
-			gapsAfter: []ClaudePluginGap{localGap},
-			seed:      append(slices.Clone(ownCopies), "{logs}/tinsel"), remain: []string{"{logs}/tinsel"},
+			wantSettings: `{"theme":"dark"}`, wantInstalls: `{"version":2,"plugins":{` + ownInstalls + `}}`,
+			gaps:      []ClaudePluginGap{blockedGap("tinsel@professor", ownTraces+devTraces), localGap},
+			gapsAfter: []ClaudePluginGap{blockedGap("tinsel@professor", keptTraces+devTraces), localGap},
+			devListed: `{"name":"professor","plugins":[{"name":"tinsel","source":"./plugins/tinsel"}]}`,
+			seed:      append(slices.Clone(ownCopies), "{logs}/tinsel", "{dev}/plugins/tinsel"),
+			remain:    append(slices.Clone(ownCopies), "{logs}/tinsel", "{dev}/plugins/tinsel"),
 		},
 		{
 			name: "a dangling settings.json link reads as absent, as the take reads it",
@@ -265,9 +272,7 @@ func TestRetireClaudePlugins(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, err := filepath.EvalSymlinks(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			must(t, err)
 			home := filepath.Join(root, "home")
 			store := filepath.Join(home, ".claude")
 			cc1, cc2 := filepath.Join(home, ".cc", "1"), filepath.Join(home, ".cc", "2")
@@ -285,6 +290,8 @@ func TestRetireClaudePlugins(t *testing.T) {
 				logs,
 				"{ownlogs}",
 				ownLogs,
+				"{dev}",
+				ProfessorDevMarketplace(home),
 			)
 			settingsPath := filepath.Join(store, "settings.json")
 			installsPath := filepath.Join(store, "plugins", "installed_plugins.json")
@@ -295,6 +302,10 @@ func TestRetireClaudePlugins(t *testing.T) {
 				ledger = fill.Replace(tc.ledger)
 			}
 			writeFixture(t, claudeEnvOwnershipPath(managed), `{"version":1,"files":{},"pluginLogDir":"`+ledger+`"}`)
+			if tc.devListed != "" {
+				manifest := filepath.Join(ProfessorDevMarketplace(home), ".claude-plugin", "marketplace.json")
+				writeFixture(t, manifest, tc.devListed)
+			}
 			localPath := filepath.Join(cc2, "settings.local.json")
 			if tc.local != "" {
 				writeFixture(t, localPath, tc.local)
@@ -312,13 +323,9 @@ func TestRetireClaudePlugins(t *testing.T) {
 				}
 			}
 			if tc.dangling {
-				if err := os.Remove(filepath.Join(cc2, "settings.json")); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(filepath.Join(cc2, "settings.json")))
 				dangling := filepath.Join(cc2, "settings.json")
-				if err := os.Symlink(filepath.Join(root, "missing.json"), dangling); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Symlink(filepath.Join(root, "missing.json"), dangling))
 			}
 			fillGaps := func(gaps []ClaudePluginGap) []ClaudePluginGap {
 				var filled []ClaudePluginGap

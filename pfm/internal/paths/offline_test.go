@@ -32,8 +32,4 @@ func TestOfflineSwitchesReadOnlyTheirOwnVariableSetToOne(t *testing.T) {
 	if !UpdateCheckOffline() {
 		t.Errorf("UpdateCheckOffline() with %s=1 in the process environment = false, want true", EnvUpdateCheckOffline)
 	}
-	t.Setenv(EnvInstallPingOffline, "1")
-	if !InstallPingOffline() {
-		t.Errorf("InstallPingOffline() with %s=1 in the process environment = false, want true", EnvInstallPingOffline)
-	}
 }

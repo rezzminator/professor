@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io/fs"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"unique"
 
 	"github.com/rezzminator/professor/pfm/internal/costledger"
 	"github.com/rezzminator/professor/pfm/internal/jsvalue"
@@ -61,9 +63,6 @@ const (
 	catOutput
 	categoryCount
 )
-
-// noBash marks an event that is no Bash result.
-const noBash = -1
 
 // A test/build RUN, not merely a command that names a build tool: `dev.sh
 // status` reports state and runs nothing, and a bare `tsc` inside prose is no
@@ -121,62 +120,8 @@ func callKey(line *transcript.ClaudeRecord, message *transcript.ClaudeMessage, f
 		file+":"+strconv.Itoa(number))
 }
 
-// jsString is raw's string value, "" for any other form.
-func jsString(raw json.RawMessage) string {
-	var text string
-	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &text) != nil {
-		return ""
-	}
-	return text
-}
-
 // isString reports raw as a JSON string.
 func isString(raw json.RawMessage) bool { return len(raw) > 0 && raw[0] == '"' }
-
-// truthy is JavaScript truthiness of a decoded value; an absent one is false.
-func truthy(raw json.RawMessage) bool {
-	switch text := string(raw); {
-	case text == "", text == jsNull, text == "false", text == `""`:
-		return false
-	case raw[0] == '-' || (raw[0] >= '0' && raw[0] <= '9'):
-		value, err := strconv.ParseFloat(text, 64)
-		return err != nil || (value != 0 && !math.IsNaN(value))
-	}
-	return true
-}
-
-// keyString is String(value) for a value used as an object key or printed: a
-// string as itself, a number in JavaScript form, an object as "[object Object]".
-func keyString(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return jsUndefined
-	}
-	switch raw[0] {
-	case '"':
-		return jsString(raw)
-	case '{':
-		return "[object Object]"
-	case '[':
-		var items []json.RawMessage
-		if json.Unmarshal(raw, &items) != nil {
-			return ""
-		}
-		parts := make([]string, len(items))
-		for i, item := range items {
-			if string(item) != jsNull {
-				parts[i] = keyString(item)
-			}
-		}
-		return strings.Join(parts, ",")
-	case 't', 'f', 'n':
-		return string(raw)
-	}
-	value, err := strconv.ParseFloat(string(raw), 64)
-	if err != nil {
-		return string(raw)
-	}
-	return num(value)
-}
 
 // coalesce is a ?? b ?? …: the first value neither absent nor null.
 func coalesce(values ...json.RawMessage) json.RawMessage {
@@ -263,15 +208,14 @@ func inputString(input json.RawMessage, fields ...string) string {
 // result, a harness injection).
 type event struct {
 	compact bool
+	err     bool
 	call    string
-	cat     int
+	cat     int // a Bash result's is its Bash category
 	chars   float64
 	ts      float64 // NaN without a timestamp
 	trig    string
 	tool    string // "" when no tool result
 	target  string
-	bash    int // the Bash category, noBash for any other event
-	err     bool
 	dur     float64
 	att     string // the attachment type, "" when no injection
 }
@@ -279,16 +223,16 @@ type event struct {
 // callUsage is one call as its last record states it.
 type callUsage struct {
 	usage    pricing.ClaudeUsage
-	split    bool
 	requests []pricing.ClaudeUsage  // the executor's requests, which sum to usage; none when only the advisor billed
 	advisors []pricing.AdvisorUsage // the advisor consultations the response billed beside its own usage
 	unknown  []string               // the usage iteration types pfm does not know
 	thinking int64
 	model    string
-	noModel  bool // the record named no model at all
 	ts       float64
 	effort   string
-	copied   bool
+	split    bool
+	noModel  bool // the record named no model at all
+	copied   bool // its record names another session it was forked from
 }
 
 // toolUse is an issued tool call, kept until its result arrives.
@@ -324,6 +268,7 @@ type collected struct {
 	isSub      bool
 	sid        string
 	meta       transcript.SubagentMeta
+	bytes      *toolBytes // --tree alone
 	// lastTS is the newest timestamp this file's records have carried, NaN
 	// until one has: the time an undated call is placed at.
 	lastTS float64
@@ -350,25 +295,36 @@ func costState(anchors *costledger.Anchors, line *transcript.ClaudeRecord) (cost
 	return cost, true, clockRead
 }
 
-// collect reads file into replay events. origins names each call's owning
-// transcript when more than one holds it.
-func (a *auditor) collect(file string, owners map[string]string) (*collected, error) {
+// collect reads file, once, into everything the run needs of it: the replay
+// events, the calls it holds (index, when given), its ledger facts when its
+// session has a ledger, and with --tree the bytes its tools wrote and read.
+func (a *auditor) collect(file string, index callIndex) (*collected, error) {
 	c := &collected{
 		usage: map[string]*callUsage{}, seenReads: map[string]bool{}, allCmd: map[string]float64{},
 		isSub: transcript.IsSubagentTranscript(file), sid: transcript.TranscriptSession(file),
 		stats: briefStats{testCmd: newObject(), editFiles: newObject()}, lastTS: math.NaN(),
 	}
+	if a.writeScope != "" {
+		c.bytes = &toolBytes{scope: a.writeScope, uses: map[string]bool{}, results: map[string]bool{}}
+	}
+	var facts ledgerFacts
 	if c.isSub {
-		meta, err := transcript.ReadSubagentMeta(transcript.SubagentMetaPath(file))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.meta, facts.metaErr = transcript.ReadSubagentMeta(transcript.SubagentMetaPath(file))
+		if err := facts.metaErr; err != nil && !errors.Is(err, fs.ErrNotExist) {
 			a.scan.readErrors = append(a.scan.readErrors, err.Error())
 		}
-		c.meta = meta
 	}
+	ledgered := a.ledgered[c.sid]
 	toolUses := map[string]toolUse{}
 	err := eachLine(file, func(raw []byte) {
 		c.lines++
 		line, decoded := transcript.DecodeClaudeRecord(raw)
+		if ledgered {
+			facts.request(raw, &line, decoded)
+		}
+		if !decoded && c.bytes != nil {
+			c.bytes.undecodable++
+		}
 		kind, typed := line.Kind()
 		if !decoded || !typed {
 			a.scan.badLines++
@@ -420,13 +376,25 @@ func (a *auditor) collect(file string, owners map[string]string) (*collected, er
 			a.scan.badLines++
 			c.bad++
 		}
+		var list []transcript.ContentBlock
+		isList := false
+		if message != nil && (kind == transcript.RoleAssistant || kind == transcript.RoleUser) {
+			list, isList = transcript.DecodeContent(message.Content)
+			if c.bytes != nil {
+				c.bytes.add(kind, list)
+			}
+		}
 		switch {
 		case kind == transcript.RoleAssistant && usageErr != nil:
-			registerToolUses(toolUses, message, ts)
-		case kind == "assistant" && usage != nil:
-			a.collectCall(c, &line, message, usage, file, ts, toolUses, owners)
-		case kind == "user":
-			a.collectUser(c, &line, message, ts, toolUses)
+			registerToolUses(toolUses, list, ts)
+		case kind == transcript.RoleAssistant && usage != nil:
+			id := callKey(&line, message, file, c.lines)
+			index.add(id, file, &line)
+			if a.collectCall(c, &line, message, usage, id, file, ts) {
+				registerToolUses(toolUses, list, ts)
+			}
+		case kind == transcript.RoleUser:
+			a.collectUser(c, &line, message, list, isList, ts, toolUses)
 		case kind == "attachment" && jsString(attachmentType(line.Attachment)) != "prompt_snapshot":
 			att := firstOf(attachmentType(line.Attachment))
 			if att == "" {
@@ -434,13 +402,18 @@ func (a *auditor) collect(file string, owners map[string]string) (*collected, er
 			}
 			c.seq = append(
 				c.seq,
-				event{cat: catHarness, chars: stringifiedLength(line.Attachment), ts: ts, bash: noBash, att: att},
+				event{cat: catHarness, chars: stringifiedLength(line.Attachment), ts: ts, att: att},
 			)
 		}
 	})
+	if ledgered {
+		facts.meta, facts.anchors, facts.err = c.meta, c.anchors, err
+		a.facts[file] = &facts
+	}
 	if err != nil {
 		return nil, err
 	}
+	c.seq = slices.Clone(c.seq) // it waits for the last transcript's read without append's spare room
 	return c, nil
 }
 
@@ -454,44 +427,47 @@ func attachmentType(attachment json.RawMessage) json.RawMessage {
 	return fields.Type
 }
 
-func (a *auditor) collectCall(
-	c *collected, line *transcript.ClaudeRecord, message *transcript.ClaudeMessage, block *pricing.UsageBlock,
-	file string, ts float64, toolUses map[string]toolUse, owners map[string]string,
-) {
-	usage, split := block.Billed()
-	advisors := block.Advisors()
-	model := jsString(message.Model)
-	if transcript.NotARequest(model, block) {
-		a.scan.syntheticCalls++
-		return
-	}
-	if math.IsNaN(ts) {
-		// A call with no time of its own is placed at the previous record's:
-		// the stamp only places a call in the window and its hour, it never
-		// decides whether the call was billed.
-		if ts = a.undatedAt(file, c.lastTS); math.IsNaN(ts) {
-			return
-		}
-	}
-	if !truthy(message.ID) && !truthy(line.RequestID) {
-		a.scan.identityUnknownRecords++
-	}
-	id := callKey(line, message, file, c.lines)
+// forkedSession is the session a record names as the one it was forked from.
+func forkedSession(line *transcript.ClaudeRecord) json.RawMessage {
 	var forked struct {
 		SessionID json.RawMessage `json:"sessionId"`
 	}
 	if len(line.ForkedFrom) != 0 && line.ForkedFrom[0] == '{' {
 		_ = json.Unmarshal(line.ForkedFrom, &forked)
 	}
-	fork := firstOf(forked.SessionID)
+	return forked.SessionID
+}
+
+// collectCall keeps the call id states; false when the record is no call.
+func (a *auditor) collectCall(
+	c *collected, line *transcript.ClaudeRecord, message *transcript.ClaudeMessage, block *pricing.UsageBlock,
+	id, file string, ts float64,
+) bool {
+	usage, split := block.Billed()
+	advisors := block.Advisors()
+	model := jsString(message.Model)
+	if transcript.NotARequest(model, block) {
+		a.scan.syntheticCalls++
+		return false
+	}
+	if math.IsNaN(ts) {
+		// A call with no time of its own is placed at the previous record's:
+		// the stamp only places a call in the window and its hour, it never
+		// decides whether the call was billed.
+		if ts = a.undatedAt(file, c.lastTS); math.IsNaN(ts) {
+			return false
+		}
+	}
+	if !truthy(message.ID) && !truthy(line.RequestID) {
+		a.scan.identityUnknownRecords++
+	}
+	fork := firstOf(forkedSession(line))
 	current := firstOf(line.SessionID)
 	if current == "" {
 		current = c.sid
 	}
-	owner, owned := owners[id]
-	copied := (fork != "" && fork != current) || (owned && owner != file)
 	if _, seen := c.usage[id]; !seen {
-		c.seq = append(c.seq, event{call: id, bash: noBash})
+		c.seq = append(c.seq, event{call: id})
 		c.order++
 	}
 	effort := "-"
@@ -499,17 +475,19 @@ func (a *auditor) collectCall(
 		effort = keyString(value)
 	}
 	c.usage[id] = &callUsage{
-		usage: usage, split: split, requests: block.Requests(), advisors: advisors, unknown: block.UnknownIterations(),
-		thinking: block.Thinking(), model: model,
-		noModel: len(message.Model) == 0 || string(message.Model) == jsNull, ts: ts, effort: effort, copied: copied,
+		usage: usage, split: split, requests: block.Requests(), advisors: advisors,
+		unknown: block.UnknownIterations(), thinking: block.Thinking(),
+		model: unique.Make(model).Value(), effort: unique.Make(effort).Value(), ts: ts,
+		noModel: len(message.Model) == 0 || string(message.Model) == jsNull,
+		copied:  fork != "" && fork != current,
 	}
-	registerToolUses(toolUses, message, ts)
+
+	return true
 }
 
 // registerToolUses records each tool_use block of an assistant message, so a
 // later tool_result names its tool.
-func registerToolUses(toolUses map[string]toolUse, message *transcript.ClaudeMessage, ts float64) {
-	list, _ := transcript.DecodeContent(message.Content)
+func registerToolUses(toolUses map[string]toolUse, list []transcript.ContentBlock, ts float64) {
 	for k := range list {
 		use := &list[k]
 		if use.Kind() != "tool_use" {
@@ -525,8 +503,8 @@ func registerToolUses(toolUses map[string]toolUse, message *transcript.ClaudeMes
 }
 
 func (a *auditor) collectUser(
-	c *collected, line *transcript.ClaudeRecord, message *transcript.ClaudeMessage, ts float64,
-	toolUses map[string]toolUse,
+	c *collected, line *transcript.ClaudeRecord, message *transcript.ClaudeMessage, list []transcript.ContentBlock,
+	isList bool, ts float64, toolUses map[string]toolUse,
 ) {
 	var content json.RawMessage
 	if message != nil {
@@ -548,7 +526,6 @@ func (a *auditor) collectUser(
 	case truthy(line.IsMeta):
 		textCat = catHarness
 	}
-	list, isList := transcript.DecodeContent(content)
 	if c.brief == nil && c.isSub && !notification && !truthy(line.IsMeta) {
 		if isString(content) {
 			brief := jsString(content)
@@ -570,7 +547,7 @@ func (a *auditor) collectUser(
 	if isString(content) {
 		c.seq = append(
 			c.seq,
-			event{cat: textCat, chars: float64(utf16Len(jsString(content))), ts: ts, trig: trig, bash: noBash},
+			event{cat: textCat, chars: float64(utf16Len(jsString(content))), ts: ts, trig: trig},
 		)
 		return
 	}
@@ -582,10 +559,10 @@ func (a *auditor) collectUser(
 		case blockText:
 			c.seq = append(
 				c.seq,
-				event{cat: textCat, chars: float64(utf16Len(jsString(block.Text))), ts: ts, trig: trig, bash: noBash},
+				event{cat: textCat, chars: float64(utf16Len(jsString(block.Text))), ts: ts, trig: trig},
 			)
 		case "image":
-			c.seq = append(c.seq, event{cat: textCat, chars: 6000, ts: ts, trig: "user prompt", bash: noBash})
+			c.seq = append(c.seq, event{cat: textCat, chars: 6000, ts: ts, trig: "user prompt"})
 		}
 	}
 }
@@ -599,7 +576,7 @@ func (a *auditor) toolResult(
 		name = use.name
 	}
 	result := event{
-		cat: catOther, chars: resultChars(block.Content), ts: ts, trig: triggerToolResult, tool: name, bash: noBash,
+		cat: catOther, chars: resultChars(block.Content), ts: ts, trig: triggerToolResult, tool: name,
 		err: truthy(block.IsError),
 	}
 	if known && !math.IsNaN(ts) {
@@ -617,9 +594,8 @@ func (a *auditor) toolResult(
 	case name == toolBash:
 		full := collapseSpaces(inputString(use.input, "command"))
 		result.target = utf16Slice(full, 0, 140)
-		result.bash = bashCategory(full)
-		result.cat = result.bash
-		if result.bash == catBashTest {
+		result.cat = bashCategory(full)
+		if result.cat == catBashTest {
 			stats.tests++
 			text := jsString(block.Content)
 			if !isString(block.Content) {
@@ -634,7 +610,7 @@ func (a *auditor) toolResult(
 			}
 			stats.testCmd.bump(utf16Slice(cdPrefix.ReplaceAllString(full, ""), 0, 200), 1)
 		}
-		if result.bash == catBashRead && stats.firstEditCall == 0 {
+		if result.cat == catBashRead && stats.firstEditCall == 0 {
 			stats.readsBeforeEdit++
 		}
 		c.allCmd[result.target]++

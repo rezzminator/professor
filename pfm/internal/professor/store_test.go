@@ -15,18 +15,27 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
+// scriptedGit is a fake runner whose git answers the short-HEAD probe.
+func scriptedGit(result deps.RunResult, err error) *deps.FakeRunner {
+	fake := &deps.FakeRunner{}
+	fake.ScriptLookPath("git", "scripted-git", nil)
+	fake.Script([]string{"scripted-git", "rev-parse", "--short", "HEAD"}, result, err)
+	return fake
+}
+
+func gitRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	makeDir(t, filepath.Join(root, ".git"))
+	return root
+}
+
 func TestStoreSHAWithRunnerUsesScriptedGit(t *testing.T) {
 	t.Setenv("GIT_DIR", "/foreign/.git")
 	t.Setenv("GIT_INDEX_FILE", "/foreign/index")
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	fake := &deps.FakeRunner{}
-	binary := "scripted-git"
-	fake.ScriptLookPath("git", binary, nil)
-	fake.Script([]string{binary, "rev-parse", "--short", "HEAD"}, deps.RunResult{Stdout: []byte("scripted-sha\n")}, nil)
-	got, err := storeSHAWithRunner(root, fake)
+	root := gitRoot(t)
+	fake := scriptedGit(deps.RunResult{Stdout: []byte("scripted-sha\n")}, nil)
+	got, err := storeSHAWithContext(context.Background(), root, fake)
 	if err != nil {
 		t.Fatalf("storeSHAWithRunner() error = %v", err)
 	}
@@ -45,68 +54,39 @@ func TestStoreSHAWithRunnerUsesScriptedGit(t *testing.T) {
 }
 
 func TestStoreSHAWithRunnerReportsGitExitAndStartFailures(t *testing.T) {
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	binary := "scripted-git"
-
-	t.Run("nonzero exit", func(t *testing.T) {
-		fake := &deps.FakeRunner{}
-		fake.ScriptLookPath("git", binary, nil)
-		fake.Script(
-			[]string{binary, "rev-parse", "--short", "HEAD"},
+	root := gitRoot(t)
+	for _, test := range []struct {
+		name   string
+		result deps.RunResult
+		err    error
+		want   string
+	}{
+		{
+			"nonzero exit",
 			deps.RunResult{ExitCode: 128, Stderr: []byte("fatal: no HEAD\n")},
 			nil,
-		)
-		_, err := storeSHAWithRunner(root, fake)
-		if got, want := strings.ReplaceAll(
-			fmt.Sprint(err),
-			root,
-			"{root}",
-		), "UNREADABLE blueprint git state {root}: git exited with status 128: fatal: no HEAD"; got != want {
-			t.Fatalf("storeSHAWithRunner() error = %q, want %q", got, want)
-		}
-	})
-
-	t.Run("start failure", func(t *testing.T) {
-		fake := &deps.FakeRunner{}
-		fake.ScriptLookPath("git", binary, nil)
-		fake.Script(
-			[]string{binary, "rev-parse", "--short", "HEAD"},
-			deps.RunResult{ExitCode: -1},
-			errors.New("git unavailable"),
-		)
-		_, err := storeSHAWithRunner(root, fake)
-		if got, want := strings.ReplaceAll(
-			fmt.Sprint(err),
-			root,
-			"{root}",
-		), "UNREADABLE blueprint git state {root}: git unavailable: "; got != want {
-			t.Fatalf("storeSHAWithRunner() error = %q, want %q", got, want)
-		}
-	})
+			"git exited with status 128: fatal: no HEAD",
+		},
+		{"start failure", deps.RunResult{ExitCode: -1}, errors.New("git unavailable"), "git unavailable: "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := storeSHAWithContext(context.Background(), root, scriptedGit(test.result, test.err))
+			want := "UNREADABLE blueprint git state " + root + ": " + test.want
+			if got := fmt.Sprint(err); got != want {
+				t.Fatalf("storeSHAWithRunner() error = %q, want %q", got, want)
+			}
+		})
+	}
 }
 
 func TestStoreSHAWithRunnerPassesFenceGitEnvironment(t *testing.T) {
 	t.Setenv("GIT_DIR", "/foreign/.git")
-	root := t.TempDir()
+	root := gitRoot(t)
 	gitDir := filepath.Join(t.TempDir(), "git-common")
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	t.Setenv(pfmpaths.EnvDevRepoWorkTree, root)
 	t.Setenv(pfmpaths.EnvDevRepoGitDir, gitDir)
-
-	fake := &deps.FakeRunner{}
-	binary := "scripted-git"
-	fake.ScriptLookPath("git", binary, nil)
-	fake.Script(
-		[]string{binary, "rev-parse", "--short", "HEAD"},
-		deps.RunResult{Stdout: []byte("fenced-sha\n")},
-		nil,
-	)
-	got, err := storeSHAWithRunner(root, fake)
+	fake := scriptedGit(deps.RunResult{Stdout: []byte("fenced-sha\n")}, nil)
+	got, err := storeSHAWithContext(context.Background(), root, fake)
 	if err != nil {
 		t.Fatalf("storeSHAWithRunner() error = %v", err)
 	}
@@ -162,13 +142,11 @@ func TestAdoptGitFiltersInheritedRepository(t *testing.T) {
 func TestBlueprintGitNamesAMissingGit(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDir(t, filepath.Join(root, ".git"))
 	notFound := `git not found: exec: "git": executable file not found in $PATH`
 	fake := &deps.FakeRunner{}
 	wantSHA := "UNREADABLE blueprint git state " + root + ": " + notFound
-	if _, err := storeSHAWithRunner(root, fake); err == nil || err.Error() != wantSHA {
+	if _, err := storeSHAWithContext(context.Background(), root, fake); err == nil || err.Error() != wantSHA {
 		t.Fatalf("storeSHAWithRunner error = %v, want %q", err, wantSHA)
 	}
 	if _, _, err := adoptGit(fake, root, "rev-parse", "HEAD"); err == nil || err.Error() != "adopt Git: "+notFound {
@@ -190,9 +168,7 @@ func environmentValue(environment []string, name string) string {
 
 func TestHashTemplateUsesExactBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "template.md")
-	if err := os.WriteFile(path, []byte("tokens {INTACT}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, "tokens {INTACT}\n")
 	got, err := HashTemplate(path)
 	if err != nil {
 		t.Fatalf("HashTemplate() error = %v", err)
@@ -220,12 +196,8 @@ func TestHashTemplateNamesUnreadableFile(t *testing.T) {
 func TestResolveStoreDefaultsToSelfHostedUnknownWithoutGit(t *testing.T) {
 	home := t.TempDir()
 	blueprint := filepath.Join(home, ".professor")
-	if err := os.MkdirAll(filepath.Join(blueprint, "templates", "project"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(blueprint, "VERSION"), []byte("0.65.0\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	makeDir(t, filepath.Join(blueprint, "templates", "project"))
+	writeFile(t, filepath.Join(blueprint, "VERSION"), "0.65.0\n")
 	store, err := ResolveStore(t.TempDir(), home)
 	if err != nil {
 		t.Fatalf("ResolveStore() error = %v", err)
@@ -235,35 +207,30 @@ func TestResolveStoreDefaultsToSelfHostedUnknownWithoutGit(t *testing.T) {
 	}
 }
 
-func TestStoreSHAUsesFenceGitContractForLinkedWorktree(t *testing.T) {
-	linkedRoot, gitDir, want := linkedWorktreeStoreFixture(t)
-	t.Setenv(pfmpaths.EnvDevRepoWorkTree, "  "+linkedRoot+"  ")
-	t.Setenv(pfmpaths.EnvDevRepoGitDir, "  "+gitDir+"  ")
-
-	got, err := storeSHA(linkedRoot)
-	if err != nil {
-		t.Fatalf("storeSHA() error = %v", err)
-	}
-	if got != want {
-		t.Fatalf("storeSHA() = %q, want %q", got, want)
-	}
-}
-
-func TestStoreSHAUsesFenceGitContractForSymlinkedBlueprintRoot(t *testing.T) {
-	linkedRoot, gitDir, want := linkedWorktreeStoreFixture(t)
-	alias := filepath.Join(t.TempDir(), "blueprint")
-	if err := os.Symlink(linkedRoot, alias); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv(pfmpaths.EnvDevRepoWorkTree, linkedRoot)
-	t.Setenv(pfmpaths.EnvDevRepoGitDir, gitDir)
-
-	got, err := storeSHA(alias)
-	if err != nil {
-		t.Fatalf("storeSHA() error = %v", err)
-	}
-	if got != want {
-		t.Fatalf("storeSHA() = %q, want %q", got, want)
+func TestStoreSHAUsesFenceGitContract(t *testing.T) {
+	for _, test := range []struct {
+		name, pad string
+		aliased   bool
+	}{
+		{"linked worktree, padded variables", "  ", false},
+		{"symlinked blueprint root", "", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, gitDir, want := linkedWorktreeStoreFixture(t)
+			t.Setenv(pfmpaths.EnvDevRepoWorkTree, test.pad+root+test.pad)
+			t.Setenv(pfmpaths.EnvDevRepoGitDir, test.pad+gitDir+test.pad)
+			if test.aliased {
+				alias := filepath.Join(t.TempDir(), "blueprint")
+				if err := os.Symlink(root, alias); err != nil {
+					t.Fatal(err)
+				}
+				root = alias
+			}
+			got, err := storeSHAWithContext(context.Background(), root, storeRunner)
+			if err != nil || got != want {
+				t.Fatalf("storeSHA() = %q, %v; want %q", got, err, want)
+			}
+		})
 	}
 }
 
@@ -273,9 +240,7 @@ func linkedWorktreeStoreFixture(t *testing.T) (string, string, string) {
 	runStoreGit(t, "init", "-q", repository)
 	runStoreGit(t, "-C", repository, "config", "user.email", "fixture.invalid")
 	runStoreGit(t, "-C", repository, "config", "user.name", "fixture-identity")
-	if err := os.WriteFile(filepath.Join(repository, "tracked.txt"), []byte("fixture\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(repository, "tracked.txt"), "fixture\n")
 	runStoreGit(t, "-C", repository, "add", "tracked.txt")
 	runStoreGit(t, "-C", repository, "commit", "-qm", "fixture")
 
@@ -283,29 +248,17 @@ func linkedWorktreeStoreFixture(t *testing.T) (string, string, string) {
 	runStoreGit(t, "-C", repository, "worktree", "add", "--detach", "-q", linkedRoot, "HEAD")
 	gitDir := runStoreGit(t, "-C", linkedRoot, "rev-parse", "--git-dir")
 	want := runStoreGit(t, "-C", linkedRoot, "rev-parse", "--short", "HEAD")
-	if err := os.WriteFile(
-		filepath.Join(linkedRoot, ".git"),
-		[]byte("gitdir: /nonexistent/host/path\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(linkedRoot, ".git"), "gitdir: /nonexistent/host/path\n")
 	return linkedRoot, gitDir, want
 }
 
 func TestStoreSHAKeepsBrokenGitFileUnreadableWithoutFenceContract(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(root, ".git"),
-		[]byte("gitdir: /nonexistent/host/path\n"),
-		0o600,
-	); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, filepath.Join(root, ".git"), "gitdir: /nonexistent/host/path\n")
 	t.Setenv(pfmpaths.EnvDevRepoWorkTree, "")
 	t.Setenv(pfmpaths.EnvDevRepoGitDir, "")
 
-	got, err := storeSHA(root)
+	got, err := storeSHAWithContext(context.Background(), root, storeRunner)
 	if err == nil || !strings.Contains(err.Error(), "UNREADABLE blueprint git state") {
 		t.Fatalf("storeSHA() = %q, %v; want UNREADABLE error", got, err)
 	}
@@ -334,14 +287,12 @@ func (runner *boundedStoreRunner) Run(ctx context.Context, _ []string, _ deps.Ru
 func TestStoreSHAWithRunnerBoundsItsGitProbe(t *testing.T) {
 	testwait.ExactBounds(t)
 	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	makeDir(t, filepath.Join(root, ".git"))
 	fake := &deps.FakeRunner{}
 	fake.ScriptLookPath("git", "scripted-git", nil)
 	runner := &boundedStoreRunner{Runner: fake}
 	before := time.Now()
-	sha, err := storeSHAWithRunner(root, runner)
+	sha, err := storeSHAWithContext(context.Background(), root, runner)
 	after := time.Now()
 	// The deadline is the call's own instant plus its bound, so it sits after the instant before the
 	// call and no later than the instant after it plus a minute, whatever the host's load.

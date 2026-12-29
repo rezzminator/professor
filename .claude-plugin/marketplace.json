@@ -79,7 +79,7 @@
         "path": "./plugins/god-speed",
         "ref": "main"
       },
-      "description": "A per-chat god speed switch: the user turns it on by typing \"god speed\", by /god-speed or by clicking the band, and the model then decides every fork and never stops to ask; a band above the prompt shows while god speed is on, and the model can turn it off but never on.",
+      "description": "A per-chat god speed switch: the user turns it on by typing \"god speed\", by /god-speed or by clicking the band, and the model then decides every fork and never stops to ask; a band above the prompt shows while god speed is on, a board beside the chat that the model keeps rewriting says where the work stands, and the model can turn god speed off but never on.",
       "homepage": "https://github.com/rezzminator/god-speed",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "autonomy", "unattended", "function-hooks", "status-line", "professor"]
@@ -105,7 +105,7 @@
         "path": "./plugins/fix-your-prompt-files",
         "ref": "main"
       },
-      "description": "See at once when two of Claude Code's loaded prompt files order opposite things: a notice above the prompt shows both orders, the one Claude followed and why, with a fix for each side that one press writes and one press undoes; a badly worded prompt gets better words on one quiet line.",
+      "description": "See at once when two of Claude Code's loaded prompt files order opposite things: a notice above the prompt shows both orders, the one Claude followed and why, with a fix for each side that one press writes and one press undoes; after longer work Claude also says which prompts slowed it down and what to change in them.",
       "homepage": "https://github.com/rezzminator/fix-your-prompt-files",
       "license": "MIT",
       "keywords": ["claude-code", "claude-code-plugin", "prompts", "claude-md", "conflicts", "function-hooks", "professor"]
@@ -122,6 +122,19 @@
       "homepage": "https://github.com/rezzminator/flights",
       "license": "MIT",
       "keywords": ["claude-code", "codebase-map", "subagents", "context-engineering", "hooks", "professor"]
+    },
+    {
+      "name": "crosschat",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/rezzminator/crosschat.git",
+        "path": "./plugins/crosschat",
+        "ref": "main"
+      },
+      "description": "One record of every chat across Claude Code, Codex and OpenCode, and messages between chats of different engines, with no terminal multiplexer.",
+      "homepage": "https://github.com/rezzminator/crosschat",
+      "license": "MIT",
+      "keywords": ["claude-code", "codex", "opencode", "mcp", "chat", "professor"]
     },
     {
       "name": "callmeter",

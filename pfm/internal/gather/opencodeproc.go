@@ -219,7 +219,7 @@ func theOneUnclaimed(
 }
 
 // openCodeSessionArgv reads the session an OpenCode process was launched to
-// resume. It mirrors action.Synthesize's own resume line (`--session <id>`)
+// resume. It mirrors action.PlanOpenCode's own resume line (`--session <id>`)
 // and accepts the short and joined spellings a human may have typed.
 func openCodeSessionArgv(cmdline []string) string {
 	for index := 1; index < len(cmdline); index++ {

@@ -5,5 +5,7 @@
   "--err-lines",
   "2"
  ],
- "dirs": []
+ "homes": [
+  "base"
+ ]
 }

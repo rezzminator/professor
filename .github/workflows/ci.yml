@@ -120,7 +120,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            tmux zsh jq python3-yaml sqlite3 rsync xz-utils libgl1 libglib2.0-0 libxcb1 strace
+            tmux zsh jq python3-yaml sqlite3 rsync xz-utils libgl1 libglib2.0-0 libxcb1
 
       - name: Install the pinned shellcheck, rumdl, Node and Herdr
         run: |
@@ -135,7 +135,11 @@ jobs:
           key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/fence/tools.env', 'infra/fence/tools.sh', 'infra/fence/jscpd/package-lock.json') }}
 
       - name: Install the pinned developer tools
-        run: bash infra/fence/tools.sh
+        run: |
+          set -euo pipefail
+          bash infra/fence/tools.sh
+          # On PATH as in the fence image: scripts/test-test.sh runs test.sh over the real tools.
+          bash infra/fence/tools.sh --print-bin >> "$GITHUB_PATH"
 
       - name: Run the gate's ${{ matrix.slice }} slice
         env:
@@ -199,6 +203,10 @@ jobs:
             /tmp/professor/timing/run.*/profile/INDEX.txt
             /tmp/professor/timing/run.*/profile/**/goroutines.txt
             /tmp/professor/timing/run.*/profile/**/errors.txt
+            /tmp/professor/timing/run.*/unit-proof/tests.json
+            /tmp/professor/timing/run.*/unit-proof/reach.tsv
+            /tmp/professor/timing/run.*/unit-proof/profile/**/goroutines.txt
+            /tmp/professor/timing/run.*/unit-proof/profile/**/errors.txt
           if-no-files-found: warn
           retention-days: 7
 
@@ -333,6 +341,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          submodules: true
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -443,14 +452,18 @@ jobs:
           # request is scanned with no repository suppressions.
           trust_repository_policy: ${{ (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository) && 'true' || 'false' }}
 
+      # The steps below read every plugin. The plugins are checked out only
+      # after the scanner ran, so the scanner scores the same tree as before; it
+      # runs after a red scan too.
+      - name: Check out the plugins
+        if: ${{ !cancelled() }}
+        run: git submodule update --init
+
       # Every plugin keeps the one-check CI shape (.claude/rules/ci-workflows.md).
-      # It checks the plugins out only after the scanner ran, so the scanner scores
-      # the same tree as before; it runs after a red scan too.
       - name: Plugin workflows keep the CI shape
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
-          git submodule update --init
           python3 -c 'import yaml' 2>/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml; }
           python3 scripts/check-plugin-workflows.py
 
@@ -459,14 +472,16 @@ jobs:
       # validation run here, after the scanner, so the scanner never scores the
       # node_modules its install leaves; the validation runs on the oldest Claude
       # Code the plugin's manifest accepts, read from its engines floor, so the
-      # two never drift apart.
+      # two never drift apart. The same target then starts that Claude Code with
+      # every plugin loaded, against a local stand-in for the API, and judges the
+      # plugins' standing text (scripts/check-plugin-prompts.py).
       - name: Set up Node for the professor plugin
         if: ${{ !cancelled() }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
-      - name: The professor plugin passes its tests, type-check and validation
+      - name: The professor plugin passes its checks, and every plugin's standing text is stable
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail

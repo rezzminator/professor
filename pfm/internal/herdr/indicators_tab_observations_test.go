@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// TestTabObservedComparesEveryPaintedField pins which observations a read that
-// is not fresh leaves unreconciled: only one the last read held field for field,
-// whatever Validate closure it carries.
+// Only a tab the last read held field for field (Validate aside) is left unreconciled by a stale read.
 func TestTabObservedComparesEveryPaintedField(t *testing.T) {
 	previous := []TabDecoration{tabObservation("idle")}
 	revalidated := tabObservation("idle")
@@ -39,11 +37,7 @@ func TestTabObservedComparesEveryPaintedField(t *testing.T) {
 	}
 }
 
-// TestAStaticTabWhoseReconcileFailedIsRetriedUntilItSettles pins that a read
-// that is not fresh skips an unchanged static tab only once its last
-// reconcile settled it: a failed owner read, an owner not proved for a tick
-// and a pane read past the observation are each retried at the next tick, not
-// left until the next fresh read.
+// A stale read skips only a settled tab: owner failures and slow pane reads retry at the next tick.
 func TestAStaticTabWhoseReconcileFailedIsRetriedUntilItSettles(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

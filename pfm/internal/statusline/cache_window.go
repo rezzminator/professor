@@ -245,7 +245,7 @@ func transcriptWindow(runtime Runtime, transcriptPath string) (cacheWindow, bool
 	cachedKey, window := readAnchorCache(cachePath)
 	if cachedKey != key {
 		window = cacheAnchor(transcriptPath)
-		_ = atomicfile.Write(cachePath, []byte(key+" "+window.encode()), 0o600)
+		_ = atomicfile.WriteDisposable(cachePath, []byte(key+" "+window.encode()), 0o600)
 	}
 	return window, true
 }

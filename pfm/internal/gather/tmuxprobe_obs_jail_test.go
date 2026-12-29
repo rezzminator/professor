@@ -23,14 +23,16 @@ func TestTmuxProbeCommandsRecordUnderTheTmuxComponent(t *testing.T) {
 	if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	client := TmuxProbe{Binary: binary, TmuxTmpDir: t.TempDir()}
-	if _, err := client.CapturePane(ctx, "cc-1-2-3", "%4"); err != nil {
+	live := listeningSocket(t)
+	socket := filepath.Base(live)
+	client := TmuxProbe{Binary: binary, TmuxDir: filepath.Dir(live)}
+	if _, err := client.CapturePane(ctx, socket, "%4"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.ShowGlobalOption(ctx, "cc-1-2-3", "set-titles"); err != nil {
+	if _, err := client.ShowGlobalOption(ctx, socket, "set-titles"); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.ApplyGlobalOptions(ctx, "cc-1-2-3", [][]string{{"set", "-g", "set-titles", "on"}}); err != nil {
+	if err := client.ApplyGlobalOptions(ctx, socket, [][]string{{"set", "-g", "set-titles", "on"}}); err != nil {
 		t.Fatal(err)
 	}
 	records := recorder.Records()

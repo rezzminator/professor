@@ -3,7 +3,10 @@
   "show",
   "Nobody Here"
  ],
- "dirs": [],
+ "homes": [
+  "base",
+  "one_named_session"
+ ],
  "links": {
   ".cc/1/projects": "../../.claude/projects"
  }

@@ -21,11 +21,11 @@ func resumeInApp(c *harness.Ctx, s State) State {
 		c.Failf("%s exited %d, want 0", command, code)
 	}
 	var launch string
-	c.Poll("one live seat on "+s.Pane+" under a launch session after "+left.Session,
+	c.Poll("one live seat under a launch session after "+left.Session,
 		func() (bool, string) {
 			seats := liveSeats(c, sock)
-			for session, seat := range seats {
-				if session != left.Session && seat[1] == s.Pane && len(seats) == 1 {
+			for session := range seats {
+				if session != left.Session && len(seats) == 1 {
 					launch = session
 					return true, ""
 				}
@@ -35,6 +35,7 @@ func resumeInApp(c *harness.Ctx, s State) State {
 	// pfm names the launch session before its engine starts: /resume is typed into that engine once it runs.
 	launched := s
 	launched.Chat.Session = launch
+	s.Chat.Seat, s.Pane = reloadedSeat(c, launched, s.Pane)
 	engine := engineOf(c, launched)
 	term := c.Terminal(s.Term)
 	term.WaitFor("❯")

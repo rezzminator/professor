@@ -9,6 +9,7 @@
 //   - herdr.go proves the durable native seats and composes them.
 //   - killmanager.go opens the kill manager and names its targets.
 //   - look.go reads a Look's picked chat from its own index rows.
+//   - opencode_window.go adds the OpenCode chats in Herdr windows a user opened by hand.
 //   - reconcile.go binds Codex panes to their rollouts.
 //   - scan.go scans the whole fleet.
 package fleet

@@ -27,6 +27,7 @@ case "$1 $2" in
   "run list") echo "https://github.com/acme/widget/actions/runs/4242" ;;
   "run view")
     if [[ " $* " == *" --log-failed "* ]]; then printf 'prepare\tRun suite\t2026-11-12T10:00:00.0000000Z --- FAIL: Journey/install\n'; exit 0; fi
+    [ -z "${FAKE_GH_HOLD:-}" ] || { . "$FAKE_GH_HOLD" && shtest_hold gh; }
     if [ -n "${FAKE_GH_HANG:-}" ]; then echo '{"status":"in_progress","conclusion":"","jobs":[]}'; else cat "$FAKE_GH_VIEW"; fi ;;
   "run cancel") ;;
   "run download")
@@ -190,12 +191,15 @@ gone both "$S"
 # each step as `( … ) &`, which ignores INT, and an ignored-on-entry INT cannot be trapped, even after set -m),
 # so run.sh is started with INT reset to its default.
 set -m
-FAKE_GH_HANG=1 JOURNEY_CI_POLL_S=1 python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+FAKE_GH_HOLD="$REPO_ROOT/scripts/shtest-wait.sh" python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
   bash "$S/main/infra/fence/journey/run.sh" --ci-linux >"$S/int.out" 2>&1 &
 pid=$!
 set +m
 shtest_wait_until 'run.sh makes its first status poll' grep -q '^run view' "$S/gh.log"
-kill -INT "$pid"
+# A terminal's Ctrl-C reaches the whole foreground group: the INT goes there, so a child run.sh is waiting on
+# dies of it too and bash cannot leave the trap pending. The status poll is held until that INT: bash drops an INT
+# that lands while the child it waits on is already ending on its own.
+kill -INT -- "-$pid"
 # run.sh ends on the INT; one that ignores it polls a hung run forever, so past the door's hung-only limit its
 # process group is KILLed and named
 if ! shtest_wait_gone 'run.sh ends on its INT' "$pid"; then

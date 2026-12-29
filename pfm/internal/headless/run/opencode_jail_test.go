@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -189,20 +188,26 @@ echo "unexpected fake OpenCode invocation: $*" >&2
 exit 2`)
 }
 
+// openCodeRequest is a run of a stub OpenCode under the test's own account home and scratch.
+func openCodeRequest(t *testing.T, binary string, environment []string) Request {
+	t.Helper()
+	return Request{
+		Config: opencodeMachine(binary, opencodeHome(t)), Engine: pfmengine.OpenCode,
+		TempDir: t.TempDir(), Prompt: "hello", Env: environment,
+	}
+}
+
 func TestRunOpenCodeFailsClosedWhenPluginDoesNotLoad(t *testing.T) {
 	headlessJail(t)
-	binary := writeOpenCodeStub(t, opencodeValidEvents())
-	result, err := Run(context.Background(), Request{
-		Config: opencodeMachine(binary, opencodeHome(t)), Engine: pfmengine.OpenCode,
-		TempDir: t.TempDir(), Prompt: "hello", Timeout: 5 * time.Second,
-		Env: testEnv(t.TempDir(), "PFM_TEST_SERVER_LOAD_PLUGIN=0"),
-	})
-	if err == nil || err.Error() != "OpenCode headless required plugin did not load" {
-		t.Fatalf("Run() error = %v, want fail-closed plugin-load error", err)
-	}
-	if !result.IsError {
-		t.Fatal("missing OpenCode plugin handshake returned a successful result")
-	}
+	request := openCodeRequest(
+		t,
+		writeOpenCodeStub(t, opencodeValidEvents()),
+		testEnv(t.TempDir(), "PFM_TEST_SERVER_LOAD_PLUGIN=0"),
+	)
+	request.Timeout = 5 * time.Second
+	result, err := Run(context.Background(), request)
+	equal(t, "error", errText(err), "OpenCode headless required plugin did not load")
+	equal(t, "error state", result.IsError, true)
 }
 
 func TestRunOpenCodeNativeUsesNodePluginAndPreservesOutput(t *testing.T) {
@@ -215,16 +220,11 @@ hooks.config({})
 NODE
 printf 'native OpenCode stream\n'`)
 	var stdout bytes.Buffer
-	result, err := Run(context.Background(), Request{
-		Config: opencodeMachine(binary, opencodeHome(t)), Engine: pfmengine.OpenCode,
-		TempDir: t.TempDir(), Prompt: "hello", Native: true, Stdout: &stdout, Env: testEnv(t.TempDir()),
-	})
-	if err != nil {
-		t.Fatalf("native Run() error = %v", err)
-	}
-	if result.Answer != "native OpenCode stream\n" || stdout.String() != result.Answer {
-		t.Fatalf("native answer/stdout = %q/%q", result.Answer, stdout.String())
-	}
+	request := openCodeRequest(t, binary, testEnv(t.TempDir()))
+	request.Native, request.Stdout = true, &stdout
+	result := mustRun(t, request)
+	equal(t, "answer", result.Answer, "native OpenCode stream\n")
+	equal(t, "stdout", stdout.String(), result.Answer)
 }
 
 func TestRunOpenCodeNativeWaitsForPersistedCompletion(t *testing.T) {
@@ -233,14 +233,11 @@ func TestRunOpenCodeNativeWaitsForPersistedCompletion(t *testing.T) {
 	// The deferred assistant event is emitted once the test releases it, which
 	// it does once pfm's marker wait has looked and found no marker.
 	deferred := filepath.Join(capture, "defer-assistant")
-	if err := syscall.Mkfifo(deferred, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	binary := writeOpenCodeStub(t, `printf 'native OpenCode stream\n'`)
+	must(t, syscall.Mkfifo(deferred, 0o600))
 	stdout := &observedWriter{first: make(chan struct{})}
-	done := make(chan struct{})
-	var result Result
-	var err error
+	request := openCodeRequest(t, writeOpenCodeStub(t, `printf 'native OpenCode stream\n'`),
+		testEnv(capture, "PFM_TEST_DEFER_ASSISTANT="+deferred))
+	request.Native, request.Timeout, request.Stdout = true, 10*time.Second, stdout
 	looked := make(chan error, 1)
 	previous := openCodeMarkerLooked
 	openCodeMarkerLooked = func(markerErr error) {
@@ -250,67 +247,34 @@ func TestRunOpenCodeNativeWaitsForPersistedCompletion(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { openCodeMarkerLooked = previous })
+	done := make(chan struct{})
+	var result Result
+	var err error
 	go func() {
-		result, err = Run(context.Background(), Request{
-			Config: opencodeMachine(binary, opencodeHome(t)), Engine: pfmengine.OpenCode,
-			TempDir: t.TempDir(), Prompt: "hello", Native: true, Timeout: 10 * time.Second, Stdout: stdout,
-			Env: testEnv(capture, "CAPTURE_DIR="+capture, "PFM_TEST_DEFER_ASSISTANT="+deferred),
-		})
+		result, err = Run(context.Background(), request)
 		close(done)
 	}()
 	firstLook, _ := testwait.Receive(t, "pfm's first look for the assistant marker", looked)
 	if !errors.Is(firstLook, os.ErrNotExist) {
-		t.Fatalf("pfm's first look for the assistant marker = %v, want %v before the assistant is released",
-			firstLook, os.ErrNotExist)
+		t.Fatalf("first marker look = %v, want %v before the assistant is released", firstLook, os.ErrNotExist)
 	}
-	if err := os.WriteFile(deferred, []byte("go\n"), 0o600); err != nil {
-		t.Fatalf("release the deferred assistant event: %v", err)
-	}
+	must(t, os.WriteFile(deferred, []byte("go\n"), 0o600))
 	testwait.Receive(t, "native OpenCode Run() to return once the assistant completed", done)
-	if err != nil {
-		t.Fatalf("native OpenCode Run() error = %v", err)
-	}
+	must(t, err)
 	if _, err := os.Stat(filepath.Join(capture, "native-complete")); err != nil {
 		t.Fatalf("native OpenCode returned before persisted assistant completion: %v", err)
 	}
-	if result.Answer != "native OpenCode stream\n" || stdout.String() != result.Answer {
-		t.Fatalf("native answer/stdout = %q/%q", result.Answer, stdout.String())
-	}
+	equal(t, "answer", result.Answer, "native OpenCode stream\n")
+	equal(t, "stdout", stdout.String(), result.Answer)
 }
 
 func TestRunOpenCodeTimeoutKillsProcessGroup(t *testing.T) {
 	headlessJail(t)
 	capture := t.TempDir()
-	scratch := t.TempDir()
 	binary := writeOpenCodeStub(t, `(`+testwait.Hold+` >/dev/null) &
 echo "$!" > "$CAPTURE_DIR/child-pid"
 `+testwait.Hold)
-	ctx := newArmedDeadlineContext()
-	done := make(chan struct{})
-	var result Result
-	var runErr error
-	go func() {
-		result, runErr = Run(ctx, Request{
-			Config: opencodeMachine(binary, opencodeHome(t)), Engine: pfmengine.OpenCode,
-			TempDir: scratch, Prompt: "hello", Env: testEnv(capture),
-		})
-		close(done)
-	}()
-	waitForFile(t, filepath.Join(capture, "child-pid"))
-	ctx.arm()
-	testwait.Receive(t, "OpenCode Run() to return after the deadline was armed", done)
-	if runErr == nil || !errors.Is(runErr, context.DeadlineExceeded) || !result.TimedOut {
-		t.Fatalf("timeout err/result = %v/%#v", runErr, result)
-	}
-	var childPID int
-	if _, err := fmt.Sscanf(
-		strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "child-pid")))),
-		"%d",
-		&childPID,
-	); err != nil {
-		t.Fatal(err)
-	}
-	waitForProcessExit(t, childPID)
+	killsProcessGroup(t, openCodeRequest(t, binary, testEnv(capture)), filepath.Join(capture, "child-pid"))
 }
 
 func TestRunOpenCodePersistenceUsesConfiguredDataHome(t *testing.T) {
@@ -319,29 +283,16 @@ func TestRunOpenCodePersistenceUsesConfiguredDataHome(t *testing.T) {
 	binary := writeOpenCodeStub(t, `printf '%s\n' "$XDG_DATA_HOME" > "$CAPTURE_DIR/data-home"
 printf '%s\n' 'pfm-opencode-plugin-ready' > "$PFM_OPENCODE_PLUGIN_READY"
 `+opencodeValidEvents())
-	accountHome := opencodeHome(t)
-	accountDataHome := filepath.Dir(accountHome)
-	result, err := Run(context.Background(), Request{
-		Config: opencodeMachine(binary, accountHome), Engine: pfmengine.OpenCode,
-		TempDir: t.TempDir(), Prompt: "hello", Env: testEnv(capture, "CAPTURE_DIR="+capture),
-	})
-	if err != nil {
-		t.Fatalf("persistent OpenCode Run() error = %v", err)
-	}
-	if result.Answer != "answer" {
-		t.Fatalf("answer = %q, want answer", result.Answer)
-	}
-	if got := strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "data-home")))); got != accountDataHome {
-		t.Fatalf("persistent XDG_DATA_HOME = %q, want configured data home %q", got, accountDataHome)
-	}
+	request := openCodeRequest(t, binary, testEnv(capture))
+	result := mustRun(t, request)
+	equal(t, "answer", result.Answer, "answer")
+	equal(t, "persistent XDG_DATA_HOME", captured(t, filepath.Join(capture, "data-home")),
+		filepath.Dir(request.Config.OpenCodeAccounts[0].Home))
 }
 
 func TestRunOpenCodeSealedOwnsScratchAndClearsInheritedControls(t *testing.T) {
 	headlessJail(t)
-	base := t.TempDir()
-	capture := t.TempDir()
-	requestedCWD := t.TempDir()
-	accountHome := opencodeHome(t)
+	base, capture, requestedCWD := t.TempDir(), t.TempDir(), t.TempDir()
 	binary := writeOpenCodeStub(t, `pwd > "$CAPTURE_DIR/pwd"
 printf '%s\n' "$XDG_DATA_HOME" > "$CAPTURE_DIR/data-home"
 printf '%s\n' "$XDG_CONFIG_HOME" > "$CAPTURE_DIR/config-home"
@@ -349,76 +300,49 @@ printf '%s\n' "$OPENCODE_DISABLE_PROJECT_CONFIG" > "$CAPTURE_DIR/disable-project
 printf '%s\n' "$PFM_OPENCODE_STRICT_MCP" > "$CAPTURE_DIR/strict-mcp"
 printf '%s\n' 'pfm-opencode-plugin-ready' > "$PFM_OPENCODE_PLUGIN_READY"
 `+opencodeValidEvents())
-	system := "sealed replacement"
-	result, err := Run(context.Background(), Request{
-		Config: opencodeMachine(binary, accountHome), Engine: pfmengine.OpenCode,
-		Prompt: "hello", CWD: requestedCWD, TempDir: base, SystemPrompt: &system,
-		Sealed: true, Env: testEnv(capture, "CAPTURE_DIR="+capture,
-			"OPENCODE_CONFIG=ambient-config", "OPENCODE_CONFIG_DIR=ambient-dir"),
-	})
-	if err != nil {
-		t.Fatalf("sealed OpenCode Run() error = %v", err)
+	request := openCodeRequest(
+		t,
+		binary,
+		testEnv(capture, "OPENCODE_CONFIG=ambient-config", "OPENCODE_CONFIG_DIR=ambient-dir"),
+	)
+	request.CWD, request.TempDir, request.Sealed = requestedCWD, base, true
+	request.SystemPrompt = stringPtr("sealed replacement")
+	result := mustRun(t, request)
+	equal(t, "answer", result.Answer, "answer")
+	read := func(name string) string { return captured(t, filepath.Join(capture, name)) }
+	if filepath.Clean(read("pwd")) == filepath.Clean(requestedCWD) {
+		t.Errorf("sealed run used the requested cwd %q", requestedCWD)
 	}
-	if result.Answer != "answer" {
-		t.Fatalf("answer = %q, want answer", result.Answer)
+	scratchGone(t, read("pwd"), base)
+	if got := read("data-home"); got == filepath.Dir(request.Config.OpenCodeAccounts[0].Home) {
+		t.Errorf("sealed XDG_DATA_HOME reused configured data home %q", got)
 	}
-	pwd := strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "pwd"))))
-	if filepath.Clean(pwd) == filepath.Clean(requestedCWD) || !insideTempBase(t, pwd, base) {
-		t.Fatalf("sealed cwd = %q, want a temporary child of %q", pwd, base)
+	if got := read("config-home"); got == "" || got == "ambient-config" {
+		t.Errorf("sealed XDG_CONFIG_HOME = %q, want private config home", got)
 	}
-	if _, err := os.Stat(pwd); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("sealed cwd was not removed: stat err=%v", err)
-	}
-	if got := strings.TrimSpace(
-		string(mustRead(t, filepath.Join(capture, "data-home"))),
-	); got == filepath.Dir(
-		accountHome,
-	) {
-		t.Fatalf("sealed XDG_DATA_HOME reused configured data home %q", got)
-	}
-	if got := strings.TrimSpace(
-		string(mustRead(t, filepath.Join(capture, "config-home"))),
-	); got == "" ||
-		got == "ambient-config" {
-		t.Fatalf("sealed XDG_CONFIG_HOME = %q, want private config home", got)
-	}
-	if got := strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "disable-project")))); got != "1" {
-		t.Fatalf("sealed project config control = %q, want 1", got)
-	}
-	if got := strings.TrimSpace(string(mustRead(t, filepath.Join(capture, "strict-mcp")))); got != "1" {
-		t.Fatalf("sealed strict MCP control = %q, want 1", got)
-	}
+	equal(t, "sealed project config control", read("disable-project"), "1")
+	equal(t, "sealed strict MCP control", read("strict-mcp"), "1")
 }
 
 func TestRunOpenCodeCollectsAllAssistantIDsAndAggregatesUsage(t *testing.T) {
 	headlessJail(t)
 	capture := t.TempDir()
-	binary := writeOpenCodeStub(t, opencodeValidEvents())
-	schema := json.RawMessage(`{"type":"object","required":["answer"],"properties":{"answer":{"type":"string"}}}`)
-	result, err := Run(context.Background(), Request{
-		Config:  opencodeMachine(binary, opencodeHome(t)),
-		Engine:  pfmengine.OpenCode,
-		TempDir: t.TempDir(),
-		Prompt:  "hello",
-		Schema:  schema,
-		Env:     testEnv(capture, "CAPTURE_DIR="+capture, "PFM_TEST_TWO_ASSISTANTS=1"),
-	})
-	if err != nil {
-		t.Fatalf("OpenCode multi-assistant Run() error = %v", err)
-	}
-	if result.Answer != `{"answer":"second"}` {
-		t.Fatalf("answer = %q, want final structured answer", result.Answer)
-	}
-	if result.Usage == nil || result.Usage.Input != 10 || result.Usage.Output != 8 || result.Usage.CachedInput != 10 ||
-		result.Usage.CacheCreation != 14 {
-		t.Fatalf("aggregated usage = %#v, want input=10 output=8 cached=10 cache_creation=14", result.Usage)
-	}
+	request := openCodeRequest(
+		t,
+		writeOpenCodeStub(t, opencodeValidEvents()),
+		testEnv(capture, "PFM_TEST_TWO_ASSISTANTS=1"),
+	)
+	request.Schema = json.RawMessage(answerSchema)
+	result := mustRun(t, request)
+	equal(t, "final structured answer", result.Answer, `{"answer":"second"}`)
+	// reasoning counts as output
+	equal(t, "aggregated usage", result.Usage, &TokenUsage{Input: 10, Output: 8, CachedInput: 10, CacheCreation: 14})
 	if result.TotalCostUSD == nil || *result.TotalCostUSD != 0.375 {
-		t.Fatalf("aggregated cost = %#v, want 0.375", result.TotalCostUSD)
+		t.Errorf("aggregated cost = %v, want 0.375", result.TotalCostUSD)
 	}
 	if gets := capturedLines(t, filepath.Join(capture, "assistant-gets")); len(gets) < 4 {
-		t.Fatalf(
-			"schema collector did not wait for complete snapshots for both assistant IDs: %d GET(s), want at least 4",
+		t.Errorf(
+			"schema collector did not wait for complete snapshots of both assistants: %d GET(s), want at least 4",
 			len(gets),
 		)
 	}

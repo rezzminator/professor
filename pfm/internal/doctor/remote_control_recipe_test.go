@@ -18,25 +18,16 @@ func TestDoctorRemoteControlUnattributedRecipe(t *testing.T) {
 	seat := fleetdb.Seat{
 		SeatID: "legacy-claude", Backend: "herdr", Engine: "cc", State: "failed", Name: "legacy\nchat",
 	}
-	if err := db.PutSeat(ctx, seat); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.PutSeat(ctx, seat))
 	run := fleetdb.SeatRun{
 		Binary: "claude",
 		Args:   []string{"--resume", "old-session"},
 		Env:    []string{"ANTHROPIC_API_KEY=secret"},
 	}
-	if err := db.WriteSeatRun(seat.SeatID, run); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, db.WriteSeatRun(seat.SeatID, run))
+	must(t, db.Close())
 	path := filepath.Join(filepath.Dir(runtime.Paths.StateDB), "seats", seat.SeatID+".json")
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	before := mustValue(os.ReadFile(path))(t)
 	var stdout, stderr bytes.Buffer
 	runDoctor(nil, &stdout, &stderr, runtime)
 	want := "doctor: remote_control recipe[legacy-claude] BLOCKED: account missing, ambiguous, or no longer configured"
@@ -52,10 +43,7 @@ func TestDoctorRemoteControlUnattributedRecipe(t *testing.T) {
 			t.Fatalf("recipe environment leaked: %s", line)
 		}
 	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	after := mustValue(os.ReadFile(path))(t)
 	if !bytes.Equal(before, after) {
 		t.Fatal("doctor mutated saved recipe")
 	}
@@ -98,9 +86,7 @@ func TestRemoteControlDoctorRecipeStates(t *testing.T) {
 				seat.Engine = test.engine
 			}
 			if test.mode != "empty" {
-				if err := db.PutSeat(ctx, seat); err != nil {
-					t.Fatal(err)
-				}
+				must(t, db.PutSeat(ctx, seat))
 			}
 			env := test.env
 			if env == "known" {
@@ -115,37 +101,23 @@ func TestRemoteControlDoctorRecipeStates(t *testing.T) {
 				runtime.Config.Accounts = nil
 			}
 			if test.mode != "missing" {
-				if err := db.WriteSeatRun(
+				must(t, db.WriteSeatRun(
 					seat.SeatID,
 					fleetdb.SeatRun{Binary: "claude", Env: []string{env}},
-				); err != nil {
-					t.Fatal(err)
-				}
+				))
 			}
-			if err := db.Close(); err != nil {
-				t.Fatal(err)
-			}
+			must(t, db.Close())
 			recipe := filepath.Join(filepath.Dir(runtime.Paths.StateDB), "seats", seat.SeatID+".json")
 			switch test.mode {
 			case "malformed":
-				if err := os.WriteFile(recipe, []byte(`{"binary":{"secret":"secret"}}`), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(recipe, []byte(`{"binary":{"secret":"secret"}}`), 0o600))
 			case "unreadable":
-				if err := os.Remove(recipe); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Mkdir(recipe, 0o700); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(recipe))
+				must(t, os.Mkdir(recipe, 0o700))
 			case "absent":
-				if err := os.Remove(runtime.Paths.StateDB); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.Remove(runtime.Paths.StateDB))
 			case "corrupt":
-				if err := os.WriteFile(runtime.Paths.StateDB, []byte("not SQLite"), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				must(t, os.WriteFile(runtime.Paths.StateDB, []byte("not SQLite"), 0o600))
 			}
 			var output bytes.Buffer
 			tally := &doctorTally{}

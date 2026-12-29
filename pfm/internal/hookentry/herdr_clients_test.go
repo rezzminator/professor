@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/reload"
 )
 
 func (rig *chatRig) wantRegistry(want map[string]herdrClient) {
@@ -467,10 +465,9 @@ func TestHerdrStateEventsReachEveryLiveClientInAHerdrPane(t *testing.T) {
 // A session end empties the chat server's set-titles-string, so the last outer
 // title tmux writes before the server dies is empty and Herdr's terminal title
 // clears with the release; a session swap or a detach keeps the chat's title,
-// and an engine ending in the user's own tmux, or a reload's /exit whose
-// engine respawns on the same server, or an engine whose server keeps another
-// pane, leaves that live server's titles alone; a reload probe or a pane list
-// that cannot run or an unresponsive server leaves them too, and says so. Every end still releases.
+// and an engine ending in the user's own tmux, or an engine whose server keeps
+// another pane, leaves that live server's titles alone; a pane list that cannot
+// run or an unresponsive server leaves them too, and says so. Every end still releases.
 func TestHerdrStateEndBlanksTheTmuxTitle(t *testing.T) {
 	const blank = "socket=" + rigSocket + " set-option -g set-titles-string "
 	const exit = `{"session_id":"s1","reason":"prompt_input_exit"}`
@@ -496,20 +493,6 @@ func TestHerdrStateEndBlanksTheTmuxTitle(t *testing.T) {
 			rig.env["TMUX"] = "/private/tmp/tmux-501/default,1,0"
 			return rig.engine("end", exit)
 		}, 0, "", true},
-		{"a reload's /exit", func(rig *chatRig) herdrRun {
-			holdReload(rig.t, rig.jail.sidDir, "cc-1", "%0", true)
-			return rig.engine("end", exit)
-		}, 0, "", true},
-		{"the owner's /exit while a reload waits", func(rig *chatRig) herdrRun {
-			holdReload(rig.t, rig.jail.sidDir, "cc-1", "%0", false)
-			return rig.engine("end", exit)
-		}, 1, "", true},
-		{"a reload probe that cannot run", func(rig *chatRig) herdrRun {
-			if err := os.Mkdir(reload.LockPath(rig.jail.sidDir, "cc-1", "%0"), 0o700); err != nil {
-				rig.t.Fatal(err)
-			}
-			return rig.engine("end", exit)
-		}, 0, "outer terminal title left as is at session end: probe the reload of cc-1 %0", true},
 		{"an exit beside another pane of the server", func(rig *chatRig) herdrRun {
 			rig.tmux.panes = []string{"%0", "%1"}
 			return rig.engine("end", exit)

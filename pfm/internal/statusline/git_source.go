@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -94,12 +95,18 @@ type gitState struct {
 
 // gitSegment asks the source daemon for the checkout holding directory. It
 // runs no process and waits on no fetch; outside a repository it asks nothing.
-func gitSegment(runtime Runtime, directory string) gitState {
+func gitSegment(runtime Runtime, directory, sessionID string) gitState {
 	if directory == "" || runtime.Source == nil {
 		return gitState{}
 	}
 	unread := gitState{mark: cWarn + "git!" + reset}
 	top, err := gitroot.Checkout(directory)
+	if errors.Is(err, fs.ErrNotExist) { // a deleted directory stays deleted: said once, drawn every time
+		if saidOnce(runtime, "git", sessionID, directory) {
+			fmt.Fprintf(runtime.Warn, "statusline: git %s: %v\n", directory, err)
+		}
+		return gitState{mark: cWarn + "dir gone" + reset}
+	}
 	if err != nil {
 		fmt.Fprintf(runtime.Warn, "statusline: git %s: %v\n", directory, err)
 		return unread

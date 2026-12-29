@@ -16,15 +16,13 @@ func TestInstallFromAliasUsesPhysicalCloneForShellAndGlobalLinks(t *testing.T) {
 	record, engineSync := testjail.FakeEngineSyncRunner(t, `{"ok":true,"events":[],"error":""}`, 0)
 	if _, err := Run(context.Background(), Options{
 		EngineSyncRunner: engineSync,
-		MCPConfigPath:    testConfigPath(t), SourceRepo: alias,
+		ConfigPath:       testConfigPath(t), SourceRepo: alias,
 		Mode: ModeApply, Home: home, Runner: &fakeRunner{},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	physical, err := filepath.EvalSymlinks(clone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := sourceLine(filepath.Join(physical, "pfm", "internal", "installer", "assets", "shim", "pfm.zsh"))
 	if got := readFixture(t, filepath.Join(home, ".zshrc")); !strings.Contains(got, want) {
 		t.Fatalf("zshrc=%q, want %q", got, want)
@@ -46,7 +44,7 @@ func TestInstallFromAliasUsesPhysicalCloneForShellAndGlobalLinks(t *testing.T) {
 func TestInstallFromAliasAfterPhysicalCloneDoesNotRewriteShellOrGlobalLinks(t *testing.T) {
 	home, clone, alias := aliasInstallFixture(t)
 	options := Options{
-		MCPConfigPath: testConfigPath(t), SourceRepo: clone,
+		ConfigPath: testConfigPath(t), SourceRepo: clone,
 		Mode: ModeApply, Home: home, Runner: &fakeRunner{},
 	}
 	if _, err := Run(context.Background(), options); err != nil {
@@ -78,9 +76,7 @@ func aliasInstallFixture(t *testing.T) (home, clone, alias string) {
 	t.Helper()
 	home, clone = t.TempDir(), t.TempDir()
 	alias = filepath.Join(t.TempDir(), "clone-alias")
-	if err := os.Symlink(clone, alias); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Symlink(clone, alias))
 	writeFixture(t, filepath.Join(clone, "templates", "global", "commands", "fixture.md"), "# command\n")
 	writeFixture(t, filepath.Join(clone, "templates", "global", "skills", "fixture", "SKILL.md"), "# skill\n")
 	writeFixture(t, filepath.Join(clone, "templates", "global", "agents", "fixture.md"),

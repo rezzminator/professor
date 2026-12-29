@@ -159,14 +159,25 @@ func codexStateGeneration(name string) (int, bool) {
 // but skipping every generation is not the same as there being nothing to
 // read, so each skip is logged and an all-skipped run is an error, never a
 // silent empty list. A cancelled or timed-out read returns its context's error.
+// The threads may be shared: a caller reads them and never writes.
 func ReadCodexThreads(ctx context.Context, files []string) ([]CodexThread, error) {
+	return codexThreadsOf(ctx, nil, files)
+}
+
+// CodexThreads is ReadCodexThreads, a state store that lies unwritten read from
+// what an earlier process saved of it beside this Store's database.
+func (s *Store) CodexThreads(ctx context.Context, files []string) ([]CodexThread, error) {
+	return codexThreadsOf(ctx, s, files)
+}
+
+func codexThreadsOf(ctx context.Context, database *Store, files []string) ([]CodexThread, error) {
 	threadByID := make(map[string]CodexThread)
 	skipped := 0
 	for _, file := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		threads, err := cachedCodexState(ctx, file)
+		threads, err := cachedCodexState(ctx, database, file)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
@@ -179,6 +190,9 @@ func ReadCodexThreads(ctx context.Context, files []string) ([]CodexThread, error
 				err,
 			)
 			continue
+		}
+		if len(files) == 1 {
+			return threads, nil // one generation: its own rows, ordered by id
 		}
 		for index := range threads {
 			thread := &threads[index]
@@ -271,7 +285,7 @@ func NewCodexThreadResolverRoots(
 // codexStateColumns reports the threads columns this generation actually has.
 // Codex grows the table over releases, so an older store is read through the
 // columns it carries instead of failing the whole pass.
-func codexStateColumns(ctx context.Context, db *sql.DB) (columns map[string]struct{}, returnErr error) {
+func codexStateColumns(ctx context.Context, db *sql.DB) (map[string]struct{}, error) {
 	const columnsQuery = "PRAGMA table_info(threads)"
 	read := obs.SQL(ctx, engine.MustLookup(engine.Codex).LongName, columnsQuery)
 	rows, err := db.QueryContext(ctx, columnsQuery)
@@ -279,31 +293,19 @@ func codexStateColumns(ctx context.Context, db *sql.DB) (columns map[string]stru
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close Codex schema rows: %w", err))
-		}
-	}()
-
-	columns = make(map[string]struct{})
-	for rows.Next() {
+	columns := make(map[string]struct{})
+	err = sqlitedb.Each(rows, "", "close Codex schema rows", func(rows *sql.Rows) error {
 		var identifier int
 		var name, columnType string
 		var notNull, primaryKey int
 		var defaultValue sql.NullString
-		if err := rows.Scan(
-			&identifier,
-			&name,
-			&columnType,
-			&notNull,
-			&defaultValue,
-			&primaryKey,
-		); err != nil {
-			return nil, err
+		if err := rows.Scan(&identifier, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return err
 		}
 		columns[name] = struct{}{}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return columns, nil

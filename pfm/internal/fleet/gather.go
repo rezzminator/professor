@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sync"
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -68,7 +69,8 @@ func openCodeProbeSessions(sessions []store.OpenCodeSession) []gather.OpenCodeSe
 
 // Gather probes every live tmux pane and engine process against the loaded
 // data. Unless readOnly, it also applies the window renames the probe asks
-// for; a rename failure is reported on stderr and never fails the pass.
+// for; a rename failure is reported on stderr and never fails the pass. A
+// readOnly pass plans no rename: PlanRenames does.
 func Gather(
 	ctx context.Context,
 	database *store.Store,
@@ -78,10 +80,30 @@ func Gather(
 	warn Warn,
 	stderr io.Writer,
 ) (gather.Snapshot, error) {
-	codexNamesByPath, codexNamesByID := naming.CodexNameIndex(
-		store.CodexThreads(data.Rollouts),
-		data.CxNames,
-	)
+	return gatherLive(ctx, database, env, data, readOnly, !readOnly, warn, stderr)
+}
+
+// PlanRenames is a readOnly Gather whose snapshot also names the window
+// renames a writing one would apply.
+func PlanRenames(
+	ctx context.Context, database *store.Store, env Env, data Data, warn Warn,
+) (gather.Snapshot, error) {
+	return gatherLive(ctx, database, env, data, true, true, warn, io.Discard)
+}
+
+func gatherLive(
+	ctx context.Context,
+	database *store.Store,
+	env Env,
+	data Data,
+	readOnly, renames bool,
+	warn Warn,
+	stderr io.Writer,
+) (gather.Snapshot, error) {
+	// Built for the first Codex pane that needs a name: many a pass has none.
+	codexNames := sync.OnceValues(func() (byPath, byID map[string]naming.CodexName) {
+		return naming.CodexNameIndex(store.CodexThreads(data.Rollouts), data.CxNames)
+	})
 	tmuxClient := gather.TmuxProbe{TmuxDir: env.Paths.TmuxDir}
 	// The pane-binding manager lets the rollout-less live-process resolver
 	// (store.NewCodexThreadResolverRoots) rank a pane's fleet-recorded thread
@@ -95,10 +117,12 @@ func Gather(
 		Paths: &env.Paths,
 		Tmux:  tmuxClient,
 		CodexName: func(rolloutPath string) naming.CodexName {
-			return codexNamesByPath[filepath.Clean(rolloutPath)]
+			byPath, _ := codexNames()
+			return byPath[filepath.Clean(rolloutPath)]
 		},
 		CodexIDName: func(threadID string) naming.CodexName {
-			return codexNamesByID[threadID]
+			_, byID := codexNames()
+			return byID[threadID]
 		},
 		CodexThread: store.NewCodexThreadResolverRoots(
 			ctx, env.Config.CodexHomes(), bindingManager.CodexPaneBound(ctx),
@@ -110,6 +134,7 @@ func Gather(
 		OpenCodeSessions: openCodeProbeSessions(data.OpenCodeSessions),
 		LabelEmojis:      env.Config.LabelEmojis(),
 		ReadOnly:         readOnly,
+		NoRenames:        !renames,
 	})
 	if err != nil {
 		return gather.Snapshot{}, err

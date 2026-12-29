@@ -93,9 +93,7 @@ func TestGitSourceReadsPorcelainV2(t *testing.T) {
 func TestGitSegmentDrawsWhatTheDaemonHolds(t *testing.T) {
 	repo := testRepository(t, filepath.Join(t.TempDir(), "repo"))
 	inside := filepath.Join(repo, "pkg")
-	if err := os.Mkdir(inside, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(inside, 0o700))
 	outside := t.TempDir()
 	missing := filepath.Join(outside, "gone")
 	for _, tc := range []struct {
@@ -113,17 +111,17 @@ func TestGitSegmentDrawsWhatTheDaemonHolds(t *testing.T) {
 		{name: "daemon down", directory: repo, err: errors.New("refused"), want: "🌿 source daemon down", asked: true},
 		{name: "unreadable value", directory: repo, answer: source.Answer{Value: json.RawMessage(`7`)}, want: "git!", asked: true, warn: "statusline: git " + repo + ": decode the source's value: json: cannot unmarshal number into Go value of type statusline.gitStatus\n"},
 		{name: "outside a repository", directory: outside},
-		{name: "missing directory", directory: missing, want: "git!", warn: "statusline: git " + missing + ": lstat " + missing + ": no such file or directory\n"},
+		{name: "missing directory", directory: missing, want: "dir gone", warn: "statusline: git " + missing + ": lstat " + missing + ": no such file or directory\n"},
 		{name: "no directory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var warn bytes.Buffer
 			var asked []string
-			r := Runtime{Warn: &warn, Source: func(name, key string) (source.Answer, error) {
+			r := Runtime{Warn: &warn, CacheDir: t.TempDir(), Source: func(name, key string) (source.Answer, error) {
 				asked = append(asked, name+" "+key)
 				return tc.answer, tc.err
 			}}
-			got := stripANSICodes(gitSegment(r, tc.directory).text(0))
+			got := stripANSICodes(gitSegment(r, tc.directory, "s1").text(0))
 			if got != tc.want || warn.String() != tc.warn {
 				t.Errorf("segment %q, warned %q; want %q and %q", got, warn.String(), tc.want, tc.warn)
 			}
@@ -141,16 +139,10 @@ func TestGitSegmentDrawsWhatTheDaemonHolds(t *testing.T) {
 // testRepository makes top a directory gitroot.Checkout reads as a checkout.
 func testRepository(t *testing.T, top string) string {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(top, ".git"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(top, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(filepath.Join(top, ".git"), 0o700))
+	writeFile(t, filepath.Join(top, ".git", "HEAD"), "ref: refs/heads/main\n")
 	resolved, err := filepath.EvalSymlinks(top)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	return resolved
 }
 

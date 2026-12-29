@@ -19,21 +19,21 @@
 | --- | --- |
 | Kind | skill, `templates/global/skills/ultimate/SKILL.md`, linked to `~/.claude/skills/ultimate/` by `pfm install` |
 | Entry | `/ultimate [work]`, on the named work or the work in hand; also whenever the ultimate of anything is asked for |
-| Loaded by | a user or chat directly; the `/imagine` command; the `imaginator` agent, which takes it as its law; `/law:agent`, for each design round; the `dashboard` mode of `/design:observability`; the coordinator agent of `/professor:harness-prompt-calibration` |
+| Loaded by | a user or chat directly; the `imaginator` agent, which takes it as its law; `/law:agent`, for each design round; the `dashboard` mode of `/design:observability`; the coordinator agent of `/professor:harness-prompt-calibration` |
 | Writes | nothing of its own; it shapes how the loader works |
 
 ## The flows
 
 - `/ultimate [work]` → the work is made where it stands, by whoever loaded it.
-- `/imagine [work]` → loads `ultimate` → the chat writes `$HOME/.local/state/imagine/{slug}/brief.md` → one `imaginator` agent, which also loads `ultimate`, builds it → the parent chat looks → delivers to the user. The full flow is in `imagine.md` in this directory.
+- An ask for novel visual work → the chat spawns one `imaginator` agent, which loads `ultimate` and builds the work → the chat looks once and reports. The full flow is in `imagine.md` in this directory.
 
-`ultimate` does not route visual work to `/imagine`. A user who wants a visual work built by the family runs `/imagine`; a chat that loaded `ultimate` makes its work itself, at the standard the skill sets.
+The skill's description sends novel visual work to `imaginator` and keeps every other ask; a chat that loaded `ultimate` makes its work itself, visual work included, at the standard the skill sets.
 
 ## Greenfield
 
 Every run is greenfield: no existing design, structure, approach or earlier version binds the maker, and existing work is read as material that informs and never constrains. The maker says so to the user in its own words right after the skill loads, before any work. The owner's reason: a model handed existing work tends to polish what is there, so it declares its full freedom first.
 
-- A sub-agent has no user to tell, so it writes the declaration as its opening text. Under `/imagine` the user hears it from the main chat, which loads the same skill.
+- A sub-agent has no user to tell, so it writes the declaration as its opening text.
 - The freedom is over design and approach. Values the user fixed in the ask, and any standing need for their word before live data or work is destroyed or anything is published, still hold.
 - A loading command may narrow the skill for its own runs, and the exception lives in that command: `/law:agent` § Grow it step 1 lifts the greenfield, its declaration included, from every round that improves a standing agent, until two rounds could not move it. The `dashboard` mode of `/design:observability` (step 3 of `docs/design/observability/dashboard.md`) keeps the project's UI runbook, a good existing logger and its own data-reading rules binding.
 
@@ -63,11 +63,12 @@ Every run takes five steps in this order, each finished before the next starts. 
 
 ### Absorb
 
-The maker reads the raw material by hand. The raw-material rule has four parts:
+Before anything is designed or built, all the data within reach is gathered, from every source that bears on the work. The rule has five parts:
 
 - Read, never change: a store reached through a snapshot is read only through it, and a script that walks files caps every read and never trusts `st_size`.
-- Scope exactly as the user stated it: the host, the period, the subset they name. A wider record never fills the view.
-- Never a summary: a digest hides the strange shape, the hidden clock, the number that should not be, and those are where the idea is.
+- Scope: a host, period or subset the user named binds exactly, and a wider record never fills the view; where they named none, every source within reach is in scope.
+- Every type touched raw: the loop running the skill opens real items of each type itself and reads them as they are, because an aggregate alone hides the strange shape, the hidden clock, the number that should not be, and those are where the idea is.
+- The bulk read by others: sub-agents, scripts or queries gather, read and aggregate it, and the loop reads what they return, checked against the raw items it touched. A loop without the `Agent` tool, such as `imaginator`, uses scripts and queries.
 - One belief the request takes for granted is tested against that material.
 
 ### Conclude
@@ -108,15 +109,14 @@ The work shows what the running model and the machine can do at their limit: the
 
 ## Boundaries
 
-- It is not a builder. Whether one agent or the chat itself makes the work is decided by the loader (`/imagine` dispatches one `imaginator`; a bare `/ultimate` makes the work in the chat).
-- The skill is the shared law of the family: the command and the agent both load it rather than restating it, so a change to a pillar lands in one file.
+- It is not a builder, and it never says who designs or builds the work: the dispatch rules decide that. It splits only the reading (§ Absorb): raw items of every type by the loop itself, the bulk by others.
+- `imaginator` loads the skill as its law rather than restating it, so a change to a pillar lands in one file.
 
 ## Surfaces that stay in sync
 
 | Surface | Holds |
 | --- | --- |
 | `templates/global/skills/ultimate/SKILL.md` | the skill itself |
-| `templates/global/commands/imagine.md` | step 1 loads the skill; the chat declares the greenfield, the maker raises the ask and runs the order |
 | `templates/global/agents/imaginator.md` | first line loads the skill; its § Before the first file runs the order's steps 1 to 3, then designs |
 | `docs/design/observability/dashboard.md` | step 3 loads the skill and maps § The order onto its own steps, says what the greenfield covers there; § Views names the one element |
 | `templates/global/commands/law/agent.md` | § Grow it step 1 names the skill's § Greenfield, declared first, and says which rounds skip it |

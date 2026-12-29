@@ -23,12 +23,7 @@ func runtimeWithLog(home string) config.Runtime {
 func TestPrintActivityLogDoctorNamesThePathAndSize(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, ".local", "state", "pfm", "log", "pfm.jsonl")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte("{\"msg\":\"x\"}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, "{\"msg\":\"x\"}\n")
 	var stdout bytes.Buffer
 	printActivityLogDoctor(&stdout, runtimeWithLog(home), &paths.MapEnv{})
 	row := strings.SplitN(stdout.String(), "\n", 2)[0]
@@ -41,15 +36,9 @@ func TestPrintActivityLogDoctorNamesThePathAndSize(t *testing.T) {
 // the row above it names the state folder the log fell back to.
 func TestPrintActivityLogDoctorWarnsOfAFallbackRoot(t *testing.T) {
 	home, clone := t.TempDir(), filepath.Join(t.TempDir(), "professor")
-	if err := os.Mkdir(clone, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := paths.WriteSourceRepoMarker(home, clone); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(clone); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.Mkdir(clone, 0o700))
+	must(t, paths.WriteSourceRepoMarker(home, clone))
+	must(t, os.Remove(clone))
 	var stdout bytes.Buffer
 	warnings := printActivityLogDoctor(&stdout, runtimeWithLog(home), &paths.MapEnv{})
 	rows := strings.Split(stdout.String(), "\n")
@@ -74,12 +63,7 @@ func TestPrintActivityLogDoctorSeparatesAbsenceFromAFailedLook(t *testing.T) {
 
 	blocked := t.TempDir()
 	logDir := filepath.Join(blocked, ".local", "state", "pfm", "log")
-	if err := os.MkdirAll(filepath.Dir(logDir), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(logDir, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, logDir, "x")
 	var unreadable bytes.Buffer
 	if warnings := printActivityLogDoctor(&unreadable, runtimeWithLog(blocked), &paths.MapEnv{}); warnings != 0 {
 		t.Fatalf("an unreadable log is reported, not tallied: %d", warnings)

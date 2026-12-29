@@ -280,47 +280,26 @@ func (sampler *Sampler) readTokenUsageLocked(path string) (tokenMeasure, []strin
 		}
 		return tokenMeasure{}, []string{fmt.Sprintf("open chat token transcript %s: %v", path, err)}
 	}
+	unread := func(warning, step string) (tokenMeasure, []string) {
+		if closeErr := file.Close(); closeErr != nil {
+			warning += fmt.Sprintf("; close after %s failure: %v", step, closeErr)
+		}
+		return tokenMeasure{}, []string{warning}
+	}
 	openedInfo, statErr := file.Stat()
 	if statErr != nil {
-		if closeErr := file.Close(); closeErr != nil {
-			return tokenMeasure{}, []string{
-				fmt.Sprintf(
-					"stat chat token transcript %s before read: %v; close after stat failure: %v",
-					path,
-					statErr,
-					closeErr,
-				),
-			}
-		}
-		return tokenMeasure{}, []string{fmt.Sprintf("stat chat token transcript %s before read: %v", path, statErr)}
+		return unread(fmt.Sprintf("stat chat token transcript %s before read: %v", path, statErr), "stat")
 	}
 	if entry.fileInfo == nil || !os.SameFile(entry.fileInfo, openedInfo) || openedInfo.Size() < entry.offset {
 		entry = sampler.newTokenCacheEntryLocked(path, openedInfo)
 	}
 	if matches, guardErr := tokenRewriteGuardMatches(file, entry); guardErr != nil {
-		if closeErr := file.Close(); closeErr != nil {
-			return tokenMeasure{}, []string{
-				fmt.Sprintf(
-					"verify chat token transcript %s rewrite guard: %v; close after guard failure: %v",
-					path,
-					guardErr,
-					closeErr,
-				),
-			}
-		}
-		return tokenMeasure{}, []string{
-			fmt.Sprintf("verify chat token transcript %s rewrite guard: %v", path, guardErr),
-		}
+		return unread(fmt.Sprintf("verify chat token transcript %s rewrite guard: %v", path, guardErr), "guard")
 	} else if !matches {
 		entry = sampler.newTokenCacheEntryLocked(path, openedInfo)
 	}
 	if _, err := file.Seek(entry.offset, io.SeekStart); err != nil {
-		if closeErr := file.Close(); closeErr != nil {
-			return tokenMeasure{}, []string{
-				fmt.Sprintf("seek chat token transcript %s: %v; close after seek failure: %v", path, err, closeErr),
-			}
-		}
-		return tokenMeasure{}, []string{fmt.Sprintf("seek chat token transcript %s: %v", path, err)}
+		return unread(fmt.Sprintf("seek chat token transcript %s: %v", path, err), "seek")
 	}
 
 	// A torn last line is left unread: the offset stops before it and the next

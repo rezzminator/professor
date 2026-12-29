@@ -190,6 +190,8 @@ func (a *auditor) replay(file string, c *collected) *run {
 			continue
 		}
 		call := c.usage[e.call]
+		owner, shared := a.owners[e.call]
+		copied := call.copied || shared && owner != file
 		u := call.usage
 		if math.IsNaN(r.firstTS) {
 			r.firstTS = call.ts
@@ -200,7 +202,7 @@ func (a *auditor) replay(file string, c *collected) *run {
 			// call and moves no context; its consultations are booked at their own model.
 			switch {
 			case call.ts < a.since:
-			case call.copied:
+			case copied:
 				a.scan.copiedCalls++
 				copiedCalls++
 			default:
@@ -308,7 +310,7 @@ func (a *auditor) replay(file string, c *collected) *run {
 		}
 		// A fork marker proves inheritance even without the origin file; otherwise the index
 		// proves that the named origin holds this same call. Copies still shape carried context.
-		if call.copied {
+		if copied {
 			a.scan.copiedCalls++
 			copiedCalls++
 			prev = &previousCall{ctx, ts, call.model}
@@ -616,7 +618,7 @@ func (a *auditor) rewrite(r *run, check rewriteCheck) float64 {
 	if strings.HasPrefix(cause, "a ") {
 		tool := check.longest.tool
 		if tool == toolBash {
-			tool = categories[check.longest.bash]
+			tool = categories[check.longest.cat]
 		}
 		g.rewriteTool.bump2(tool, "usd", check.usd)
 		g.rewriteTool.bump2(tool, "n", 1)

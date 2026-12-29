@@ -46,73 +46,63 @@ func newTestSink(t *testing.T) (*Sink, *steppedClock, string, *syncBuffer) {
 	return sink, clk, dir, logs
 }
 
-func TestSinkAnswersOnlyOTLPJSONPostsOnLogsAndTraces(t *testing.T) {
-	sink, _, _, _ := newTestSink(t)
-	body := logBody(apiRequest(testSession, "req_1", "repl_main_thread", 100))
-	for _, path := range []string{"/v1/logs", "/v1/traces"} {
-		recorder := post(
-			t,
-			sink,
-			http.MethodPost,
-			path,
-			map[string][]byte{"/v1/logs": body, "/v1/traces": spanBody()}[path],
-			nil,
-		)
-		if recorder.Code != http.StatusOK || strings.TrimSpace(recorder.Body.String()) != "{}" {
-			t.Errorf("POST %s = %d %q, want 200 {}", path, recorder.Code, recorder.Body.String())
-		}
-	}
-	for _, tc := range []struct {
-		method, path string
-		want         int
-	}{
-		{http.MethodPost, "/v1/metrics", http.StatusNotFound},
-		{http.MethodPost, "/", http.StatusNotFound},
-		{http.MethodPost, "/v1/logs/extra", http.StatusNotFound},
-		{http.MethodGet, "/v1/logs", http.StatusMethodNotAllowed},
-		{http.MethodPut, "/v1/traces", http.StatusMethodNotAllowed},
-	} {
-		if got := post(t, sink, tc.method, tc.path, body, nil).Code; got != tc.want {
-			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, got, tc.want)
-		}
-	}
+func send(t *testing.T, sink *Sink, path string, body []byte) int {
+	t.Helper()
+	return post(t, sink, http.MethodPost, path, body, nil).Code
 }
 
-func TestSinkAcceptsGzipAndCapsTheBody(t *testing.T) {
-	sink, _, dir, _ := newTestSink(t)
+func ledgerIn(t *testing.T, dir string) costledger.Ledger {
+	t.Helper()
+	ledger, err := costledger.ForSession(dir, testSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ledger
+}
+
+// OTLP/HTTP JSON posts on logs and traces only, gzip accepted, the body capped before and after
+// decompression.
+func TestSinkAnswersByRouteAndBody(t *testing.T) {
+	sink, _, dir, logs := newTestSink(t)
 	body := logBody(
 		apiRequest(testSession, "req_1", "repl_main_thread", 100),
 		apiRequest(testSession, "req_2", "repl_main_thread", 200),
 	)
-	if code := post(
-		t,
-		sink,
-		http.MethodPost,
-		"/v1/logs",
-		gzipped(t, body),
-		map[string]string{"Content-Encoding": "gzip"},
-	).Code; code != http.StatusOK {
-		t.Fatalf("gzip POST = %d", code)
+	gzip := map[string]string{"Content-Encoding": "gzip"}
+	const big = (1 << 20) + 1
+	for _, tc := range []struct {
+		name, method, path string
+		body               []byte
+		header             map[string]string
+		want               int
+	}{
+		{"gzip logs", http.MethodPost, "/v1/logs", gzipped(t, body), gzip, http.StatusOK},
+		{"traces", http.MethodPost, "/v1/traces", spanBody(), nil, http.StatusOK},
+		{"metrics", http.MethodPost, "/v1/metrics", body, nil, http.StatusNotFound},
+		{"root", http.MethodPost, "/", body, nil, http.StatusNotFound},
+		{"longer path", http.MethodPost, "/v1/logs/extra", body, nil, http.StatusNotFound},
+		{"GET", http.MethodGet, "/v1/logs", body, nil, http.StatusMethodNotAllowed},
+		{"PUT", http.MethodPut, "/v1/traces", body, nil, http.StatusMethodNotAllowed},
+		{"oversized", http.MethodPost, "/v1/logs", bytes.Repeat([]byte("x"), big), nil, http.StatusRequestEntityTooLarge},
+		{
+			"gzip bomb", http.MethodPost, "/v1/logs", gzipped(t, bytes.Repeat([]byte(" "), big)), gzip,
+			http.StatusRequestEntityTooLarge,
+		},
+		{"broken", http.MethodPost, "/v1/logs", []byte("{broken"), nil, http.StatusBadRequest},
+	} {
+		got := post(t, sink, tc.method, tc.path, tc.body, tc.header)
+		if got.Code != tc.want || (tc.want == http.StatusOK && strings.TrimSpace(got.Body.String()) != "{}") {
+			t.Errorf("%s: %s %s = %d %q, want %d", tc.name, tc.method, tc.path, got.Code, got.Body.String(), tc.want)
+		}
+	}
+	want := `/v1/logs: decode OTLP logs: invalid character 'b' looking for beginning of object key string ` +
+		`(body of 7 bytes starts "{broken")`
+	if !strings.Contains(logs.String(), want) {
+		t.Errorf("sink log = %q, want a line holding %q", logs.String(), want)
 	}
 	sink.Drain()
-	ledger, err := costledger.ForSession(dir, testSession)
-	if err != nil || len(ledger.Rows) != 2 {
-		t.Fatalf("ledger after gzip POST = %d rows, %v; want 2", len(ledger.Rows), err)
-	}
-	huge := bytes.Repeat([]byte("x"), (1<<20)+1)
-	if code := post(t, sink, http.MethodPost, "/v1/logs", huge, nil).Code; code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("oversized POST = %d, want 413", code)
-	}
-	bomb := gzipped(t, bytes.Repeat([]byte(" "), (1<<20)+1))
-	if code := post(
-		t,
-		sink,
-		http.MethodPost,
-		"/v1/logs",
-		bomb,
-		map[string]string{"Content-Encoding": "gzip"},
-	).Code; code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("gzip bomb POST = %d, want 413", code)
+	if rows := ledgerIn(t, dir).Rows; len(rows) != 2 {
+		t.Fatalf("ledger after the gzip POST = %d rows, want 2", len(rows))
 	}
 }
 
@@ -159,8 +149,8 @@ func TestSinkDoesNotTreatLogTraceContextAsCallIdentity(t *testing.T) {
 			trace, spanID := "000000000000000000000000000000a1", "00000000000000a1"
 			span := llmSpan(testSession, "", "", "", "auto_mode")
 			span["traceId"], span["spanId"] = trace, spanID
-			post(t, sink, http.MethodPost, "/v1/traces", spanBody(span), nil)
-			post(t, sink, http.MethodPost, "/v1/traces", spanBody(span), nil) // A real span id dedupes.
+			send(t, sink, "/v1/traces", spanBody(span))
+			send(t, sink, "/v1/traces", spanBody(span)) // A real span id dedupes.
 			clk.now = clk.now.Add(time.Minute)
 			sink.Flush() // A log's enclosing context is not proof it belongs to this llm span.
 			body := mustJSON(map[string]any{"resourceLogs": []any{map[string]any{
@@ -169,11 +159,10 @@ func TestSinkDoesNotTreatLogTraceContextAsCallIdentity(t *testing.T) {
 					"attributes": apiRequest(testSession, requestID, "auto_mode", 125),
 				}}}},
 			}}})
-			post(t, sink, http.MethodPost, "/v1/logs", body, nil)
-			post(t, sink, http.MethodPost, "/v1/logs", body, nil)
+			send(t, sink, "/v1/logs", body)
+			send(t, sink, "/v1/logs", body)
 			for range 2 {
-				post(t, sink, http.MethodPost, "/v1/logs",
-					logBody(apiRequest(testSession, "", "prompt_suggestion", 50)), nil)
+				send(t, sink, "/v1/logs", logBody(apiRequest(testSession, "", "prompt_suggestion", 50)))
 			}
 			sink.Drain()
 			// The sink writes the span and the log apart, never joined on the log's trace context.
@@ -208,8 +197,8 @@ func TestSinkDoesNotTreatLogTraceContextAsCallIdentity(t *testing.T) {
 
 func TestSinkAcceptsRequestScopedBackgroundWithoutSession(t *testing.T) {
 	sink, _, dir, _ := newTestSink(t)
-	post(t, sink, http.MethodPost, "/v1/logs", logBody(apiRequest("", "req_bg", "hook_prompt", 75)), nil)
-	post(t, sink, http.MethodPost, "/v1/traces", spanBody(llmSpan("", "req_bg", "", "", "hook_prompt")), nil)
+	send(t, sink, "/v1/logs", logBody(apiRequest("", "req_bg", "hook_prompt", 75)))
+	send(t, sink, "/v1/traces", spanBody(llmSpan("", "req_bg", "", "", "hook_prompt")))
 	sink.Drain()
 	ledger, err := costledger.Unattributed(dir)
 	if err != nil || len(ledger.Rows) != 1 || ledger.Rows[0].SessionID != "" ||
@@ -226,29 +215,17 @@ func TestSinkWritesARowWhoseTokenCountIsUnreadableAndNamesTheLoss(t *testing.T) 
 			attrs[i] = str("output_tokens", "many")
 		}
 	}
-	if code := post(t, sink, http.MethodPost, "/v1/logs", logBody(attrs), nil).Code; code != http.StatusOK {
+	if code := send(t, sink, "/v1/logs", logBody(attrs)); code != http.StatusOK {
 		t.Fatalf("POST = %d, want 200", code)
 	}
 	sink.Drain()
-	ledger, err := costledger.ForSession(dir, testSession)
-	if err != nil || len(ledger.Rows) != 1 || ledger.Rows[0].OutputTokens != 0 || ledger.Rows[0].InputTokens != 2 {
-		t.Fatalf("ledger = %+v, %v; want the row written", ledger, err)
+	ledger := ledgerIn(t, dir)
+	if len(ledger.Rows) != 1 || ledger.Rows[0].OutputTokens != 0 || ledger.Rows[0].InputTokens != 2 {
+		t.Fatalf("ledger = %+v; want the row written", ledger)
 	}
 	want := `/v1/logs: request "req_1": token attribute(s) output_tokens unreadable, counted as 0`
 	if sink.Faults() != 1 || !strings.Contains(logs.String(), want) {
 		t.Fatalf("faults = %d, log = %q, want one fault logging %q", sink.Faults(), logs.String(), want)
-	}
-}
-
-func TestSinkAnswers400ForABrokenBodyAndLogsWhy(t *testing.T) {
-	sink, _, _, logs := newTestSink(t)
-	if code := post(t, sink, http.MethodPost, "/v1/logs", []byte("{broken"), nil).Code; code != http.StatusBadRequest {
-		t.Fatalf("broken POST = %d, want 400", code)
-	}
-	want := `/v1/logs: decode OTLP logs: invalid character 'b' looking for beginning of object key string ` +
-		`(body of 7 bytes starts "{broken")`
-	if !strings.Contains(logs.String(), want) {
-		t.Fatalf("sink log = %q, want a line holding %q", logs.String(), want)
 	}
 }
 
@@ -322,16 +299,12 @@ func TestSinkAnswers200ForAPartiallyRefusedBatchAndCountsTheRefusal(t *testing.T
 func TestSinkStampsAJoinedRowWithTheCallsOwnTimeNotTheReceiptTime(t *testing.T) {
 	sink, _, dir, _ := newTestSink(t)
 	logAttrs := withoutKey(apiRequest(testSession, "req_1", "repl_main_thread", 100), "event.timestamp")
-	post(t, sink, http.MethodPost, "/v1/logs", logBody(logAttrs), nil)
+	send(t, sink, "/v1/logs", logBody(logAttrs))
 	span := llmSpan(testSession, "req_1", "", "", "repl_main_thread")
-	post(t, sink, http.MethodPost, "/v1/traces", spanBody(span), nil)
+	send(t, sink, "/v1/traces", spanBody(span))
 	sink.Drain()
-	ledger, err := costledger.ForSession(dir, testSession)
-	if err != nil || len(ledger.Rows) != 1 {
-		t.Fatalf("ledger = %v, %v", ledger, err)
-	}
-	if got := ledger.Rows[0].TS; got != "2026-10-09T18:27:28.025Z" {
-		t.Fatalf("joined row ts = %q, want the span's end", got)
+	if rows := ledgerIn(t, dir).Rows; len(rows) != 1 || rows[0].TS != testStart {
+		t.Fatalf("rows = %+v, want one joined row stamped at the span's end", rows)
 	}
 }
 
@@ -352,7 +325,7 @@ func TestSinkNeverWritesOutsideTheLedgerDirForAnUnsafeSessionID(t *testing.T) {
 	parent := filepath.Dir(dir)
 	for _, session := range []string{"../escape", "a/b", "x y"} {
 		body := logBody(apiRequest(session, "req_"+strings.ReplaceAll(session, "/", "_"), "repl_main_thread", 100))
-		post(t, sink, http.MethodPost, "/v1/logs", body, nil)
+		send(t, sink, "/v1/logs", body)
 	}
 	sink.Drain()
 	entries, _ := os.ReadDir(parent)

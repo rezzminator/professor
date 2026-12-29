@@ -11,9 +11,9 @@ import (
 // TestReadPluginLogEnv: every config dir gets a row, a dir named twice one; a
 // settings.json linked from several dirs is one physical file, its value given
 // to each; an absent file, env or key and an empty value are absent, while an
-// unparsable file, an env that is not an object, a value that is not a
-// string and a settings.json that is not a regular file (a FIFO would block)
-// are errors, never absent.
+// unparsable file, an env that is not an object, a value that is an object or a
+// list and a settings.json that is not a regular file (a FIFO would block) are
+// errors, never absent. A number or boolean reads as its text, a null is absent.
 func TestReadPluginLogEnv(t *testing.T) {
 	home := t.TempDir()
 	store := filepath.Join(home, ".claude")
@@ -46,7 +46,11 @@ func TestReadPluginLogEnv(t *testing.T) {
 		"empty":      `{"env":{"PLUGIN_LOG_DIR":""}}`,
 		"invalid":    `{`,
 		"env-list":   `{"env":["PLUGIN_LOG_DIR"]}`,
-		"not-string": `{"env":{"PLUGIN_LOG_DIR":7}}`,
+		"number":     `{"env":{"PLUGIN_LOG_DIR":1.50}}`,
+		"boolean":    `{"env":{"PLUGIN_LOG_DIR":false}}`,
+		"null-value": `{"env":{"PLUGIN_LOG_DIR":null}}`,
+		"object":     `{"env":{"PLUGIN_LOG_DIR":{"at":"/logs"}}}`,
+		"list":       `{"env":{"PLUGIN_LOG_DIR":["/logs"]}}`,
 	}
 	for name, content := range files {
 		writeAccountSettings(t, filepath.Join(home, name), content)
@@ -54,7 +58,8 @@ func TestReadPluginLogEnv(t *testing.T) {
 	dir := func(name string) string { return filepath.Join(home, name) }
 	got := ReadPluginLogEnv([]string{
 		store, linked, store + "/", dir("missing"), dangling, dir("no-env"), dir("null-env"), dir("no-key"),
-		dir("empty"), dir("invalid"), dir("env-list"), dir("not-string"), device,
+		dir("empty"), dir("invalid"), dir("env-list"), dir("number"), dir("boolean"),
+		dir("null-value"), dir("object"), dir("list"), device,
 	})
 	type want struct {
 		dir, physical, value string
@@ -84,9 +89,16 @@ func TestReadPluginLogEnv(t *testing.T) {
 		{dir: dir("empty"), physical: physical("empty"), absent: true},
 		{dir: dir("invalid"), physical: physical("invalid"), err: "parse " + physical("invalid")},
 		{dir: dir("env-list"), physical: physical("env-list"), err: physical("env-list") + ": env is not an object"},
+		{dir: dir("number"), physical: physical("number"), value: "1.5"},
+		{dir: dir("boolean"), physical: physical("boolean"), value: "false"},
+		{dir: dir("null-value"), physical: physical("null-value"), absent: true},
 		{
-			dir: dir("not-string"), physical: physical("not-string"),
-			err: physical("not-string") + ": env.PLUGIN_LOG_DIR is not a string",
+			dir: dir("object"), physical: physical("object"),
+			err: physical("object") + ": env.PLUGIN_LOG_DIR: env value is an object or a list",
+		},
+		{
+			dir: dir("list"), physical: physical("list"),
+			err: physical("list") + ": env.PLUGIN_LOG_DIR: env value is an object or a list",
 		},
 		{dir: device, physical: physical("device"), err: physical("device") + " is not a regular file"},
 	}
@@ -119,6 +131,7 @@ func TestPluginLogEnv(t *testing.T) {
 	writeAccountSettings(t, dir("no-key"), `{"env":{"OTHER":"1"}}`)
 	writeAccountSettings(t, dir("invalid"), `{`)
 	writeAccountSettings(t, dir("relative"), `{"env":{"PLUGIN_LOG_DIR":"logs"}}`)
+	writeAccountSettings(t, dir("number"), `{"env":{"PLUGIN_LOG_DIR":7}}`)
 	for _, test := range []struct {
 		name    string
 		environ []string
@@ -175,6 +188,12 @@ func TestPluginLogEnv(t *testing.T) {
 			[]string{dir("relative")},
 			nil,
 			filepath.Join(dir("relative"), "settings.json") + `: env.PLUGIN_LOG_DIR "logs" is not absolute`,
+		},
+		{
+			"number is a relative folder", nil,
+			[]string{dir("number")},
+			nil,
+			filepath.Join(dir("number"), "settings.json") + `: env.PLUGIN_LOG_DIR "7" is not absolute`,
 		},
 		{
 			"relative then configured", nil,

@@ -270,8 +270,9 @@ func TestParseOneBadHookOrEnvValueKeepsTheRest(t *testing.T) {
 	good := `{"hooks":[{"type":"command","command":"/bin/pfm hook stop"}]}`
 	badCommand := `{"hooks":[{"type":"command"}]}`
 	parsed, err := Parse([]string{
-		"claude", "--settings",
-		`{"env":{"KEPT":"1","BAD":2},"hooks":{"Stop":[` + good + `,` + badCommand + `,"junk"],"Start":"junk"}}`,
+		"claude",
+		"--settings",
+		`{"env":{"KEPT":"1","NUMBER":2,"FLAG":false,"UNSET":null,"BAD":[2],"OBJECT":{}},"hooks":{"Stop":[` + good + `,` + badCommand + `,"junk"],"Start":"junk"}}`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -279,11 +280,12 @@ func TestParseOneBadHookOrEnvValueKeepsTheRest(t *testing.T) {
 	if len(parsed.Hooks) != 1 || parsed.Hooks[0].Event != "Stop" || parsed.Hooks[0].Command != "/bin/pfm hook stop" {
 		t.Errorf("hooks = %+v, want the one good Stop hook", parsed.Hooks)
 	}
-	if !reflect.DeepEqual(parsed.SettingsEnv, map[string]string{"KEPT": "1"}) {
-		t.Errorf("env = %v, want only KEPT", parsed.SettingsEnv)
+	if !reflect.DeepEqual(parsed.SettingsEnv, map[string]string{"KEPT": "1", "NUMBER": "2", "FLAG": "false"}) {
+		t.Errorf("env = %v, want KEPT, NUMBER and FLAG", parsed.SettingsEnv)
 	}
 	want := []string{
-		"--settings env.BAD: expected string; left out",
+		"--settings env.BAD: expected string, number or boolean; left out",
+		"--settings env.OBJECT: expected string, number or boolean; left out",
 		"--settings hooks: Stop: expected command string; left out",
 		"--settings hooks: Stop: expected group object; left out",
 		"--settings hooks: Start: expected groups; its hooks left out",

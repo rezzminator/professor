@@ -89,6 +89,15 @@ func TestClaudeHeadlessAsksItsBaseURL(t *testing.T) {
 			wantStdout: `API Error: 400 {"type":"error","error":{"message":"captured"}}` + "\n",
 		},
 		{
+			name:       "a number or boolean in settings env reads as its text",
+			env:        map[string]string{envClaudeBaseURL: "http://sink.test", envClaudeAPIKey: "k1"},
+			project:    `{"env":{"ANTHROPIC_API_KEY":true,"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":1}}`,
+			local:      `{"env":{"ANTHROPIC_API_KEY":null}}`,
+			status:     http.StatusBadRequest,
+			wantURLs:   []string{"http://sink.test/v1/messages key=true"},
+			wantStdout: `API Error: 400 {"type":"error","error":{"message":"captured"}}` + "\n",
+		},
+		{
 			name:         "an unreachable endpoint is Claude's connection error",
 			env:          map[string]string{envClaudeBaseURL: "http://down.test", envClaudeAPIKey: "k1"},
 			wantURLs:     []string{"http://down.test/v1/messages key=k1"},

@@ -200,22 +200,7 @@ func (parsed *Parsed) readInlineSettings(flag, word string) {
 		return
 	}
 	parsed.Settings = settings
-	if raw, ok := settings["env"]; ok {
-		if values, ok := raw.(map[string]any); !ok {
-			parsed.Warnings = append(parsed.Warnings, "--settings env: expected object; its variables left out")
-		} else {
-			parsed.SettingsEnv = make(map[string]string, len(values))
-			for name, value := range values {
-				stringValue, ok := value.(string)
-				if !ok {
-					parsed.Warnings = append(
-						parsed.Warnings, fmt.Sprintf("--settings env.%s: expected string; left out", name))
-					continue
-				}
-				parsed.SettingsEnv[name] = stringValue
-			}
-		}
-	}
+	parsed.readSettingsEnv(settings)
 	var hookWarnings []string
 	parsed.Hooks, hookWarnings = parseHooks(settings[knobHooks])
 	for _, warning := range hookWarnings {

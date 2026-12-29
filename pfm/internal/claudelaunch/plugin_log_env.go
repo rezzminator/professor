@@ -111,12 +111,16 @@ func readPluginLogDir(path string) (string, bool, error) {
 		return "", false, fmt.Errorf("%s: env is not an object: %w", path, err)
 	}
 	valueRaw, ok := env[PluginLogDirEnv]
-	if !ok || string(valueRaw) == "null" {
+	if !ok {
 		return "", true, nil
 	}
-	var value string
-	if err := json.Unmarshal(valueRaw, &value); err != nil {
-		return "", false, fmt.Errorf("%s: env.%s is not a string: %w", path, PluginLogDirEnv, err)
+	var decoded any
+	if err := json.Unmarshal(valueRaw, &decoded); err != nil {
+		return "", false, fmt.Errorf("%s: env.%s: %w", path, PluginLogDirEnv, err)
+	}
+	value, _, err := ScalarEnvText(decoded)
+	if err != nil {
+		return "", false, fmt.Errorf("%s: env.%s: %w", path, PluginLogDirEnv, err)
 	}
 	if value == "" {
 		return "", true, nil

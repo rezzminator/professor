@@ -6,6 +6,7 @@
 //     and the effective settings and env claude.settings lays over them; defaults_user_settings.go the
 //     settings install also writes into each account's settings.json (UserSettingDefaults).
 //   - render.go renders one managed launch (Render) and checks an account's config dir.
+//   - env_text.go reads a settings env value as its text (EnvText, ScalarEnvText) and a --settings env block.
 //   - owner_settings.go folds the project's and the account's claude.settings and the caller's --settings into the
 //     launch's one.
 //   - kind.go is the one rule for what a Claude command line starts: a chat, a headless session or a command.

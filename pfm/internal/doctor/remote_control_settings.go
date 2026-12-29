@@ -20,7 +20,7 @@ type remoteControlSettings struct {
 	APIKeyHelper         *string     `json:"apiKeyHelper"`
 }
 
-// settingsEnv is the env block of a Claude settings file, each value as scalarEnvText reads it, a null left out. An
+// settingsEnv is the env block of a Claude settings file, each value as claudelaunch.ScalarEnvText reads it, a null left out. An
 // object or list value is an error.
 type settingsEnv map[string]string
 
@@ -35,7 +35,7 @@ func (env *settingsEnv) UnmarshalJSON(raw []byte) error {
 	}
 	read := make(settingsEnv, len(values))
 	for name, value := range values {
-		text, set, err := scalarEnvText(value)
+		text, set, err := claudelaunch.ScalarEnvText(value)
 		if err != nil {
 			return err
 		}
@@ -45,18 +45,6 @@ func (env *settingsEnv) UnmarshalJSON(raw []byte) error {
 	}
 	*env = read
 	return nil
-}
-
-// scalarEnvText is one decoded settings.json env value as claudelaunch.EnvText renders it; false for a null. A number
-// is the float64 Claude Code, a JavaScript program, reads: 1.50 is "1.5". An object or list is an error naming no
-// value.
-func scalarEnvText(value any) (string, bool, error) {
-	switch value.(type) {
-	case map[string]any, []any:
-		return "", false, errors.New("env value is an object or a list")
-	}
-	text, set := claudelaunch.EnvText(value)
-	return text, set, nil
 }
 
 // readEffectiveRemoteControlSettings is the account's settings.json with the effective claude.settings (machine, then

@@ -157,7 +157,7 @@ func planClaudeEnv(env map[string]any, owned, want map[string]string) claudeEnvP
 				continue
 			}
 		}
-		if value, ok := env[key].(string); !ok || value != want[key] {
+		if text, set := claudelaunch.EnvText(env[key]); !set || text != want[key] {
 			plan.set = append(plan.set, key)
 			plan.owned[key] = want[key]
 		} else if _, was := owned[key]; was {

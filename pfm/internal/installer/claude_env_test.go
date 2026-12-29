@@ -140,6 +140,20 @@ func TestEnsureClaudeEnv(t *testing.T) {
 			wantMode:  0o644,
 		},
 		{
+			name: "an unowned number holding the wanted text stays the user's", apply: true,
+			env:       map[string]string{envKey: "1"},
+			given:     state{store: `{"env":{"` + envKey + `":1}}`, linked: true},
+			absent:    []string{"  change  "},
+			wantStore: "-",
+		},
+		{
+			name: "an unowned boolean holding the wanted text stays the user's", apply: true,
+			env:       map[string]string{envKey: "true"},
+			given:     state{store: `{"env":{"` + envKey + `":true}}`, linked: true},
+			absent:    []string{"  change  "},
+			wantStore: "-",
+		},
+		{
 			name: "an absent settings file is created 0600", apply: true,
 			env:       map[string]string{envKey: "1"},
 			lines:     []string{"  change  claude.env: set " + envKey + " in {seat}"},

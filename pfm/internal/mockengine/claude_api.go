@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 )
 
 // claudeAPITransport carries the request a headless Claude sends its ANTHROPIC_BASE_URL; tests replace it.
@@ -76,13 +78,17 @@ func (session *claudeSession) settingEnv(name string) (string, error) {
 			return "", fmt.Errorf("read %s: %w", path, err)
 		}
 		var document struct {
-			Env map[string]string `json:"env"`
+			Env map[string]any `json:"env"`
 		}
 		if err := json.Unmarshal(content, &document); err != nil {
 			return "", fmt.Errorf("decode %s: %w", path, err)
 		}
-		if set, ok := document.Env[name]; ok {
-			value = set
+		text, set, err := claudelaunch.ScalarEnvText(document.Env[name])
+		if err != nil {
+			return "", fmt.Errorf("decode %s: env.%s: %w", path, name, err)
+		}
+		if set {
+			value = text
 		}
 	}
 	return value, nil

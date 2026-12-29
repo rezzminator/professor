@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -188,7 +189,7 @@ func listPluginDoctors(dirs []string, ignored ignoredPlugins, now time.Time) ([]
 }
 
 // pluginDoctorSettingsEnv is every string, number and boolean member of the env
-// block of dir's settings.json as NAME=value (scalarEnvText), sorted,
+// block of dir's settings.json as NAME=value (claudelaunch.ScalarEnvText), sorted,
 // except the variables the contract sets itself (HOME, CLAUDE_PLUGIN_ROOT,
 // CLAUDE_CONFIG_DIR); a null, object or list member is left out. A file that
 // cannot be read or parsed returns its error.
@@ -200,7 +201,7 @@ func pluginDoctorSettingsEnv(dir string) ([]string, error) {
 	block, _ := settings["env"].(map[string]any)
 	var env []string
 	for name, raw := range block {
-		value, set, err := scalarEnvText(raw)
+		value, set, err := claudelaunch.ScalarEnvText(raw)
 		if err != nil || !set || slices.Contains(pluginDoctorContractEnv, name) { // an object or list sets no variable
 			continue
 		}

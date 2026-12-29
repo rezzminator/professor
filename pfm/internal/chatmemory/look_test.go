@@ -188,6 +188,23 @@ func TestAProcessThatBecomesAnotherProgramIsSeen(t *testing.T) {
 			t.Fatalf("the seat-host is in %s", got)
 		}
 	})
+	t.Run("a pane's shell becomes an engine", func(t *testing.T) {
+		host := newHost(
+			t,
+			2,
+			running{pid: 50, parent: 1, argv: "herdr server"},
+			running{pid: 51, parent: 50, argv: "zsh"},
+		)
+		host.mustPass()
+		host.clock.Advance(youngAge)
+		host.mustPass()
+		host.becomes(running{pid: 51, parent: 50, argv: "claude", env: []string{ourMark()}})
+		host.clock.Advance(time.Second)
+		host.mustPass()
+		if got := host.unit(51); got != "pfmchat-51-510.scope/chat" {
+			t.Fatalf("the engine is in %s", got)
+		}
+	})
 	t.Run("a shell elsewhere becomes a seat-host", func(t *testing.T) {
 		host := newHost(t, 2, running{pid: 60, parent: 1, argv: "zsh"})
 		host.mustPass()

@@ -84,14 +84,14 @@ func TestChatMemoryRows(t *testing.T) {
 				{Host: 30, Chat: "c", Gap: "it runs outside"}, {Host: 40, Chat: "d", Gap: "it has no limit"}, {Host: 50, Gap: "it swaps"},
 			}, good...),
 			want: row + "does not hold the chat \"Third\": it runs outside" + repair +
-				row + "does not hold the chat d (seat-host pid 40): it has no limit" + repair +
-				row + "does not hold the chat of seat-host pid 50: it swaps" + repair,
+				row + "does not hold the chat d (pid 40): it has no limit" + repair +
+				row + "does not hold the chat of pid 50: it swaps" + repair,
 		},
 		{
 			name: "names unread", limit: 24, unit: healthy, listErr: errors.New("crosschat is down"), warnings: 2,
 			chats: []chatmemory.Coverage{{Host: 30, Chat: "c", Gap: "it runs outside"}},
 			want: row + "could_not_ask the chats' names: crosschat is down\n" +
-				row + "does not hold the chat c (seat-host pid 30): it runs outside" + repair,
+				row + "does not hold the chat c (pid 30): it runs outside" + repair,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

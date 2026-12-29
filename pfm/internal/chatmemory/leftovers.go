@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -174,13 +175,13 @@ func (keeper *Keeper) leftBehind(table *table, chats []*chat, root *process) (*l
 		tree.members, tree.folders[one] = append(tree.members, one), folder
 		tree.deleted, tree.scratch = tree.deleted && folder.Deleted, tree.scratch && keeper.temporary(folder.Path)
 	}
-	isEngine := engineMatcher(keeper.Runtime.Config)
+	engineOf := engineMatcher(keeper.Runtime.Config)
 	for _, one := range tree.members {
 		if unitOf(one.group, keeper.UID) != tree.scope || partHolding(one.group, tree.scope) != jobsPart ||
 			table.strangers[one.pid] {
 			return nil, nil
 		}
-		if kept, err := table.neverEnded(one, isEngine); err != nil || kept {
+		if kept, err := table.neverEnded(one, engineOf); err != nil || kept {
 			return nil, err
 		}
 	}
@@ -203,8 +204,8 @@ func unknownFolder(err error) error {
 
 // neverEnded reports a chat's host or engine, a terminal server, and this install's own programs. One whose
 // program file cannot be read may be any of them.
-func (table *table) neverEnded(one *process, isEngine func([]string) bool) (bool, error) {
-	if _, hosts := table.chatHost(one, isEngine); hosts || isEngine(one.argv) || isHerdrServer(one) ||
+func (table *table) neverEnded(one *process, engineOf func([]string) pfmengine.ID) (bool, error) {
+	if _, hosts := table.chatHost(one, engineOf); hosts || engineOf(one.argv) != "" || isHerdrServer(one) ||
 		one.command == "tmux: server" {
 		return true, nil
 	}

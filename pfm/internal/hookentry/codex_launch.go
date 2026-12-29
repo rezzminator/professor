@@ -18,44 +18,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// codexExec runs one turn with no terminal; the flags are those every launcher passes straight through.
+// The flags every launcher passes straight through.
 const (
-	codexApplyCommand = "apply"
-	codexExec         = "exec"
-	helpFlag          = "--help"
-	versionFlag       = "--version"
+	helpFlag    = "--help"
+	versionFlag = "--version"
 )
-
-// codexPassthrough lists the arguments that make a Codex run no session: the launcher adds no persona.
-var codexPassthrough = map[string]bool{
-	"login": true, "logout": true, "mcp": true, "mcp-server": true, "app-server": true, "completion": true,
-	"sandbox": true, "debug": true, codexApplyCommand: true, "cloud": true, "features": true, "help": true,
-	versionFlag: true, "-V": true, helpFlag: true, "-h": true,
-}
-
-// codexValueFlags are Codex's top-level options that take the next argument as their value, so a
-// value spelled like a subcommand (`--cd sandbox`, `-m review`) is never read as one.
-var codexValueFlags = map[string]bool{
-	"-c": true, codexConfigFlag: true, "--enable": true, "--disable": true, "-i": true, "--image": true,
-	"-m": true, "--model": true, "-p": true, "--profile": true, "-s": true, "--sandbox": true,
-	"-a": true, "--ask-for-approval": true, "-C": true, "--cd": true, "--add-dir": true,
-	"--local-provider": true, "--remote": true, "--remote-auth-token-env": true,
-}
-
-// codexNonTUISubcommands are codex-cli 0.162.1's subcommands (aliases included) that open no TUI:
-// the pass-through ones and these; `resume` and `fork` open one. `agents` browses the shared
-// daemon's sessions, so it never runs in-process.
-var codexNonTUISubcommands = func() map[string]bool {
-	set := map[string]bool{
-		"agents": true, codexExec: true, "e": true, "review": true, "plugin": true, "remote-control": true,
-		"app": true, "update": true, "doctor": true, "a": true, "queue": true, "archive": true,
-		"delete": true, "migrate-rollouts": true, "unarchive": true, "exec-server": true,
-	}
-	for name := range codexPassthrough {
-		set[name] = true
-	}
-	return set
-}()
 
 // codexSessionSubcommands are the subcommands that open a TUI on an existing session.
 var codexSessionSubcommands = map[string]bool{"resume": true, "fork": true}
@@ -72,8 +39,7 @@ var codexTransportFlags = map[string]bool{
 // "--" name no transport of their own; nothing otherwise. On the shared daemon a session's hooks run
 // in the daemon, whose environment names no pane, so pfm could report none of its states.
 func CodexTransportArgs(args []string) []string {
-	subcommand, help := codexSubcommand(args)
-	if help || codexNonTUISubcommands[subcommand] {
+	if !pfmengine.CodexOpensScreen(args) {
 		return nil
 	}
 	for _, arg := range args {
@@ -104,28 +70,9 @@ func CodexTransport(args []string, stdout, stderr io.Writer) int {
 // non-interactive turns that fire the Codex hooks. The subcommand is the first positional argument
 // (any other one is the prompt).
 func codexRunsAsInteractiveChat(args []string) bool {
-	subcommand, help := codexSubcommand(args)
-	return !help && !codexPassthrough[subcommand] && subcommand != codexExec && subcommand != "review"
-}
-
-// codexSubcommand is a Codex launch's first positional argument, empty for none or past a "--";
-// help reports a help or version flag before it.
-func codexSubcommand(args []string) (subcommand string, help bool) {
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		switch {
-		case arg == helpFlag || arg == "-h" || arg == versionFlag || arg == "-V":
-			return "", true
-		case arg == "--":
-			return "", false
-		case codexValueFlags[arg]:
-			index++
-		case strings.HasPrefix(arg, "-"):
-		default:
-			return arg, false
-		}
-	}
-	return "", false
+	subcommand, help := pfmengine.CodexSubcommand(args)
+	return !help && !pfmengine.CodexPassesThrough(subcommand) && subcommand != pfmengine.CodexExec &&
+		subcommand != "review"
 }
 
 // CodexLaunch applies the current primary account's Codex policy at launch time.
@@ -202,7 +149,7 @@ func codexWorkbenchArgs(
 	mode := workbench.New
 	var model, effort, prompt bool
 	for _, arg := range args {
-		if codexPassthrough[arg] {
+		if pfmengine.CodexPassesThrough(arg) {
 			return nil, nil, nil
 		}
 		if codexSessionSubcommands[arg] {

@@ -21,6 +21,18 @@ func InstallMark(home string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// InstallMarkOf is the mark of the install a process with environment runs for: the one it carries, else its
+// home's, "" when it names neither.
+func InstallMarkOf(environment map[string]string) string {
+	if mark, marked := environment[EnvInstallMark]; marked {
+		return mark
+	}
+	if home := environment["HOME"]; home != "" {
+		return InstallMark(home)
+	}
+	return ""
+}
+
 // MarkProcess sets the mark of the install at home in pfm's own environment,
 // so every process it launches from here on inherits it. The kernel keeps a
 // process's environment as it started, so the mark reaches children only,

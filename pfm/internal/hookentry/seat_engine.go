@@ -166,13 +166,13 @@ func launchSeatEngine(
 // headlessTurn reports whether crosschat runs one turn of a closed chat, a schedule's or a waking call's: it has
 // no terminal of its own, and the one in its environment is of whoever ran the command that woke it.
 func headlessTurn(engine pfmengine.ID, args []string) bool {
-	verb := map[pfmengine.ID]string{pfmengine.Claude: "-p", pfmengine.Codex: codexExec, pfmengine.OpenCode: "run"}[engine]
+	verb := map[pfmengine.ID]string{pfmengine.Claude: "-p", pfmengine.Codex: pfmengine.CodexExec, pfmengine.OpenCode: "run"}[engine]
 	return len(args) > 0 && args[0] == verb
 }
 
 // sessionOfArgs is the conversation crosschat's arguments name, "" for a new one whose engine picks its own id.
 func sessionOfArgs(engine pfmengine.ID, args []string) string {
-	if engine == pfmengine.Codex && len(args) > 0 && args[0] == codexExec {
+	if engine == pfmengine.Codex && len(args) > 0 && args[0] == pfmengine.CodexExec {
 		args = args[1:]
 	}
 	switch {

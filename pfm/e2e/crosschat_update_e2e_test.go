@@ -16,7 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 )
 
-// TestUpdateOnAHostWithoutCrosschatE2E lets the previous release, which knew no crosschat, update a host
+// TestUpdateOnAHostWithoutCrosschatE2E lets v0.104.0, the last release that knew no crosschat, update a host
 // that has none and no $CROSSCHAT_BIN: the candidate's install has to put the binary in place, through
 // the plugin's real launcher, before the doctor that would roll the update back. The release the launcher
 // downloads is served from a folder, holding the suite's crosschat.
@@ -25,7 +25,7 @@ func TestUpdateOnAHostWithoutCrosschatE2E(t *testing.T) {
 	requireE2EFence(t)
 	holdUpgradeSlot(t)
 	tags := releaseTagsNewestFirst(t)
-	tag := releaseTagFor(t, tags, e2ePreviousTag, 0)
+	const tag = "v0.104.0"
 	candidate := upgradeCandidateTag(t, tags)
 	version := strings.TrimPrefix(candidate, "v")
 	root, _, _ := sourceRepoRoot(t)

@@ -77,7 +77,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 	installs = append(installs, `"healthy@other":[{"scope":"user","installPath":"`+filepath.Join(home, "other")+`"}]`)
 	writeTestFile(t, filepath.Join(store, "settings.json"), `{"enabledPlugins":{`+strings.Join(keys, ",")+
 		`},"env":{"PLUGIN_LOG_DIR":"`+logs+`","TOOL_BIN":"/opt/tool","TMPDIR":"/settings/tmp","HOME":"/elsewhere",`+
-		`"COUNT":3}}`)
+		`"COUNT":3,"FLAG":false,"MILLION":1000000,"BIG":9007199254740993,"FRACTION":1.50,"UNSET":null,"LIST":["x"],"MAP":{"a":1}}}`)
 	writeTestFile(t, filepath.Join(store, "plugins", "installed_plugins.json"),
 		`{"version":2,"plugins":{`+strings.Join(installs, ",")+`}}`)
 	writeTestFile(t, filepath.Join(store, "plugins", "known_marketplaces.json"),
@@ -199,8 +199,18 @@ func TestPrintPluginDoctors(t *testing.T) {
 		Argv: []string{filepath.Join(root("healthy"), "libexec", "doctor"), "--since", "2026-12-01T07:00:00Z"},
 		Opts: deps.RunOptions{
 			Env: []string{
-				"HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root("healthy"), "CLAUDE_CONFIG_DIR=" + store,
-				"PLUGIN_LOG_DIR=" + logs, "TMPDIR=/settings/tmp", "TOOL_BIN=/opt/tool", "PATH=/fake/bin",
+				"HOME=" + home,
+				"CLAUDE_PLUGIN_ROOT=" + root("healthy"),
+				"CLAUDE_CONFIG_DIR=" + store,
+				"BIG=9007199254740992",
+				"COUNT=3",
+				"FLAG=false",
+				"FRACTION=1.5",
+				"MILLION=1000000",
+				"PLUGIN_LOG_DIR=" + logs,
+				"TMPDIR=/settings/tmp",
+				"TOOL_BIN=/opt/tool",
+				"PATH=/fake/bin",
 				"CROSSCHAT_HOME=/moved/crosschat",
 			},
 			Dir: root("healthy"), ProcessGroup: true, WaitDelay: pluginDoctorWaitDelay,

@@ -187,10 +187,10 @@ func listPluginDoctors(dirs []string, ignored ignoredPlugins, now time.Time) ([]
 	return doctors, failed
 }
 
-// pluginDoctorSettingsEnv is every string member of the env block of dir's
-// settings.json as NAME=value, sorted, except the variables the contract sets
-// itself (HOME, CLAUDE_PLUGIN_ROOT, CLAUDE_CONFIG_DIR); a member of another
-// JSON type is left out, as Claude Code sets no variable from it. A file that
+// pluginDoctorSettingsEnv is every string, number and boolean member of the env
+// block of dir's settings.json as NAME=value (scalarEnvText), sorted,
+// except the variables the contract sets itself (HOME, CLAUDE_PLUGIN_ROOT,
+// CLAUDE_CONFIG_DIR); a null, object or list member is left out. A file that
 // cannot be read or parsed returns its error.
 func pluginDoctorSettingsEnv(dir string) ([]string, error) {
 	settings, err := claudeplugin.ReadSettings(filepath.Join(dir, "settings.json"))
@@ -200,8 +200,8 @@ func pluginDoctorSettingsEnv(dir string) ([]string, error) {
 	block, _ := settings["env"].(map[string]any)
 	var env []string
 	for name, raw := range block {
-		value, isString := raw.(string)
-		if !isString || slices.Contains(pluginDoctorContractEnv, name) {
+		value, set, err := scalarEnvText(raw)
+		if err != nil || !set || slices.Contains(pluginDoctorContractEnv, name) { // an object or list sets no variable
 			continue
 		}
 		env = append(env, name+"="+value)

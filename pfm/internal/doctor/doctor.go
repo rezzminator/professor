@@ -5,6 +5,7 @@
 // chat_memory.go: the chat_memory rows, whether chat.memoryLimitGB is in force on every live chat.
 // project_open_clock.go: the clock seam of the open-project ledger deadline.
 // project_open_roots.go: the open-project ledger's roots, each chat cwd mapped to the baselined project owning it.
+// remote_control_settings.go: the Claude settings files the remote_control rows read, env values as their text.
 // crosschat.go: crosschat's own doctor rows, or one failure when the chat engine is missing or broken.
 // herdr_claude.go: the herdr-integration row of each Claude settings store.
 // host_overlay.go: the host_overlay rows, one per contracted overlay symlink.

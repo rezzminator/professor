@@ -62,6 +62,7 @@ type fakeHost struct {
 	messages chan string         // what chats were sent, target first
 	refuse   error               // the message door's answer
 	kernel   *gathertest.Kernel  // takes the signals
+	born     []int               // started since the keeper asked last
 }
 
 // hostClock steps on every sleep, and a move systemd still owes comes nearer.
@@ -182,12 +183,17 @@ func (host *fakeHost) newKeeper(limitGB int) *Keeper {
 	return &Keeper{
 		Runtime: runtime,
 		Groups:  host.groups,
-		Runner:  host.runner,
-		Clock:   host.clock,
-		Log:     &host.log,
-		Alarm:   &host.alarm,
-		Env:     &paths.MapEnv{},
-		UID:     testUID,
+		born: func() ([]int, bool, error) {
+			born := host.born
+			host.born = nil
+			return born, true, nil
+		},
+		Runner: host.runner,
+		Clock:  host.clock,
+		Log:    &host.log,
+		Alarm:  &host.alarm,
+		Env:    &paths.MapEnv{},
+		UID:    testUID,
 		Door: gather.Door{
 			Procs: ownedProcs{gather.RealProcFS{Root: host.groups.Proc}, host.groups}, Kernel: host.kernel,
 			Clock: host.clock, UID: testUID, Self: 1 << 30,
@@ -259,6 +265,7 @@ func (host *fakeHost) start(one running) {
 	if one.uid == 0 {
 		one.uid = testUID
 	}
+	host.born = append(host.born, one.pid)
 	directory := fmt.Sprintf("proc/%d/", one.pid)
 	host.write(directory+"stat", fmt.Sprintf("%d (%s) S %d %s%d 0\n",
 		one.pid, one.name, one.parent, strings.Repeat("0 ", 17), one.start))

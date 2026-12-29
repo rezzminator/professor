@@ -387,6 +387,30 @@ func TestRealProcFSStatParsesAfterTheCommandName(t *testing.T) {
 	}
 }
 
+// Image tells the program a process runs by its layout and name, and nothing where the kernel does not tell it.
+func TestRealProcFSStatImage(t *testing.T) {
+	const until = "7 (a job) S 41" + " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 99 0 0 0"
+	layout := func(stack string) string { return " 11 0 " + stack + strings.Repeat(" 0", 19) + " 33 0 0" }
+	for name, test := range map[string]struct{ record, want string }{
+		"told":      {until + layout("22") + " 44 0", "11 22 33 44 a job"},
+		"cut short": {until + layout("22"), ""},
+		"withheld":  {until + layout("0") + " 44 0", ""},
+		"a zombie":  {strings.Replace(until, " S ", " Z ", 1) + layout("22") + " 44 0", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "7"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			writeProcFixture(t, filepath.Join(root, "7", "stat"), test.record+"\n")
+			want := ProcStat{ParentPID: 41, StartTime: 99, Image: test.want}
+			if got, err := (RealProcFS{Root: root}).Stat(7); err != nil || got != want {
+				t.Fatalf("Stat = %+v, %v; want %+v", got, err, want)
+			}
+		})
+	}
+}
+
 // A refused environment of a process that can never be the caller's pane
 // (another uid's, or a terminal-less one holding capabilities the caller
 // lacks, as systemd --user) is ErrForeignProcess; a process with a terminal

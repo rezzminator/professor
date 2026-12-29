@@ -41,7 +41,7 @@ func (groups Cgroups) LimitMemory(group string, memory, swap uint64) error {
 // Unreclaimable is what of group's memory the kernel cannot take back without a kill where there is no swap:
 // all but the file cache and the kernel's own reclaimable caches.
 func (groups Cgroups) Unreclaimable(group string) (uint64, error) {
-	held, err := groups.number(group, "memory.current")
+	held, err := groups.Held(group)
 	if err != nil {
 		return 0, err
 	}
@@ -81,11 +81,21 @@ func (groups Cgroups) Memory(group string) (GroupMemory, error) {
 	for _, file := range []struct {
 		name string
 		into *uint64
-	}{{"memory.max", &memory.Max}, {"memory.swap.max", &memory.SwapMax}, {"memory.current", &memory.Held}} {
+	}{{"memory.max", &memory.Max}, {"memory.swap.max", &memory.SwapMax}} {
 		var err error
 		if *file.into, err = groups.number(group, file.name); err != nil {
 			return GroupMemory{}, err
 		}
+	}
+	return groups.MemoryUnder(group, memory)
+}
+
+// MemoryUnder is Memory of a group whose limits are known, those of limits: it reads what it holds and its kills.
+func (groups Cgroups) MemoryUnder(group string, limits GroupMemory) (GroupMemory, error) {
+	memory := limits
+	var err error
+	if memory.Held, err = groups.Held(group); err != nil {
+		return GroupMemory{}, err
 	}
 	path := groups.file(group, "memory.events")
 	events, err := os.ReadFile(path)
@@ -101,6 +111,11 @@ func (groups Cgroups) Memory(group string) (GroupMemory, error) {
 		}
 	}
 	return GroupMemory{}, fmt.Errorf("read %s: no oom_kill line", path)
+}
+
+// Held is the memory group holds, in bytes.
+func (groups Cgroups) Held(group string) (uint64, error) {
+	return groups.number(group, "memory.current")
 }
 
 // CPUWeight is group's share of the processor against its siblings, 100 the kernel's default.

@@ -27,7 +27,7 @@ func ChatsHeld(
 	runtime config.Runtime, groups gather.Cgroups, env paths.Env, clk clock.Clock, uid int,
 ) ([]Coverage, error) {
 	limit := uint64(runtime.Config.Chat.MemoryLimitGB) << 30
-	found, err := listScopes(groups, uid)
+	found, err := listScopes(groups, uid, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ package gather
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -70,6 +71,9 @@ func TestNativeProcFSSmokeOwnProcessOnly(t *testing.T) {
 	}
 	if stat.ParentPID <= 0 || stat.StartTime == 0 {
 		t.Fatalf("Stat(own pid) = %+v, want parent and start time", stat)
+	}
+	if tells := runtime.GOOS == "linux"; (stat.Image != "") != tells {
+		t.Fatalf("Stat(own pid) image %q, want one: %t", stat.Image, tells)
 	}
 	birther, ok := proc.(ProcBirth)
 	if !ok {

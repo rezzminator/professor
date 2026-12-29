@@ -23,7 +23,14 @@ type process struct {
 	argv    []string
 	group   string // the control group it runs in
 	bytes   uint64
+	image   string // gather.ProcStat's
 	below   []*process
+	// fresh marks one read in this pass, not kept from an earlier one.
+	fresh bool
+	// What was asked of it since it was read, nil for not yet: it stays so until the process runs another program.
+	environment *map[string]string
+	mine        *bool // this install's
+	helper      *bool // runs this install's pfm or crosschat
 	// stranger marks another user's process: of it only its parent is known.
 	stranger bool
 }
@@ -59,6 +66,11 @@ type table struct {
 	// strangers are the pids with another user's process right below them.
 	strangers map[int]bool
 	own       func(executable string) bool // tells the pfm and the crosschat of the install whose chats these are
+	unread    []int                        // the pids that could not be read
+}
+
+func newTable(procs gather.ProcFS) *table {
+	return &table{procs: procs, processes: map[int]*process{}, strangers: map[int]bool{}}
 }
 
 // readTable reads uid's processes. One that cannot be read is left out and named in the error; a table that
@@ -72,22 +84,40 @@ func readTable(groups gather.Cgroups, uid int) (*table, error) {
 	if err != nil {
 		return nil, err
 	}
-	table := &table{procs: procs, processes: map[int]*process{}, strangers: map[int]bool{}}
+	table := newTable(procs)
 	var faults []error
 	for _, pid := range pids {
-		one, err := readProcess(groups, procs, pid, uid)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			faults = append(faults, fmt.Errorf("read pid %d: %w", pid, err))
-		}
-		if err == nil && one != nil && one.stranger {
-			table.strangers[one.parent] = true
-			continue
-		}
-		if err == nil && one != nil {
-			table.processes[pid] = one
-			table.ordered = append(table.ordered, one)
-		}
+		_, err := table.read(groups, pid, uid)
+		faults = append(faults, err)
 	}
+	table.link()
+	return table, errors.Join(faults...)
+}
+
+// read adds pid's process; there is false when it ended.
+func (table *table) read(groups gather.Cgroups, pid, uid int) (there bool, err error) {
+	one, err := readProcess(groups, table.procs, pid, uid)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), err == nil && one == nil:
+		return false, nil
+	case err != nil:
+		table.unread = append(table.unread, pid)
+		return true, fmt.Errorf("read pid %d: %w", pid, err)
+	case one.stranger:
+		table.strangers[one.parent] = true
+	default:
+		table.add(one)
+	}
+	return true, nil
+}
+
+func (table *table) add(one *process) {
+	table.processes[one.pid] = one
+	table.ordered = append(table.ordered, one)
+}
+
+// link puts each process below its parent.
+func (table *table) link() {
 	for _, one := range table.ordered {
 		parent := table.processes[one.parent]
 		switch {
@@ -99,7 +129,6 @@ func readTable(groups gather.Cgroups, uid int) (*table, error) {
 			parent.below = append(parent.below, one)
 		}
 	}
-	return table, errors.Join(faults...)
 }
 
 // readProcess is nil for a process that ended, the pid's next holder included, and a stranger for another user's.
@@ -129,7 +158,7 @@ func readProcess(groups gather.Cgroups, procs gather.ProcFS, pid, uid int) (*pro
 	}
 	return &process{
 		processKey: processKey{pid, stat.StartTime}, parent: stat.ParentPID, command: status.Command,
-		argv: argv, group: group, bytes: status.Bytes,
+		argv: argv, group: group, bytes: status.Bytes, image: stat.Image, fresh: true,
 	}, nil
 }
 
@@ -149,16 +178,6 @@ func (table *table) inside(uid int) map[string][]*process {
 	return units
 }
 
-// foreign reports a process under another chat's host or a carrier, wherever it runs.
-func (table *table) foreign(one *process, chat *chat) bool {
-	for above := one; above != nil && above != chat.host; above = table.processes[above.parent] {
-		if table.apart[above] || slices.Contains(table.carriers, above) {
-			return true
-		}
-	}
-	return false
-}
-
 // still reports whether one's pid is still its own: what was read by pid just before is then one's.
 func (table *table) still(one *process) (bool, error) {
 	now, err := table.procs.Stat(one.pid)
@@ -168,18 +187,30 @@ func (table *table) still(one *process) (bool, error) {
 	return err == nil && now.StartTime == one.start, err
 }
 
+// unchanged reports a process that provably runs the program it did below the parent it had.
+func (table *table) unchanged(one *process) bool {
+	now, err := table.procs.Stat(one.pid)
+	return err == nil && now.Image != "" &&
+		now == gather.ProcStat{ParentPID: one.parent, StartTime: one.start, Image: one.image}
+}
+
 // environ is one's environment, nil for a process that ended or whose environment the kernel withholds.
 func (table *table) environ(one *process) (map[string]string, error) {
+	if one.environment != nil {
+		return *one.environment, nil
+	}
 	environment, err := table.procs.Environ(one.pid)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, gather.ErrForeignProcess) {
-		return nil, nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, gather.ErrForeignProcess) {
+		return nil, err
 	}
 	if err != nil {
+		environment = nil
+	} else if same, err := table.still(one); err != nil {
 		return nil, err
+	} else if !same {
+		environment = nil
 	}
-	if same, err := table.still(one); !same {
-		return nil, err
-	}
+	one.environment = &environment
 	return environment, nil
 }
 

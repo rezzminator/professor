@@ -4,7 +4,9 @@
 // need any more are ended.
 //
 //   - chatmemory.go: Entry, `pfm internal chat-memory`; Keeper and its Pass, one look at every chat.
-//   - table.go: the process table a pass reads.
+//   - look.go: what a pass reads again and what it keeps from the one before.
+//   - young.go: the new processes, and when each is read again.
+//   - table.go: the process table.
 //   - chats.go: which chats run, and the host and engine of each.
 //   - members.go: which process is whose chat's.
 //   - scopes.go: the scopes there are and their limits; Lift, no limit on any.
@@ -30,6 +32,7 @@ import (
 	"maps"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -54,6 +57,8 @@ const (
 	// tightInterval paces the passes while a chat holds over half its limit: what the kernel kills next
 	// must be known before it dies.
 	tightInterval = time.Second
+	// gcPercent lets the few megabytes a pass leaves behind pile up: collecting them was a sixth of the cost.
+	gcPercent = 400
 )
 
 // Keeper is what the passes remember of the chats they keep.
@@ -76,6 +81,11 @@ type Keeper struct {
 	// Preview prints what a pass would do and does nothing. Runner and Groups.Write must be a preview's too.
 	Preview bool
 
+	// born tells the pids given out lately, known false where only a listing of all processes does.
+	born     func() (pids []int, known bool, err error)
+	last     look
+	sweeping bool // this pass reads everything anew
+
 	saved   []byte // what State holds
 	config  filestamp.Stamp
 	scopes  map[string]*scope  // by unit name
@@ -95,15 +105,24 @@ type Keeper struct {
 	told      map[string]bool
 }
 
+// fault keeps err, each of several joined ones by itself: what is told once goes by its own text.
 func (keeper *Keeper) fault(err error) {
-	if err != nil {
+	several, _ := err.(interface{ Unwrap() []error })
+	if several != nil && errors.Join(several.Unwrap()...).Error() == err.Error() {
+		for _, one := range several.Unwrap() {
+			keeper.fault(one)
+		}
+	} else if err != nil {
 		keeper.faults = append(keeper.faults, err)
 	}
 }
 
-// settled ends a pass: its faults, each told once until it stops.
+// settled ends a pass: its faults, each told once until a sweep, which looks at everything, no longer meets it.
 func (keeper *Keeper) settled() error {
 	told := map[string]bool{}
+	if !keeper.sweeping {
+		told = maps.Clone(keeper.told)
+	}
 	for _, err := range keeper.faults {
 		if text := err.Error(); !told[text] {
 			told[text] = true
@@ -153,31 +172,27 @@ func (keeper *Keeper) start() {
 		keeper.weighed, keeper.newcomers = map[processKey]int{}, map[string]uint64{}
 		keeper.ended, keeper.leftovers = map[string]time.Time{}, map[processKey]leftover{}
 		keeper.sent = make(chan delivery, 1)
+		if keeper.born == nil {
+			keeper.born = (&gather.Births{Proc: keeper.Groups.Proc}).Look
+		}
 	}
 }
 
 // Pass looks at every chat once: its processes into its scope and each into its part of it, the jobs to the
 // limit, the engine last to be killed, what the kernel killed since the pass before told, and what chats left
-// behind ended. What failed is told and returned; the rest of the pass goes on.
+// behind ended. What failed is told and returned; the rest of the pass goes on. Most passes read little: look.go.
 func (keeper *Keeper) Pass(ctx context.Context) error {
 	keeper.start()
 	keeper.collect()
 	limit := uint64(keeper.limitGB()) << 30
-	// The kill counts are read before the table: a process still in the table may be the one just killed.
-	found, err := listScopes(keeper.Groups, keeper.UID)
-	keeper.fault(err)
-	if found == nil {
+	found, table := keeper.see(limit)
+	if table == nil {
 		return keeper.settled()
 	}
 	if keeper.Only != 0 {
 		maps.DeleteFunc(found, func(name string, _ held) bool {
 			return !strings.HasPrefix(name, fmt.Sprintf("%s%d-", scopePrefix, keeper.Only))
 		})
-	}
-	table, err := readTable(keeper.Groups, keeper.UID)
-	keeper.fault(err)
-	if table == nil {
-		return keeper.settled()
 	}
 	table.own = ownPrograms(keeper.Runtime.Paths.Home, keeper.Env)
 	inside := table.inside(keeper.UID)
@@ -190,6 +205,7 @@ func (keeper *Keeper) Pass(ctx context.Context) error {
 	}
 	chats, err := table.chats(keeper.Runtime)
 	keeper.fault(err)
+	keeper.last.chats = chats
 	if keeper.Only != 0 {
 		if chats = only(chats, keeper.Only); len(chats) == 0 {
 			keeper.fault(fmt.Errorf("pid %d hosts no live chat of this install", keeper.Only))
@@ -222,14 +238,16 @@ func (keeper *Keeper) Pass(ctx context.Context) error {
 			keeper.sort(table, chat, inside[name])
 		}
 	}
-	for name := range found {
-		keeper.hold(ctx, name, limit)
+	for name, has := range found {
+		keeper.hold(ctx, name, has, limit)
 	}
 	for _, chat := range chats {
 		keeper.weigh(table, chat, inside[chat.scope()])
 	}
 	keeper.remember(inside, found, limit)
-	keeper.endLeftovers(table, chats, found)
+	if keeper.sweeping {
+		keeper.endLeftovers(table, chats, found)
+	}
 	keeper.forget(table, found)
 	keeper.enforced = true
 	return keeper.settled()
@@ -269,6 +287,7 @@ func Entry(args []string, stdout, stderr io.Writer, runtime config.Runtime, runn
 		fmt.Fprintf(stderr, "pfm internal %s: %v\n", Verb, err)
 		return 1
 	}
+	debug.SetGCPercent(gcPercent)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	keeper := &Keeper{

@@ -103,29 +103,19 @@ func (table *table) owner(install gather.Install, host *process) (ownership, err
 	}
 	owner := unknown
 	for _, one := range candidates {
-		environment, err := table.environ(one)
+		mine, known, err := table.owned(install, one)
 		if err != nil {
 			return unknown, err
 		}
-		if environment == nil {
+		if !known {
 			continue
 		}
-		owned, err := install.Owns(table.procs, gather.Identity{PID: one.pid})
-		if gather.IsGone(err) {
-			continue
-		}
-		if err != nil {
-			return unknown, err
-		}
-		if same, err := table.still(one); err != nil {
-			return unknown, err
-		} else if !same {
-			continue
-		}
-		if owned {
+		if mine {
 			return ours, nil
 		}
-		if environment[paths.EnvInstallMark] != "" {
+		if environment, err := table.environ(one); err != nil {
+			return unknown, err
+		} else if environment[paths.EnvInstallMark] != "" {
 			owner = theirs
 		}
 	}

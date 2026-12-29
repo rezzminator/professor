@@ -94,6 +94,9 @@ func (keeper *Keeper) enterFork(pid int, name string) error {
 
 // enter moves one, which runs in scope name, into its part.
 func (keeper *Keeper) enter(one *process, name, part string) error {
+	if keeper.gone(one) {
+		return nil // its pid may be another's by now
+	}
 	group := scopeGroup(keeper.UID, name) + "/" + part
 	if err := keeper.Groups.Enter(one.pid, group); err != nil {
 		return fmt.Errorf("move pid %d into %s of %s: %w", one.pid, part, name, err)
@@ -139,6 +142,7 @@ func (keeper *Keeper) move(
 	ctx context.Context, name, below string, moving []*process, exists bool, properties []servicemanager.Property,
 ) (made bool, err error) {
 	moving = slices.Clone(moving)
+	keeper.changed(name)
 	for range moveTries {
 		if moving = slices.DeleteFunc(moving, keeper.gone); len(moving) == 0 {
 			return made, nil

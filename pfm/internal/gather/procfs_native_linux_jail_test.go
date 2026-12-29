@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -19,7 +20,7 @@ import (
 // Started returns: Started reads the boot clock, then the wall clock, so a
 // pause between the two reads moves the answer later, never past its own
 // wall-clock read. Killed and not yet reaped, the same child has one thread
-// left and reads as a zombie.
+// left and reads as a zombie. The directory of processes, read from its pid on, names it.
 func TestLinuxProcFSStartedPlacesTheSpawnOnTheWallClock(t *testing.T) {
 	before := time.Now()
 	hold := testwait.HoldArgv()
@@ -45,6 +46,14 @@ func TestLinuxProcFSStartedPlacesTheSpawnOnTheWallClock(t *testing.T) {
 		t.Fatalf("Started(%d) = %s, want between %s (one tick early) and %s",
 			command.Process.Pid, started.Format(time.RFC3339Nano), before.Format(time.RFC3339Nano),
 			after.Format(time.RFC3339Nano))
+	}
+	var entries pidEntries
+	pid := command.Process.Pid
+	if named, known, err := entries.between(pid, pid); err != nil || !known || !slices.Equal(named, []int{pid}) {
+		t.Fatalf("the processes from %d to %[1]d = %v, known %t, %v; want it alone", pid, named, known, err)
+	}
+	if newest, err := newestPID(""); err != nil || newest <= 0 {
+		t.Fatalf("newestPID = %d, %v; want a pid", newest, err)
 	}
 	if err := command.Process.Kill(); err != nil {
 		t.Fatalf("kill tail: %v", err)

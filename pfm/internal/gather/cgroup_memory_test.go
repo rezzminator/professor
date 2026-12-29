@@ -79,3 +79,18 @@ func TestCgroupsLimitAGroup(t *testing.T) {
 		}
 	}
 }
+
+// Known limits are not read again: the group here has no file for them.
+func TestMemoryUnderReadsWhatIsHeldAndKilled(t *testing.T) {
+	groups := cgroupTree(t, map[string]string{
+		"groups/a.scope/memory.current": "4096\n",
+		"groups/a.scope/memory.events":  "oom 3\noom_kill 2\n",
+	})
+	got, err := groups.MemoryUnder("/a.scope", GroupMemory{Max: 9, SwapMax: 8, Held: 7, Kills: 6})
+	if want := (GroupMemory{Max: 9, SwapMax: 8, Held: 4096, Kills: 2}); err != nil || got != want {
+		t.Fatalf("MemoryUnder = %+v, %v, want %+v", got, err, want)
+	}
+	if _, err := groups.Memory("/a.scope"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Memory without the limits' files = %v, want fs.ErrNotExist", err)
+	}
+}

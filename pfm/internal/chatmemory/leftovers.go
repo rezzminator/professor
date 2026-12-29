@@ -83,6 +83,28 @@ func (keeper *Keeper) endLeftovers(table *table, chats []*chat, found map[string
 	for key := range unseen {
 		delete(keeper.leftovers, key)
 	}
+	keeper.last.wake = keeper.nextDue(now)
+}
+
+// nextDue is when the next of the counts kept here runs out, zero for none that has not yet.
+func (keeper *Keeper) nextDue(now time.Time) (next time.Time) {
+	soonest := func(due time.Time) {
+		if due.After(now) && (next.IsZero() || due.Before(next)) {
+			next = due
+		}
+	}
+	for _, known := range keeper.leftovers {
+		switch {
+		case !known.termed.IsZero():
+			soonest(known.termed.Add(termGrace))
+		case !known.deleted.IsZero():
+			soonest(known.deleted.Add(deletedAge))
+		}
+	}
+	for _, since := range keeper.ended {
+		soonest(since.Add(endedAge))
+	}
+	return next
 }
 
 // watch keeps since when root's tree is seen in deleted folders; a look that does not show it there, a failed one

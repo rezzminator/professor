@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/gather"
-	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
@@ -26,23 +24,6 @@ const splitTries = 20
 // room is what a scope may hold beyond the jobs' limit, for the engine and the chat's own programs.
 func room(limit uint64) uint64 { return max(1<<30, limit/8) }
 
-// ownPrograms tells the pfm of the install at home and the crosschat it uses by the program file a process runs,
-// which no job can claim by its command line.
-func ownPrograms(home string, env paths.Env) func(executable string) bool {
-	pfm := gather.InstallAt(home).Binary
-	crosschat := paths.CrosschatBinary(env, home)
-	return func(executable string) bool {
-		switch filepath.Base(executable) {
-		case filepath.Base(pfm):
-			return paths.PhysicalPath(executable) == paths.PhysicalPath(pfm)
-		case filepath.Base(crosschat): // each version runs from a directory of its own beside the stable link
-			versions := paths.PhysicalPath(filepath.Dir(crosschat))
-			return strings.HasPrefix(paths.PhysicalPath(executable), versions+string(filepath.Separator))
-		}
-		return false
-	}
-}
-
 // partOf is the part of its chat's scope one belongs in, and the kill score it gets there; chat is nil for what
 // an ended chat left.
 func (table *table) partOf(chat *chat, one *process) (part string, score int) {
@@ -50,8 +31,13 @@ func (table *table) partOf(chat *chat, one *process) (part string, score int) {
 		return chatPart, 0
 	}
 	if executables, ok := table.procs.(gather.ProcExecutable); ok {
-		// A program file the kernel withholds, or of a process that ended, is not one of ours.
-		if executable, err := executables.Executable(one.pid); err == nil && table.own(executable) {
+		if one.helper == nil {
+			// A program file the kernel withholds, or of a process that ended, is not one of ours.
+			executable, err := executables.Executable(one.pid)
+			helper := err == nil && table.own(executable)
+			one.helper = &helper
+		}
+		if *one.helper {
 			return chatPart, helperScore
 		}
 	}
@@ -84,6 +70,7 @@ func (keeper *Keeper) split(table *table, chat *chat, name string, found map[str
 }
 
 func (keeper *Keeper) trySplit(table *table, chat *chat, name string) error {
+	keeper.changed(name)
 	group := scopeGroup(keeper.UID, name)
 	if keeper.Preview { // the scope may not be there
 		keeper.log("would split %s into %s and %s", name, chatPart, jobsPart)
@@ -141,8 +128,11 @@ func (keeper *Keeper) sort(table *table, chat *chat, inside []*process) {
 }
 
 // hold puts scope name to limit as it is now.
-func (keeper *Keeper) hold(ctx context.Context, name string, limit uint64) {
-	has, exists, err := readScope(keeper.Groups, keeper.UID, name)
+func (keeper *Keeper) hold(ctx context.Context, name string, has held, limit uint64) {
+	exists, err := true, error(nil)
+	if keeper.last.scopes[name] == nil {
+		has, exists, err = readScope(keeper.Groups, keeper.UID, name, nil)
+	}
 	if keeper.Preview && err == nil && has.jobs == nil {
 		has.jobs = &gather.GroupMemory{}
 		if !exists { // made with its own limits
@@ -156,17 +146,28 @@ func (keeper *Keeper) hold(ctx context.Context, name string, limit uint64) {
 	whole, jobs := limit, limit
 	if has.jobs != nil {
 		whole += room(limit)
-		if jobs, err = keeper.jobsLimit(name, limit, has.jobs.Held); err != nil {
+		if jobs, err = keeper.jobsLimit(name, limit, has); err != nil {
 			keeper.fault(err)
 			return
 		}
 	}
-	keeper.fault(limitScope(ctx, keeper.Runner, keeper.Groups, keeper.UID, name, has, whole, jobs, 0))
+	keeper.limitScope(ctx, name, has, whole, jobs, 0)
+}
+
+// limitScope is limitScope with the change noted.
+func (keeper *Keeper) limitScope(ctx context.Context, name string, has held, whole, jobs, swap uint64) {
+	if !has.limited(whole, jobs, swap) {
+		keeper.changed(name)
+		keeper.fault(limitScope(ctx, keeper.Runner, keeper.Groups, keeper.UID, name, has, whole, jobs, swap))
+	}
 }
 
 // jobsLimit is limit less what the rest of scope name holds beyond half its room, so that the jobs meet their
 // limit before the scope meets its own. What a job took before it was moved stays charged to that rest.
-func (keeper *Keeper) jobsLimit(name string, limit, held uint64) (uint64, error) {
+func (keeper *Keeper) jobsLimit(name string, limit uint64, has held) (uint64, error) {
+	if has.Held-min(has.Held, has.jobs.Held) <= room(limit)/2 {
+		return limit, nil // the rest cannot hold more that stays than it holds at all
+	}
 	group := scopeGroup(keeper.UID, name)
 	whole, err := keeper.Groups.Unreclaimable(group)
 	jobs := uint64(0)
@@ -179,7 +180,7 @@ func (keeper *Keeper) jobsLimit(name string, limit, held uint64) (uint64, error)
 	if err != nil {
 		return 0, err
 	}
-	return shareOfJobs(limit, whole-min(whole, jobs), held, keeper.newcomers[name]), nil
+	return shareOfJobs(limit, whole-min(whole, jobs), has.jobs.Held, keeper.newcomers[name]), nil
 }
 
 // shareOfJobs is what the jobs, which hold held, may hold while the rest of the scope holds rest and the largest
@@ -194,6 +195,12 @@ func shareOfJobs(limit, rest, held, newcomer uint64) uint64 {
 		share = max(share, min(limit, held+step))
 	}
 	return share &^ (step - 1)
+}
+
+// limited reports the limits a scope has as whole for itself and jobs for its jobs.
+func (has held) limited(whole, jobs, swap uint64) bool {
+	return has.Max == whole && has.SwapMax == swap &&
+		(has.jobs == nil || has.jobs.Max == jobs && has.jobs.SwapMax == swap)
 }
 
 // limitScope puts scope name, which has limits already, to whole and its jobs to jobs; no call and no write where

@@ -75,7 +75,7 @@ func TestAStaleRecordStartsTheCountAnew(t *testing.T) {
 			host := leftHost(t, 1, running{pid: 200, cwd: gone})
 			host.mustPass()
 			stale(host)
-			if got := host.after(0); got != "" {
+			if got := host.after(sweepInterval); got != "" {
 				t.Fatalf("sent %q at once, want none", got)
 			}
 			if got := host.after(10 * time.Minute); got != "200:15" {

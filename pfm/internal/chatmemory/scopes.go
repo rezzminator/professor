@@ -35,7 +35,7 @@ func unitOf(group string, uid int) string {
 	if !found {
 		return ""
 	}
-	for _, element := range strings.Split(below, "/") {
+	for element := range strings.SplitSeq(below, "/") {
 		if strings.HasSuffix(element, ".service") || strings.HasSuffix(element, scopeSuffix) {
 			return element
 		}
@@ -44,8 +44,8 @@ func unitOf(group string, uid int) string {
 }
 
 // listScopes is the memory of every chat scope there is, empty where no chat has one yet, nil with an error
-// where they cannot be read.
-func listScopes(groups gather.Cgroups, uid int) (map[string]held, error) {
+// where they cannot be read. The limits and parts of one in known are taken from there.
+func listScopes(groups gather.Cgroups, uid int, known map[string]*held) (map[string]held, error) {
 	if err := groups.Mounted(); err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func listScopes(groups gather.Cgroups, uid int) (map[string]held, error) {
 		if !strings.HasPrefix(name, scopePrefix) || !strings.HasSuffix(name, scopeSuffix) {
 			continue
 		}
-		has, exists, err := readScope(groups, uid, name)
+		has, exists, err := readScope(groups, uid, name, known[name])
 		if err != nil {
 			faults = append(faults, err)
 		} else if exists {
@@ -81,11 +81,22 @@ type held struct {
 	jobs *gather.GroupMemory // nil while the scope is not split
 }
 
-// readScope is the memory of scope name; exists is false once it has ended.
-func readScope(groups gather.Cgroups, uid int, name string) (has held, exists bool, err error) {
+// readScope is the memory of scope name; exists is false once it has ended. With known, what was read of it before,
+// only what changes by itself is read: what it and its jobs hold, and its kills.
+func readScope(groups gather.Cgroups, uid int, name string, known *held) (has held, exists bool, err error) {
 	group := scopeGroup(uid, name)
-	if has.GroupMemory, err = groups.Memory(group); err == nil {
-		jobs, jobsErr := groups.Memory(group + "/" + jobsPart)
+	whole, part := groups.Memory, groups.Memory
+	if known != nil && known.jobs != nil {
+		whole = func(group string) (gather.GroupMemory, error) { return groups.MemoryUnder(group, known.GroupMemory) }
+		part = func(group string) (gather.GroupMemory, error) {
+			jobs := *known.jobs
+			var err error
+			jobs.Held, err = groups.Held(group)
+			return jobs, err
+		}
+	}
+	if has.GroupMemory, err = whole(group); err == nil {
+		jobs, jobsErr := part(group + "/" + jobsPart)
 		if jobsErr == nil {
 			has.jobs = &jobs
 		}
@@ -114,7 +125,7 @@ func Lift(ctx context.Context, runner servicemanager.Runner, groups gather.Cgrou
 	if _, err := groups.Children(sliceGroup(uid)); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	found, err := listScopes(groups, uid)
+	found, err := listScopes(groups, uid, nil)
 	if found == nil {
 		return err
 	}
@@ -141,23 +152,20 @@ func (table *table) ownScopes(
 		}
 		owned := false
 		for _, one := range inside[name] {
+			mine, read, err := table.owned(install, one)
+			if err != nil {
+				faults = append(faults, fmt.Errorf("whose %s is: %w", name, err))
+			}
+			if !read {
+				continue
+			}
 			environment, err := table.environ(one)
 			if err != nil {
 				faults = append(faults, fmt.Errorf("whose %s is: %w", name, err))
 				continue
 			}
-			if environment == nil {
-				continue
-			}
 			// The host is named in the scope's own name; its mark outweighs that of anything started in it.
 			host := (&chat{host: one}).scope() == name
-			mine, err := install.Owns(table.procs, gather.Identity{PID: one.pid})
-			if err != nil {
-				if !gather.IsGone(err) {
-					faults = append(faults, fmt.Errorf("whose %s is: %w", name, err))
-				}
-				continue
-			}
 			if host && environment[paths.EnvInstallMark] != "" {
 				owned = mine
 				break
@@ -188,18 +196,23 @@ func liftAll(
 func (keeper *Keeper) lift(ctx context.Context, table *table, found map[string]held, inside map[string][]*process) {
 	chats, err := table.chats(keeper.Runtime)
 	keeper.fault(err)
+	keeper.last.chats = chats
 	if keeper.Only != 0 {
 		chats = only(chats, keeper.Only)
 	}
 	keeper.report(ctx, table, chats, found, 0)
-	keeper.fault(liftAll(ctx, keeper.Runner, keeper.Groups, keeper.UID, found))
+	for name, has := range found {
+		keeper.limitScope(ctx, name, has, gather.NoLimit, gather.NoLimit, gather.NoLimit)
+	}
 	for name := range found {
 		for _, one := range inside[name] {
-			keeper.fault(keeper.spare(one))
+			keeper.unweigh(one)
 		}
 	}
 	keeper.fault(unweighSlice(ctx, keeper.Runner, keeper.Groups, keeper.UID))
-	keeper.endLeftovers(table, chats, found)
+	if keeper.sweeping {
+		keeper.endLeftovers(table, chats, found)
+	}
 	keeper.forget(table, found)
 	clear(keeper.weighed)
 	keeper.enforced, keeper.tight = false, false

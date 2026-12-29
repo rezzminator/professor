@@ -16,6 +16,8 @@
 // What a /proc/<pid>/status file says of who a process is is parsed in procstatus.go.
 // Linux control groups, who runs in them, a process's memory and its standing when the kernel must kill one are in
 // cgroup.go, a group's memory and its limits in cgroup_memory.go.
+// The processes begun since a look before are told, without listing all, in births.go, each kernel's way in
+// births_linux.go and births_darwin.go.
 package gather
 
 import (

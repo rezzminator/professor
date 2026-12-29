@@ -9,7 +9,8 @@ import (
 
 // UserManagerGroup is the control group systemd runs uid's user manager in, every unit of it below.
 func UserManagerGroup(uid int) string {
-	return fmt.Sprintf("/user.slice/user-%d.slice/user@%d.service", uid, uid)
+	id := strconv.Itoa(uid)
+	return "/user.slice/user-" + id + ".slice/user@" + id + ".service"
 }
 
 // Property is one unit property as busctl takes it: its name, its D-Bus signature and its values.

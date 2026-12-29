@@ -23,7 +23,7 @@ func (keeper *Keeper) weigh(table *table, chat *chat, inside []*process) {
 		}
 		_, due := table.partOf(chat, one)
 		if due == 0 {
-			keeper.fault(keeper.spare(one))
+			keeper.unweigh(one)
 			continue
 		}
 		if keeper.weighed[one.processKey] == due {
@@ -49,6 +49,14 @@ func (keeper *Keeper) weigh(table *table, chat *chat, inside []*process) {
 	}
 }
 
+// unweigh spares one that was just read or has a score from here: any other was spared when it was read.
+func (keeper *Keeper) unweigh(one *process) {
+	if _, given := keeper.weighed[one.processKey]; given || one.fresh {
+		delete(keeper.weighed, one.processKey)
+		keeper.fault(keeper.spare(one))
+	}
+}
+
 // spare undoes such a score: a chat started from another chat's job is born with it.
 func (keeper *Keeper) spare(one *process) error {
 	score, err := keeper.Groups.OOMScoreAdj(one.pid)
@@ -67,6 +75,9 @@ func (keeper *Keeper) spare(one *process) error {
 }
 
 func (keeper *Keeper) score(one *process, value int) error {
+	if keeper.gone(one) {
+		return nil // its pid may be another's by now
+	}
 	if keeper.Preview {
 		keeper.log("would set the kill score of pid %d (%s) to %d", one.pid, one.program(), value)
 		return nil

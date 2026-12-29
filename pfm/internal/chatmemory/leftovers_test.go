@@ -225,7 +225,7 @@ func TestAFolderThatCannotBeReadIsUnknown(t *testing.T) {
 	for _, step := range []struct {
 		after time.Duration
 		want  string
-	}{{0, ""}, {10*time.Minute - time.Second, ""}, {time.Second, "200:15"}} {
+	}{{sweepInterval, ""}, {10*time.Minute - time.Second, ""}, {time.Second, "200:15"}} {
 		if got := host.after(step.after); got != step.want {
 			t.Fatalf("%s later: sent %q, want %q", step.after, got, step.want)
 		}

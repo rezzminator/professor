@@ -3,10 +3,13 @@ package chatmemory
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	pfmtmux "github.com/rezzminator/professor/pfm/internal/tmux"
 )
@@ -109,4 +112,53 @@ func terminalOf(environment map[string]string) paths.Pane {
 		return paths.Pane{TMUX: pfmtmux.SocketPath(pane.TMUX), TMUXPane: pane.TMUXPane}
 	}
 	return paths.Pane{}
+}
+
+// foreign reports a process under another chat's host or a carrier, wherever it runs.
+func (table *table) foreign(one *process, chat *chat) bool {
+	for above := one; above != nil && above != chat.host; above = table.processes[above.parent] {
+		if table.apart[above] || slices.Contains(table.carriers, above) {
+			return true
+		}
+	}
+	return false
+}
+
+// owned reports whether one is install's; known is false for a process that ended or that the kernel withholds.
+func (table *table) owned(install gather.Install, one *process) (mine, known bool, err error) {
+	if one.mine != nil {
+		return *one.mine, true, nil
+	}
+	if environment, err := table.environ(one); environment == nil {
+		return false, false, err
+	}
+	mine, err = install.Owns(table.procs, gather.Identity{PID: one.pid})
+	if gather.IsGone(err) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	if same, err := table.still(one); !same || err != nil {
+		return false, false, err
+	}
+	one.mine = &mine
+	return mine, true, nil
+}
+
+// ownPrograms tells the pfm of the install at home and the crosschat it uses by the program file a process runs,
+// which no job can claim by its command line.
+func ownPrograms(home string, env paths.Env) func(executable string) bool {
+	pfm := gather.InstallAt(home).Binary
+	crosschat := paths.CrosschatBinary(env, home)
+	return func(executable string) bool {
+		switch filepath.Base(executable) {
+		case filepath.Base(pfm):
+			return paths.PhysicalPath(executable) == paths.PhysicalPath(pfm)
+		case filepath.Base(crosschat): // each version runs from a directory of its own beside the stable link
+			versions := paths.PhysicalPath(filepath.Dir(crosschat))
+			return strings.HasPrefix(paths.PhysicalPath(executable), versions+string(filepath.Separator))
+		}
+		return false
+	}
 }

@@ -48,6 +48,8 @@ func TestReadPluginLogEnv(t *testing.T) {
 		"env-list":   `{"env":["PLUGIN_LOG_DIR"]}`,
 		"number":     `{"env":{"PLUGIN_LOG_DIR":1.50}}`,
 		"boolean":    `{"env":{"PLUGIN_LOG_DIR":false}}`,
+		"million":    `{"env":{"PLUGIN_LOG_DIR":1000000}}`,
+		"beyond":     `{"env":{"PLUGIN_LOG_DIR":1e400}}`,
 		"null-value": `{"env":{"PLUGIN_LOG_DIR":null}}`,
 		"object":     `{"env":{"PLUGIN_LOG_DIR":{"at":"/logs"}}}`,
 		"list":       `{"env":{"PLUGIN_LOG_DIR":["/logs"]}}`,
@@ -59,7 +61,7 @@ func TestReadPluginLogEnv(t *testing.T) {
 	got := ReadPluginLogEnv([]string{
 		store, linked, store + "/", dir("missing"), dangling, dir("no-env"), dir("null-env"), dir("no-key"),
 		dir("empty"), dir("invalid"), dir("env-list"), dir("number"), dir("boolean"),
-		dir("null-value"), dir("object"), dir("list"), device,
+		dir("null-value"), dir("object"), dir("list"), device, dir("million"), dir("beyond"),
 	})
 	type want struct {
 		dir, physical, value string
@@ -101,6 +103,8 @@ func TestReadPluginLogEnv(t *testing.T) {
 			err: physical("list") + ": env.PLUGIN_LOG_DIR: env value is an object or a list",
 		},
 		{dir: device, physical: physical("device"), err: physical("device") + " is not a regular file"},
+		{dir: dir("million"), physical: physical("million"), value: "1000000"},
+		{dir: dir("beyond"), physical: physical("beyond"), value: "1e400"},
 	}
 	if len(got) != len(wants) {
 		t.Fatalf("got %d rows, want %d: %+v", len(got), len(wants), got)

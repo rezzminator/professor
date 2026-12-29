@@ -50,7 +50,7 @@ func (env *settingsEnv) UnmarshalJSON(raw []byte) error {
 // readEffectiveRemoteControlSettings is the account's settings.json with the effective claude.settings (machine, then
 // account overlay) laid over it by config.LayerClaudeSettings, its nulls dropped, as the launch does. A missing file is nil
 // when the overlay sets nothing. An env value of claude.settings is read as claudelaunch.EnvText renders it for the
-// launch. An error names the key of a wrong type, never a value.
+// launch. No error holds a value; one names its key only for a merged value of the wrong type outside env.
 func readEffectiveRemoteControlSettings(path string, overlay map[string]any) (*remoteControlSettings, error) {
 	raw, err := readSettingsFile(path)
 	if err != nil {

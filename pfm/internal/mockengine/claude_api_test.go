@@ -60,6 +60,7 @@ func TestClaudeHeadlessAsksItsBaseURL(t *testing.T) {
 		wantURLs     []string
 		wantStdout   string
 		wantFlagLine bool
+		wantStderr   string // non-empty: the run ends in ExitUsage naming it
 	}{
 		{
 			name:         "the process base URL hears the prompt and its refusal is the answer",
@@ -105,6 +106,18 @@ func TestClaudeHeadlessAsksItsBaseURL(t *testing.T) {
 			wantFlagLine: true,
 		},
 		{
+			name:       "an object in settings env is an error naming the key",
+			env:        map[string]string{envClaudeBaseURL: "http://sink.test", envClaudeAPIKey: "k1"},
+			local:      `{"env":{"ANTHROPIC_API_KEY":{}}}`,
+			wantStderr: "settings.local.json: env.ANTHROPIC_API_KEY: env value is an object or a list",
+		},
+		{
+			name:       "a list in settings env is an error naming the key",
+			env:        map[string]string{envClaudeBaseURL: "http://sink.test", envClaudeAPIKey: "k1"},
+			local:      `{"env":{"ANTHROPIC_API_KEY":[]}}`,
+			wantStderr: "settings.local.json: env.ANTHROPIC_API_KEY: env value is an object or a list",
+		},
+		{
 			name:       "no base URL sends nothing and plays the scripted turn",
 			wantStdout: "scripted\n",
 		},
@@ -137,6 +150,12 @@ func TestClaudeHeadlessAsksItsBaseURL(t *testing.T) {
 			wantCode := 1
 			if tc.wantURLs == nil {
 				wantCode = 0
+			}
+			if tc.wantStderr != "" {
+				wantCode = ExitUsage
+				if !strings.Contains(stderr.String(), tc.wantStderr) {
+					t.Fatalf("stderr %q lacks %q", stderr.String(), tc.wantStderr)
+				}
 			}
 			if code != wantCode || stdout.String() != tc.wantStdout {
 				t.Fatalf("exit %d stdout %q stderr %q; want exit %d stdout %q",

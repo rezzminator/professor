@@ -138,16 +138,19 @@ func claudeEnvOf(document map[string]any) (map[string]any, error) {
 // there: a wanted key whose value differs is set (an unowned one is taken
 // over: claude.env wins); an unowned key already holding the wanted value
 // stays the user's, pfm never having written it; an owned key no longer
-// wanted is removed while it holds the value pfm set, and forgotten when
-// changed by hand. claudelaunch.PluginLogDirEnv only fills an absent or untouched owned
-// value: an operator value is never overwritten or adopted, even during replan.
+// wanted is removed while it holds the string pfm set, and forgotten when
+// changed by hand, a retype as a number or boolean included, so a removal never
+// takes a value the user typed. Every other comparison is by
+// claudelaunch.EnvText. claudelaunch.PluginLogDirEnv only fills an absent, null or
+// untouched owned value: an operator value is never overwritten or adopted, even
+// during replan.
 func planClaudeEnv(env map[string]any, owned, want map[string]string) claudeEnvPlan {
 	plan := claudeEnvPlan{owned: map[string]string{}}
 	for _, key := range slices.Sorted(maps.Keys(want)) {
 		if key == claudelaunch.PluginLogDirEnv {
-			current, present := env[key]
+			current, set := claudelaunch.EnvText(env[key])
 			previous, wasOwned := owned[key]
-			if present && (!wasOwned || current != previous) {
+			if set && (!wasOwned || current != previous) {
 				if current != want[key] {
 					plan.preserved = append(plan.preserved, key)
 				}
@@ -539,7 +542,8 @@ func ClaudeEnvGaps(managedRoot, settingsPath string, env map[string]string) ([]C
 		// The default is not a mandate on operator settings. An explicit
 		// conflicting config still needs a repair, but install cannot replace it.
 		if explicit := env[claudelaunch.PluginLogDirEnv]; explicit != "" {
-			if value, has := fileEnv[claudelaunch.PluginLogDirEnv]; has && value != explicit &&
+			value := fileEnv[claudelaunch.PluginLogDirEnv]
+			if text, set := claudelaunch.EnvText(value); set && text != explicit &&
 				!slices.Contains(plan.set, claudelaunch.PluginLogDirEnv) {
 				gaps = append(gaps, ClaudeEnvGap{
 					Key: claudelaunch.PluginLogDirEnv,

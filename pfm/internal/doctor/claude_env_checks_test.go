@@ -107,6 +107,12 @@ func TestClaudeEnvDoctor(t *testing.T) {
 			lines:    []string{"doctor: claude_env ok — 1 keys in {settings}"},
 		},
 		{
+			name:     "a log folder number holding the claude.env text is no conflict",
+			env:      map[string]string{claudelaunch.PluginLogDirEnv: "1.5"},
+			settings: `{"env":{"PLUGIN_LOG_DIR":1.50}}`,
+			lines:    []string{"doctor: claude_env ok — 1 keys in {settings}"},
+		},
+		{
 			name:     "an operator log folder needs manual reconciliation, not install",
 			env:      map[string]string{claudelaunch.PluginLogDirEnv: "/configured-logs"},
 			settings: `{"env":{"PLUGIN_LOG_DIR":"/operator-logs"}}`,

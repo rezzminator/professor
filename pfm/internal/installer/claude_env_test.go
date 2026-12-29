@@ -116,6 +116,19 @@ func TestEnsureClaudeEnv(t *testing.T) {
 			wantStore: "-",
 		},
 		{
+			name: "an owned key retyped as a number is never removed", apply: true,
+			env: map[string]string{},
+			given: state{
+				store: `{"env":{"` + envKey + `":1}}`, linked: true,
+				ledgerFor: map[string]map[string]string{"{store}": {envKey: "1"}},
+			},
+			lines: []string{
+				"  warn    claude.env " + envKey + " in {seat} was changed by hand since pfm set it: left in place, no longer pfm's",
+			},
+			absent:    []string{"  change  "},
+			wantStore: "-",
+		},
+		{
 			name: "a removal a chat overtakes by hand during the write is warned, never claimed", apply: true,
 			env: map[string]string{},
 			given: state{
@@ -151,6 +164,41 @@ func TestEnsureClaudeEnv(t *testing.T) {
 			env:       map[string]string{envKey: "true"},
 			given:     state{store: `{"env":{"` + envKey + `":true}}`, linked: true},
 			absent:    []string{"  change  "},
+			wantStore: "-",
+		},
+		{
+			name: "an unowned number whose text as Claude reads it is wanted stays", apply: true,
+			env:       map[string]string{envKey: "1.5"},
+			given:     state{store: `{"env":{"` + envKey + `":1.50}}`, linked: true},
+			absent:    []string{"  change  "},
+			wantStore: "-",
+		},
+		{
+			name: "a null log folder is absent and set", apply: true,
+			env:       map[string]string{claudelaunch.PluginLogDirEnv: "/logs"},
+			given:     state{store: `{"env":{"PLUGIN_LOG_DIR":null}}`, linked: true},
+			lines:     []string{"  change  claude.env: set PLUGIN_LOG_DIR in {seat}"},
+			absent:    []string{"  skip"},
+			wantStore: `{"PLUGIN_LOG_DIR":"/logs"}`,
+			wantOwned: map[string]map[string]string{"{store}": {claudelaunch.PluginLogDirEnv: "/logs"}},
+			wantMode:  0o644,
+		},
+		{
+			name: "an owned log folder retyped as a number stays owned", apply: true,
+			env: map[string]string{claudelaunch.PluginLogDirEnv: "1"},
+			given: state{
+				store: `{"env":{"PLUGIN_LOG_DIR":1}}`, linked: true,
+				ledgerFor: map[string]map[string]string{"{store}": {claudelaunch.PluginLogDirEnv: "1"}},
+			},
+			absent:    []string{"  change  ", "changed by hand", "hand-set"},
+			wantStore: "-",
+			wantOwned: map[string]map[string]string{"{store}": {claudelaunch.PluginLogDirEnv: "1"}},
+		},
+		{
+			name: "an unowned log folder number holding the wanted text is no conflict", apply: true,
+			env:       map[string]string{claudelaunch.PluginLogDirEnv: "1"},
+			given:     state{store: `{"env":{"PLUGIN_LOG_DIR":1}}`, linked: true},
+			absent:    []string{"  change  ", "hand-set"},
 			wantStore: "-",
 		},
 		{

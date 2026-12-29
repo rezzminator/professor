@@ -186,7 +186,7 @@ func ArgvResumesInPlace(args []string) bool {
 
 // readInlineSettings reads an inline --settings object into parsed. A word that is
 // not a JSON object stays in Rest for Claude to judge; an env or hooks part that
-// cannot be read, or one entry of either, is left out and named in Warnings.
+// cannot be read, or one entry of either, is left out and named in Warnings; a null env entry is left out unnamed.
 func (parsed *Parsed) readInlineSettings(flag, word string) {
 	var settings map[string]any
 	if err := json.Unmarshal([]byte(word), &settings); err != nil {

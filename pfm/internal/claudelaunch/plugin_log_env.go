@@ -1,6 +1,7 @@
 package claudelaunch
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,7 +116,9 @@ func readPluginLogDir(path string) (string, bool, error) {
 		return "", true, nil
 	}
 	var decoded any
-	if err := json.Unmarshal(valueRaw, &decoded); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(valueRaw))
+	decoder.UseNumber() // a number beyond float64 stays text for EnvText instead of failing the file
+	if err := decoder.Decode(&decoded); err != nil {
 		return "", false, fmt.Errorf("%s: env.%s: %w", path, PluginLogDirEnv, err)
 	}
 	value, _, err := ScalarEnvText(decoded)
@@ -134,9 +137,9 @@ func readPluginLogDir(path string) (string, bool, error) {
 // where the Claude chats do: environ's own absolute value wins; else the first
 // absolute value the settings.json of configDirs sets (ReadPluginLogEnv), the
 // value install writes into every Claude account; else none. err names a
-// relative launching value, or a settings file that could not be read or set a
-// relative value, while no source gave a value: the launch adds none and its
-// plugins keep their fallback folder.
+// relative launching value, or a settings file that could not be read or set an
+// object, a list or a relative value, while no source gave a value: the launch
+// adds none and its plugins keep their fallback folder.
 func PluginLogEnv(environ, configDirs []string) ([]string, error) {
 	var failure error
 	// The first entry is the one getenv reads.

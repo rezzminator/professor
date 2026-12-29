@@ -139,8 +139,8 @@ func Lift(ctx context.Context, runner servicemanager.Runner, groups gather.Cgrou
 		unweighSlice(ctx, runner, groups, uid))
 }
 
-// ownScopes drops from found every scope that is not install's: one is while a process of the install runs in
-// it, or once known says so, and never while its host is another install's.
+// ownScopes drops from found every scope that is not install's: one is while a process of the install, or
+// one without a mark at its home, runs in it, or once known says so, and never while its host is another install's.
 func (table *table) ownScopes(
 	install gather.Install, found map[string]held, inside map[string][]*process,
 	known func(name string) bool,
@@ -152,17 +152,18 @@ func (table *table) ownScopes(
 		}
 		owned := false
 		for _, one := range inside[name] {
-			mine, read, err := table.owned(install, one)
-			if err != nil {
-				faults = append(faults, fmt.Errorf("whose %s is: %w", name, err))
-			}
-			if !read {
-				continue
-			}
 			environment, err := table.environ(one)
 			if err != nil {
 				faults = append(faults, fmt.Errorf("whose %s is: %w", name, err))
+			}
+			if environment == nil {
 				continue
+			}
+			mine := paths.InstallMarkOf(environment) == install.Mark
+			if !mine {
+				if mine, _, err = table.owned(install, one); err != nil {
+					faults = append(faults, fmt.Errorf("whose %s is: %w", name, err))
+				}
 			}
 			// The host is named in the scope's own name; its mark outweighs that of anything started in it.
 			host := (&chat{host: one}).scope() == name

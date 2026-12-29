@@ -37,6 +37,25 @@ func TestInstallMark(t *testing.T) {
 	}
 }
 
+// A process's own mark outweighs its home; without either it is no install's.
+func TestInstallMarkOf(t *testing.T) {
+	const home = "/nonexistent/pfm-home"
+	for _, test := range []struct {
+		environment map[string]string
+		want        string
+	}{
+		{map[string]string{EnvInstallMark: "a", "HOME": home}, "a"},
+		{map[string]string{EnvInstallMark: "", "HOME": home}, ""},
+		{map[string]string{"HOME": home}, "652b713ae48eca3e"},
+		{map[string]string{"HOME": ""}, ""},
+		{nil, ""},
+	} {
+		if got := InstallMarkOf(test.environment); got != test.want {
+			t.Errorf("InstallMarkOf(%v) = %q, want %q", test.environment, got, test.want)
+		}
+	}
+}
+
 // TestMarkProcess: pfm marks its own environment with its home's mark, so the
 // processes it launches carry it; with no resolved home it marks nothing.
 func TestMarkProcess(t *testing.T) {

@@ -7,7 +7,8 @@
 //   - look.go: what a pass reads again and what it keeps from the one before.
 //   - young.go: the new processes, and when each is read again.
 //   - table.go: the process table.
-//   - chats.go: which chats run, and the host and engine of each.
+//   - chats.go: which chats run, and the engine of each.
+//   - hosts.go: which process hosts a chat, and whose it is.
 //   - members.go: which process is whose chat's.
 //   - scopes.go: the scopes there are and their limits; Lift, no limit on any.
 //   - place.go: moving processes into them.
@@ -265,9 +266,9 @@ func only(chats []*chat, pid int) []*chat {
 // Entry is `pfm internal chat-memory`, the service that keeps every chat under chat.memoryLimitGB.
 func Entry(args []string, stdout, stderr io.Writer, runtime config.Runtime, runner deps.Runner, env paths.Env) int {
 	flags := cli.NewFlagSet("internal "+Verb,
-		"usage: pfm internal "+Verb+" [--once] [--only <seat-host pid>] [--dry-run]", stderr)
+		"usage: pfm internal "+Verb+" [--once] [--only <host pid>] [--dry-run]", stderr)
 	once := flags.Bool("once", false, "make one pass and leave")
-	only := flags.Int("only", 0, "touch the chat of this seat-host pid alone")
+	only := flags.Int("only", 0, "touch the chat hanging on this pid alone")
 	preview := flags.Bool("dry-run", false, "print what one pass would do")
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code

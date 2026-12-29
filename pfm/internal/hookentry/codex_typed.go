@@ -27,10 +27,10 @@ func CodexTyped(
 	runner deps.Runner,
 ) int {
 	const verb = "pfm internal codex-typed"
-	subcommand, help := codexSubcommand(args)
-	if help || codexNonTUISubcommands[subcommand] {
+	if !pfmengine.CodexOpensScreen(args) {
 		return CodexLaunchWith(args, stderr, runtime, runner)
 	}
+	subcommand, _ := pfmengine.CodexSubcommand(args)
 	ctx := launchContext()
 	choice, err := chat.BirthBackend(ctx, "shim.cx", runtime.Config.Chat.Backend)
 	if err != nil {
@@ -76,7 +76,7 @@ func CodexTyped(
 
 // codexResumed is the conversation a Codex launch with args resumes by its id, "" for none.
 func codexResumed(args []string) string {
-	subcommand, _ := codexSubcommand(args)
+	subcommand, _ := pfmengine.CodexSubcommand(args)
 	if subcommand != action.CodexResume {
 		return ""
 	}

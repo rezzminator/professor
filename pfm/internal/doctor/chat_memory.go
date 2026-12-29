@@ -102,7 +102,7 @@ func (probe chatMemoryProbe) print(ctx context.Context, stdout io.Writer, limitG
 	return warnings
 }
 
-// chatMemoryName is a chat as the user sees it, else by what its seat-host is.
+// chatMemoryName is a chat as the user sees it, else by the process it hangs on.
 func chatMemoryName(chat chatmemory.Coverage, names []chatrouter.Listed) string {
 	for index := range names {
 		one := &names[index]
@@ -111,7 +111,7 @@ func chatMemoryName(chat chatmemory.Coverage, names []chatrouter.Listed) string 
 		}
 	}
 	if chat.Chat != "" {
-		return fmt.Sprintf("the chat %s (seat-host pid %d)", chat.Chat, chat.Host)
+		return fmt.Sprintf("the chat %s (pid %d)", chat.Chat, chat.Host)
 	}
-	return fmt.Sprintf("the chat of seat-host pid %d", chat.Host)
+	return fmt.Sprintf("the chat of pid %d", chat.Host)
 }

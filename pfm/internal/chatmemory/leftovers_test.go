@@ -172,6 +172,11 @@ func TestWhatMayBeNeededIsNeverEnded(t *testing.T) {
 			{pid: 200, cwd: gone}, {pid: 201, parent: 200, cwd: scratch()},
 		}},
 		{"one whose folder is withheld", []running{{pid: 200}}},
+		{"a job of a chat right under Herdr", []running{
+			{pid: 150, argv: "herdr server", group: session},
+			{pid: 151, parent: 150, argv: "claude", group: session, env: []string{"HOME=" + seatHome, "CROSSCHAT_CHAT=p"}},
+			{pid: 200, cwd: scratch(), env: []string{"HOME=" + seatHome, "CROSSCHAT_CHAT=p"}},
+		}},
 	} {
 		// With no limit nothing is moved: what a limit takes out of an ended chat's jobs is still in them.
 		for _, limit := range []int{1, 0} {

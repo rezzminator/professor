@@ -14,7 +14,7 @@ import (
 
 // Coverage is one live chat and whether the limit holds it.
 type Coverage struct {
-	Host int    // its seat-host's pid
+	Host int    // the pid of the process it hangs on
 	Seat string // its Herdr seat, "" elsewhere
 	Chat string // crosschat's id of it, "" when it has none
 	// Gap says what is missing, "" for a chat the limit holds.

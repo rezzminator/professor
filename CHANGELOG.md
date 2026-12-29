@@ -16,6 +16,7 @@ Each `releases/vX.Y.Z.md` is written for the adopter updating onto it. Its secti
 
 ## Releases
 
+- [v0.105.0](releases/v0.105.0.md) — Better flights agents, chats that restart on another account, and first releases of crosschat and citadel
 - [v0.104.0](releases/v0.104.0.md) — Every plugin pfm manages updates and hot-swaps at install, compaction no longer repeats itself, one background service feeds every status line on Linux and macOS, and OpenCode tabs in Herdr follow their chat's name
 - [v0.103.0](releases/v0.103.0.md) — chats on linked machines, a crosschat router switch, and nine plugin releases
 - [v0.102.0](releases/v0.102.0.md) — doctor agent-tool rows and fleet fixes

@@ -22,7 +22,7 @@ Landed after it, in `14236aa30` on local `develop` (not pushed): the fleet datab
 1. Done means: no pfm test passes or fails because of how much wall-clock time elapsed, on a loaded host as on an idle one.
 2. One wait door per language (`manifest.md` § The doors and the checks). A test waits on a NAMED condition; the failure prints its name and the last state observed. No test passes its own duration to the door.
 3. The only wall-clock limit in the tests is the hung-only limit, 30 minutes, cut by `t.Deadline()`; it turns a hang into a named failure, never judges speed.
-4. Time as the subject runs on a fake clock: one `clock.Fake` (`pfm/internal/clock`) handed to the code under test, file times pinned with `os.Chtimes`, the clock advanced to the armed timer (pattern: `pfm/cmd/pfm/chat_watch_ladder_test.go`).
+4. Time as the subject runs on a fake clock: one `clock.Fake` (`pfm/internal/clock`) handed to the code under test, file times pinned with `os.Chtimes`, the clock advanced to the armed timer.
 5. An order between goroutines is a signal (channel, `sync.WaitGroup`, file or FIFO), never a pause or a yield.
 6. "Nothing happened" is never proven by waiting; an absence assertion sits beside a presence assertion proving the code reached the point.
 7. A fake process acts on a signal, never after a delay, on Linux and macOS alike.
@@ -69,6 +69,6 @@ Speed, fenced:
 
 ### The watch ladder on a fake clock (`8e52471d1`)
 
-The watch-ladder tests no longer sleep: one `clock.Fake` handed to the code, every transcript write pinned to fake time with `os.Chtimes`, the clock advanced to the armed timer, idle and quiet seconds fixed numbers compared as whole lines. `ScanShare` (`pfm/internal/chat/fleetshare.go`) takes a poll clock for its stamps and keeps the real clock for its waits; a nil poll clock is `clock.Real`.
+The watch-ladder tests no longer sleep: one `clock.Fake` handed to the code, every transcript write pinned to fake time with `os.Chtimes`, the clock advanced to the armed timer, idle and quiet seconds fixed numbers compared as whole lines. `ScanShare` takes a poll clock for its stamps and keeps the real clock for its waits; a nil poll clock is `clock.Real`.
 
-Files: `pfm/cmd/pfm/chat_watch.go`, `pfm/cmd/pfm/chat_watch_discovery_jail_test.go`, `pfm/cmd/pfm/chat_watch_ladder_jail_test.go`, `pfm/cmd/pfm/chat_watch_ladder_test.go`, `pfm/internal/chat/fleetshare.go`, `pfm/internal/chat/fleetshare_test.go`, `pfm/.arch/substring-tests.txt`.
+These tests and `ScanShare` were deleted later, when chats moved to the crosschat plugin.

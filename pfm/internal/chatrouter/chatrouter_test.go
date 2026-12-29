@@ -49,7 +49,7 @@ func TestLocateCrosschatNamesTheNamedOrTheInstalledCrosschatOrSaysHowToInstallIt
 	if err := os.WriteFile(plain, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const mend = " — install it with `make -C pfm host-install` in the Professor clone"
+	const mend = " — install it with `pfm install --yes`"
 	missing := filepath.Join(empty, ".local", "share", "crosschat", "bin", "crosschat")
 	for _, test := range []struct {
 		name    string

@@ -448,7 +448,7 @@ func TestATypedChatIsRefusedAloud(t *testing.T) {
 		}
 		code := rig.claude("hi")
 		want := "pfm internal launch: crosschat is not usable at crosschat: stat crosschat: no such file or directory — " +
-			"install it with `make -C pfm host-install` in the Professor clone\n"
+			"install it with `pfm install --yes`\n"
 		if got := rig.line([]string{rig.stderr.String()}); code != 1 || got != want || rig.ran != nil {
 			t.Fatalf("typed = %d %q, became %q; want 1 %q", code, got, rig.ran, want)
 		}

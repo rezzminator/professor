@@ -407,9 +407,11 @@ func setupScriptJail(env *testscript.Env, source string) error {
 		"PFM_THEMES_OFFLINE":        "1",
 		"PFM_PRICES_OFFLINE":        "1",
 		"ENGINE_SYNC_BIN":           testjail.EngineSyncBin(),
-		mockengine.EnvScenario:      scenario,
-		mockengine.EnvEngine:        "claude",
-		"PATH":                      path,
+		// The jail's staged source has no plugin checkout to place a binary from: install leaves crosschat alone.
+		"CROSSCHAT_BIN":        filepath.Join(filepath.Dir(mockEngine), "crosschat"),
+		mockengine.EnvScenario: scenario,
+		mockengine.EnvEngine:   "claude",
+		"PATH":                 path,
 	}
 	for name, value := range values {
 		env.Setenv(name, value)

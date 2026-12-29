@@ -5,6 +5,7 @@
 // claude_entries.go: which top-level Claude entries are shared, per account or ignored (EntryClass).
 // codex_servers.go: what pfm writes under each of its [mcp_servers] tables of a Codex home.
 // crosschat.go: crosschat's settings file kept on pfm's accounts and launchers.
+// crosschat_binary.go: the installed crosschat plugin's binary put behind crosschat's stable link.
 // chat_server_retired.go: every trace of the chat MCP server pfm once ran, taken off the host.
 // statusline_service.go: the status-line source daemon's service.
 // chat_memory_service.go: the service holding each chat to chat.memoryLimitGB, on Linux while that key is set.
@@ -334,6 +335,8 @@ func (installer *engine) install(ctx context.Context) error {
 	// a source-fetched skill from a Claude dir by the plugin state this step
 	// leaves, so one install converges.
 	installer.deferFailure(installer.ensureClaudePlugins(ctx))
+	// Before anything below that names or runs the chat engine.
+	installer.deferFailure(installer.ensureCrosschatBinary(ctx))
 	// After the plugin step: an old plugin, its state folder included, goes
 	// only once its successor runs.
 	installer.deferFailure(installer.mergeRenamedStates())

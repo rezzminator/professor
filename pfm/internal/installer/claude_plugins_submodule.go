@@ -27,19 +27,23 @@ func (installer *engine) initChatEngineSubmodule(
 	if index < 0 {
 		return targets, nil
 	}
-	path := "plugins/" + chatEnginePlugin
-	err := installer.change("initialise submodule "+path+" in "+build.SourceRepo, func() error {
-		return installer.runClaudePluginCommand(ctx, []string{
-			"git", "-C", build.SourceRepo, "submodule", updateVerb, "--init", "--", path,
-		}, deps.RunOptions{})
-	})
-	if err != nil {
+	if err := installer.initialiseChatEngineSubmodule(ctx, build.SourceRepo); err != nil {
 		return targets, err
 	}
 	if !installer.apply {
 		return slices.Delete(slices.Clone(targets), index, index+1), nil
 	}
 	return ClaudePluginTargets(build), nil
+}
+
+// initialiseChatEngineSubmodule checks the chat engine's submodule out in clone; a preview only says so.
+func (installer *engine) initialiseChatEngineSubmodule(ctx context.Context, clone string) error {
+	path := "plugins/" + chatEnginePlugin
+	return installer.change("initialise submodule "+path+" in "+clone, func() error {
+		return installer.runClaudePluginCommand(ctx, []string{
+			"git", "-C", clone, "submodule", updateVerb, "--init", "--", path,
+		}, deps.RunOptions{})
+	})
 }
 
 // uninitialisedSubmodule reports whether the clone's .gitmodules registers

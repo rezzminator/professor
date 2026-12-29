@@ -70,7 +70,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 
 - `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the invoking checkout (the main one or `.worktrees/{flight}/`), mounted read-only; needs a reachable docker daemon.
 - After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`; it keeps untouched steps' verdicts and may start while files change.
-- After a change to a marked `INSTALL.md` block or to the install or update path: `.claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
+- After a change to a marked `INSTALL.md` block or to the install or update path: `PFM_FENCE_NET=shared .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
 - `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary branch on origin; who and when: `.claude/rules/journey-ci-publication.md`.
 
 ## CI

@@ -48,7 +48,7 @@ var pluginDoctorContractEnv = []string{"HOME", "CLAUDE_PLUGIN_ROOT", "CLAUDE_CON
 
 var pluginDoctorPassEnv = []string{
 	"PATH", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
-	"XDG_CACHE_HOME", "LANG", "LC_ALL", "USER", "LOGNAME",
+	"XDG_CACHE_HOME", "LANG", "LC_ALL", "USER", "LOGNAME", paths.EnvCrosschatHome,
 }
 
 // pluginDoctor is one plugin doctor to run: the plugin's bare name, the root

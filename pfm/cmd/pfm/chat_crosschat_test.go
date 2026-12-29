@@ -394,7 +394,7 @@ func TestChatVerbsSayHowToInstallAMissingCrosschat(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := "crosschat is not usable at " + bin + ": stat " + bin + ": no such file or directory" +
-		" — install it with `make -C pfm host-install` in the Professor clone\n"
+		" — install it with `pfm install --yes`\n"
 	for _, test := range []struct {
 		args     []string
 		wantCode int

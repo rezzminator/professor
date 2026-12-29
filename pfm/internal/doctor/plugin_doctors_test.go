@@ -131,6 +131,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 		home: home, runner: runner, clock: fake,
 		env: &paths.MapEnv{Values: map[string]string{
 			"PATH": "/fake/bin", "PLUGIN_LOG_DIR": "/inherited", "TERM": "x", "TMPDIR": "/pfm/tmp",
+			"CROSSCHAT_HOME": "/moved/crosschat",
 		}},
 	}
 	var stdout bytes.Buffer
@@ -200,6 +201,7 @@ func TestPrintPluginDoctors(t *testing.T) {
 			Env: []string{
 				"HOME=" + home, "CLAUDE_PLUGIN_ROOT=" + root("healthy"), "CLAUDE_CONFIG_DIR=" + store,
 				"PLUGIN_LOG_DIR=" + logs, "TMPDIR=/settings/tmp", "TOOL_BIN=/opt/tool", "PATH=/fake/bin",
+				"CROSSCHAT_HOME=/moved/crosschat",
 			},
 			Dir: root("healthy"), ProcessGroup: true, WaitDelay: pluginDoctorWaitDelay,
 			OutputLimit: pluginDoctorOutputLimit,

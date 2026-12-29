@@ -44,7 +44,7 @@ func TestCrosschatRowsAreItsOwnOrOneFailure(t *testing.T) {
 		{
 			name: "missing",
 			want: "doctor: crosschat FAIL: crosschat is not usable at " + stable + ": stat " + stable +
-				": no such file or directory — install it with `make -C pfm host-install` in the Professor clone\n",
+				": no such file or directory — install it with `pfm install --yes`\n",
 			wantFailures: 1,
 		},
 		{

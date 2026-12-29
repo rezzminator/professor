@@ -73,8 +73,12 @@ const (
 	codeNoTerminal = 9
 )
 
-// fix is what every missing or broken crosschat is mended by.
-const fix = "install it with `make -C pfm host-install` in the Professor clone"
+// A crosschat that is not there, or cannot be executed, is what `pfm install` puts in place; one that runs and
+// fails is what it keeps, so only a rebuild replaces it.
+const (
+	fixMissing = "install it with `pfm install --yes`"
+	fix        = "install it with `make -C pfm host-install` in the Professor clone"
+)
 
 // Router reaches crosschat: Bin through Runner.
 type Router struct {
@@ -119,7 +123,7 @@ func LocateCrosschat(env paths.Env, runner deps.Runner) (Router, error) {
 		bin = paths.CrosschatBinary(env, home)
 	}
 	if err := paths.ExecutableFile(bin); err != nil {
-		return Router{}, fmt.Errorf("crosschat is not usable at %s: %w — %s", bin, err, fix)
+		return Router{}, fmt.Errorf("crosschat is not usable at %s: %w — %s", bin, err, fixMissing)
 	}
 	return Router{Bin: bin, Runner: runner, getenv: env.Get}, nil
 }

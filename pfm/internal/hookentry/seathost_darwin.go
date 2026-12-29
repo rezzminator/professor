@@ -50,7 +50,10 @@ func seatTerminalPath(tty int) (string, error) {
 
 // seatTerminalHungUp reads a PTY hangup without blocking. Darwin's poll reports
 // POLLHUP only through a read filter (Linux reports it unasked), so a one-shot
-// kqueue read filter asks directly: EV_EOF on it is the hangup.
+// kqueue read filter asks directly: EV_EOF on it is the hangup. The kernel
+// refuses the filter on /dev/tty (EINVAL), open or closed, so tty is the
+// concrete PTY; ENOENT there is a PTY the kernel revoked because its session
+// leader ended, a hangup too.
 func seatTerminalHungUp(tty int) (bool, error) {
 	queue, err := unix.Kqueue()
 	if err != nil {
@@ -67,6 +70,9 @@ func seatTerminalHungUp(tty int) (bool, error) {
 		return false, nil
 	}
 	if events[0].Flags&unix.EV_ERROR != 0 {
+		if syscall.Errno(events[0].Data) == unix.ENOENT {
+			return true, nil
+		}
 		return false, fmt.Errorf("watch terminal %d: %w", tty, syscall.Errno(events[0].Data))
 	}
 	return events[0].Flags&unix.EV_EOF != 0, nil

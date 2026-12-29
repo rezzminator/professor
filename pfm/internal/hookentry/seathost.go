@@ -180,7 +180,9 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 		}
 		if !started {
 			failedSeatStart(ctx, db, seat, runErr, stderr)
-			quit, code, asked := seatRetryChoice(input, int(tty.Fd()), stderr)
+			quit, code, asked := seatRetryChoice(input, func() (bool, error) {
+				return seatTerminalHungUp(int(terminal.Fd()))
+			}, stderr)
 			if !asked {
 				return code
 			}

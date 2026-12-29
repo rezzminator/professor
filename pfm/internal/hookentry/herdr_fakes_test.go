@@ -42,6 +42,13 @@ type fakePane struct {
 	front        string // the engine Herdr lists in the pane's foreground, as pids[0]
 }
 
+// info is the pane.get answer for the pane.
+func (pane fakePane) info() map[string]any {
+	info := testjail.HerdrPaneInfo(pane.id)
+	info["pane"].(map[string]any)["terminal_id"] = pane.terminal
+	return info
+}
+
 type fakeAgent struct{ name, pane string }
 
 // fakeTab is a tab in the fake Herdr: the label its bar shows and how many
@@ -282,15 +289,17 @@ func (server *fakeHerdr) answer(method, pane, target, name string) (code, result
 	case "ping":
 		return "", `{"type":"pong","version":"fixture","protocol":22}`
 	case "pane.list":
-		type listed struct {
-			PaneID     string `json:"pane_id"`
-			TerminalID string `json:"terminal_id"`
-		}
-		panes := make([]listed, 0, len(server.panes))
+		panes := make([]any, 0, len(server.panes))
 		for _, pane := range server.panes {
-			panes = append(panes, listed{pane.id, pane.terminal})
+			panes = append(panes, pane.info()["pane"])
 		}
 		return "", mustJSON(map[string]any{"type": "pane_list", "panes": panes})
+	case "pane.get":
+		for _, candidate := range server.panes {
+			if candidate.id == pane {
+				return "", mustJSON(candidate.info())
+			}
+		}
 	case "agent.list":
 		type listed struct {
 			Name   *string `json:"name"`

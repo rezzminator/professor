@@ -33,7 +33,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - marketplace: the plugin listing · `.claude-plugin/marketplace.json`
 - plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, not every one listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
 - professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents` · `plugins/professor/plugins/professor/`
-- CI: GitHub Actions; `ci.yml`, the one check; `publish.yml` publishes the release merge; `make release-check` runs the release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
+- CI: GitHub Actions; `make release-check` runs release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
 
 ## Path vars
 
@@ -54,7 +54,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 ## Codex
 
 - Reads `AGENTS.md`, whose § Codex adapter comes from `.claude/engine-sync.json` (`codex.rootAdapter`), and `.codex/`.
-- A role is a `.toml` twin `pfm install` (through `engine-sync global`, or `engine-sync codex agents`) writes as a marker-owned regular file (Codex refuses a symlink) into each Codex home's agent directory; a role changes at install.
+- A role is a `.toml` twin `pfm install` (through `engine-sync global`, or `engine-sync codex agents`) writes as a marker-owned regular file (Codex refuses a symlink) into each Codex home's agent directory.
 
 ## OpenCode
 
@@ -72,6 +72,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`; it keeps untouched steps' verdicts and may start while files change.
 - After a change to a marked `INSTALL.md` block or to the install or update path: `PFM_FENCE_NET=shared .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
 - `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary branch on origin; who and when: `.claude/rules/journey-ci-publication.md`.
+- On the host, a plugin's `make check` takes `LEAK_TERMS={absolute path to Professor's main checkout}/scripts/leak-terms.txt`: untracked, so absent in a worktree.
 
 ## CI
 
@@ -127,7 +128,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 ## Process
 
 - Commit only code whose tests pass.
-- Code builds and tests run in the fence through `.claude/scripts/dev.sh iso`; the full gate is the landing agent's on a flight, the main chat's on small work.
+- Code builds and tests run in the fence (§ Fence); the full gate is the landing agent's on a flight, the main chat's on small work.
 - Fence runs leave the host's `~/.local/bin` and the real `$HOME` untouched; a live config change the user orders is edited in place.
 - Before hand-setting a host flag, a user-ordered one too: would a fresh `pfm install` break or block without it? Yes → a pfm default in `pfm/internal/claudelaunch/defaults.json`, `templates/global/codex/config.toml` or `pfm.config.json`'s `herdr` section, mirrored in `example.pfm.config.json`, routed by install or launch, test-held; no → the user's config — a live-file edit is lost on the next machine.
 - Once a fenced flight merges, the main chat runs the host mirror build under § Host.
@@ -136,5 +137,5 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 ## Testing
 
-- Tests run as § Fence says; only a suite you watched run is reported.
+- Only a suite you watched run is reported.
 - A skipped or filtered suite is a named gap in the report, never a pass.

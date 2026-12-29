@@ -17,7 +17,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 - gpt-gateway: a local passthrough between Claude Code and the Anthropic API, with a middleware hook API and an opt-in ChatGPT route · `gpt-gateway/`
 - crosschat: one record of every Claude Code, Codex and OpenCode chat, and messages between them, in tmux, Herdr or headless · `crosschat/`
 - citadel: a voice command center over a fleet of chats, a Python engine and a browser page; it needs `pfm` on PATH · `citadel/`
-- professor: Professor's own plugin, with no submodule or repo and shipped in Professor's release; a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills and tools it sees and may invoke, `visible-to` in a rule file which loops receive it; its gate is `make -C professor check` · `professor/`
+- professor: Professor's own plugin, with no submodule or repo and shipped in Professor's release; a `visibility` field in agent, skill and command frontmatter, plus a scope file, decides per loop which agents, skills and tools it sees and may invoke, `visible-to` in a rule file which loops receive it; its full check is `make -C professor check`, one test file `cd professor && mise exec node@22 -- npx vitest run tests/{concern}.test.ts` · `professor/`
 - installable plugin: the directory Claude Code installs, inside each checkout · `{name}/plugins/{name}/`
 - gitlink: professor's pin of one plugin commit, registered with `branch = develop` and `ignore = dirty` · `../.gitmodules`
 

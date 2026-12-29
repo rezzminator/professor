@@ -65,7 +65,7 @@ Everything that executes the project's work, one `##` per executor, each carryin
 - Engines, one contract: exactly one orientation file is hand-edited; every other engine reads it natively, imports it, or reads a mirror generated from it. Claude Code reads `AGENTS.md` only where no `CLAUDE.md` exists, so a repository carrying both loads one per engine.
 - An engine gets a `##` only for project-specific mechanics: what it reads, how its mirror is generated and checked, its hooks or guards, its deltas from the shared contract.
 - Environments: one `##` per place the code builds, tests or runs — the local loop, an isolated container, CI, production. Each carries the exact command lines, copy-pasteable and run once at write time; the single entry point where one exists ("build and test only through `{script}`"); the ports, services and variables a command needs that the reader cannot discover; where scratch output goes.
-- An environment that builds or tests names its done-gate command (what must pass before work counts as done) and its narrowest test invocation (one file or one test).
+- An environment that builds or tests names its full-check command and its narrowest test invocation (one file or one test), each labelled by what it covers (`Full check:`, `One package:`); when and how often they run belongs to the prompt of the agent that runs them.
 
 ## On demand
 
@@ -182,7 +182,7 @@ Checks:
 4. Closed world: an `UNCOVERED` line from the truth script.
 5. Admission: a tour or file-by-file entry, an entry for one self-indexed command, skill or agent, a gloss that restates its path; a trigger line without its action and path, or for a skill whose `description:` names the same trigger.
 6. One term: one concept under two names, or a term used elsewhere in a spelling its entry does not use.
-7. Runtime: a command whose entry point in the tree (script, build target, package script) is missing — `check` runs no command, `write` runs each; a generated artifact without its generator; a second hand-edited orientation file; an environment that builds or tests without its done-gate command or narrowest test invocation.
+7. Runtime: a command whose entry point in the tree (script, build target, package script) is missing — `check` runs no command, `write` runs each; a generated artifact without its generator; a second hand-edited orientation file; an environment that builds or tests without its full-check command or narrowest test invocation; a test command not labelled by what it covers; a line ordering when or how often a test or gate runs, unless it states a release step or a merge or data guard a script enforces.
 8. Rules: enforced by a mechanism and neither a route line nor sacred ground; `NEVER`/`MUST` outside sacred ground; unverifiable; a generic directive — "follow best practices", "write clean code", "be careful", "be thorough", "use good judgment", "keep quality high" and any other naming no tool, path, command or threshold; rationale past one cost clause; scoped narrower than the file; a `PATH-RULE` the mirror generator does not carry to every engine; restating a co-loaded file.
 9. Current state: a date, an incident, "now / no longer / recently", a history.
 10. Citers: a heading another prompt cites is missing.

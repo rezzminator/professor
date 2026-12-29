@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# flights guard 1
+# flights guard 2
 """This project's own tools: `run NAME ARGS...`; `run` alone lists them. A tool answers only while its files are the proven ones and its
 cases come out right with the commands and files it rests on now.
 Exit 0 answered; 1 answered, and the answer is a red; 2 wrong use; 3 REFUSED, do it by hand; 4 in part, see UNREAD.
 Written by `project_tools place` of the flights plugin: an edit here is lost."""
-import glob, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time  # noqa: E401
+import contextlib, glob, hashlib, json, os, re, shutil, signal, subprocess, sys, tempfile, time  # noqa: E401
 MOST_BYTES, MOST_SAID = 1_000_000, 4000  # what a tool may print; what a refusal shows of it
 COVERED, UNREAD = re.compile(r"COVERED [0-9]+ [^\s,][^,]*(?:, [0-9]+ [^\s,][^,]*)*"), re.compile(r"UNREAD (?:none|[1-9][0-9]*: \S.*)")
 FLAGS = ("core.fsmonitor=false", "core.sparseCheckout=false", "core.hooksPath=/dev/null", "commit.gpgSign=false")
@@ -17,7 +17,6 @@ class Wrong(Exception):
 class Answer:
     def __init__(self, code, out=b"", err="", why=""):
         self.exit, self.out, self.err, self.why, self.lines = code, out, err, why, out.decode("utf-8", "replace").rstrip("\n").split("\n")
-
 def short(text, most=300):
     text = " ".join(str(text).split())
     return text if len(text) <= most else text[:most] + "..."
@@ -54,6 +53,14 @@ def git(root, *args, env=None, feed=b"", missing=None):
     if done.returncode == 1 and missing: raise missing
     if done.returncode: raise Unlooked(f"git {args[0]} failed (exit {done.returncode}): {short(done.stderr.decode('utf-8', 'replace'))}")
     return done.stdout
+def elsewhere(real):
+    """A folder for throwaway trees that lies in none of the real checkouts."""
+    return next(one for one in (tempfile.gettempdir(), "/tmp", "/var/tmp") if not any((os.path.realpath(one) + "/").startswith(at + "/") for at in real))
+def commit_all(tree):
+    """The tree as a repository of one commit, which nobody's git settings shape."""
+    for args in (("init", "-q", "--template="), ("add", "-A", "-f"),
+                 ("-c", "user.name=flights", "-c", "user.email=flights@localhost", "commit", "-qm", "case")):
+        git(tree, *args, env={"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"})
 def signalled(group, number):
     try: return os.killpg(group, number) is None
     except OSError: return False  # none left; macOS says EPERM for one that ended and was not collected
@@ -71,7 +78,8 @@ def start(argv, cwd, env, seconds):
                 elif over and time.monotonic() > over + 1: why = "it left a process of its own running"
                 elif not over and time.monotonic() > end: why = f"it took longer than {seconds}s"
                 time.sleep(0.01)
-        finally:
+        finally:  # asked first: a tool with process groups of its own ends them itself
+            with contextlib.suppress(subprocess.TimeoutExpired): signalled(child.pid, signal.SIGTERM) and child.wait(2)
             signalled(child.pid, signal.SIGKILL), child.wait()
         out.seek(0), err.seek(0)
         answer = Answer(child.returncode, out.read(MOST_BYTES), err.read(MOST_BYTES).decode("utf-8", "replace"))
@@ -124,7 +132,6 @@ class Project:
         self.home, self.root = home, above if is_top else os.path.dirname(above)
         self.main, self.inside, self.tools = main_checkout(self.root), os.path.relpath(home, self.root), os.path.join(home, "tools")
         self.state = os.path.join(self.main, self.inside, "state")
-
     def files_hash(self, name):
         """Over every file of the tool, its cases too, but its proof."""
         digest, folder = hashlib.sha256(), os.path.join(self.tools, name)
@@ -136,14 +143,12 @@ class Project:
                 if not os.path.isdir(path) and part != "proof.json":
                     digest.update(os.fsencode(part) + b"\0" + hashlib.sha256(read(path, f"its {part}")).digest())
         return digest.hexdigest()
-
     def proven(self, name):
         """(its contract, its files' hash) while its files are those `prove` judged, the contract among them."""
         tool, found = read(os.path.join(self.tools, name, "tool.json"), "its tool.json", True), self.files_hash(name)
         if read(os.path.join(self.tools, name, "proof.json"), "it is not proven: its proof.json", True).get("hash") != found:
             raise Refused("its files changed since it was proven")
         return tool, found
-
     def fingerprint(self, tool, found):
         """What its answers rest on here: its files, the commands it needs, the files it depends on."""
         parts = [found]
@@ -155,18 +160,15 @@ class Project:
             if not files: raise Refused(f"nothing here matches {pattern}, which it depends on")
             parts += [(part, hashlib.sha256(read(os.path.join(self.root, part), f"{part}, which it depends on,")).hexdigest()) for part in files]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
-
     def ask(self, tool, name, args, root, env):
         return start([part.replace("{tool}", os.path.join(root, self.inside, "tools", name)) for part in tool["run"]] + args, root, env, tool["seconds"])
-
     def run_case(self, tool, name, case, spoils=(), look=None):
         """Its answer to a case in a throwaway tree that names the real checkout nowhere; `look` sees the tree before it is spoiled."""
         real, commit, paths = {self.root, self.main}, case.get("at"), case.get("paths")
         if any(one in part for one in real for part in [*tool["run"], *case["args"]]): raise Wrong("case", "its arguments name the real checkout")
-        free = [one for one in (tempfile.gettempdir(), "/tmp", "/var/tmp") if not any((os.path.realpath(one) + "/").startswith(at + "/") for at in real)]
-        with tempfile.TemporaryDirectory(prefix="flights-tool-", dir=free[0]) as top:
+        with tempfile.TemporaryDirectory(prefix="flights-tool-", dir=elsewhere(real)) as top:
             os.mkdir(tree := os.path.join(os.path.realpath(top), "tree"))
-            index, nobody = {"GIT_INDEX_FILE": tree + ".index"}, {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+            index = {"GIT_INDEX_FILE": tree + ".index"}
             if paths:  # never `git archive`: it leaves out what a repository marks export-ignore
                 git(self.root, "rev-parse", "--verify", "--quiet", commit + "^{commit}", missing=Wrong("UNCHECKED", f"this clone does not hold {commit}"))
                 git(self.root, "read-tree", commit, env=index)
@@ -179,17 +181,16 @@ class Project:
             mine, own = os.path.join(tree, self.inside, "tools", name), os.path.join(self.tools, name)
             shutil.rmtree(mine, ignore_errors=True)
             shutil.copytree(own, mine, ignore=lambda folder, _: {"cases", "proof.json"} if folder == own else {"__pycache__"})
-            for args in (("init", "-q", "--template="), ("add", "-A", "-f"),
-                         ("-c", "user.name=flights", "-c", "user.email=flights@localhost", "commit", "-qm", "case")): git(tree, *args, env=nobody)
+            commit_all(tree)
             if look: look(tree)
             env = outer(tree, real)
             for kind, what in (pair for one in [*case.get("break", []), *spoils] for pair in one.items()):
                 if kind == "hide": env["PATH"] = without(what, env.get("PATH", os.defpath), tree)
                 else: spoil(kind, inside(tree, what))
             return self.ask(tool, name, case["args"], tree, env)
-
     def hold(self, tool, name, mark):
         """Its cases, run again whenever what its answers rest on changed; a proof that stands serves every worktree."""
+        if tool.get("suites"): return  # a test run is judged by `prove`; what outdated it since makes its runner run more, never fewer
         if os.path.isfile(proof := os.path.join(self.state, "proofs", f"{name}-{mark}")): return
         seen = 0
         for path in sorted(glob.glob(os.path.join(glob.escape(self.tools), name, "cases", "*.json"))):
@@ -200,7 +201,6 @@ class Project:
         if not seen: raise Refused("none of its answering cases could be checked: this clone does not hold their commits")
         if self.fingerprint(*self.proven(name)) != mark: raise Refused("what it rests on changed while its cases ran")
         self.keep(proof, "", "its proof, so its cases run again at each call,")
-
     def keep(self, path, text, what):
         """State stays out of git; what cannot be written is said, and changes no answer."""
         try:

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
@@ -21,6 +22,13 @@ func scheduleHidden(c *harness.Ctx, s State) State {
 	}
 	if got := hiddenRows(c, s.Chat.Session); got != "1" {
 		c.Failf("killed rows for %s after pfm chat kill = %s, want 1", s.Chat.Session, got)
+	}
+	// The fire must read unseen in scheduleDismissed. crosschat's times have whole seconds, and pfm reads a fire in
+	// the same second as the chat's last opening as seen: the step moves that opening to the epoch first.
+	changed := strings.TrimSpace(stateSQL(c, "update meta set val = '1' where key = '"+
+		chat.OpenedKey+s.Chat.Session+"'; select changes()"))
+	if changed != "1" {
+		c.Failf("stored openings of %s moved to the past = %s, want 1", s.Chat.Session, changed)
 	}
 	s.Schedule = scheduleDelivered(c, s)
 	if got := hiddenRows(c, s.Chat.Session); got != "0" {

@@ -1,6 +1,6 @@
 # professor
 
-Professor's Claude Code plugin. It draws each sub-agent's row in the agent list as one instrument strip, the same columns at the same cells in every row, so a glance down a column compares the agents; it opens a full-window chat menu on bare `/pfm`; it decides per loop which agents, skills, MCP tools and built-in tools each loop sees and may call ([Tool visibility](#tool-visibility)); and it hands a rule file only to the loops it names ([Rules for chosen loops](#rules-for-chosen-loops)).
+Professor's Claude Code plugin. It draws each sub-agent's row in the agent list as one instrument strip, the same columns at the same cells in every row, so a glance down a column compares the agents; it opens a full-window chat menu on bare `/pfm`; it decides per loop which agents, skills, MCP tools and built-in tools each loop sees and may call ([Tool visibility](#tool-visibility)); it hands a rule file only to the loops it names ([Rules for chosen loops](#rules-for-chosen-loops)); and it gives each chat a windowless browser of its own ([The headless browser](#the-headless-browser)).
 
 ```text
 ◯ 1/3 ▰▱▱▱▱▱▱▱ ••••••••   +4.5K  17% 171.9K/1.0M   │ planner              │ ◆ opus·▰▰ medium  │ running 12m04s │ Σ $3.41 · 2.0M in · 24.3K out · 57 tools   │ 💾5m✓3m08s 94%     │ 2 errors │ ⟲1 │ Map the parser › Reading lexer.go
@@ -205,6 +205,17 @@ professor: ~/.claude/rules/deploy.md: visible-to has an unknown key "only"; use 
 - A fork of the main chat inherits what the main chat was given. At a session's first start `claudeMdExcludes` is not yet known, so the main chat is given its targeted rules even where that setting excludes them.
 - Managed-policy rules are not read for `visible-to`. It is a convenience, not a security boundary: it fails open.
 
+## The headless browser
+
+The plugin ships one MCP server, `headless-chrome` (tools `mcp__plugin_professor_headless-chrome__*`): [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) on `chrome-headless-shell`, Chrome's own windowless build, both at the versions the plugin pins. Each chat has its own browser with an empty profile: no logins, no open tabs of yours, and never a browser you installed.
+
+- A chat that never browses pays one process of a few MB. Its first browser call downloads the browser (about 100 to 130 MB, from Google's Chrome for Testing, checked against a pinned SHA-256) and lets `npx` fetch chrome-devtools-mcp from npm; later chats find both. With one page open a chat's browser takes about 500 MB.
+- It lives in `${XDG_CACHE_HOME:-~/.cache}/professor/headless-chrome`: the browser, and one folder per browsing chat holding its profile and temporary files. When the chat ends, however it ends, its processes and its folder go; what a crash of the whole machine leaves goes at the next chat's start, as does a browser version older than the pinned one once no chat is on it. Screenshots and other files a tool saves outside the project therefore vanish with the chat: name a path inside the project to keep one.
+- It needs Perl with its core modules, and Node 22.18 or later with `npx` on `PATH`. macOS and Linux have a build, each for x86_64 and arm64. A browser that cannot start answers the call with what is missing.
+- On Linux the browser keeps its sandbox: it does not start as root, and Ubuntu 23.10 and later need one AppArmor profile, whose text the error gives. A bare server also lacks some libraries, which the error names.
+- It has no DevTools window, no PDF viewer and no ad blocking, and a dialog a page opens by itself or on a click is dismissed at once; one that `evaluate_script` opens gets the answer its `dialogAction` names. A Linux machine without a GPU has no WebGL.
+- Claude Code alone receives the server from this plugin. For Codex or OpenCode, register `{plugin folder}/libexec/headless-chrome` as a stdio MCP server by hand.
+
 ## Failures and logs
 
 Every feature fails open: an unreadable file, a malformed block or key, a loop whose type cannot be resolved, a hook that throws or overruns its budget, or any other error is logged with its context, and the listing, the call, the spawn and the rule go on as they would without the plugin; a failure that leaves an action unchecked says which. A wait a hook makes beyond its own `$` and `next` calls (the policy load, the agent list another hook started, the session end's last log write) settles at the hook's abort signal, so this plugin is never the one Claude Code ends the shared hooks worker for; the abandoned action proceeds unchecked (tool visibility writes a `hook-aborted` debug row for it).
@@ -226,6 +237,7 @@ Or inside Claude Code: `/plugin install professor --marketplace rezzminator/prof
 - Needs Claude Code 2.1.335 or later, and `pfm` on `PATH` or at `~/.local/bin/pfm`.
 - Update by hand: `claude plugin update professor@professor`. Remove: `claude plugin uninstall professor@professor`.
 - Sends nothing.
+- A chat's first browser call downloads the pinned browser from Google and its tool server from npm, when they are not on the machine yet.
 
 `pfm install` links `pfm` at `~/.local/bin/pfm`; a hook's `PATH` can lack that folder. An older Claude Code rejects the menu's Enter hook and with it the whole plugin, the agent rows included. Logs go to `$PLUGIN_LOG_DIR/professor`, else `~/.local/state/professor/logs`; `libexec/doctor [--since <RFC3339 UTC>]` checks them read-only, one `ok`, `WARN` or `FAIL` line per check: the log folder, the error and warning events since then (24 hours by default) with their fixes, a stale writer lock, the level files' size, the log writer, pfm and the reload signal folder.
 
@@ -233,11 +245,11 @@ Or inside Claude Code: `/plugin install professor --marketplace rezzminator/prof
 
 - Install: `claude plugin install professor --marketplace rezzminator/professor`. It ends with `✔ Successfully installed plugin: professor@professor (scope: user)`. Every option is optional.
 - Version: `claude --version` must print 2.1.335 or later; `claude update` fixes an older one.
-- Runs: a module inside Claude Code that asks `pfm` for the rows it draws. Nothing of it keeps running once the chat ends.
-- Writes: `~/.local/state/professor/` (logs). Once, in `~/.claude/settings.json`, it turns on Claude Code's auto-update for the marketplace it came from (with `FORCE_AUTOUPDATE_PLUGINS=1` when Claude Code's own updater is off; switch it off in `/plugin` → Marketplaces).
-- Sends: nothing.
+- Runs: a module inside Claude Code that asks `pfm` for the rows it draws, and the MCP server `headless-chrome`, one process per chat. Nothing of it keeps running once the chat ends.
+- Writes: `~/.local/state/professor/` (logs); from a chat's first browser call, `${XDG_CACHE_HOME:-~/.cache}/professor/headless-chrome` ([The headless browser](#the-headless-browser)). Once, in `~/.claude/settings.json`, it turns on Claude Code's auto-update for the marketplace it came from (with `FORCE_AUTOUPDATE_PLUGINS=1` when Claude Code's own updater is off; switch it off in `/plugin` → Marketplaces).
+- Sends: nothing about the user or the work; a chat's first browser call downloads the pinned browser from Google and its tool server from npm, and pages a chat opens are fetched like in any browser.
 - Check: `claude plugin list` shows `professor@professor` with `Status: ✔ enabled`; bare `/pfm` in a chat opens the chat menu.
-- Remove: `claude plugin uninstall professor@professor`. `~/.local/state/professor/` stays until you delete it.
+- Remove: `claude plugin uninstall professor@professor`. `~/.local/state/professor/` and the browser's folder, `${XDG_CACHE_HOME:-~/.cache}/professor/headless-chrome`, stay until you delete them.
 - `Cannot add marketplace "professor"` or `Marketplace "professor" is already added from a different source`: another repository was added under that name. `claude plugin marketplace remove professor` removes it, its plugins and their saved options; then run the install command again for each plugin.
 
 Built and maintained with [Professor](https://github.com/rezzminator/professor).

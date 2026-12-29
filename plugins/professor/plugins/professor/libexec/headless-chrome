@@ -1,0 +1,317 @@
+#!/usr/bin/perl
+# headless-chrome: the plugin's browser tool server, a chat's own throwaway windowless Chrome. This process is all of it
+# until the chat's first browser call, and the pipe to the real server after it. Perl, because every chat holds one all
+# day: a few MB, where a node is 30 and more.
+#
+# - Idle: ping is answered here; initialize, server/discover and tools/list with the real server's own words, shipped in
+#   ../headless-chrome/answers.txt. Notifications are kept. Nothing is downloaded or started.
+# - The first other request starts `../headless-chrome/steps.ts serve`, which becomes the pinned chrome-devtools-mcp on
+#   the pinned chrome-headless-shell. It gets the chat's own initialize (its reply dropped: the chat has one), the kept
+#   notifications, then every byte the chat sent since, in order; from there both directions pass unread. A start that
+#   fails answers each waiting request with the reason, and the next request tries again.
+# - One start is one run: the folder runs/{id} under $ROOT holds its profile and temp files, and runs/{id}.lock is
+#   flocked while this process or the guard lives. A browser version is flocked shared by each run on it.
+# - The end: a guard, forked from this process, waits on a pipe only this process holds open. However this process dies,
+#   SIGKILL included, the pipe closes; the guard ends the server's process group and all it started, removes the run's
+#   folder and writes the run's log row. So nothing here cleans up on exit. A child runs nothing before its guard stands.
+# - What a killed guard left is swept by the next start and by every guard: a run nobody holds the lock of, and a browser
+#   version older than the pinned one that no run is on.
+use strict;
+use warnings;
+use Cwd ();
+use Fcntl qw(:DEFAULT :flock);
+use File::Basename qw(dirname);
+use File::Path ();
+use JSON::PP ();
+
+use constant { CHUNK => 65536, FULL => 1 << 20, WNOHANG => 1, GUARD_TENTHS => 80 };
+
+my $HERE = dirname(dirname(Cwd::abs_path($0))) . '/headless-chrome';
+my $START_S = $ENV{HEADLESS_CHROME_START_S} || 600; # a first start downloads the browser
+my $CACHE = ($ENV{XDG_CACHE_HOME} // '') =~ m{^/} ? $ENV{XDG_CACHE_HOME} : ($ENV{HOME} // '') . '/.cache';
+my $ROOT = "$CACHE/professor/headless-chrome";
+my $json = JSON::PP->new->utf8->allow_nonref;
+my $pins = slurp("$HERE/pins.json") // die "headless-chrome: cannot read $HERE/pins.json: $!\n"; # read once: a running chat keeps its versions
+my $version = $json->decode($pins)->{browser}{version};
+
+my ($in, $out) = ('', ''); # from the chat, not yet handled; to the chat, not yet written
+my ($init, @notes);        # the chat's initialize line, its notifications so far
+my $child;                 # the running server: {pid to from life locks send got ready deadline status}
+my $exit;                  # the exit code once the server ended
+
+$SIG{PIPE} = 'IGNORE';
+$SIG{CHLD} = sub { }; # only wakes the select below
+nonblocking(\*STDOUT);
+
+sub slurp { open(my $f, '<:raw', $_[0]) or return; local $/; scalar <$f> }
+sub nonblocking { my $f = shift; fcntl($f, F_SETFL, fcntl($f, F_GETFL, 0) | O_NONBLOCK) }
+sub say_error { my $line = "headless-chrome: $_[0]\n"; utf8::encode($line); syswrite(STDERR, $line) }
+sub reply { my ($id, $member) = @_; $out .= '{"jsonrpc":"2.0","id":' . $json->encode($id) . ",$member}\n" }
+sub step { no warnings 'exec'; exec { 'node' } 'node', "$HERE/steps.ts", @_ } # returns only when it could not
+sub detach { open(STDIN, '<', '/dev/null'); open(STDOUT, '>', '/dev/null'); open(STDERR, '>', '/dev/null'); chdir '/' }
+
+# --- runs and their leftovers
+
+# $path flocked as $op says, or undef with $! (EWOULDBLOCK: another holds it). A lock file is removed only by its holder,
+# so one that is no longer at $path once locked is another life's: taken anew.
+sub locked {
+  my ($path, $op) = @_;
+  while (1) {
+    sysopen(my $f, $path, O_RDWR | O_CREAT, 0600) or return;
+    flock($f, $op) or return;
+    my $held = (stat $f)[1];
+    my $there = (stat $path)[1];
+    return $f if defined $there && $there == $held;
+  }
+}
+
+# pid => "start time and command" of the processes under pid $root and of the browsers on run folder $run, then of every process;
+# the latter is empty only when ps could not look
+sub kin {
+  my ($root, $run) = @_;
+  my (%row, %under);
+  for (`ps -axww -o pid=,ppid=,lstart=,args= 2>/dev/null`) { $row{$1} = [$2, $3] if /^\s*(\d+)\s+(\d+)\s+(.*)/ }
+  my @todo = grep { index($row{$_}[1], " $ROOT/browser/") > 0 && index($row{$_}[1], "$run/") > 0 } keys %row;
+  push @todo, $root if $root;
+  while (defined(my $p = shift @todo)) { next if !$row{$p} || $under{$p}; $under{$p} = $row{$p}[1]; push @todo, grep { $row{$_}[0] == $p } keys %row }
+  return (\%under, \%row);
+}
+sub kill_kin { my ($mine, $now) = @_; kill 'KILL', grep { $now->{$_} && $now->{$_}[1] eq $mine->{$_} } keys %$mine }
+
+# remove a folder tree; false when something is left of it
+sub gone { my $dir = shift; for (1 .. 5) { File::Path::remove_tree($dir, { error => \my $e }); return 1 unless -e $dir || -l $dir; select(undef, undef, undef, 0.2) } 0 }
+sub entries { my $dir = shift; opendir(my $d, $dir) or return; map { "$dir/$_" } grep { !/^\.\.?$/ } readdir $d }
+sub dead_run_locks { grep { /\.lock$/ } entries("$ROOT/runs") }
+# never a newer one: this chat may be older than a plugin update
+sub older {
+  my @it = split /\./, shift;
+  my @pinned = split /\./, $version;
+  for (0 .. $#pinned) { my $by = ($it[$_] // 0) <=> $pinned[$_]; return $by < 0 if $by }
+  return 0;
+}
+sub old_versions { my %seen; grep { m{/([\d.]+?)(\.gone)?$} && ($2 || older($1)) && !$seen{$_}++ } map { s/\.lock$//r } entries("$ROOT/browser") }
+
+# remove what dead runs left and the browser versions nobody is on; returns the counts of what it did
+sub sweep {
+  my %did = (runs => 0, versions => 0, failed => 0);
+  for my $path (dead_run_locks()) {
+    my $lock = locked($path, LOCK_EX | LOCK_NB) or do { $did{failed}++ unless $!{EWOULDBLOCK} || $!{ENOENT}; next };
+    my $run = $path =~ s/\.lock$//r;
+    my ($pid, $was) = split / /, slurp("$run/server") // '', 2; # written by the run's guard
+    my ($mine, $now) = kin(0, $run);
+    if ($pid && $now->{$pid} && $now->{$pid}[1] =~ /^\Q$was\E /) { ($mine, $now) = kin($pid, $run) }
+    if (!%$now) { $did{failed}++; next } # unseen is not gone: the run stays for a later sweep
+    kill_kin($mine, $now);
+    if (gone($run)) { unlink $path; $did{runs}++ } else { $did{failed}++ }
+  }
+  for my $dir (old_versions()) {
+    my $lock = locked("$dir.lock", LOCK_EX | LOCK_NB) or do { $did{failed}++ unless $!{EWOULDBLOCK} || $!{ENOENT}; next };
+    my $had = -e $dir;
+    # aside first, so a version is whole or absent for a run of it that starts now
+    my $aside = $dir =~ /\.gone$/ ? $dir : "$dir.gone";
+    rename($dir, $aside) if $had && $aside ne $dir;
+    if (gone($aside)) { unlink "$dir.lock"; $did{versions}++ if $had } else { $did{failed}++ }
+  }
+  return %did;
+}
+
+# this process's last act: the log row
+sub log_row { my ($level, $event, $msg, %detail) = @_; step('log', $level, $event, $msg, $json->canonical->encode(\%detail)); exit 0 }
+
+sub sweep_in_background {
+  return unless dead_run_locks() || old_versions();
+  my $pid = fork // return;
+  return if $pid;
+  detach();
+  my %did = sweep();
+  log_row('warning', 'headless-chrome-clean-failed', "$did{failed} leftovers of dead runs or old browser versions could not be removed under $ROOT", %did, outcome => 'failed', cause => 'leftover-kept') if $did{failed};
+  log_row('info', 'headless-chrome-swept', 'removed what dead runs and old browser versions left', %did, outcome => 'done', cause => 'dead-leftovers') if $did{runs} || $did{versions};
+  exit 0;
+}
+
+# --- processes
+
+# the guard's whole life: wait for $life to close, then end group $pid and all under it (SIGTERM, and SIGKILL after 8 s),
+# remove the run and what others left, and log. What came through $life is why this process ended the run.
+sub guard {
+  my ($pid, $life, $run) = @_;
+  my ($started, $why) = (time, '');
+  $SIG{$_} = 'IGNORE' for qw(HUP INT TERM);
+  if (open(my $f, '>', "$run/server")) { my ($me) = `ps -o lstart= -p $pid 2>/dev/null` =~ /^\s*(.*?)\s*$/; print $f "$pid $me" if $me; close $f }
+  while (1) { my $n = sysread($life, $why, 64, length $why); last if defined $n ? !$n : !$!{EINTR} }
+  my ($mine, $seen) = kin($pid, $run);
+  kill 'TERM', -$pid;
+  for (1 .. GUARD_TENTHS) {
+    last unless kill(0, -$pid) || grep { kill 0, $_ } keys %$mine;
+    select(undef, undef, undef, 0.1);
+  }
+  kill 'KILL', -$pid;
+  my @left = grep { kill 0, $_ } keys %$mine; # outside the group, as the browser is
+  kill_kin({ map { $_ => $mine->{$_} } @left }, (kin($pid, $run))[1]) if @left;
+  my $clean = %$seen && gone($run); # unseen processes keep their folder for a later sweep
+  unlink "$run.lock" if $clean;
+  my %did = sweep();
+  $why ||= 'chat-ended';
+  my @detail = (cause => $why, run => $run =~ s{.*/}{}r, seconds => time - $started, processes => scalar(keys %$mine), killed => scalar(@left), swept => \%did);
+  log_row('warning', 'headless-chrome-clean-failed', "a chat's browser folder could not be removed: $run", @detail, outcome => 'failed') if !$clean || $did{failed};
+  log_row('error', 'headless-chrome-start-failed', "the browser tool server did not start: $why", @detail, outcome => 'failed') if $why =~ /^server-/;
+  log_row('info', 'headless-chrome-ended', "a chat's browser tool server ended", @detail, outcome => 'done');
+}
+
+# start the server for this chat; a reason when it could not even be tried
+sub start {
+  my $run;
+  my $runs = "$ROOT/runs";
+  File::Path::make_path($runs, "$ROOT/browser", { mode => 0700, error => \my $e });
+  my @locks;
+  for my $n (1 .. 100) { # a free name: the lock file of a run is there before its folder and leaves after it
+    $run = "$runs/$$-" . time . "-$n";
+    next if -e "$run.lock";
+    push @locks, locked("$run.lock", LOCK_EX | LOCK_NB) // return "cannot make $run.lock: $!";
+    last;
+  }
+  mkdir($run, 0700) && mkdir("$run/tmp", 0700) or return "cannot make $run: $!";
+  push @locks, locked("$ROOT/browser/$version.lock", LOCK_SH) // return "cannot make $ROOT/browser/$version.lock: $!";
+  pipe(my $to_r, my $to) && pipe(my $from, my $from_w) && pipe(my $life_r, my $life) && pipe(my $go_r, my $go) or return "pipe: $!";
+  my $pid = fork // return "fork: $!";
+  if (!$pid) {
+    setpgrp(0, 0);
+    close $go;
+    exit 1 unless sysread($go_r, my $x, 1); # no guard: this process's parent died
+    open(STDIN, '<&', $to_r); open(STDOUT, '>&', $from_w);
+    step('serve', $run, $pins);
+    print '{"failure":' . $json->encode("cannot start node, which this tool server needs on PATH: $!") . "}\n";
+    exit 1;
+  }
+  setpgrp($pid, $pid); # here too: whichever runs first
+  my $g = fork;
+  if (defined $g && !$g) {
+    setpgrp(0, 0);
+    close $_ for $to_r, $to, $from, $from_w, $life, $go_r, $go;
+    detach();
+    guard($pid, $life_r, $run);
+  }
+  return "fork: $!" unless defined $g; # $go closes unwritten, so the child ends
+  syswrite($go, 'g');
+  nonblocking($_) for $to, $from;
+  $child = { pid => $pid, to => $to, from => $from, life => $life, locks => \@locks, send => $init // '', got => '', ready => !$init, deadline => time + $START_S };
+  return;
+}
+
+# --- the idle server
+
+# the real server's answer to $key, as the `"result":…` or `"error":…` member of a reply
+sub shipped { open(my $f, '<:raw', "$HERE/answers.txt") or return; while (<$f>) { chomp; return $1 if /^\Q$_[0]\E\t(.*)/ } return }
+
+# handle one line from the chat; false when it has to wait for the server, started here. With $why, the reason a start
+# failed, nothing waits: what cannot be answered here is refused with it.
+sub take {
+  my ($line, $why) = @_;
+  return 1 if $line =~ /^\s*$/;
+  my $m = eval { $json->decode($line) };
+  if (ref $m eq 'HASH') {
+    my ($method, $id, $params) = @$m{qw(method id params)};
+    return 1 unless defined $method; # a reply: nothing was asked
+    if (!exists $m->{id}) { push @notes, $line; return 1 }
+    if ($method eq 'ping') { reply($id, '"result":{}'); return 1 }
+    $params = {} unless ref $params eq 'HASH';
+    my $member;
+    if ($method eq 'initialize') {
+      ($init, @notes) = ();
+      my $asked = $params->{protocolVersion};
+      if (defined $asked && !ref $asked) { $init = $line; $member = shipped("initialize $asked") // shipped('initialize') }
+    }
+    $member = shipped($method) if $method eq 'server/discover' || ($method eq 'tools/list' && !defined $params->{cursor});
+    if (defined $member) { reply($id, $member); return 1 }
+  } elsif (ref $m ne 'ARRAY') {
+    say_error('dropped a line that is no JSON-RPC message');
+    return 1;
+  }
+  if (!defined $why) {
+    $why = start() // return 0;
+    say_error($why);
+  }
+  my $error = '"error":' . $json->encode({ code => -32000, message => "headless-chrome: $why" });
+  reply($_->{id}, $error) for grep { ref eq 'HASH' && defined $_->{method} && exists $_->{id} } ref $m eq 'ARRAY' ? @$m : $m;
+  return 1;
+}
+
+sub next_line { my $end = index($in, "\n"); $end < 0 ? undef : substr($in, 0, $end + 1) }
+
+sub failed {
+  my ($why, $cause) = @_;
+  syswrite($child->{life}, $cause);
+  undef $child; # closes its pipes: the guard ends whatever is left of it
+  say_error($why);
+  while (defined(my $line = next_line())) { substr($in, 0, length $line, ''); take($line, $why) }
+}
+
+# --- the server's output
+
+sub from_starting_child { # line by line until the server has answered initialize
+  while ($child && !$child->{ready} && $child->{got} =~ s/^(.*\n)//) {
+    my $line = $1;
+    my $m = eval { $json->decode($line) };
+    if (ref $m eq 'HASH' && defined $m->{failure}) { return failed($m->{failure}, 'step-failed') }
+    if (ref $m eq 'HASH' && !defined $m->{method} && defined $m->{id} && $json->encode($m->{id}) eq $json->encode($json->decode($init)->{id})) {
+      return failed("the browser tool server refused to start: $line", 'server-refused') if $m->{error};
+      $child->{ready} = 1;
+      $child->{send} .= join '', @notes;
+      @notes = ();
+    } else { $out .= $line }
+  }
+}
+
+sub child_ended {
+  if (!$child->{ready}) { return failed('the browser tool server ended before it answered; its own output is in the chat\'s log of this tool server', 'server-ended') }
+  for (1 .. 10) { # its end is this server's end
+    last if defined $child->{status};
+    waitpid($child->{pid}, WNOHANG) > 0 ? $child->{status} = $? : select(undef, undef, undef, 0.1);
+  }
+  my $s = $child->{status};
+  $exit = !defined $s || $s & 127 ? 1 : $s >> 8;
+  syswrite($child->{life}, 'browser-server-ended');
+  undef $child;
+}
+
+# --- the loop
+
+sweep_in_background();
+while (1) {
+  while (!$child && defined(my $line = next_line())) { take($line) or last; substr($in, 0, length $line, '') }
+  if ($child && $child->{ready} && length $in) { $child->{send} .= $in; $in = '' }
+  exit $exit if defined $exit && !length $out;
+
+  my ($r, $w) = ('', '');
+  my $want = sub { vec($_[0], fileno $_[1], 1) = 1 };
+  $want->($r, \*STDIN); # always: its end is how a dead chat is noticed
+  $want->($r, $child->{from}) if $child && length $out < FULL;
+  $want->($w, \*STDOUT) if length $out;
+  $want->($w, $child->{to}) if $child && length $child->{send};
+  my $n = select($r, $w, undef, $child ? 1 : undef);
+  ($r, $w) = ('', '') if $n < 0; # interrupted: the sets hold nothing
+  my $is = sub { my $fd = $_[1] && fileno $_[1]; defined $fd && vec($_[0], $fd, 1) };
+
+  while ((my $pid = waitpid(-1, WNOHANG)) > 0) { $child->{status} = $? if $child && $child->{pid} == $pid }
+  if ($is->($r, \*STDIN)) {
+    my $n = sysread(STDIN, $in, CHUNK, length $in);
+    exit 0 if defined $n ? !$n : !($!{EINTR} || $!{EAGAIN});
+  }
+  if ($is->($w, \*STDOUT)) {
+    my $n = syswrite(STDOUT, $out, CHUNK);
+    if ($n) { substr($out, 0, $n, '') } elsif (!($!{EINTR} || $!{EAGAIN})) { exit 1 } # the chat reads no more
+  }
+  next unless $child;
+  if ($is->($w, $child->{to})) {
+    my $n = syswrite($child->{to}, $child->{send}, CHUNK);
+    if ($n) { substr($child->{send}, 0, $n, '') } elsif (!($!{EINTR} || $!{EAGAIN})) { $child->{send} = '' } # it is ending, seen below
+  }
+  if ($is->($r, $child->{from})) {
+    my $n = sysread($child->{from}, $child->{got}, CHUNK, length $child->{got});
+    if ($n) {
+      from_starting_child() unless $child->{ready};
+      if ($child && $child->{ready}) { $out .= $child->{got}; $child->{got} = '' }
+    } elsif (defined $n) { child_ended() }
+  } elsif ($n >= 0 && defined $child->{status} && length $out < FULL) { child_ended() } # dead, its output held open by another process
+  failed("the browser tool server did not answer within $START_S s", 'server-timeout') if $child && !$child->{ready} && time > $child->{deadline};
+}

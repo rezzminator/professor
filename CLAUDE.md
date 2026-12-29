@@ -32,7 +32,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - Codex keeper: the one hand-written, tracked file under `.codex/` · `.codex/config.toml`
 - marketplace: the plugin listing · `.claude-plugin/marketplace.json`
 - plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, not every one listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
-- professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents` · `plugins/professor/plugins/professor/`
+- professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents`; it also ships the MCP server `headless-chrome`, each chat's own throwaway windowless Chrome, downloaded if missing at the first browser call · `plugins/professor/plugins/professor/`
 - CI: GitHub Actions; `make release-check` runs release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
 
 ## Path vars

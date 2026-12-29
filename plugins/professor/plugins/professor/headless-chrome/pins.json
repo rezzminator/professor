@@ -1,0 +1,12 @@
+{
+  "server": "chrome-devtools-mcp@1.16.0",
+  "browser": {
+    "version": "159.0.8154.112",
+    "sha256": {
+      "linux-arm64": "c9133d3f2ab193c266b6b5611e65d30813c8168896e15d00440df4030757bd00",
+      "linux64": "698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df620b02a802",
+      "mac-arm64": "8f64b835cbc04ab0a6f6cf014fcf5b1acd97bc386045e96d5e3d8fddc9714a54",
+      "mac-x64": "07deeee4d25bd2e561f7c5c215dd777e0d691f2088956f73d473323a8d3075a8"
+    }
+  }
+}

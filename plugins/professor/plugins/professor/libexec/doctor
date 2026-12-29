@@ -27,6 +27,8 @@ context-rewritten|WARN|remove the hook above professor that rewrites the instruc
 discovery-failed|WARN|
 door-failed|WARN|install pfm (/pfm:update links it at ~/.local/bin/pfm), or act on the named cause
 frontmatter-problem|WARN|correct the named file'"'"'s visibility block or visible-to frontmatter
+headless-chrome-clean-failed|WARN|remove the leftovers under the named folder
+headless-chrome-start-failed|FAIL|read the named cause: that chat got no browser, and its next call tries again
 hook-cut-by-runaway|WARN|update the runaway plugin the hooks-worker-ended warning names, or disable it with /plugin until it is fixed
 hook-threw|FAIL|read the named cause: that hook'"'"'s work was skipped, a tool visibility hook'"'"'s calls went through unchecked
 hooks-worker-ended|WARN|update the named runaway plugin, or disable it with /plugin until it is fixed

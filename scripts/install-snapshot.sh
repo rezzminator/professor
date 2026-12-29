@@ -11,7 +11,7 @@
 # submodule checkouts, as a plain clone has none) into the existing directory MIRROR, sets VERSION
 # to RELEASE, commits and tags vRELEASE. ROOT is read through the caller's src_git function. With
 # `gitlinks` the mirror also records each submodule's pinned commit, as a plain clone does, so
-# `git submodule update --init` checks the plugins out from GitHub.
+# `git submodule update --init` checks the plugins out from the urls .gitmodules records.
 install_snapshot_mirror() {
   src_git ls-files -z -co --exclude-standard |
     (

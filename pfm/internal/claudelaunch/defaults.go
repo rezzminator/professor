@@ -207,29 +207,32 @@ func EffectiveSettings(claude map[string]any) map[string]any {
 	return settings
 }
 
-// EffectiveEnv is EffectiveSettings' env block, each value as Claude reads it: a string kept, a null
-// left out, any other JSON value in its JSON text.
+// EnvText is a claude.settings env value as Claude reads it: a string kept, else its JSON text; false for a null.
+func EnvText(value any) (string, bool) {
+	if text, isText := value.(string); isText {
+		return text, true
+	}
+	if value == nil {
+		return "", false
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", false // a value json.Unmarshal produced always marshals
+	}
+	return string(encoded), true
+}
+
+// EffectiveEnv is EffectiveSettings' env block, each value as EnvText renders it, a null left out.
 func EffectiveEnv(claude map[string]any) map[string]string {
 	result := map[string]string{}
 	switch env := EffectiveSettings(claude)[settingsEnvKey].(type) {
 	case map[string]string:
-		for name, value := range env {
-			result[name] = value
-		}
+		maps.Copy(result, env)
 	case map[string]any:
 		for name, value := range env {
-			if text, isText := value.(string); isText {
+			if text, set := EnvText(value); set {
 				result[name] = text
-				continue
 			}
-			if value == nil {
-				continue
-			}
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				continue // a value json.Unmarshal produced always marshals
-			}
-			result[name] = string(encoded)
 		}
 	}
 	return result

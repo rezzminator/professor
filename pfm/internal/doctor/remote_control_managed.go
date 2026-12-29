@@ -5,12 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/config"
 )
 
@@ -113,7 +112,8 @@ type remoteControlSettings struct {
 
 // readEffectiveRemoteControlSettings is the account's settings.json with the effective claude.settings (machine, then
 // account overlay) laid over it by config.LayerClaudeSettings, its nulls dropped, as the launch does. A missing file is nil
-// when the overlay sets nothing. An error names the key of a wrong type, never a value.
+// when the overlay sets nothing. An env value of claude.settings is read as claudelaunch.EnvText renders it for the
+// launch. An error names the key of a wrong type, never a value.
 func readEffectiveRemoteControlSettings(path string, overlay map[string]any) (*remoteControlSettings, error) {
 	raw, err := readSettingsFile(path)
 	if err != nil {
@@ -144,9 +144,9 @@ func readEffectiveRemoteControlSettings(path string, overlay map[string]any) (*r
 		return nil, invalid
 	}
 	env, _ := layered["env"].(map[string]any)
-	for _, name := range slices.Sorted(maps.Keys(env)) {
-		if _, text := env[name].(string); !text && env[name] != nil {
-			return nil, fmt.Errorf("parse settings %s with claude.settings: env.%s is not a string", path, name)
+	for name, value := range env {
+		if text, set := claudelaunch.EnvText(value); set {
+			env[name] = text
 		}
 	}
 	merged, err := json.Marshal(layered)

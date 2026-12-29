@@ -5,6 +5,8 @@
 # It builds the fake engine and puts claude, codex and opencode on the owner's PATH as it, writes the
 # owner's shell and Herdr configuration, snapshots the tree into the repository INSTALL.md
 # clones (~/.local/share/journey/mirror) with the script that clones it (~/.local/share/journey/install.sh),
+# the plugin submodules pinned there and fetched from the tree's own checkouts through the owner's git
+# configuration (no network reaches the Linux machine),
 # leaves a file of the owner's own in ~/.claude, a project at $HOME/work/demo and a second Claude account's
 # directory at ~/.cc/2, and Codex and OpenCode logged in. It installs nothing of pfm: the suite's first step does.
 # With GOCOVERDIR set, every login and service also carries it; every login builds with the caller's GOFLAGS
@@ -110,8 +112,26 @@ src_git() { git -C "$root" -c safe.directory='*' "$@"; }
 # shellcheck source=scripts/install-snapshot.sh
 . "$root/scripts/install-snapshot.sh"
 version=$(cat "$root/VERSION") || fail "snapshot: cannot read $root/VERSION"
-install_snapshot_mirror "$root" "$j/mirror" "${version%%-*}" || fail "$install_snapshot_why"
+install_snapshot_mirror "$root" "$j/mirror" "${version%%-*}" gitlinks || fail "$install_snapshot_why"
 install_snapshot_script "$root/INSTALL.md" "$j/mirror" "$j" || fail "$install_snapshot_why"
+
+# The mirror pins each plugin as a plain clone does, so INSTALL.md's `git submodule update --init` and
+# pfm install fetch them: the owner's git takes each url .gitmodules records from the tree's checkout,
+# which holds the pinned commit, published or not, and may belong to another user.
+git config --global protocol.file.allow always || fail "plugins: cannot allow the file transport in the owner's git"
+modules=$(git config -f "$root/.gitmodules" --get-regexp '^submodule\..*\.path$') ||
+  fail "plugins: cannot read the submodules in $root/.gitmodules"
+while read -r key path; do
+  name=${key#submodule.} name=${name%.path}
+  url=$(git config -f "$root/.gitmodules" --get "submodule.$name.url") || fail "plugins: .gitmodules records no url for $path"
+  [ -e "$root/$path/.git" ] ||
+    fail "plugins: $path is not checked out in the tree: run git submodule update --init $path there"
+  gitdir=$(git -c safe.directory='*' -C "$root/$path" rev-parse --absolute-git-dir) ||
+    fail "plugins: cannot find the git directory of $root/$path"
+  git config --global --add safe.directory "$root/$path" && git config --global --add safe.directory "$gitdir" &&
+    git config --global --replace-all "url.file://$root/$path.insteadOf" "$url" ||
+    fail "plugins: cannot point the owner's git at $root/$path"
+done <<<"$modules"
 
 # 6. A file the owner had before pfm, and a member of the owner's own in Claude's settings: the
 # uninstall leaves both as they were.

@@ -57,7 +57,7 @@ Flight merges over the prior 60 days averaged 1.42 Go test lines per code line, 
 | `flights:lander` | agent | sonnet · medium | Reviews, fixes and gates a worktree change, then returns it for the merge |
 | `flights:speccer` | agent | opus · xhigh | On-demand specification outside the build/land lifecycle; returns a `spec.md` path and token price to its caller |
 | `review`, `scout`, `wait-4-min` | tools | Haiku or none | Read a change for the lander and reviewer, read the repository for the foremen, wait for long commands |
-| `open-flights` | tool | none | Carries the build-and-land rule in its description; a call lists the repository's open worktrees |
+| `open-flights` | tool | none | Carries the persona and the build-and-land rule in its description; a call lists the repository's open worktrees |
 | `/flights:spec` | command | the main chat | Grills the user until no decision is open, writes `requirements.md`, hands it to `flights:speccer`; the spec waits for the user's go to build |
 | `/flights:doctor` | command | the main chat | Measures a flight: the measure first, then where the reading went |
 
@@ -106,8 +106,9 @@ flight abandoned without merge -> writers stopped -> main chat -> worktree.sh re
 
 Flights links no rule into `~/.claude/rules`. At each main-chat session start it removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that earlier versions left there; a user's own file or other link stays.
 
-- The build-and-land rule (`plugins/flights/plugins/flights/rules/life-cycle.md`) is the description of the tool `open-flights`, offered to the main chat and `flights:speccer` only. A call lists the repository's open worktrees with branch and uncommitted state (package `open_flights`).
-- The flights code rule (`plugins/flights/plugins/flights/agent-rules/code.md`: how code is written, what it records about itself, how tests are written) stands verbatim in the definitions of `flights:foreman`, `flights:foreman-sonnet` and `flights:lander`, rendered by the plugin's `scripts/agent-rules.py`. The main chat and other loops, `flights:speccer` included, do not hold it.
+- The persona (`plugins/flights/plugins/flights/agent-rules/persona.md`: one paragraph, word for word from the MIT-licensed project ponytail, never adapted or trimmed, saying to solve the whole problem with the least new code) opens the description of the tool `open-flights` and stands verbatim before the code rule in the definitions of `flights:foreman`, `flights:foreman-sonnet` and `flights:lander`.
+- The description of `open-flights` carries the persona, then the build-and-land rule (`plugins/flights/plugins/flights/rules/life-cycle.md`); the tool is offered to the main chat and `flights:speccer` only. A call lists the repository's open worktrees with branch and uncommitted state (package `open_flights`).
+- The flights code rule (`plugins/flights/plugins/flights/agent-rules/code.md`: how code is written, what it records about itself, how tests are written) stands verbatim in the definitions of the same three agents; persona and code rule are rendered there by the plugin's `scripts/agent-rules.py`. The main chat and other loops, `flights:speccer` included, do not hold it.
 
 Reasons, Codex and OpenCode delivery: `docs/design/rules/rules.md` § Flights-owned rules.
 

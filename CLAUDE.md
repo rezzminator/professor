@@ -20,8 +20,8 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - fleet prompt: the main chat's system layer per engine, tracked at `pfm/harness-prompts/generated/{engine}.md`; sub-agents never receive it, so the dispatch law lives under § Rules · generated from `pfm/harness-prompts/` by `pfm install`
 - host assets: files `pfm install` stages onto the host, owned here alone · `pfm/internal/installer/assets/`
 - harvester: standalone web and document harvester over a pinned Python conversion sidecar · `plugins/harvester/`
-- flights: foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, tracer, its tracetree kit and manual, reviewer, meter `/flights:doctor`, life-cycle rule (the `open-flights` tool's description) · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules}/` · design `docs/design/flights/`
-- flights code rule: how code is written, what it logs, how tests are written; held by foremen and lander; other loops open the file · `plugins/flights/plugins/flights/agent-rules/code.md`
+- flights: foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, tracer, its tracetree kit and manual, reviewer, meter `/flights:doctor`, persona and life-cycle rule (the `open-flights` tool's description) · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules}/` · design `docs/design/flights/`
+- flights code rule: how code and tests are written, what code logs; held, after `persona.md`, by foremen and lander; other loops open the file · `plugins/flights/plugins/flights/agent-rules/code.md`
 - laws: the `/law:{x}` commands, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
@@ -69,8 +69,8 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 ## Fence
 
 - `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the invoking checkout (the main one or `.worktrees/{flight}/`), mounted read-only; needs a reachable docker daemon.
-- After each edit: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves all the branch changed; exit 3 = still running, type it again. Narrower: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate, what done requires: `.claude/scripts/test.sh --full`; it keeps untouched steps' verdicts and may start while files change.
-- After a change to a marked `INSTALL.md` block or to the install or update path: `PFM_FENCE_NET=shared .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
+- What the branch changed: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves it; exit 3 = still running, type it again. One file or test: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate: `.claude/scripts/test.sh --full`, which keeps untouched steps' verdicts and may start while files change.
+- The marked `INSTALL.md` blocks and the install and update path: `PFM_FENCE_NET=shared .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
 - `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary branch on origin; who and when: `.claude/rules/journey-ci-publication.md`.
 - On the host, a plugin's `make check` takes `LEAK_TERMS={absolute path to Professor's main checkout}/scripts/leak-terms.txt`: untracked, so absent in a worktree.
 
@@ -128,7 +128,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 ## Process
 
 - Commit only code whose tests pass.
-- Code builds and tests run in the fence (§ Fence); the full gate is the landing agent's on a flight, the main chat's on small work.
+- Code builds and tests run in the fence (§ Fence).
 - Fence runs leave the host's `~/.local/bin` and the real `$HOME` untouched; a live config change the user orders is edited in place.
 - Before hand-setting a host flag, a user-ordered one too: would a fresh `pfm install` break or block without it? Yes → a pfm default in `pfm/internal/claudelaunch/defaults.json`, `templates/global/codex/config.toml` or `pfm.config.json`'s `herdr` section, mirrored in `example.pfm.config.json`, routed by install or launch, test-held; no → the user's config — a live-file edit is lost on the next machine.
 - Once a fenced flight merges, the main chat runs the host mirror build under § Host.

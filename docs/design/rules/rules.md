@@ -225,14 +225,23 @@ The pointer is the fallback: it is compiled into a file while any engine reading
 
 ## Flights-owned rules
 
-**Built.** The flights plugin owns two rules and links none into `~/.claude/rules`. Each reaches Claude Code loops through the plugin itself:
+**Built.** The flights plugin owns three rules and links none into `~/.claude/rules`. Each reaches Claude Code loops through the plugin itself:
 
 | Rule | Delivered as | Loops |
 | --- | --- | --- |
-| `plugins/flights/plugins/flights/rules/life-cycle.md` | the description of the tool `open-flights` | the main chat and `flights:speccer` |
+| `plugins/flights/plugins/flights/agent-rules/persona.md` | opens the description of the tool `open-flights`; rendered verbatim into the agent definitions, before the code rule | the main chat, `flights:speccer`, `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` |
+| `plugins/flights/plugins/flights/rules/life-cycle.md` | the description of the tool `open-flights`, after the persona | the main chat and `flights:speccer` |
 | `plugins/flights/plugins/flights/agent-rules/code.md` | rendered verbatim into the agent definitions by the plugin's `scripts/agent-rules.py`, whose check runs in its `make check` | `flights:foreman`, `flights:foreman-sonnet`, `flights:lander` |
 
-The main chat and every other loop do not hold the code rule: the main chat writes no flight code, so it carries only the rule it acts on; `flights:speccer` writes a spec, never code, and loads `/design:codebase` and `/design:test-suite` when it needs them. Why a tool description is the home: [standing text](../plugins/standing-text.md). At session start the plugin removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that an earlier version left in the rules folder. Codex and OpenCode have no `open-flights` tool and get the build-and-land rule from engine-sync ([Global always-on rules](#global-always-on-rules)).
+The persona is one paragraph taken word for word from the MIT-licensed project ponytail, saying to solve the whole problem with the least new code; it is never adapted or trimmed. Standing text sits in a tool description because the tool list comes first in the cached request and is byte-identical every time, so it keeps the prompt cache ([standing text](../plugins/standing-text.md)).
+
+The main chat and every other loop do not hold the code rule: the main chat writes no flight code, so it carries only the rule it acts on; `flights:speccer` writes a spec, never code, and loads `/design:codebase` and `/design:test-suite` when it needs them. At session start the plugin removes the `flights-{stem}.md` symlinks to a `rules/{stem}.md` that an earlier version left in the rules folder.
+
+Codex and OpenCode have no `open-flights` tool. Their rendered flights builders carry persona and code rule in their definitions; the main chat gets persona and build-and-land rule as follows, the persona just before the rule where flights delivers both:
+
+- **Codex.** Flights' SessionStart hook (`codex_setup`) gives the persona, then the rules, then its role lines, and is listed before the codebase map, so nothing that varies between chats precedes the fixed text, provided Codex adds hook context in file order, which is assumed, not measured.
+- **OpenCode.** `opencode_setup` adds the persona, then the rule, as instructions files after the entries already configured. The persona's is the first file flights adds; sub-agents read it too, so the flights builders there hold it twice.
+- **With engine-sync** ([Global always-on rules](#global-always-on-rules)). engine-sync compiles the build-and-land rule and never the persona. Flights sees the rule's label in the Codex home's `AGENTS.md`, or in an OpenCode instructions entry, and leaves its own copy of the rule out; it still gives the persona, which then stands apart from the rule, after engine-sync's text.
 
 ## Global always-on rules
 

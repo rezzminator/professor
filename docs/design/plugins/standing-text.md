@@ -29,5 +29,5 @@ Same probe:
 ## Users and guard
 
 - handoff-compaction: tool `handoff_compaction`, its base prompt.
-- flights: tool `open-flights`, the build-and-land rule.
+- flights: tool `open-flights`, the persona, then the build-and-land rule.
 - Guard: `scripts/check-plugin-prompts.py`, run by `make plugin-check` and the CI `scan` job. It runs the real Claude Code with every plugin in both load orders against a local stand-in API and compares the prompts. It judges the main chat and a general-purpose sub-agent only, and a program that ignores the proxy variables could reach the network unseen.

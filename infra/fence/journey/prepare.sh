@@ -128,9 +128,15 @@ while read -r key path; do
     fail "plugins: $path is not checked out in the tree: run git submodule update --init $path there"
   gitdir=$(git -c safe.directory='*' -C "$root/$path" rev-parse --absolute-git-dir) ||
     fail "plugins: cannot find the git directory of $root/$path"
-  git config --global --add safe.directory "$root/$path" && git config --global --add safe.directory "$gitdir" &&
+  # A file:// fetch checks $root/$path/.git, a clone of the path the path itself and its git directory.
+  git config --global --add safe.directory "$root/$path" && git config --global --add safe.directory "$root/$path/.git" &&
+    git config --global --add safe.directory "$gitdir" &&
     git config --global --replace-all "url.file://$root/$path.insteadOf" "$url" ||
     fail "plugins: cannot point the owner's git at $root/$path"
+  # Read as another user's repository, as on CI's runner, whoever owns this tree: a path safe.directory
+  # misses fails here on every machine.
+  GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git -C "$HOME" ls-remote -q "$url" >/dev/null ||
+    fail "plugins: the owner's git cannot fetch $root/$path when another user owns it"
 done <<<"$modules"
 
 # 6. A file the owner had before pfm, and a member of the owner's own in Claude's settings: the

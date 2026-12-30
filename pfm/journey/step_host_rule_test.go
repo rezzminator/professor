@@ -161,14 +161,19 @@ func forkLineage(c *harness.Ctx, seat string) string {
 		"select val from meta where key = 'branch-seat:"+seat+"'"))
 }
 
-// seatsBackend is the host socket of the live seat named name on backend, failing unless exactly one.
+// seatsBackend waits for the live seat named name on backend, which its launch records as the chat comes up, and is
+// its host socket; more than one fails at once.
 func seatsBackend(c *harness.Ctx, name, backend string) string {
-	out := strings.TrimSpace(stateSQL(c,
-		"select coalesce(tmux_socket, herdr_socket) from seat where state = 'live' and backend = '"+backend+
-			"' and name = '"+strings.ReplaceAll(name, "'", "''")+"'"))
-	if out == "" || strings.Contains(out, "\n") {
-		c.Failf("live %s seats named %s: %q, want exactly one", backend, name, out)
-	}
+	var out string
+	c.Poll("the live "+backend+" seat named "+name, func() (bool, string) {
+		out = strings.TrimSpace(stateSQL(c,
+			"select coalesce(tmux_socket, herdr_socket) from seat where state = 'live' and backend = '"+backend+
+				"' and name = '"+strings.ReplaceAll(name, "'", "''")+"'"))
+		if strings.Contains(out, "\n") {
+			c.Failf("live %s seats named %s: %q, want exactly one", backend, name, out)
+		}
+		return out != "", "no such seat"
+	})
 	return out
 }
 

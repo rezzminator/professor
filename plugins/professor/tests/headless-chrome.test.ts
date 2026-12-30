@@ -245,6 +245,8 @@ suite('libexec/headless-chrome', () => {
     end(chat, launch!);
     expect(await chat.ended).toBe(exit);
     await allGone(h);
+    // the guard becomes the process that logs, which no longer counts as one of the run's
+    await until('the row of the end', () => h.rows('info').at(-1)?.event === 'headless-chrome-ended');
     const row = h.rows('info').at(-1)!;
     expect([row.event, row.detail.outcome, row.detail.cause, row.detail.run]).toEqual(['headless-chrome-ended', 'done', cause ?? 'chat-ended', run]);
     if (killed !== undefined) expect(row.detail.killed).toBeGreaterThanOrEqual(killed);

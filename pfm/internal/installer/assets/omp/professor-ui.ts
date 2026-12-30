@@ -1,4 +1,5 @@
-// Professor's status lines and sub-agent list for omp, drawn below the input box.
+// Professor's prompt bar, status block and sub-agent list for omp. Place tells them apart: the prompt between
+// two rules, this chat's figures right under it, an empty row, then `● main` and its agents.
 // Installed by `pfm install` as {omp home}/extensions/professor-ui.ts; edit the
 // source in the Professor clone (pfm/internal/installer/assets/omp/), never the copy.
 //
@@ -31,13 +32,15 @@ type AgentView = { current(): string | undefined; open(id: string): Promise<void
 type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void> };
 type Key = { id: string; kind: string };
 type Host = { requestRender(): void };
-type Theme = { fg(tone: string, text: string): string };
+type Theme = { fg(tone: string, text: string): string; bg(tone: string, text: string): string; bold(text: string): string };
+type Chrome = { width: number; gutter: string; text: string; pad: string; box: { horizontal: string }; border(text: string): string; status?: { content: string; width: number } };
 type Rows = { render(columns: number): string[]; invalidate(): void };
 type Run = (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; code: number }>;
 type Api = {
 	on(event: "session_start" | "session_switch" | "session_shutdown", handler: (event: unknown, ctx: Ctx) => void): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	exec: Run;
+	registerComposerShape(shape: object): void;
 	pi: { InteractiveMode?: { prototype: { interceptInput?: (this: Mode, handler: unknown) => () => void } } };
 	getSessionName(): string | undefined;
 	getThinkingLevel(): string | undefined;
@@ -60,15 +63,17 @@ export type UsageReport = {
 };
 type GitAnswer = { value?: { branch?: string; staged: number; modified: number } | null; error?: string };
 
-type Paint = (tone: string, text: string) => string;
-type Cell = { text: string; tone?: string };
+type Paint = (tone: string, text: string, bold?: boolean) => string;
+type Cell = { text: string; tone?: string; bold?: boolean };
 type Part = Cell[];
 
 const GAUGE_CELLS = 8;
-const PULSE_CELLS = 6;
-const PULSE_STEP_MS = 5_000;
-const PULSE_BIG_FROM = 5_000; // tokens one step must add to draw the large dot (pfm's pulse.go scale)
-const PULSE_DROP_FROM = 1_000;
+const LIFE_CELLS = 28; // the chat's context over its whole life
+const LIFE_CELLS_AGENT = 10;
+const LIFE_KEPT = 4_096; // steps kept per session file; past it, neighbours merge
+const LIFE_LINE = "⎽⎼─⎻⎺"; // low to high; VS Code's terminal leaves ghosts of block elements when it repaints them
+const INDENT = 2;
+const PROMPT_SHAPE = "professor-prompt"; // the value of omp's composer.shape that pfm install sets
 const MAX_AGENT_ROWS = 8;
 const DONE_LINGER_MS = 60_000;
 const MAIN = ""; // the chat's own row; no agent has an empty id
@@ -143,34 +148,36 @@ export function gauge(percent: number, width = GAUGE_CELLS): Part {
 	return [{ text: "▰".repeat(on), tone: levelTone(percent) }, { text: "▱".repeat(width - on), tone: "dim" }];
 }
 
-/** The context growth of the last steps, newest on the right; `↓` is a step that shed tokens (a compaction). */
-export class Pulse {
+/** The context a session held at each model call, from its first to now; a compaction shows as a cliff. */
+export class Life {
 	#steps: number[] = [];
-	#at = 0;
-	#last: number | undefined;
-	feed(now: number, context: number): void {
-		const step = Math.floor(now / PULSE_STEP_MS);
-		if (this.#last === undefined) [this.#last, this.#at] = [context, step];
-		for (let gap = Math.min(step - this.#at, PULSE_CELLS); gap > 0; gap--) this.#steps.push(0);
-		this.#at = step;
-		if (!this.#steps.length) this.#steps.push(0);
-		this.#steps[this.#steps.length - 1] += context - this.#last;
-		this.#last = context;
-		this.#steps = this.#steps.slice(-PULSE_CELLS);
+	#merged = 1; // calls one step stands for
+	#pending: number[] = [];
+	add(context: number): void {
+		this.#pending.push(context);
+		if (this.#pending.length < this.#merged) return;
+		this.#steps.push(context);
+		this.#pending = [];
+		if (this.#steps.length < LIFE_KEPT) return;
+		this.#steps = this.#steps.flatMap((step, i) => (i % 2 ? [step] : []));
+		this.#merged *= 2;
 	}
-	draw(): Part {
-		const pad = PULSE_CELLS - this.#steps.length;
-		return [
-			{ text: "·".repeat(pad), tone: "dim" },
-			...this.#steps.map((grown): Cell => {
-				if (grown <= -PULSE_DROP_FROM) return { text: "↓", tone: "warning" };
-				return grown < 1 ? { text: "·", tone: "dim" } : { text: grown >= PULSE_BIG_FROM ? "●" : "•", tone: "accent" };
-			}),
-		];
+	/** A line of `width` cells on the scale of the whole window, each where its stretch ended, so a compaction drops; the last cell is now. */
+	draw(width: number, window: number): Part {
+		const steps = [...this.#steps, ...this.#pending.slice(-1)];
+		if (steps.length < 2 || !window) return [];
+		const bars = Math.min(width, steps.length);
+		const out: Part = [];
+		for (let bar = 0; bar < bars; bar++) {
+			const share = steps[Math.floor(((bar + 1) * steps.length) / bars) - 1] / window;
+			const tone = bar === bars - 1 ? "accent" : share >= 0.8 ? "error" : share >= 0.5 ? "warning" : "borderAccent";
+			out.push({ text: LIFE_LINE[Math.min(LIFE_LINE.length - 1, Math.floor(share * LIFE_LINE.length))], tone });
+		}
+		return out;
 	}
 }
 
-const paintPart = (part: Part, fg: Paint): string => part.map((c) => (c.tone && c.text ? fg(c.tone, c.text) : c.text)).join("");
+const paintPart = (part: Part, fg: Paint): string => part.map((c) => (c.tone && c.text ? fg(c.tone, c.text, c.bold) : c.text)).join("");
 const partCells = (part: Part): number => part.reduce((sum, c) => sum + cells(c.text), 0);
 
 /** Parts joined by │. A narrow terminal gives up the last-ranked part first; what still overflows is cut. */
@@ -215,6 +222,7 @@ export class SessionFile {
 	cacheHit = -1;
 	cacheTtl = 0; // ms the last written cache entry lives, 0 where the provider reports none
 	cachedAt = 0;
+	life = new Life();
 	#offset = 0;
 	#rest = Buffer.alloc(0);
 	constructor(readonly path: string) {}
@@ -246,6 +254,7 @@ export class SessionFile {
 	#restart(): void {
 		[this.spend, this.startedAt, this.lastAt, this.cacheHit, this.#offset, this.#rest] = [noSpend(), 0, 0, -1, 0, Buffer.alloc(0)];
 		this.cacheTtl = this.cachedAt = 0;
+		this.life = new Life();
 	}
 
 	#take(chunk: Buffer): void {
@@ -284,6 +293,7 @@ export class SessionFile {
 		const prompt = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
 		this.spend.input += prompt;
 		this.spend.output += usage.output ?? 0;
+		if (prompt > 0) this.life.add(prompt + (usage.output ?? 0));
 		const usd = usage.cost?.total;
 		if (typeof usd === "number") this.spend.usd += usd;
 		if (prompt > 0 && !usd) this.spend.unpriced = true;
@@ -410,7 +420,7 @@ async function readQuotas(run: Run): Promise<UsageReport> {
 
 export type Agent = {
 	id: string; type: string; status: string; model: string; effort: string; context: number; window: number;
-	tools: number; doing: string; title: string; startedAt: number; endedAt: number; seenAt: number; sessionFile: string; pulse: Pulse;
+	tools: number; doing: string; title: string; startedAt: number; endedAt: number; seenAt: number; sessionFile: string;
 };
 
 const ENDED: Record<string, true> = { completed: true, failed: true, aborted: true };
@@ -423,7 +433,7 @@ export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: nu
 	if (!agent) {
 		agent = {
 			id, type: "", status: "pending", model: "", effort: "", context: 0, window: 0, tools: 0, doing: "", title: "",
-			startedAt: now - (progress.durationMs ?? 0), endedAt: 0, seenAt: now, sessionFile: "", pulse: new Pulse(),
+			startedAt: now - (progress.durationMs ?? 0), endedAt: 0, seenAt: now, sessionFile: "",
 		};
 		agents.set(id, agent);
 	}
@@ -458,7 +468,7 @@ export function step(rows: string[], from: string | undefined, by: 1 | -1): stri
 	return rows[Math.min(at + by, rows.length - 1)];
 }
 
-type Column = { rank: number; right?: boolean; of: (agent: Agent) => Part };
+type Column = { rank: number; right?: boolean; joined?: boolean; of: (agent: Agent) => Part };
 
 export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: number, now: number, fg: Paint, picked?: string, viewed?: string): string[] {
 	const first = Math.max(0, shown.findIndex((a) => a.id === picked) - MAX_AGENT_ROWS + 1); // the picked row stays in sight
@@ -466,39 +476,48 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 	if (!rows.length) return [];
 	const facts = new Map(rows.map((a) => [a.id, a.sessionFile && tree ? tree.total(a.sessionFile) : undefined]));
 	const percent = (a: Agent) => (a.window ? Math.round((a.context * 100) / a.window) : 0);
+	const strong = (a: Agent) => a.id === picked || a.id === viewed;
+	// `joined` columns belong to the block on their left; every other one starts a block of its own.
 	const columns: Column[] = [
-		{ rank: 0, of: (a) => [a.id === picked ? { text: "❯", tone: "accent" } : mark(a), { text: ` ${cut(a.id, 24)}`, tone: a.id === picked || a.id === viewed ? "accent" : a.endedAt ? "muted" : "text" }] },
-		{ rank: 4, of: (a) => [...gauge(percent(a)), { text: " " }, ...a.pulse.draw()] },
-		{ rank: 1, right: true, of: (a) => (a.window ? [{ text: `${percent(a)}%`, tone: levelTone(percent(a)) }] : []) },
-		{ rank: 6, right: true, of: (a) => (a.window ? [{ text: tokens(a.context), tone: "text" }, { text: `/${tokens(a.window)}`, tone: "muted" }] : []) },
+		{ rank: 0, of: (a) => [place(a.id === viewed, a.id === picked), { text: ` ${cut(a.id, 24)}`, tone: strong(a) ? "accent" : a.endedAt ? "muted" : "text", bold: strong(a) || !a.endedAt }] },
+		{ rank: 1, right: true, of: (a) => state(a, tree?.file(a.sessionFile)?.lastAt ?? 0, now) },
+		{ rank: 4, of: (a) => gauge(percent(a)) },
+		{ rank: 2, right: true, joined: true, of: (a) => (a.window ? [{ text: `${percent(a)}%`, tone: levelTone(percent(a)) }] : []) },
+		{ rank: 6, right: true, joined: true, of: (a) => (a.window ? windowPart(a.context, a.window) : []) },
+		{ rank: 9, joined: true, of: (a) => tree?.file(a.sessionFile)?.life.draw(LIFE_CELLS_AGENT, a.window) ?? [] },
 		{ rank: 7, of: (a) => [{ text: cut(a.type, 16), tone: "muted" }] },
 		{ rank: 5, of: (a) => modelPart(a.model, a.effort) },
-		{ rank: 2, right: true, of: (a) => state(a, tree?.file(a.sessionFile)?.lastAt ?? 0, now) },
 		{ rank: 3, right: true, of: (a) => usdPart(facts.get(a.id)?.spend) },
-		{ rank: 9, right: true, of: (a) => flowPart(facts.get(a.id)?.spend) },
-		{ rank: 8, right: true, of: (a) => [{ text: String(a.tools), tone: "accent" }, { text: a.tools === 1 ? " tool " : " tools", tone: "muted" }] },
-		{ rank: 10, right: true, of: (a) => cachePart(tree?.file(a.sessionFile), a.endedAt ? 0 : now) },
+		{ rank: 10, right: true, joined: true, of: (a) => flowPart(facts.get(a.id)?.spend) },
+		{ rank: 8, right: true, joined: true, of: (a) => [{ text: "· ", tone: "dim" }, ...toolsPart(a.tools)] },
+		{ rank: 11, right: true, of: (a) => cachePart(tree?.file(a.sessionFile), a.endedAt ? 0 : now) },
 		{ rank: 3, of: (a) => flags(facts.get(a.id)) },
 	];
 	const drawn = columns.map((column) => {
 		const parts = rows.map((agent) => column.of(agent));
 		return { column, parts, wide: Math.max(...parts.map(partCells)) };
 	}).filter((c) => c.wide > 0);
+	const gap = (c: { column: Column }) => (c.column.joined ? 1 : 3);
 	const tail = Math.min(36, Math.floor(width / 3)); // what each agent is doing keeps at least this
-	while (drawn.length > 1 && drawn.reduce((sum, c) => sum + c.wide + 2, 0) + tail > width) {
+	while (drawn.length > 1 && drawn.reduce((sum, c) => sum + c.wide + gap(c), 0) + tail > width) {
 		drawn.splice(drawn.indexOf(drawn.reduce((worst, c) => (c.column.rank >= worst.column.rank ? c : worst))), 1);
 	}
 	const lines = rows.map((agent, row) => {
-		if (drawn.length === 1 && drawn[0].wide + 2 >= width) return fit(drawn[0].parts[row], width, fg);
+		if (drawn.length === 1 && drawn[0].wide + 3 >= width) return fit(drawn[0].parts[row], width, fg);
 		let line = "";
 		let used = 0;
-		for (const { column, parts, wide } of drawn) {
-			const pad = " ".repeat(wide - partCells(parts[row]));
-			line += (column.right ? pad : "") + paintPart(parts[row], fg) + (column.right ? "" : pad) + "  ";
-			used += wide + 2;
+		for (const [at, one] of drawn.entries()) {
+			const pad = " ".repeat(one.wide - partCells(one.parts[row]));
+			if (at) line += one.column.joined ? " " : fg("borderMuted", " │ ");
+			line += (one.column.right ? pad : "") + paintPart(one.parts[row], fg) + (one.column.right ? "" : pad);
+			used += one.wide + (at ? gap(one) : 0);
 		}
-		const doing = agent.endedAt ? agent.title : agent.doing || agent.title || "starting";
-		return line + (width > used ? fg(agent.endedAt ? "dim" : "muted", cut(doing, width - used)) : "");
+		const [title, doing] = [agent.title, agent.endedAt ? "" : agent.doing || (agent.title ? "" : "starting")];
+		const say: Part = [
+			...(title ? [{ text: title, tone: agent.endedAt ? "muted" : "text" }] : []),
+			...(title && doing ? [{ text: " › ", tone: "dim" }] : []), ...(doing ? [{ text: doing, tone: "dim" }] : []),
+		];
+		return line + (say.length && width > used + 3 ? fg("borderMuted", " │ ") + fit(say, width - used - 3, fg) : "");
 	});
 	const [above, under] = [first, shown.length - first - rows.length];
 	const more = [above ? `↑ ${above} more` : "", under ? `↓ ${under} more` : ""].filter(Boolean).join(" · ");
@@ -506,18 +525,19 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 	return lines;
 }
 
-function mark(agent: Agent): Cell {
-	if (agent.status === "completed") return { text: "✓", tone: "success" };
-	if (agent.status === "failed") return { text: "✗", tone: "error" };
-	if (agent.status === "aborted") return { text: "■", tone: "warning" };
-	return agent.status === "pending" ? { text: "○", tone: "dim" } : { text: "●", tone: "statusLineSubagents" };
-}
+/** `●` is what the screen shows now, `○` everything else, `❯` the row the arrow keys are on. */
+const place = (onScreen: boolean, picked: boolean): Cell =>
+	picked ? { text: "❯", tone: "accent", bold: true } : onScreen ? { text: "●", tone: "text" } : { text: "○", tone: "muted" };
+
+const ENDED_SAY: Record<string, [word: string, tone: string]> = { completed: ["done", "success"], failed: ["failed", "error"], aborted: ["stopped", "warning"] };
 
 function state(agent: Agent, lastEntry: number, now: number): Part {
-	if (agent.endedAt) return [{ text: `${agent.status === "completed" ? "done" : agent.status} ${span(agent.endedAt - agent.startedAt)}`, tone: "muted" }];
+	const ended = agent.endedAt ? ENDED_SAY[agent.status] : undefined;
+	if (ended) return [{ text: `${ended[0]} `, tone: ended[1] }, { text: span(agent.endedAt - agent.startedAt), tone: "muted" }];
 	if (agent.status === "pending") return [{ text: "queued", tone: "dim" }];
 	const quiet = now - Math.max(agent.seenAt, lastEntry);
-	return quiet >= IDLE_AFTER_MS ? [{ text: `quiet ${span(quiet)}`, tone: "warning" }] : [{ text: span(now - agent.startedAt), tone: "text" }];
+	if (quiet >= IDLE_AFTER_MS) return [{ text: "quiet ", tone: "warning" }, { text: span(quiet), tone: "warning" }];
+	return [{ text: "running ", tone: "success" }, { text: span(now - agent.startedAt), tone: "text" }];
 }
 
 function modelPart(id: string, effort: string): Part {
@@ -530,9 +550,11 @@ function modelPart(id: string, effort: string): Part {
 
 const usdPart = (spend?: Spend): Part =>
 	!spend ? [] : spend.unpriced && !spend.usd ? [{ text: "$?", tone: "muted" }]
-		: [{ text: `$${spend.usd.toFixed(2)}`, tone: spendTone(spend.usd) }, ...(spend.unpriced ? [{ text: "+?", tone: "warning" }] : [])];
+		: [{ text: `$${spend.usd.toFixed(2)}`, tone: spendTone(spend.usd), bold: true }, ...(spend.unpriced ? [{ text: "+?", tone: "warning" }] : [])];
 const flowPart = (spend?: Spend): Part =>
-	spend ? [{ text: tokens(spend.input), tone: "text" }, { text: " in ", tone: "muted" }, { text: tokens(spend.output), tone: "text" }, { text: " out", tone: "muted" }] : [];
+	spend ? [{ text: tokens(spend.input), tone: "text", bold: true }, { text: " in", tone: "dim" }, { text: " · ", tone: "dim" }, { text: tokens(spend.output), tone: "text", bold: true }, { text: " out", tone: "dim" }] : [];
+const toolsPart = (count: number): Part => [{ text: String(count), tone: "accent" }, { text: count === 1 ? " tool " : " tools", tone: "dim" }];
+const windowPart = (context: number, window: number): Part => [{ text: tokens(context), tone: "text", bold: true }, { text: `/${tokens(window)}`, tone: "muted" }];
 
 /** `cache 1h/52m 96%`: the entry's lifetime, what is left of it, and the last prompt's share read from it. `now` 0 leaves the countdown out. */
 export function cachePart(file: Pick<SessionFile, "cacheHit" | "cacheTtl" | "cachedAt"> | undefined, now: number): Part {
@@ -561,9 +583,39 @@ function flags(facts?: { spend: Spend; agents: number }): Part {
 
 // ── the extension ───────────────────────────────────────────────────────────
 
+/** One quota across `width` cells: its bar takes what the label leaves. */
+export function quotaRow(quota: Quota, width: number, now: number, fg: Paint): string {
+	const label: Part = [
+		{ text: ` ${quota.label} used `, tone: "muted" }, { text: `${quota.percent}%`, tone: levelTone(quota.percent), bold: true },
+		...(quota.resetsAt > now ? [{ text: ` ↻${calmSpan(quota.resetsAt - now)}`, tone: "dim" }] : []),
+	];
+	const bar = width - partCells(label);
+	return bar < 4 ? fit(label.map((c, i) => (i ? c : { ...c, text: c.text.trimStart() })), width, fg) : paintPart([...gauge(quota.percent, bar), ...label], fg);
+}
+
+/** omp's ghost text about running agents repeats the list below: its cells turn blank. */
+export const withoutAgentHint = (row: string): string =>
+	row.replace(/←←(?:\x1b\[[\d;:]*m|\s)*to see[^\x1b]*/, (hint) => " ".repeat(cells(hint)));
+
+/** The prompt between two full rules behind `❯`; omp's mode, when one is on, docks on the upper rule. */
+const promptShape = {
+	id: PROMPT_SHAPE, label: "Professor", description: "The prompt between two rules, its figures below",
+	statusAttachment: "top-rule-chip", bottomBar: "none", sideBorders: false, gutter: "❯ ", paddingX: 0,
+	sideWidth: () => 0,
+	top(cx: Chrome): string {
+		// A chip without a word is omp's count of running agents, which the list below already gives.
+		const says = cx.status && /\p{L}/u.test(cx.status.content.replace(/\x1b\[[\d;:]*m/g, ""));
+		const chip = says && cx.status && cx.status.width > 0 && cx.status.width < cx.width - 2 ? cx.status : undefined;
+		const rule = cx.border(cx.box.horizontal.repeat(cx.width - (chip ? chip.width + 1 : 0)));
+		return chip ? rule + chip.content + cx.border(cx.box.horizontal) : rule;
+	},
+	row: (cx: Chrome): string[] => [cx.gutter + withoutAgentHint(cx.text + cx.pad)],
+	bottom: (cx: Chrome): string => cx.border(cx.box.horizontal.repeat(cx.width)),
+};
+
 export default function professorUI(pi: Api): void {
+	pi.registerComposerShape(promptShape);
 	const agents = new Map<string, Agent>();
-	const pulse = new Pulse();
 	let ctx: Ctx | undefined;
 	let ui: Host | undefined;
 	let theme: Theme | undefined;
@@ -665,51 +717,56 @@ export default function professorUI(pi: Api): void {
 			});
 	};
 
-	const lines = (ctx: Ctx, theme: Theme, width: number, now: number): string[] => {
-		const fg: Paint = (tone, text) => theme.fg(tone, text);
+	const lines = (ctx: Ctx, theme: Theme, columns: number, now: number): string[] => {
+		const fg: Paint = (tone, text, bold) => theme.fg(tone, bold ? theme.bold(text) : text);
+		const width = Math.max(1, columns - INDENT);
 		const usage = ctx.getContextUsage();
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
 		const context = usage?.tokens ?? 0;
 		const percent = window ? Math.round((context * 100) / window) : 0;
 		const shown = shownAgents(agents.values(), now, picked !== undefined);
 		const viewed = view?.current();
-		const running = shown.filter((a) => !a.endedAt).length;
 		const name = oneLine(pi.getSessionName() ?? "");
 		const root = tree?.file(tree.root);
-		const all = tree?.total(tree.root);
-		const spend = all?.spend;
+		const spend = tree?.total(tree.root).spend;
 		const dirty: Part = git ? [
 			...(git.staged ? [{ text: ` +${git.staged}`, tone: "statusLineStaged" }] : []),
 			...(git.modified ? [{ text: ` ~${git.modified}`, tone: "statusLineDirty" }] : []),
 			...(git.stale ? [{ text: " stale", tone: "warning" }] : []),
 		] : [];
-		const branch: Part = git ? [{ text: `⎇ ${cut(oneLine(git.branch), 32)}`, tone: dirty.length ? "statusLineGitDirty" : "statusLineGitClean" }, ...dirty] : [];
-		const out = [
-			joinParts([
+		const branch: Part = git ? [{ text: cut(oneLine(git.branch), 32), tone: dirty.length ? "statusLineGitDirty" : "statusLineGitClean", bold: true }, ...dirty] : [];
+		const block = [
+			[
 				{ rank: 0, part: ctx.model ? modelPart(ctx.model.id, pi.getThinkingLevel() ?? "") : [{ text: "no model", tone: "warning" }] },
-				{ rank: 2, part: [{ text: cut(oneLine(basename(ctx.cwd) || ctx.cwd), 32), tone: "statusLinePath" }] },
-				{ rank: 3, part: branch },
-				{ rank: 4, part: name ? [{ text: cut(name, 40), tone: "text" }] : [] },
-				{ rank: 1, part: running ? [{ text: `${running} ${running === 1 ? "agent" : "agents"} running`, tone: "statusLineSubagents" }] : [] },
-			], width, fg),
-			joinParts([
-				{ rank: 0, part: [...gauge(percent), { text: " " }, ...(width >= 90 ? [...pulse.draw(), { text: " " }] : []), { text: `${percent}% `, tone: levelTone(percent) }, { text: tokens(context), tone: "text" }, { text: `/${tokens(window)}`, tone: "muted" }] },
+				{ rank: 1, part: [{ text: cut(oneLine(basename(ctx.cwd) || ctx.cwd), 32), tone: "statusLinePath", bold: true }] },
+				{ rank: 2, part: branch },
+				{ rank: 3, part: name ? [{ text: cut(name, 48), tone: "text" }] : [] },
+			],
+			[
+				{ rank: 0, part: [...gauge(percent), { text: ` ${percent}%  `, tone: levelTone(percent), bold: true }, ...windowPart(context, window)] },
+				{ rank: 5, part: root?.life.draw(LIFE_CELLS, window) ?? [] },
 				{ rank: 4, part: root?.startedAt ? [{ text: calmSpan(now - root.startedAt), tone: "muted" }] : [] },
-				{ rank: 1, part: usdPart(spend) },
-				{ rank: 3, part: spend ? [...flowPart(spend), { text: " · ", tone: "dim" }, { text: String(spend.tools), tone: "accent" }, { text: spend.tools === 1 ? " tool" : " tools", tone: "muted" }] : [] },
+				{ rank: 1, part: spend ? [{ text: "Σ ", tone: "dim" }, ...usdPart(spend)] : [] },
+				{ rank: 3, part: spend ? [...flowPart(spend), { text: " · ", tone: "dim" }, ...toolsPart(spend.tools)] : [] },
 				{ rank: 2, part: cachePart(root, now) },
-				...quotas(report, ctx.model?.provider ?? "").map((q, i) => ({
-					rank: 5 + i,
-					part: [{ text: `${q.label} `, tone: "muted" }, ...gauge(q.percent, 6), { text: ` ${q.percent}%`, tone: levelTone(q.percent) }, ...(q.resetsAt > now ? [{ text: ` resets ${calmSpan(q.resetsAt - now)}`, tone: "dim" }] : [])] as Part,
-				})),
-			], width, fg),
-		];
-		if (viewed && (picked !== undefined || shown.length)) {
-			out.push(fg(picked === MAIN ? "accent" : "text", cut(`${picked === MAIN ? "❯" : "○"} main`, width)));
-		}
-		out.push(...agentRows(shown, tree, width, now, fg, picked, viewed));
-		if (picked !== undefined) out.push(fg("dim", cut("⏎ open · ↑↓ move · esc back to typing", width)));
-		else if (shown.length) out.push(fg("dim", cut(viewed ? `viewing ${viewed} · esc back to main · ↓ agents` : "↓ agents", width)));
+			],
+		] as { part: Part; rank: number }[][];
+		const left = " ".repeat(Math.min(INDENT, columns - 1));
+		const out = block.map((parts) => left + joinParts(parts, width, fg));
+		const span = Math.max(24, Math.floor(Math.max(...out.map(cells)) * 0.86));
+		for (const quota of quotas(report, ctx.model?.provider ?? "")) out.push(left + quotaRow(quota, Math.min(width, span), now, fg));
+		if (!shown.length && picked === undefined) return out;
+		// This chat's figures end here: an empty row, then the chat and its agents, one row each.
+		const row = (text: string, on: boolean) => (on ? theme.bg("selectedBg", text + " ".repeat(Math.max(0, columns - cells(text)))) : text);
+		const running = shown.filter((a) => !a.endedAt).length;
+		const hint = picked !== undefined ? "⏎ open · ↑↓ move · esc back to typing" : viewed ? "esc back to main · ↓ choose" : "↓ choose an agent to open";
+		out.push("", row(fit([
+			place(!viewed, picked === MAIN), { text: " main", tone: picked === MAIN ? "accent" : "text", bold: true },
+			...(running ? [{ text: `   ${running} running`, tone: "success" }] : []), { text: `   ${hint}`, tone: "dim" },
+		], columns, fg), picked === MAIN));
+		const from = Math.max(0, shown.findIndex((a) => a.id === picked) - MAX_AGENT_ROWS + 1);
+		const at = shown.findIndex((a) => a.id === picked) - from;
+		out.push(...agentRows(shown, tree, columns, now, fg, picked, viewed).map((text, i) => row(text, picked !== undefined && picked !== MAIN && i === at)));
 		return out;
 	};
 
@@ -719,9 +776,6 @@ export default function professorUI(pi: Api): void {
 		const [now, chat] = [Date.now(), ctx];
 		try {
 			const cwd = chat.cwd;
-			const context = chat.getContextUsage()?.tokens;
-			if (context && (tree?.file(tree.root)?.cacheHit ?? -1) >= 0) pulse.feed(now, context); // omp's figure is an estimate until a reply lands
-			for (const agent of agents.values()) if (!agent.endedAt) agent.pulse.feed(now, agent.context);
 			read("git", GIT_EVERY_MS, now, async () => {
 				if (gitFor !== cwd) [gitTop, gitFor] = [await checkoutTop(cwd), cwd];
 				git = gitTop ? await askGit(gitTop) : undefined;

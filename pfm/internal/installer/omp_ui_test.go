@@ -56,7 +56,8 @@ func (runner *ompSettingsRunner) Run(
 
 // TestOMPUIRoundTrip: install stages the status lines and /ultimate and turns
 // off omp's own copies of what they show, except a setting the user chose; a
-// later run leaves settings alone, also one turned back since; uninstall
+// later run leaves settings alone, also one turned back since, but for those that
+// came with the prompt, set once in an extension from before it; uninstall
 // removes the files and resets only what still holds install's value. A failed
 // settings change leaves the extension absent, so the next run repeats it.
 func TestOMPUIRoundTrip(t *testing.T) {
@@ -102,6 +103,9 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !bytes.Contains(want, []byte(`PROMPT_SHAPE = "`+ompPromptShape+`"`)) {
+		t.Fatalf("the extension registers no prompt named %s", ompPromptShape)
+	}
 	if got := readFixture(t, extension); got != string(want) {
 		t.Fatalf("staged extension differs from the asset: %d bytes, want %d", len(got), len(want))
 	}
@@ -124,12 +128,27 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	runner.values["statusLine.preset"] = "nerd"
 	delete(runner.values, "statusLine.contextLine")
 	delete(runner.values, ompAgentCache.key) // an install from before the setting gets it on update
+	delete(runner.values, "composer.shape")  // and one from before the prompt its settings, the old segments moved on
+	runner.values["statusLine.leftSegments"] = []any{"pi", "mode"}
+	runner.values["tui.screen"] = "inline"
 	writeFixture(t, extension, "// an older release\n")
 	if err := e.wireOMPUI(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, set := runner.values["statusLine.contextLine"]; set || runner.values["statusLine.preset"] != "nerd" {
 		t.Fatalf("an update changed settings the user turned back: %v", runner.values)
+	}
+	if segments, _ := json.Marshal(runner.values["statusLine.leftSegments"]); string(segments) != `["mode"]` ||
+		runner.values["composer.shape"] != ompPromptShape || runner.values["tui.screen"] != "inline" {
+		t.Fatalf("an update from before the prompt left settings %v", runner.values)
+	}
+	delete(runner.values, "composer.shape")
+	writeFixture(t, extension, "// a release with "+ompPromptShape+"\n")
+	if err := e.wireOMPUI(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if shape, set := runner.values["composer.shape"]; set {
+		t.Fatalf("an update set the prompt %v the user turned back", shape)
 	}
 	if _, set := runner.values[ompAgentCache.key]; !set {
 		t.Fatal("an update left sub-agents on the chat's own cache lifetime")
@@ -144,9 +163,9 @@ func TestOMPUIRoundTrip(t *testing.T) {
 			t.Fatalf("uninstall left %s: %v", path, err)
 		}
 	}
-	if len(runner.values) != 2 || runner.values["display.pinnedAgents"] != "full" ||
-		runner.values["statusLine.preset"] != "nerd" {
-		t.Fatalf("uninstall left settings %v, want only the user's two", runner.values)
+	if len(runner.values) != 3 || runner.values["display.pinnedAgents"] != "full" ||
+		runner.values["statusLine.preset"] != "nerd" || runner.values["tui.screen"] != "inline" {
+		t.Fatalf("uninstall left settings %v, want only the user's three", runner.values)
 	}
 }
 

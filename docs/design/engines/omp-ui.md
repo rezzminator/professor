@@ -26,9 +26,10 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | sub-agents on the 5-minute prompt cache | `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `ompAgentCache` |
-| omp's own copies of the same facts, off | `config.yml`: `statusLine.preset` `custom`, `statusLine.leftSegments` `["pi","mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
+| what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
 
-- The display settings are changed only in the run that first creates the extension, through `omp config set`, and only where the user set nothing. One turned back later stays as the user left it.
+- The display settings are changed only in the run that first creates the extension, through `omp config set`, and only where the user set nothing; those that came with the prompt also once, in the update of an extension from before it. One turned back later stays as the user left it.
+- `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
 - The sub-agents' cache lifetime is set in every run that finds none. Any value of the user's is kept, `{}` (every agent on the chat's own lifetime) included. omp takes no wildcard: an agent the user defines needs its own entry.
 - A `commands/ultimate.md` pfm did not write is kept, on install and uninstall.
 - `pfm uninstall` removes both files and resets each setting that still holds install's value.
@@ -40,16 +41,17 @@ The theme is another surface: [theme-sync.md](theme-sync.md). Every colour of th
 
 ## The lines
 
-Drawn below the input box. omp ignores an extension's footer (`setFooter` is a no-op), so they are a widget.
+Place tells the parts apart, top to bottom:
 
-1. Model and effort, folder, branch with staged and modified counts, the chat's name, how many agents run.
-2. The context gauge and pulse on the scale of pfm's status line, share and tokens of the window; the chat's age; spend; tokens in and out and tool calls; the prompt cache as `cache 1h/52m 96%` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); each quota window of the model's provider with its reset.
+1. The prompt between two full rules behind `❯`, drawn by the composer shape `professor-prompt` the extension registers. omp's mode docks on the upper rule; its count of running agents and its hint about them, which the list repeats, are left out.
+2. This chat, two columns in: model and effort, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache as `cache 1h/52m 96%` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
+3. An empty row, then `● main` and its agents. Without agents neither is drawn.
 
-Spend, tokens and tool calls are the chat's and every agent's below it. `$?` is a model with no price; `+?` marks a sum that misses one. A narrow terminal gives up whole parts, least missed first, and never wraps.
+The chat's life is the context after each model call from the first to now, a line of up to 28 cells on the scale of the whole window: a compaction shows as a drop. It is drawn with scan lines (`⎽⎼─⎻⎺`), since VS Code's terminal leaves ghosts of block elements (`webgl_glyph_guard_test.go`). Spend, tokens and tool calls are the chat's and every agent's below it. `$?` is a model with no price; `+?` marks a sum that misses one. A narrow terminal gives up whole parts, least missed first, and never wraps.
 
 ## The sub-agent list
 
-One row per agent, columns aligned: state, name, gauge and pulse, share, tokens over window, type, model and effort, running time, spend, tokens, tools, cache, then agents below it (`↳`), errors and compactions, and last what it is doing now. A row says `quiet` after a minute with no event and no transcript entry. An ended agent stays for a minute with its result line. Eight rows show; the rest are counted.
+`●` marks what the screen shows, `○` everything else, `❯` and a lit row what the arrow keys are on. One row per agent, columns aligned: name, state and time, gauge, share, tokens over window, its life in 10 cells, type, model and effort, spend, tokens, tools, cache, then agents below it (`↳`), errors and compactions, and last its title and what it is doing now. A row says `quiet` after a minute with no event and no transcript entry. An ended agent stays for a minute. Eight rows show; the rest are counted.
 
 ## Opening an agent
 
@@ -75,5 +77,6 @@ The skill's body word for word under omp's frontmatter; omp adds the words typed
 ## Surfaces that stay in sync
 
 - `professor-ui.ts` ↔ this page ↔ `ompUISettings`.
-- The pulse's scale and the gauge's width ↔ `pfm/internal/statusline/pulse.go`.
+- The gauge's width ↔ `pfm/internal/statusline/pulse.go`; the quota bar's 86% ↔ `quotaRowPercent` in `full_width_row.go`.
+- `ompPromptShape` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
 - `ompUltimateSkill` ↔ the path of the `ultimate` skill.

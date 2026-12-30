@@ -21,18 +21,28 @@ import (
 const (
 	ompConfig         = "config" // omp's settings command
 	ompUIAsset        = "omp/professor-ui.ts"
+	ompPromptShape    = "professor-prompt" // the id professor-ui.ts registers
 	ompSettingTimeout = 20 * time.Second
 )
 
-// ompUISettings are omp's own settings that would draw what professor-ui.ts
-// draws a second time: its status segments (the working marker and the mode
-// stay, which only omp knows) and its list of running sub-agents.
-var ompUISettings = []struct{ key, value string }{
-	{"statusLine.preset", "custom"},
-	{"statusLine.leftSegments", `["pi","mode"]`},
-	{"statusLine.rightSegments", "[]"},
-	{"statusLine.contextLine", "off"},
-	{"display.pinnedAgents", "off"},
+// ompUISettings are omp's own settings that professor-ui.ts rests on: its prompt
+// between two rules in one colour, omp's status segments that would draw the
+// same facts twice off (the mode stays, which only omp knows), and the screen
+// omp keeps itself. On the default inline screen omp resends the whole chat to
+// the terminal each time an opened agent is left: 8.5 MB in a day-old chat.
+// was is the value installs before the prompt set, "" where they set none.
+var ompUISettings = []struct {
+	key, value, was string
+	withPrompt      bool
+}{
+	{key: "composer.shape", value: ompPromptShape, withPrompt: true},
+	{key: "tui.screen", value: "fullscreen", withPrompt: true},
+	{key: "statusLine.sessionAccent", value: "false", withPrompt: true},
+	{key: "statusLine.preset", value: "custom"},
+	{key: "statusLine.leftSegments", value: `["mode"]`, was: `["pi","mode"]`, withPrompt: true},
+	{key: "statusLine.rightSegments", value: "[]"},
+	{key: "statusLine.contextLine", value: "off"},
+	{key: "display.pinnedAgents", value: "off"},
 }
 
 // ompAgentCache keeps sub-agents on the 5-minute prompt cache, as Claude's are:
@@ -89,7 +99,8 @@ func (installer *engine) wireOMPAgentCache(ctx context.Context, home string) err
 }
 
 // wireOMPStatusLines stages the extension. omp's settings are changed only in
-// the run that first creates it, and only where the user set nothing, so a
+// the run that first creates it, those that came with the prompt in the one that
+// updates an extension from before it, and only where the user set nothing, so a
 // setting turned back later stays as the user left it.
 func (installer *engine) wireOMPStatusLines(ctx context.Context, home string) error {
 	path := filepath.Join(home, "extensions", filepath.Base(ompUIAsset))
@@ -115,9 +126,9 @@ func (installer *engine) wireOMPStatusLines(ctx context.Context, home string) er
 		installer.ok(path)
 		return nil
 	}
-	if !exists {
-		// Before the file: a failure here leaves it absent, so the next run tries again.
-		if err := installer.setOMPUISettings(ctx, home); err != nil {
+	// Before the file: a failure here leaves it as it was, so the next run tries again.
+	if !exists || !bytes.Contains(current, []byte(ompPromptShape)) {
+		if err := installer.setOMPUISettings(ctx, home, exists); err != nil {
 			return err
 		}
 	}
@@ -126,13 +137,18 @@ func (installer *engine) wireOMPStatusLines(ctx context.Context, home string) er
 	})
 }
 
-func (installer *engine) setOMPUISettings(ctx context.Context, home string) error {
+// setOMPUISettings sets ompUISettings, in an update only those that came with the prompt.
+func (installer *engine) setOMPUISettings(ctx context.Context, home string, update bool) error {
 	set, err := installer.ompSettings(ctx, home)
 	if err != nil {
 		return err
 	}
 	for _, setting := range ompUISettings {
-		if _, chosen := set[setting.key]; chosen {
+		current, chosen := set[setting.key]
+		if update && !setting.withPrompt || chosen && sameOMPValue(current, setting.value) {
+			continue
+		}
+		if chosen && (setting.was == "" || !sameOMPValue(current, setting.was)) {
 			installer.skip(fmt.Sprintf("omp %s in %s: keeping your own value", setting.key, home))
 			continue
 		}

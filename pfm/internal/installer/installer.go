@@ -43,7 +43,7 @@
 // prepush_plugins.go: the pfm-owned pre-push leak gate in each plugin checkout of the clone, install's step and doctor's read.
 // claude_plugins_marketplace_entry.go: the professor marketplace's settings entry pointed at the configured source before an add.
 // omp_accounts.go: the homes of the omp accounts beside the first, sharing its chats and settings through links.
-// omp_ui.go: the status lines and sub-agent list of every omp home, omp's own copies of them off; omp_ultimate.go: /ultimate.
+// omp_ui.go: the status lines and sub-agent list of every omp home, omp's own copies of them off; omp_commands.go: /ultimate and /closeout.
 // omp_effort.go: the effort switch of every omp home and the setting its grants need; one omp setting filled where the user set none.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.

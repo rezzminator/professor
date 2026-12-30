@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch and /ultimate
+# omp's status lines, sub-agent list, effort switch and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -11,7 +11,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
 - [The effort switch](#the-effort-switch)
-- [/ultimate](#ultimate)
+- [The commands](#the-commands)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
@@ -26,15 +26,15 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
-| `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
+| `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
 | sub-agents on the 5-minute prompt cache | `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
 
 - The display settings are changed only in the run that first creates the extension, through `omp config set`, and only where the user set nothing; those that came with the prompt also once, in the update of an extension from before it. One turned back later stays as the user left it.
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
 - The sub-agents' cache lifetime is set in every run that finds none. Any value of the user's is kept, `{}` (every agent on the chat's own lifetime) included. omp takes no wildcard: an agent the user defines needs its own entry.
-- A `commands/ultimate.md` pfm did not write is kept, on install and uninstall.
-- `pfm uninstall` removes the three files and resets each setting that still holds install's value.
+- A command file of these names pfm did not write is kept, on install and uninstall.
+- `pfm uninstall` removes these files and resets each setting that still holds install's value.
 - omp loads extensions and commands at start: an open chat takes a new version after `/reload` or a restart.
 
 On a Herdr host `pfm install` also has Herdr put its own state reporter into `extensions/`: [hooks.md](../hooks/hooks.md#native-omp).
@@ -81,13 +81,13 @@ On `auto` the main chat's model holds the switch: a turn the user starts runs at
 - omp lets an agent write its own `agent://{id}/effort`; the switch blocks that `write`.
 - Checked against omp 19.9.0.
 
-## /ultimate
+## The commands
 
-The skill's body word for word under omp's frontmatter; omp adds the words typed after the command. The skill's description, which sends novel visual work to the `imaginator` agent, stays out: omp has no such agent.
+Each is its skill's body word for word under omp's frontmatter; omp adds the words typed after the command. A skill's own description stays out: `ultimate`'s sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` names Claude Code's `AskUserQuestion`, for which omp has `ask`, and crosschat's `exit`, which omp lacks: the skill then skips that question and says so.
 
 ## Surfaces that stay in sync
 
 - `professor-ui.ts` ↔ this page ↔ `ompUISettings`.
 - The gauge's width ↔ `pfm/internal/statusline/pulse.go`; the quota bar's 86% ↔ `quotaRowPercent` in `full_width_row.go`.
 - `ompPromptShape` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
-- `ompUltimateSkill` ↔ the path of the `ultimate` skill.
+- `ompCommands` ↔ the names of the `ultimate` and `closeout` skills.

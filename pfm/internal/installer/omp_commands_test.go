@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-// TestOMPUltimateKeepsTheUsersOwnCommand: a file of that name pfm did not write
+// TestOMPCommandsKeepTheUsersOwn: a file of a command's name pfm did not write
 // survives install and uninstall.
-func TestOMPUltimateKeepsTheUsersOwnCommand(t *testing.T) {
+func TestOMPCommandsKeepTheUsersOwn(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	command := filepath.Join(home, "commands", "ultimate.md")
+	command := filepath.Join(home, "commands", "closeout.md")
 	writeFixture(t, command, "mine\n")
 	for _, mode := range []Mode{ModeApply, ModeUninstall} {
 		var output bytes.Buffer
 		e := &engine{apply: true, options: Options{Mode: mode, Home: home, SourceRepo: home, Stdout: &output}}
-		if err := e.wireOMPUltimate(home); err != nil {
+		if err := e.wireOMPCommand(home, ompCommand{name: "closeout"}); err != nil {
 			t.Fatal(err)
 		}
 		if got := readFixture(t, command); got != "mine\n" {

@@ -54,7 +54,7 @@ func (runner *ompSettingsRunner) Run(
 	return deps.RunResult{}, nil
 }
 
-// TestOMPUIRoundTrip: install stages the status lines and /ultimate and turns
+// TestOMPUIRoundTrip: install stages the status lines and the commands and turns
 // off omp's own copies of what they show, except a setting the user chose; a
 // later run leaves settings alone, also one turned back since, but for those that
 // came with the prompt, set once in an extension from before it; uninstall
@@ -65,11 +65,13 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	home, repo := filepath.Join(root, "agent"), filepath.Join(root, "clone")
 	body := "# Ultimate\n\nGo past it.\n"
-	writeFixture(
-		t,
-		filepath.Join(repo, filepath.FromSlash(ompUltimateSkill)),
-		"---\nname: ultimate\ndescription: d\n---\n"+body,
-	)
+	for _, command := range ompCommands {
+		writeFixture(
+			t,
+			filepath.Join(repo, filepath.FromSlash(command.skill())),
+			"---\nname: "+command.name+"\ndescription: d\n---\n"+body,
+		)
+	}
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +118,11 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	); !strings.HasSuffix(got, "\n---\n"+body) ||
 		strings.Contains(got, "name: ultimate") {
 		t.Fatalf("command is not the skill's body under omp's frontmatter:\n%s", got)
+	}
+	closeout := filepath.Join(home, "commands", "closeout.md")
+	got := readFixture(t, closeout)
+	if !strings.HasSuffix(got, "\n---\n"+body) || strings.Contains(got, "argument-hint") {
+		t.Fatalf("/closeout is not the skill's body under omp's frontmatter:\n%s", got)
 	}
 	if runner.values["display.pinnedAgents"] != "full" || runner.values["statusLine.preset"] != "custom" {
 		t.Fatalf("settings after install: %v", runner.values)
@@ -166,7 +173,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	if err := e.wireOMPUI(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{extension, effort, command} {
+	for _, path := range []string{extension, effort, command, closeout} {
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("uninstall left %s: %v", path, err)
 		}

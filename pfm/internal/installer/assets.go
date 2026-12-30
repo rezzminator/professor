@@ -29,7 +29,7 @@ func assetFiles(sched scheduler) ([]assetFile, error) {
 			return nil
 		}
 		relative := strings.TrimPrefix(name, "assets/")
-		if relative == "shim/pfm.zsh" || relative == herdrShellAsset || relative == ompUIAsset {
+		if relative == "shim/pfm.zsh" || relative == herdrShellAsset || path.Dir(relative) == path.Dir(ompUIAsset) {
 			return nil
 		}
 		if !schedulerAsset(sched, relative) {

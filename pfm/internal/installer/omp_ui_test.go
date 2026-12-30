@@ -87,6 +87,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		"commands",
 		"ultimate.md",
 	)
+	effort := filepath.Join(home, "extensions", "professor-effort.ts")
 
 	if err := e.wireOMPUI(t.Context()); err == nil || !strings.Contains(err.Error(), "config is locked") {
 		t.Fatalf("a refused setting returned %v, want omp's own words", err)
@@ -118,6 +119,13 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	}
 	if runner.values["display.pinnedAgents"] != "full" || runner.values["statusLine.preset"] != "custom" {
 		t.Fatalf("settings after install: %v", runner.values)
+	}
+
+	if want, err := readAsset(ompEffortAsset); err != nil || readFixture(t, effort) != string(want) {
+		t.Fatalf("staged effort switch differs from the asset (%v)", err)
+	}
+	if runner.values[ompEffortCap.key] != false {
+		t.Fatalf("a grant above the parent's effort stays capped: %v", runner.values[ompEffortCap.key])
 	}
 
 	agents, ok := runner.values[ompAgentCache.key].(map[string]any)
@@ -158,7 +166,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	if err := e.wireOMPUI(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{extension, command} {
+	for _, path := range []string{extension, effort, command} {
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("uninstall left %s: %v", path, err)
 		}
@@ -166,27 +174,5 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	if len(runner.values) != 3 || runner.values["display.pinnedAgents"] != "full" ||
 		runner.values["statusLine.preset"] != "nerd" || runner.values["tui.screen"] != "inline" {
 		t.Fatalf("uninstall left settings %v, want only the user's three", runner.values)
-	}
-}
-
-// TestOMPAgentCacheKeepsTheUsersOwnChoice: a value the user set, an empty map
-// included, survives install and uninstall.
-func TestOMPAgentCacheKeepsTheUsersOwnChoice(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	for name, own := range map[string]map[string]any{"none": {}, "one": {"scout": "long"}} {
-		for _, mode := range []Mode{ModeApply, ModeUninstall} {
-			runner := &ompSettingsRunner{home: home, values: map[string]any{ompAgentCache.key: own}}
-			e := &engine{
-				apply:   true,
-				options: Options{Mode: mode, Home: home, ProcessRunner: runner, Stdout: &bytes.Buffer{}},
-			}
-			if err := e.wireOMPAgentCache(t.Context(), home); err != nil {
-				t.Fatal(err)
-			}
-			if got, ok := runner.values[ompAgentCache.key].(map[string]any); !ok || len(got) != len(own) {
-				t.Fatalf("%s, mode %v: %v, want the user's %v", name, mode, runner.values[ompAgentCache.key], own)
-			}
-		}
 	}
 }

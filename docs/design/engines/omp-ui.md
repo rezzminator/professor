@@ -1,6 +1,6 @@
-# omp's status lines, sub-agent list and /ultimate
+# omp's status lines, sub-agent list, effort switch and /ultimate
 
-What `pfm install` puts into an omp home, and why none of it reaches the model.
+What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
 ## Contents
 
@@ -10,20 +10,22 @@ What `pfm install` puts into an omp home, and why none of it reaches the model.
 - [The sub-agent list](#the-sub-agent-list)
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
+- [The effort switch](#the-effort-switch)
 - [/ultimate](#ultimate)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the extension registers no tool, command or prompt and sends no message, and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, which he asked for, puts only the words of its `TEXT` before a model; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
-`wireOMPUI` (`pfm/internal/installer/omp_ui.go`), for the agent directory of each omp account in use:
+`wireOMPUI` (`pfm/internal/installer/omp_ui.go`, the effort switch in `omp_effort.go`), for the agent directory of each omp account in use:
 
 | Piece | Where | Source |
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
+| effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | sub-agents on the 5-minute prompt cache | `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
@@ -32,7 +34,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
 - The sub-agents' cache lifetime is set in every run that finds none. Any value of the user's is kept, `{}` (every agent on the chat's own lifetime) included. omp takes no wildcard: an agent the user defines needs its own entry.
 - A `commands/ultimate.md` pfm did not write is kept, on install and uninstall.
-- `pfm uninstall` removes both files and resets each setting that still holds install's value.
+- `pfm uninstall` removes the three files and resets each setting that still holds install's value.
 - omp loads extensions and commands at start: an open chat takes a new version after `/reload` or a restart.
 
 On a Herdr host `pfm install` also has Herdr put its own state reporter into `extensions/`: [hooks.md](../hooks/hooks.md#native-omp).
@@ -69,6 +71,15 @@ The extension shows an agent through `ctx.ui.agentView` where omp has it (our pa
 | quotas | `omp usage --json --redact`, cached in `~/.cache/professor/` for every chat of the home, two minutes |
 
 An unchanged chat is not repainted. A failed read is logged once in omp's log and leaves the last value drawn.
+
+## The effort switch
+
+On `auto` the main chat's model holds the switch: a turn the user starts runs at `medium`, and `set_effort` moves it until the model changes it again or the user starts a new turn. A message sent while it works, and an agent's result that wakes it, keep the level. A level the user picked stands and `set_effort` refuses. A sub-agent has `ask_effort` alone: its parent reads the request at its next step and grants it by writing the level to `agent://{id}/effort`, which the sub-agent keeps until it ends. An agent whose definition says `auto` starts at `medium`; one that names a level keeps it.
+
+- omp's own `auto` asks a small model to judge each message, and an extension cannot take its place. The switch sets a level in `before_agent_start`, which omp fires before that call, and puts `auto` back when the run ends. A marker entry in the transcript after each such level tells it from one the user picked. Not told apart: a user picking, during a run, the level the model is on.
+- A new level leaves the prompt cache whole on models that take effort per message; omp decides that by model.
+- omp lets an agent write its own `agent://{id}/effort`; the switch blocks that `write`.
+- Checked against omp 19.9.0.
 
 ## /ultimate
 

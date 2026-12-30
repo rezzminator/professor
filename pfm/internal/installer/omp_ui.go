@@ -49,53 +49,25 @@ var ompUISettings = []struct {
 // they rarely outlive it, and an hour's entry costs more to write. omp takes no
 // wildcard, so every agent it ships is named; an entry outranks the lifetime
 // the chat itself was started with.
-var ompAgentCache = struct{ key, value string }{
+var ompAgentCache = ompDefault{
 	"task.agentCacheRetentionOverrides",
 	`{"init":"short","reviewer":"short","scout":"short","security-reviewer":"short","sonic":"short","task":"short"}`,
 }
 
-// wireOMPUI puts Professor's status lines, /ultimate and the sub-agents' cache
-// lifetime into every omp home in use, or takes them back on uninstall. None
-// reaches the model on its own: the extension only draws and opens an agent the
-// user picked, and a command's text is sent when the user types it.
+// wireOMPUI puts Professor's status lines, effort switch, /ultimate and the
+// sub-agents' cache lifetime into every omp home in use, or takes them back on
+// uninstall. Only the effort switch reaches the model on its own, with the text
+// its TEXT holds: the status lines only draw and open an agent the user picked,
+// and a command's text is sent when the user types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	var failed error
 	for _, home := range installer.ompHomesPresent() {
 		failed = errors.Join(
-			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPAgentCache(ctx, home),
-			installer.wireOMPUltimate(home),
+			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPDefault(ctx, home, ompAgentCache),
+			installer.wireOMPEffort(ctx, home), installer.wireOMPUltimate(home),
 		)
 	}
 	return failed
-}
-
-// wireOMPAgentCache sets ompAgentCache where the user set no value of their own,
-// an empty map included; uninstall resets it while it still holds install's.
-func (installer *engine) wireOMPAgentCache(ctx context.Context, home string) error {
-	set, err := installer.ompSettings(ctx, home)
-	if err != nil {
-		return err
-	}
-	current, chosen := set[ompAgentCache.key]
-	ours := chosen && sameOMPValue(current, ompAgentCache.value)
-	verb, args := "set", []string{ompConfig, "set", ompAgentCache.key, ompAgentCache.value}
-	if installer.options.Mode == ModeUninstall {
-		if !ours {
-			return nil
-		}
-		verb, args = "reset", []string{ompConfig, "reset", ompAgentCache.key}
-	} else if chosen {
-		if ours {
-			installer.ok(fmt.Sprintf("omp %s in %s", ompAgentCache.key, home))
-		} else {
-			installer.skip(fmt.Sprintf("omp %s in %s: keeping your own value", ompAgentCache.key, home))
-		}
-		return nil
-	}
-	return installer.change(fmt.Sprintf("%s omp %s in %s", verb, ompAgentCache.key, home), func() error {
-		_, err := installer.omp(ctx, home, args...)
-		return err
-	})
 }
 
 // wireOMPStatusLines stages the extension. omp's settings are changed only in

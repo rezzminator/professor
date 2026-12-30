@@ -1,0 +1,81 @@
+package installer
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+)
+
+const ompEffortAsset = "omp/professor-effort.ts"
+
+// ompEffortCap lets a parent grant a sub-agent more effort than its own, which
+// omp otherwise lowers to the parent's level.
+var ompEffortCap = ompDefault{"task.capEffortAtParent", "false"}
+
+// ompDefault is one omp setting install fills where the user set none.
+type ompDefault struct{ key, value string }
+
+// wireOMPEffort stages the effort switch and the setting its grants need.
+func (installer *engine) wireOMPEffort(ctx context.Context, home string) error {
+	if err := installer.wireOMPDefault(ctx, home, ompEffortCap); err != nil {
+		return err
+	}
+	path := filepath.Join(home, "extensions", filepath.Base(ompEffortAsset))
+	current, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read omp extension %s: %w", path, err)
+	}
+	exists := err == nil
+	if installer.options.Mode == ModeUninstall {
+		if !exists {
+			return nil
+		}
+		return installer.change("remove "+path, func() error { return os.Remove(path) })
+	}
+	want, err := readAsset(ompEffortAsset)
+	if err != nil {
+		return fmt.Errorf("read embedded asset %s: %w", ompEffortAsset, err)
+	}
+	if exists && bytes.Equal(current, want) {
+		installer.ok(path)
+		return nil
+	}
+	return installer.change(changeDescription(path, exists), func() error {
+		return atomicfile.Write(path, want, 0o644)
+	})
+}
+
+// wireOMPDefault sets one setting where the user set no value of their own, an
+// empty map included; uninstall resets it while it still holds install's.
+func (installer *engine) wireOMPDefault(ctx context.Context, home string, setting ompDefault) error {
+	set, err := installer.ompSettings(ctx, home)
+	if err != nil {
+		return err
+	}
+	current, chosen := set[setting.key]
+	ours := chosen && sameOMPValue(current, setting.value)
+	verb, args := "set", []string{ompConfig, "set", setting.key, setting.value}
+	if installer.options.Mode == ModeUninstall {
+		if !ours {
+			return nil
+		}
+		verb, args = "reset", []string{ompConfig, "reset", setting.key}
+	} else if chosen {
+		if ours {
+			installer.ok(fmt.Sprintf("omp %s in %s", setting.key, home))
+		} else {
+			installer.skip(fmt.Sprintf("omp %s in %s: keeping your own value", setting.key, home))
+		}
+		return nil
+	}
+	return installer.change(fmt.Sprintf("%s omp %s in %s", verb, setting.key, home), func() error {
+		_, err := installer.omp(ctx, home, args...)
+		return err
+	})
+}

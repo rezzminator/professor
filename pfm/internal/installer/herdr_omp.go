@@ -38,7 +38,7 @@ func (installer *engine) wireHerdrOMPIntegration(ctx context.Context) error {
 		return installer.fail(fmt.Errorf("%s: resolve %s: %w", row, name, err))
 	}
 	var failed error
-	for _, home := range installer.options.OMPHomes {
+	for _, home := range installer.ompHomesPresent() {
 		state, err := HerdrOMPState(ctx, runner, binary, home)
 		if err != nil {
 			failed = errors.Join(failed, installer.fail(fmt.Errorf("%s in %s: %w", row, home, err)))

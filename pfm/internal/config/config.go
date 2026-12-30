@@ -44,6 +44,7 @@ const (
 const (
 	jsonKeyEnabled  = "enabled"
 	engineKeyBinary = "binary"
+	engineKeyHomes  = "homes"
 	engineKeyYolo   = "yolo"
 	jsonKeyPort     = "port"
 	// defaultAskEffort is the reasoning effort every engine's ask defaults
@@ -485,7 +486,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 		KeyHarnessPrompt:                                     SourceDefault,
 		engineConfigKey(pfmengine.Codex, engineKeyYolo):      SourceDefault,
 		engineConfigKey(pfmengine.Codex, engineKeyBinary):    SourceDefault,
-		engineConfigKey(pfmengine.Codex, "homes"):            SourceDefault,
+		engineConfigKey(pfmengine.Codex, engineKeyHomes):     SourceDefault,
 		engineConfigKey(pfmengine.OpenCode, engineKeyBinary): SourceDefault,
 		engineConfigKey(pfmengine.OMP, engineKeyBinary):      SourceDefault,
 		"ask.engine":                                         SourceDefault,
@@ -826,7 +827,7 @@ func Load(path, home string, projectRoots []string, codexHomes ...string) (Confi
 				return Config{}, err
 			}
 			result.CodexAccounts = accounts
-			result.Sources[engineConfigKey(pfmengine.Codex, "homes")] = SourceFile
+			result.Sources[engineConfigKey(pfmengine.Codex, engineKeyHomes)] = SourceFile
 		}
 	}
 	if raw.OpenCode != nil {
@@ -839,7 +840,7 @@ func Load(path, home string, projectRoots []string, codexHomes ...string) (Confi
 			result.Sources[engineConfigKey(pfmengine.OpenCode, engineKeyBinary)] = SourceFile
 		}
 	}
-	if err := applyOMP(&result, raw.OMP); err != nil {
+	if err := applyOMP(&result, raw.OMP, home); err != nil {
 		return Config{}, err
 	}
 
@@ -1004,7 +1005,7 @@ func validateCodexHomes(
 		ids[account.ID] = index
 		homes[filepath.Clean(account.Home)] = index
 	}
-	homesScope := engineConfigKey(pfmengine.Codex, "homes")
+	homesScope := engineConfigKey(pfmengine.Codex, engineKeyHomes)
 	for index, value := range values {
 		scope := fmt.Sprintf("%s[%d]", homesScope, index)
 		if value.ID < 1 {
@@ -1288,8 +1289,8 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 		engineKeyYolo:   config.Codex.Yolo,
 		engineKeyBinary: config.Codex.Binary,
 	}
-	if len(codexHomes) != 0 || config.Source(engineConfigKey(pfmengine.Codex, "homes")) == SourceFile {
-		codexValue["homes"] = codexHomes
+	if len(codexHomes) != 0 || config.Source(engineConfigKey(pfmengine.Codex, engineKeyHomes)) == SourceFile {
+		codexValue[engineKeyHomes] = codexHomes
 	}
 	askValue := make(map[string]any, len(config.Ask.Prefs)+1)
 	for _, id := range pfmengine.All() {

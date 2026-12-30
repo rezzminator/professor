@@ -60,7 +60,7 @@ var ompAgentCache = struct{ key, value string }{
 // user picked, and a command's text is sent when the user types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	var failed error
-	for _, home := range installer.options.OMPHomes {
+	for _, home := range installer.ompHomesPresent() {
 		failed = errors.Join(
 			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPAgentCache(ctx, home),
 			installer.wireOMPUltimate(home),

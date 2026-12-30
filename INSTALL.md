@@ -389,6 +389,26 @@ An explicitly empty `codex.homes` array in the PFM machine config is authoritati
 
 With an empty list, PFM does not fall back to the default home or write its Codex mirrors, configuration defaults, or hooks. If `ask.engine` is explicitly `codex`, select a configured engine there or remove that override; an explicit engine with no accounts is a configuration error. An omitted `ask.engine` is chosen from the available roster.
 
+### More than one omp account
+
+omp's own directory, `~/.omp/agent`, is account 1. `omp.homes` in the PFM machine config adds accounts beside it, each with a login of its own:
+
+```json
+{
+  "version": 2,
+  "omp": {
+    "homes": [{ "id": 2 }]
+  }
+}
+```
+
+1. Add the entry and run `pfm install --yes`.
+2. Start an omp chat from the picker: it now asks which account. Choose 2.
+3. Log in there with `/login`. That login stays with account 2.
+4. Look at the model in the status line. Before its first login omp may have opened the chat on another provider it found credentials for, such as Amazon Bedrock through your AWS profile (a model named `us.anthropic…`), which bills there. The chat keeps that model after `/login`: pick yours with `/model`, or start a new chat.
+
+Without a `home`, account N lives in omp's own profile N, `~/.omp/profiles/N/agent`, so `omp --profile N` is the same login. Every account shares account 1's chats, settings and look, so a chat can be resumed on another account. How it works: [docs/design/engines/omp-accounts.md](docs/design/engines/omp-accounts.md).
+
 ---
 
 ## Updating

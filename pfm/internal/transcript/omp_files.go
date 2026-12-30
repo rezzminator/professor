@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // OMPHead is what the first lines of an omp session file say about it.
@@ -79,10 +80,19 @@ func (record *OMPRecord) Head(slot *OMPRecord) OMPHead {
 
 // OMPSessions lists the chats of each omp agent directory, roots in order and
 // names sorted: the .jsonl files one directory below its sessions directory. A
-// sub-agent's file lies deeper and is no chat. errs as FindSessions.
+// sub-agent's file lies deeper and is no chat. Accounts that share their chats
+// link to one sessions directory, listed once, under the first root that names
+// it. errs as FindSessions.
 func OMPSessions(roots []string) (found []string, errs []error) {
+	listed := make(map[string]bool, len(roots))
 	for _, root := range roots {
-		projects, projectErrs := directories(pfmengine.OMPSessionsRoot(root))
+		sessions := pfmengine.OMPSessionsRoot(root)
+		physical := paths.PhysicalPath(sessions)
+		if listed[physical] {
+			continue
+		}
+		listed[physical] = true
+		projects, projectErrs := directories(sessions)
 		errs = append(errs, projectErrs...)
 		for _, project := range projects {
 			entries, err := os.ReadDir(project)

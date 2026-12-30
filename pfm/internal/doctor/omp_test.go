@@ -24,6 +24,11 @@ func TestDoctorReadsTheOMPStore(t *testing.T) {
 	if got, warnings := row(machine); got != "doctor: omp store=healthy account=1\n" || warnings != 0 {
 		t.Errorf("an account with no session: %q, %d", got, warnings)
 	}
+	second := pfmconfig.Config{OMPAccounts: []pfmconfig.OMPAccount{{ID: 1, Home: home}, {ID: 2, Home: t.TempDir()}}}
+	if got, warnings := row(second); warnings != 1 || !strings.Contains(got, "store=apart account=2 ") ||
+		!strings.Contains(got, "entries=sessions,") {
+		t.Errorf("a second account that shares nothing: %q, %d", got, warnings)
+	}
 	path := filepath.Join(home, "sessions", "-fixture", "2030-01-02T03-04-05-006Z_a.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)

@@ -2,10 +2,56 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
+
+// omp.homes puts accounts beside account 1, omp's own directory: by id, in omp's profile of that number unless a
+// home is named, written back as read, and every one a root chats are looked for under.
+func TestLoadReadsTheOMPHomes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(paths.EnvHome, home)
+	first := filepath.Join(home, ".omp", "agent")
+	want := []OMPAccount{
+		{ID: 1, Home: first},
+		{ID: 2, Home: filepath.Join(home, ".omp", "profiles", "2", "agent")},
+		{ID: 3, Home: filepath.Join(home, "other")},
+	}
+	body := `{"version":2,"omp":{"homes":[{"id":3,"home":"~/other"},{"id":2}]}}`
+	got := loadBody(t, home, body)
+	wantEqual(t, "accounts", got.OMPAccounts, want)
+	wantEqual(t, "binary", got.OMP.Binary, "omp")
+	encoded, err := Marshal(got, false)
+	must(t, err)
+	wantEqual(t, "accounts after a round trip", loadBody(t, home, string(encoded)).OMPAccounts, want)
+
+	runtime := mustLoadRuntime(t, writeConfig(t, body))
+	roots := []string{first, want[1].Home, want[2].Home}
+	wantEqual(t, "roots", runtime.Paths.Roots[pfmengine.OMP], roots)
+	reloaded, err := runtime.Reload()
+	must(t, err)
+	wantEqual(t, "roots after a reload", reloaded.Paths.Roots[pfmengine.OMP], roots)
+
+	wantEqual(t, "an empty list", len(loadBody(t, home, `{"version":2,"omp":{"homes":[]}}`).OMPAccounts), 0)
+	for homes, refusal := range map[string]string{
+		`{"id":1}`:                        "id must be 2 or more",
+		`{"id":2},{"id":2,"home":"~/x"}`:  "duplicates id 2",
+		`{"id":2,"home":"~/.omp/agent/"}`: "home is omp account 1's",
+		`{"id":2,"home":"profiles/2"}`:    "must be absolute",
+	} {
+		_, err := Load(writeConfig(t, `{"version":2,"omp":{"homes":[`+homes+`]}}`), home, nil)
+		if !strings.Contains(errText(err), refusal) {
+			t.Errorf("%s: %v, want %q", homes, err, refusal)
+		}
+	}
+	if slices.Contains(ompRoots([]string{first + "/"}, want[:1]), first) {
+		t.Error("a root spelled with a slash is listed twice")
+	}
+}
 
 // An omp agent directory in use, by its login or by its sessions, is one
 // account; an absent, empty or misshapen one is none.

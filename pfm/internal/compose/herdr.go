@@ -124,7 +124,7 @@ func (current *composer) herdrRows() []Row {
 			if session, found := current.ompByID[seat.SessionID]; found {
 				row = current.ompSessionRow(session, LiveOMP)
 			}
-			current.applyCache(&row, seat.SessionID)
+			current.applyOMPLaunch(&row, seat.SessionID)
 			current.liveOMP[seat.SessionID] = struct{}{}
 		default:
 			row.Kind = Booting

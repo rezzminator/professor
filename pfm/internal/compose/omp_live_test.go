@@ -179,6 +179,14 @@ func TestOMPRowsCarryTheirCacheChoice(t *testing.T) {
 				id, row.Kind, row.C1H, row.C5M, row.Account, want)
 		}
 	}
+	several := composeOMP(Input{
+		OMPSessions: ompFixture(), Options: Options{OMPAccountIDs: []int{1, 2}},
+		Launches: composeLaunches(t, fleetdb.Launch{SessionID: "titled", Engine: pfmengine.OMP, Account: 2}),
+	})
+	if several["titled"].Account != 2 || several["untitled"].Account != 0 {
+		t.Errorf("beside a second account the chats are on %d and %d, want 2 and, unrecorded, none",
+			several["titled"].Account, several["untitled"].Account)
+	}
 	unread := composeOMP(Input{OMPSessions: ompFixture(), LaunchError: errors.New("unreadable pfm.db")})
 	if row := unread["titled"]; !row.LaunchUnread || row.C1H || row.C5M {
 		t.Errorf("with no launch readable: %+v, want the warning and no choice", row)

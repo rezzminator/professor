@@ -21,6 +21,7 @@ const (
 	stateStore              = "store"
 	stateElsewhere          = "elsewhere"
 	stateForeign            = "foreign"
+	stateReal               = "real"
 )
 
 // ClaudeStore is the shared Claude data directory; claudelaunch owns it, since
@@ -124,7 +125,7 @@ func InspectAccountLink(store, base, path, entry string) LinkState {
 	case err != nil:
 		link.State, link.Err = stateUnreadable, err
 	case info.Mode()&os.ModeSymlink == 0:
-		link.State = "real"
+		link.State = stateReal
 	default:
 		link.Target, err = os.Readlink(path)
 		if err != nil {
@@ -256,7 +257,7 @@ func (installer *engine) wireClaudeStore() error {
 							link.Target,
 						),
 					)
-				case "real":
+				case stateReal:
 					info, err := os.Lstat(link.Path)
 					if err != nil {
 						return fmt.Errorf("inspect real account entry %s: %w", link.Path, err)

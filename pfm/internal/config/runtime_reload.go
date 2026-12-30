@@ -35,6 +35,7 @@ func (runtime Runtime) Reload() (Runtime, error) {
 		// runtime this one reloads from.
 		runtime.Paths.Roots = maps.Clone(runtime.Paths.Roots)
 		runtime.Paths.Roots[pfmengine.Codex] = machine.CodexHomes()
+		runtime.Paths.Roots[pfmengine.OMP] = ompRoots(runtime.Paths.Roots[pfmengine.OMP], machine.OMPAccounts)
 	}
 	return runtime, nil
 }

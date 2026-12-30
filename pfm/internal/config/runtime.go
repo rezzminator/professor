@@ -175,6 +175,7 @@ func loadConfigRuntime(configPath string, install bool) (Runtime, error) {
 	}
 	applyStatePaths(&resolved, effective, paths.OSEnv{})
 	resolved.Roots[pfmengine.Codex] = effective.CodexHomes()
+	resolved.Roots[pfmengine.OMP] = ompRoots(resolved.Roots[pfmengine.OMP], effective.OMPAccounts)
 	return Runtime{Config: effective, Paths: resolved, ConfigExplicit: configExplicit}, nil
 }
 
@@ -233,6 +234,7 @@ func LoadDiagnosticRuntime(configPath string) (Runtime, error) {
 	if configErr == nil {
 		applyStatePaths(&resolved, effective, paths.OSEnv{})
 		resolved.Roots[pfmengine.Codex] = effective.CodexHomes()
+		resolved.Roots[pfmengine.OMP] = ompRoots(resolved.Roots[pfmengine.OMP], effective.OMPAccounts)
 		return Runtime{Config: effective, Paths: resolved, ConfigExplicit: configExplicit}, nil
 	}
 	path := configPath

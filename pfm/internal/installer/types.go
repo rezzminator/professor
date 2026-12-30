@@ -157,7 +157,7 @@ type Options struct {
 	// Command callers always resolve it from the effective home; direct legacy
 	// callers may leave it empty to opt out of OpenCode wiring.
 	OpenCodeConfigPath string
-	// OMPHomes are the agent directories of the omp accounts in use; none wires nothing.
+	// OMPHomes are the agent directories of the omp accounts, account 1's first; none wires nothing.
 	OMPHomes     []string
 	OMPBinary    string
 	ClaudeBinary string

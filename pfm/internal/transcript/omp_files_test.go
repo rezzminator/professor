@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -20,6 +21,33 @@ func TestReadOMPHead(t *testing.T) {
 	}
 	if _, err := ReadOMPHead(writeOMP(t, `{"type":"change","path":"x"}`)); !errors.Is(err, ErrNoOMPSession) {
 		t.Errorf("another file's error = %v, want ErrNoOMPSession", err)
+	}
+}
+
+// Two accounts over one sessions directory list each chat once, under the first; one with chats of its own adds them.
+func TestOMPSessionsListsSharedChatsOnce(t *testing.T) {
+	base := t.TempDir()
+	first, linked, own := filepath.Join(base, "1"), filepath.Join(base, "2"), filepath.Join(base, "3")
+	chat := func(root, name string) string {
+		path := filepath.Join(pfmengine.OMPSessionsRoot(root), "-a", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(ompHeaderLine+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	want := []string{chat(first, "one.jsonl"), chat(own, "two.jsonl")}
+	if err := os.MkdirAll(linked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(pfmengine.OMPSessionsRoot(first), pfmengine.OMPSessionsRoot(linked)); err != nil {
+		t.Fatal(err)
+	}
+	got, errs := OMPSessions([]string{first, linked, own})
+	if len(errs) != 0 || !slices.Equal(got, want) {
+		t.Errorf("OMPSessions = %q, %v; want %q", got, errs, want)
 	}
 }
 

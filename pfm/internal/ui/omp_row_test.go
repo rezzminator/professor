@@ -56,6 +56,31 @@ func TestTheWizardStartsAnOMPChat(t *testing.T) {
 	}
 }
 
+// With a second omp account the wizard asks which one, and a chat's row and its resume show the one it runs on.
+func TestTheWizardAsksForTheOMPAccount(t *testing.T) {
+	snapshot := wizardSnapshot(nil, nil, nil)
+	snapshot.OMPPrimaryAccount, snapshot.OMPAccountIDs = 1, []int{1, 2}
+	snapshot.Rows = []compose.Row{{Kind: compose.NewOMP, Name: compose.NewOMPName, Project: "p", CWD: "/p"}}
+	model := walk(t, NewModel(snapshot), "enter")
+	if model.wizard.step != wizardAccount {
+		t.Fatalf("step = %s, want the account", wizardStepNames[model.wizard.step])
+	}
+	if outcome := walk(t, model, "right", "enter", "enter").Result(); outcome.Kind != OutcomeSelected ||
+		outcome.PrimaryAccount != 2 || outcome.Row.Account != 2 {
+		t.Fatalf("outcome = %+v, want a new omp chat on account 2", outcome)
+	}
+
+	stored := compose.Row{Kind: compose.ResumeOMP, ID: "s", Name: "port", Project: "p", CWD: "/p", Account: 2}
+	if got, want := (Model{}).rowBadges(stored), "π "+accountEmoji(pfmengine.OMP, 2); got != want {
+		t.Errorf("badges = %q, want %q", got, want)
+	}
+	snapshot.Rows = []compose.Row{stored}
+	outcome := walk(t, NewModel(snapshot), "enter", "enter", "enter").Result()
+	if outcome.Resume == nil || outcome.Resume.Account != 2 {
+		t.Fatalf("resume = %+v, want the chat's own account 2", outcome.Resume)
+	}
+}
+
 // The legend names omp only in a sky that shows one of its chats.
 func TestTheSkyLegendNamesOMPWhereItIsDrawn(t *testing.T) {
 	configureStyles(theme.Load("default"))

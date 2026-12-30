@@ -40,11 +40,14 @@ type launchCache struct {
 	read bool
 }
 
-// applyCache is applyLaunch for an omp chat, whose row shows no account: its cache choice alone. One started
-// with no choice shows none, since what omp then does depends on its login.
-func (current *composer) applyCache(row *Row, id string) {
+// applyOMPLaunch is applyLaunch for an omp chat: its cache choice, and its account where there are several to
+// tell apart. One started with no choice shows none, since what omp then does depends on its login.
+func (current *composer) applyOMPLaunch(row *Row, id string) {
 	launch, _, unread := current.launchFor(id)
 	row.LaunchUnread = unread
+	if len(current.input.Options.OMPAccountIDs) > 1 {
+		row.Account = launch.Account
+	}
 	row.C1H, row.C5M = launch.Cache1H, launch.Cache5M
 }
 

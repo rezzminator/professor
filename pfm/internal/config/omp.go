@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -18,15 +20,25 @@ type OMPPrefs struct {
 // OMP is OMPPrefs under the engine's own name, as OpenCode is.
 type OMP = OMPPrefs
 
-// OMPAccount is the implicit single omp seat: Home is its agent directory. It
-// exists only when that directory is in use at load time.
+// OMPAccount is one omp login: Home is its agent directory. Account 1 is omp's
+// own directory, there when that is in use at load time or omp.homes names more
+// accounts; each of those keeps a login of its own beside account 1's chats
+// (the installer's wireOMPAccounts).
 type OMPAccount struct {
 	ID   int
 	Home string
 }
 
 type rawOMP struct {
-	Binary *string `json:"binary,omitempty"`
+	Binary *string       `json:"binary,omitempty"`
+	Homes  *[]rawOMPHome `json:"homes,omitempty"`
+}
+
+// rawOMPHome is an account beside account 1; without a home it is omp's profile
+// of that number, so `omp --profile N` typed by hand is the same login.
+type rawOMPHome struct {
+	ID   int    `json:"id"`
+	Home string `json:"home,omitempty"`
 }
 
 // discoverOMP is the implicit omp account under home, or why its directory
@@ -43,8 +55,55 @@ func discoverOMP(home string) ([]OMPAccount, []AccountSkip) {
 	return []OMPAccount{{ID: 1, Home: agent}}, nil
 }
 
-// OMPHomes are the agent directories of the omp accounts under home, as Load
-// discovers them, for a caller that serves a home without loading its config.
+// ompAccountsWith is existing, discovery's account 1 or none, and the accounts
+// omp.homes names, by id.
+func ompAccountsWith(existing []OMPAccount, values []rawOMPHome, home, path string) ([]OMPAccount, error) {
+	if len(values) == 0 {
+		return existing, nil
+	}
+	accounts := []OMPAccount{{ID: 1, Home: filepath.Clean(implicitAccountHome(pfmengine.OMP, home))}}
+	for index, value := range values {
+		scope := fmt.Sprintf("config %s: omp.homes[%d]", path, index)
+		if value.ID < 2 {
+			return nil, fmt.Errorf("%s.id must be 2 or more: account 1 is omp's own directory", scope)
+		}
+		agent := filepath.Join(home, ".omp", "profiles", strconv.Itoa(value.ID), "agent")
+		if value.Home != "" {
+			expanded, err := expandHomePath(value.Home, home)
+			if err != nil {
+				return nil, fmt.Errorf("%s.home: %w", scope, err)
+			}
+			agent = expanded
+		}
+		for _, account := range accounts {
+			if account.ID == value.ID {
+				return nil, fmt.Errorf("%s duplicates id %d", scope, value.ID)
+			}
+			if account.Home == agent {
+				return nil, fmt.Errorf("%s.home is omp account %d's", scope, account.ID)
+			}
+		}
+		accounts = append(accounts, OMPAccount{ID: value.ID, Home: agent})
+	}
+	slices.SortFunc(accounts, func(left, right OMPAccount) int { return left.ID - right.ID })
+	return accounts, nil
+}
+
+// ompRoots is roots and the home of each account they lack: a chat on such an
+// account names its files by that home.
+func ompRoots(roots []string, accounts []OMPAccount) []string {
+	all := slices.Clone(roots)
+	for _, account := range accounts {
+		if !slices.ContainsFunc(all, func(root string) bool { return filepath.Clean(root) == account.Home }) {
+			all = append(all, account.Home)
+		}
+	}
+	return all
+}
+
+// OMPHomes are the agent directories omp uses under home without a config, for
+// a caller that loads none. An account of omp.homes links to the first one's
+// settings and themes, so what is done there holds for it too.
 func OMPHomes(home string) ([]string, error) {
 	accounts, skips := discoverOMP(home)
 	if len(skips) != 0 {
@@ -75,8 +134,19 @@ func ompStoreExists(home string) (bool, error) {
 }
 
 // applyOMP applies the file's omp block over the defaults already in result.
-func applyOMP(result *Config, raw *rawOMP) error {
-	if raw == nil || raw.Binary == nil {
+func applyOMP(result *Config, raw *rawOMP, home string) error {
+	if raw == nil {
+		return nil
+	}
+	if raw.Homes != nil {
+		accounts, err := ompAccountsWith(result.OMPAccounts, *raw.Homes, home, result.Path)
+		if err != nil {
+			return err
+		}
+		result.OMPAccounts = accounts
+		result.Sources[engineConfigKey(pfmengine.OMP, engineKeyHomes)] = SourceFile
+	}
+	if raw.Binary == nil {
 		return nil
 	}
 	binary := strings.TrimSpace(*raw.Binary)
@@ -88,15 +158,28 @@ func applyOMP(result *Config, raw *rawOMP) error {
 	return nil
 }
 
-// marshalOMP writes the omp block only when the file set it, so a default file
-// stays readable by a pfm that predates the key.
+// marshalOMP writes each key of the omp block only when the file set it, so a
+// default file stays readable by a pfm that predates the key.
 func marshalOMP(config Config, value map[string]any) {
+	block := map[string]any{}
 	if config.Source(engineConfigKey(pfmengine.OMP, engineKeyBinary)) == SourceFile {
-		value[pfmengine.MustLookup(pfmengine.OMP).LongName] = map[string]any{engineKeyBinary: config.OMP.Binary}
+		block[engineKeyBinary] = config.OMP.Binary
+	}
+	if config.Source(engineConfigKey(pfmengine.OMP, engineKeyHomes)) == SourceFile {
+		homes := []map[string]any{}
+		for _, account := range config.OMPAccounts {
+			if account.ID != 1 {
+				homes = append(homes, map[string]any{"id": account.ID, "home": account.Home})
+			}
+		}
+		block[engineKeyHomes] = homes
+	}
+	if len(block) != 0 {
+		value[pfmengine.MustLookup(pfmengine.OMP).LongName] = block
 	}
 }
 
-// OMPAccountByID returns the implicit omp seat when its agent directory is in use.
+// OMPAccountByID returns one configured or discovered omp account.
 func (config Config) OMPAccountByID(id int) (OMPAccount, bool) {
 	for _, account := range config.OMPAccounts {
 		if account.ID == id {

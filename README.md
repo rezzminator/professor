@@ -41,7 +41,7 @@ You already run more than one AI coding chat. They cannot see each other, each t
 | --- | --- | --- |
 | Many chats, many accounts | Scattered terminal tabs; a closed tab is a lost chat | One picker: every chat on every engine, live or resumable |
 | One chat needs another | You copy and paste between windows | One chat calls another, across engines, and gets the answer back |
-| Editor, panes, terminal, agent | Four tools, four looks, four ideas of what is running | Change the theme once: tmux, Herdr and VS Code follow Claude Code within a second, and a finished chat is marked done on its tab and in the list |
+| Editor, panes, terminal, agent | Four tools, four looks, four ideas of what is running | Change the theme once: tmux, Herdr, VS Code and omp follow Claude Code within a second, and a finished chat is marked done on its tab and in the list |
 | An account hits its usage limit | Start over in a new chat | The same chat moves to your next account: same pane, same history |
 | Your rules, late in a long chat | Whatever the prompt still remembers | Hooks that refuse the action and name the right way |
 

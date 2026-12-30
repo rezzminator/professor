@@ -157,7 +157,10 @@ type Options struct {
 	// Command callers always resolve it from the effective home; direct legacy
 	// callers may leave it empty to opt out of OpenCode wiring.
 	OpenCodeConfigPath string
-	ClaudeBinary       string
+	// OMPHomes are the agent directories of the omp accounts in use; none wires nothing.
+	OMPHomes     []string
+	OMPBinary    string
+	ClaudeBinary string
 	// ClaudePluginsFromCheckout is claude.pluginSource checkout (pfmconfig.ClaudePrefs.PluginsFromCheckout):
 	// the Claude plugins of ours install from their local checkouts (ClaudePluginTargets).
 	ClaudePluginsFromCheckout bool

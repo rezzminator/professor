@@ -33,6 +33,10 @@ func TestDefaultsDiscoversTheOMPAgentDirectory(t *testing.T) {
 			got.Engines()[pfmengine.OMP] != tc.want {
 			t.Errorf("%s: OMPAccounts = %#v, want %d at %s", name, got.OMPAccounts, tc.want, root)
 		}
+		homes, err := OMPHomes(filepath.Join(t.TempDir(), "home"))
+		if err != nil || len(homes) != tc.want || tc.want == 1 && homes[0] != root {
+			t.Errorf("%s: OMPHomes = %q (%v), want %d at %s", name, homes, err, tc.want, root)
+		}
 	}
 }
 

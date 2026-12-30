@@ -172,7 +172,7 @@ func endHerdrSteps(
 			)
 		}
 		endStep(steps, "owner unproved (pending end): confirming the terminal is gone")
-		absent, err := endedTerminalAbsent(ctx, seat, values)
+		absent, err := awaitTerminalAbsent(ctx, seat, values)
 		if err != nil || !absent {
 			return fmt.Errorf(
 				"reconcile pending end %s: %w",
@@ -211,7 +211,7 @@ func endHerdrSteps(
 		}
 		if err != nil {
 			endStep(steps, "pane.close failed: %v", err)
-			absent, confirmErr := endedTerminalAbsent(ctx, seat, values)
+			absent, confirmErr := awaitTerminalAbsent(ctx, seat, values)
 			if confirmErr != nil || !absent {
 				return fmt.Errorf(
 					"close Herdr pane %s (intent retained): %w",
@@ -229,20 +229,6 @@ func endHerdrSteps(
 	}
 	endStep(steps, "seat retired: %s", seat.SeatID)
 	return nil
-}
-
-func endedTerminalAbsent(ctx context.Context, seat fleetdb.Seat, values paths.Values) (bool, error) {
-	if seat.HerdrTerminalID == "" {
-		if seat.SeatHostPID == 0 {
-			return gather.HerdrSeatRetired(ctx, gather.NewProcFS(values.ProcRoot), seat)
-		}
-		return false, errors.New("pending seat has no terminal identity")
-	}
-	listed, err := gather.HerdrTerminalListed(ctx, seat.HerdrSocket, seat.HerdrTerminalID)
-	if err != nil {
-		return false, fmt.Errorf("confirm ended terminal: %w", err)
-	}
-	return !listed, nil
 }
 
 // Pin every path component before opening the detached worker's append sink.

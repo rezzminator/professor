@@ -1,7 +1,7 @@
 // Package themesync is `pfm theme`: Claude Code's `theme` setting is the one
 // source, derived into a Variant (or, for `auto`, two) and rendered
 // into the native format of every surface the user looks at — pfm's per-chat
-// tmux servers, Herdr's config and the pfm VS Code extension — applied live,
+// tmux servers, Herdr's config, the pfm VS Code extension and omp — applied live,
 // read back from each surface and stamped with one generation number so "in
 // sync" is a fact the status matrix proves rather than a claim. The sync never
 // writes a Claude file; only `pfm theme use` (UseTheme) sets the `theme` key of
@@ -15,6 +15,11 @@
 // herdr_client.go: herdrClientStart, a session client's last start line in its log; herdrClientLogs, the logs a start appends to.
 // herdr_server.go: herdrReloadServers, every Herdr server reloaded by its own socket, a session of its own while config.toml holds its text; a session server or client restarted since, by its socket stamp and client start line.
 // follower_watch.go: followerWatchPaths, the files whose change runs the follower: Claude settings and themes dirs, the macOS preferences, each themed Herdr session's client log.
+// omp.go: the omp surface: each omp home's themes/professor.json and the two theme slots of its config.yml that name it.
+// omp_config.go: omp's theme slots, read from config.yml and written by omp's own `omp config`.
+// omp_restore.go: an off gives each omp home back the slots, and the professor.json, it held before.
+// omp_theme.go: the omp theme file, every colour token derived from the applied variant.
+// omp_palette.go: the omp theme's colour arithmetic: quiet card tints, the thinking ramp, distinct agent names.
 // herdr_table.go: HerdrTableSpan, where a Herdr config holds a table; the theme block and install's keys block both place through it.
 package themesync
 
@@ -81,7 +86,7 @@ type Applied struct {
 	Pins      *SurfacePins `json:"pins,omitempty"`
 }
 
-// variant is the side a single-variant surface (tmux, VS Code) draws: the
+// variant is the side a single-variant surface (tmux, VS Code, omp) draws: the
 // light alternate of an auto theme under a light appearance, else the primary.
 func (applied Applied) variant(appearance Appearance) Variant {
 	if applied.Auto && appearance == Light && applied.Alternate != nil {
@@ -109,6 +114,7 @@ type Flip struct {
 	Tmux   *float64 `json:"tmux,omitempty"`
 	Herdr  *float64 `json:"herdr,omitempty"`
 	VSCode *float64 `json:"vscode,omitempty"`
+	Omp    *float64 `json:"omp,omitempty"`
 	Ack    *float64 `json:"ack,omitempty"`
 }
 
@@ -136,6 +142,8 @@ func AbsentCost(surface string) string {
 		return "Herdr panes keep Herdr's own colours"
 	case surfaceVscode:
 		return "VS Code keeps its own colour theme"
+	case surfaceOmp:
+		return "omp keeps its own themes"
 	case surfaceFollower:
 		return "a theme or appearance change made outside pfm is not followed"
 	}
@@ -205,7 +213,7 @@ type Env struct {
 	// ~/.local/bin/pfm (agentlauncher), and its systemd service elsewhere
 	// runs PfmBinary itself.
 	PfmBinary string
-	// Runner runs defaults, herdr, launchctl and systemctl.
+	// Runner runs defaults, herdr, omp, launchctl and systemctl.
 	Runner deps.Runner
 	// Tmux reaches pfm's chat servers.
 	Tmux TmuxServers
@@ -291,7 +299,8 @@ func RestorePending(stateDir string) bool {
 	if err != nil {
 		return true // the off this gates surfaces the error
 	}
-	if found && (state.Enabled || state.OffPending || state.Herdr != nil || len(state.VSCode) > 0) {
+	if found &&
+		(state.Enabled || state.OffPending || state.Herdr != nil || len(state.VSCode) > 0 || len(state.Omp) > 0) {
 		return true
 	}
 	pending, err := VSCodePendingRestores(stateDir)

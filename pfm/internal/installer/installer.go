@@ -41,6 +41,7 @@
 // claude_plugins_submodule.go: whether a plugin's checkout is a submodule the source clone never initialised.
 // prepush_plugins.go: the pfm-owned pre-push leak gate in each plugin checkout of the clone, install's step and doctor's read.
 // claude_plugins_marketplace_entry.go: the professor marketplace's settings entry pointed at the configured source before an add.
+// omp_ui.go: the status lines, sub-agent list and /ultimate of every omp home, and omp's own copies of them off.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.
 // herdr_keymap.go: pfm's Herdr keymap, herdr.keys merged over it, and its one TOML render.
@@ -372,6 +373,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireMCP())
 	installer.deferFailure(installer.wireOpenCodeInstructions())
 	installer.deferFailure(installer.wireOpenCodePlugins())
+	installer.deferFailure(installer.wireOMPUI(ctx))
 	installer.deferFailure(installer.wireLogDefault())
 	installer.deferFailure(installer.wireShell(false))
 	installer.deferFailure(installer.wireHerdrShell(false))
@@ -653,6 +655,7 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	if err := installer.wireOpenCodePlugins(); err != nil {
 		return err
 	}
+	installer.deferFailure(installer.wireOMPUI(ctx))
 	if err := installer.themeSyncOff(ctx); err != nil {
 		return err
 	}

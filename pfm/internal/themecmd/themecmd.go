@@ -281,7 +281,7 @@ func (run runner) quiet(report themesync.Report, runErr error) int {
 		return 1
 	}
 	if report.Changed && report.Source != nil {
-		fmt.Fprintf(run.stdout, "theme sync gen %d: %s (%s) from %s · tmux %d · herdr · vscode contract\n",
+		fmt.Fprintf(run.stdout, "theme sync gen %d: %s (%s) from %s · tmux %d · herdr · vscode contract · omp\n",
 			report.Generation, report.Source.Value, report.Appearance, report.Source.Path, report.Servers)
 	}
 	return 0

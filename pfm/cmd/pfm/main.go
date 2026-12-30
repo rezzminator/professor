@@ -265,7 +265,7 @@ func printUsage(w io.Writer) {
 		"  log       read this home's activity log: --since --level --chat --cmd --follow",
 		"  model-cost the model price table, refreshed daily: MODEL_ID --all --check --json --force",
 		"  tokens    audit transcripts: where did the tokens go (--codex, --opencode, --omp, --tree SESSION|AGENT)",
-		"  theme     Claude Code's theme rendered into tmux, Herdr and VS Code: status, sync, on, off",
+		"  theme     Claude Code's theme rendered into tmux, Herdr, VS Code and omp: status, sync, on, off",
 		"  transcript digest one Claude, Codex, OpenCode or omp transcript: show, locate, agents",
 		"  version   print the pfm version", "", "wiring commands:",
 		"  name-sync converge live chat window names",

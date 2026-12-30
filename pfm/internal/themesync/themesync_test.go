@@ -52,6 +52,7 @@ func TestRestorePendingReadsTheStateFile(t *testing.T) {
 			want:    false,
 		},
 		{name: "vscode snapshot left", content: `{"enabled":false,"vscode":{"/p":"x"}}`, want: true},
+		{name: "omp snapshot left", content: `{"enabled":false,"omp":{"/p":{"slots":{}}}}`, want: true},
 		{name: "off left pending", content: `{"enabled":false,"offPending":true}`, want: true},
 		{name: "unparseable state", content: `{`, want: true},
 	}

@@ -1,6 +1,6 @@
 # Theme sync
 
-`pfm theme` reads Claude Code's `theme` setting, read-only, and renders it into the native format of every surface the user looks at: tmux, Herdr and VS Code. It reloads each live, reads each back, and stamps all of it with one generation number, so "in sync" is a fact the status matrix proves. The sync never writes a Claude file; only `pfm theme use` sets the `theme` key of each account's settings.json ([List and use](#list-and-use)). The engine is `pfm/internal/themesync`; the verb and the name-sync door are `pfm/internal/themecmd`; the tmux seam is `pfm/internal/themetmux`. It ships inert: nothing is read, written or reloaded until `pfm theme on` writes `state.json`.
+`pfm theme` reads Claude Code's `theme` setting, read-only, and renders it into the native format of every surface the user looks at: tmux, Herdr, VS Code and omp. It reloads each live, reads each back, and stamps all of it with one generation number, so "in sync" is a fact the status matrix proves. The sync never writes a Claude file; only `pfm theme use` sets the `theme` key of each account's settings.json ([List and use](#list-and-use)). The engine is `pfm/internal/themesync`; the verb and the name-sync door are `pfm/internal/themecmd`; the tmux seam is `pfm/internal/themetmux`. It ships inert: nothing is read, written or reloaded until `pfm theme on` writes `state.json`.
 
 ## Contents
 
@@ -42,19 +42,19 @@ Text output is a header `pfm theme · {value} ({title}) · {appearance} · gen {
 
 ### flipLine
 
-`last flip {RFC3339 UTC} {origin file}: tmux +{s} s · herdr +{s} s · vscode contract +{s} s[, ack +{s} s]`. Each tmux, Herdr or VS Code contract offset is `+{s} s` when measured, or `unmeasured` when no measurement exists. `themesync.Flip` stores offsets as `*float64`: an absent or null JSON field is unmeasured; numeric zero is a measured offset and remains zero through the state round trip. The offsets are measured from the origin file's mtime to each surface's apply completion: the governing `settings.json`, or the custom theme file, whichever is newer; an appearance-only flip uses the mtime of `~/Library/Preferences/.GlobalPreferences.plist`. The `ack` offset is the VS Code extension's `appliedAt` minus the origin, shown once an ack for the stored generation exists. The measurement is stored in `state.json` `lastFlip` (`themesync.Flip`) and recorded by every apply that bumps the generation.
+`last flip {RFC3339 UTC} {origin file}: tmux +{s} s · herdr +{s} s · vscode contract +{s} s · omp +{s} s[, ack +{s} s]`. Each tmux, Herdr, VS Code contract or omp offset is `+{s} s` when measured, or `unmeasured` when no measurement exists. `themesync.Flip` stores offsets as `*float64`: an absent or null JSON field is unmeasured; numeric zero is a measured offset and remains zero through the state round trip. The offsets are measured from the origin file's mtime to each surface's apply completion: the governing `settings.json`, or the custom theme file, whichever is newer; an appearance-only flip uses the mtime of `~/Library/Preferences/.GlobalPreferences.plist`. The `ack` offset is the VS Code extension's `appliedAt` minus the origin, shown once an ack for the stored generation exists. The measurement is stored in `state.json` `lastFlip` (`themesync.Flip`) and recorded by every apply that bumps the generation.
 
 `themecmd.Main` builds the `themesync.Env`: `Home`, `StateDir` (`DefaultStateDir`), `PfmBinary` (`~/.local/bin/pfm`, the stable launcher), the `obs`-wrapped runner, `themetmux.AtDir(values.TmuxDir)` and `LaunchdJob` (`XPC_SERVICE_NAME`). `Platform` (a `*platform` profile, `pfm/internal/themesync/platform.go`) stays nil, meaning the host's profile: `darwinPlatform` takes the launch agent and the `~/Library/Application Support` VS Code dirs, `linuxPlatform` the systemd follower and the Linux VS Code settings paths; a test sets it to serve the other platform. `Proc` (a `gather.ProcFS`) stays nil, meaning the host's process table.
 
 ### List and use
 
-`pfm theme list [--json]` and `pfm theme use {name} [--json]` are the one door that picks a theme. Picking sets the `theme` key of every Claude account `settings.json`, which stays the only source of truth; one sync then runs and the follower chain repaints tmux, Herdr and VS Code. `use` is the only place pfm writes a Claude file, and it writes that one key through the installer's `EditSettings` (atomic rename through a symlink, mode kept, every other key and number spelling kept, key order sorted); `themesync` takes it injected as `SettingsEdit` because the installer imports `themesync`. Claude chats without a higher-precedence theme pin repaint live from that key; synced pfm launches omit the pin ([themeForLaunch](#themeforlaunch)).
+`pfm theme list [--json]` and `pfm theme use {name} [--json]` are the one door that picks a theme. Picking sets the `theme` key of every Claude account `settings.json`, which stays the only source of truth; one sync then runs and the follower chain repaints tmux, Herdr, VS Code and omp. `use` is the only place pfm writes a Claude file, and it writes that one key through the installer's `EditSettings` (atomic rename through a symlink, mode kept, every other key and number spelling kept, key order sorted); `themesync` takes it injected as `SettingsEdit` because the installer imports `themesync`. Claude chats without a higher-precedence theme pin repaint live from that key; synced pfm launches omit the pin ([themeForLaunch](#themeforlaunch)).
 
 `pfm theme use {name} --herdr-session {session}` gives one named Herdr session a theme of its own and writes no account: `state.json` `herdrSessions.{session}` keeps the value, its derived theme and the VS Code window scope whose pick it was; the new generation reloads that session's Herdr server with its own block, the contract's `windows.{scope}` entry paints that window alone, and chats launched or resumed in the session (`HERDR_SESSION`) pin its theme; a running chat keeps its colours until `pfm chat reload`, since a launch pin is fixed. The default session, tmux and every named session never picked follow the shared theme; a later devbox-wide pick from the same window drops the window's scope and keeps the session's Herdr theme. The VS Code extension passes the flag when a herdr client under one of the window's integrated terminals attaches to a named session.
 
 - `themesync.ListThemes` lists the custom themes (the union of the `*.json` stems in every account's themes dir, title from the file's `name`, else the stem) then Claude's built-ins and `auto`, each sorted by name. `Missing` names each account (`~/…`) whose themes dir lacks a custom theme; an absent themes dir is no error, but every custom theme then lists that account. A themes dir that cannot be read (not a directory, a dangling link), a theme file that does not parse and a `settings.json` that cannot be read are `Errors` rows naming the path, never absence; a themes dir shared by symlink between accounts is read once. `Current` is the value of the account `govern` picks from the stored memory while the sync is on (none while it is off), `dark` for an absent key; list writes nothing and runs with the sync on or off.
 - `themesync.UseTheme` resolves the name against an exact `Value` first (`custom:x`, a built-in id, `auto`), then a custom stem, so a stem equal to a built-in id needs `custom:`; an unknown name is an error listing the valid names. For each account it refuses the custom theme when the file is missing from that account's themes dir (the `Refused` row names the dir and the file), and refuses an account whose edit fails; the run goes on to the other accounts and errors only when none was written. Theme files are never copied between accounts: the themes dirs are the installer's, and `themesync` only reads them.
-- Text output: `list` draws `NAME  VALUE  TITLE` rows, `*` ahead of the current one, `missing in {dirs}` after a title, then `ERROR {path}: {error}` per `Errors` row. `use` prints `wrote {path}` per written file and `refused {path}: {error}` on stderr per refusal, then runs `Sync` once when the sync is on and draws its matrix, or prints `theme sync is off: run pfm theme on to repaint tmux, herdr and VS Code`, and ends with `open chats without a pinned theme follow live; for pinned chats, enable theme sync and run pfm chat reload in each one`.
+- Text output: `list` draws `NAME  VALUE  TITLE` rows, `*` ahead of the current one, `missing in {dirs}` after a title, then `ERROR {path}: {error}` per `Errors` row. `use` prints `wrote {path}` per written file and `refused {path}: {error}` on stderr per refusal, then runs `Sync` once when the sync is on and draws its matrix, or prints `theme sync is off: run pfm theme on to repaint tmux, herdr, VS Code and omp`, and ends with `open chats without a pinned theme follow live; for pinned chats, enable theme sync and run pfm chat reload in each one`.
 - `--json`: `list` prints the `ThemeList` (`themes` and `errors` are `[]` when empty), `use` prints `{"use": UseResult, "report": Report|null}` (`null` when the sync is off or its run failed).
 - Exit codes: `list` is `1` when `Errors` is non-empty, else `0`. `use` is `0` when every account was written and the sync report is OK; `1` on any refusal, a failed sync or a report with a DRIFT or ERROR surface, the cause on stderr in one readable line per cause (the VS Code extension shows it); `2` when the name is missing or more than one is given.
 
@@ -70,7 +70,7 @@ A `theme` value is a built-in name (`dark`, `light`, `dark-daltonized`, `light-d
 
 - Built-ins are embedded from Claude Code 2.1.301 in `themesync/builtin.go` as `theme token colour` rows, only the tokens the derivation reads.
 - `custom:{name}` reads `{account dir}/themes/{name}.json` (`{name, base, overrides}`); the `base` built-in (dark when absent) supplies every token the overrides do not. An unreadable or unparsable file is the error `custom theme {name}: {cause naming the file}`.
-- `auto` resolves both sides (`dark` and `light`) and is `Applied.Auto`: Herdr gets both, tmux and VS Code take the side macOS reports (`DetectAppearance`: `defaults read -g AppleInterfaceStyle` printing `Dark` is dark, exit 1 with "does not exist" is light; any other result is an error, never a guessed side). Herdr and Claude both read the host terminal background, so they agree by construction; launchd can read no terminal.
+- `auto` resolves both sides (`dark` and `light`) and is `Applied.Auto`: Herdr gets both, tmux, VS Code and omp take the side macOS reports (`DetectAppearance`: `defaults read -g AppleInterfaceStyle` printing `Dark` is dark, exit 1 with "does not exist" is light; any other result is an error, never a guessed side). Herdr and Claude both read the host terminal background, so they agree by construction; launchd can read no terminal.
 - A non-auto theme holds its own side: `light*` built-ins and a custom theme whose base is light draw light.
 
 `parseColor` reads `rgb(r, g, b)`, `#rgb`, `#rrggbb`, `ansi256(n)` (the xterm 256 table) and `ansi:{name}` (xterm's default 16: `black #000000 … whiteBright #ffffff`); anything else is an error naming the text.
@@ -123,7 +123,7 @@ With `agent_panel_sort = "priority"` in the Herdr config, the sidebar orders blo
 
 ### Applied
 
-`Applied{Value, Title, Auto, Side, Primary, Alternate, Pins}` is the derived theme in force, persisted in `state.json` `applied`, so a tmux server born later (`ApplyTmuxServer`) renders it with no source read. `Primary` is the dark side for `auto` and `Alternate` the light side; `Applied.variant(appearance)` picks the side for the single-variant surfaces (tmux, VS Code). `Pins` are the governing profile's surface pins ([Profile pins](#profile-pins)), so a pin change is a changed theme.
+`Applied{Value, Title, Auto, Side, Primary, Alternate, Pins}` is the derived theme in force, persisted in `state.json` `applied`, so a tmux server born later (`ApplyTmuxServer`) renders it with no source read. `Primary` is the dark side for `auto` and `Alternate` the light side; `Applied.variant(appearance)` picks the side for the single-variant surfaces (tmux, VS Code, omp). `Pins` are the governing profile's surface pins ([Profile pins](#profile-pins)), so a pin change is a changed theme.
 
 ## Profile pins
 
@@ -173,7 +173,7 @@ Pins are stored canonical (`canonicalPins`): tmux and Herdr colours as `#rrggbb`
 
 | File | Holds |
 | --- | --- |
-| `state.json` | `enabled`, `appearance`, `generation`, `source`, `accounts`, `applied`, `lastFlip`, `herdrSessions`, the `herdr` span snapshot, the `vscode` backup map, `due` (surfaces whose live reload failed) and `offPending` (an off left a surface unrestored); written atomically, mode 0600 |
+| `state.json` | `enabled`, `appearance`, `generation`, `source`, `accounts`, `applied`, `lastFlip`, `herdrSessions`, the `herdr` span snapshot, the `vscode` backup map, `omp` (per omp home, by agent directory: `slots`, the theme settings it held, an unset one absent, and `backup`, the copy of a `professor.json` the user already had), `due` (surfaces whose live reload failed) and `offPending` (an off left a surface unrestored); written atomically, mode 0600 |
 | `current.json` | the VS Code contract the extension watches |
 | `vscode-ack.json` | the extension's acknowledgement of a generation, with merged per-window chrome history |
 | `vscode-ack-failures/{owner}.json` | per-owner ACK publication diagnostic: `generation`, `target`, `error`, `owner` (`pid`, `scope`); not a colour ownership or recovery record |
@@ -197,7 +197,7 @@ Resolves the source and brings every surface to it. It bumps `generation` and ap
 
 ### Off
 
-Bumps the generation (when it was enabled), sets `enabled` false, runs every surface's restore, clears `due`, `source`, `accounts`, `applied` and `lastFlip`, sets `offPending` exactly when a restore row is ERROR, and persists. `state.json` stays, disabled. `RestorePending(stateDir)`, the uninstall's gate, is true when `SyncOn`, `offPending` or a `herdr` or `vscode` snapshot is left behind, so an off that failed on a tmux server or the follower, which keep no snapshot, runs again on the rerun; or when `VSCodePendingRestores` finds a key in a VS Code ownership record or cannot read one (an error is pending, never absence). The records are consulted even with the sync disabled or `state.json` absent: a disabled sync is not proof the colours were restored.
+Bumps the generation (when it was enabled), sets `enabled` false, runs every surface's restore, clears `due`, `source`, `accounts`, `applied` and `lastFlip`, sets `offPending` exactly when a restore row is ERROR, and persists. `state.json` stays, disabled. `RestorePending(stateDir)`, the uninstall's gate, is true when `SyncOn`, `offPending` or a `herdr`, `vscode` or `omp` snapshot is left behind, so an off that failed on a tmux server or the follower, which keep no snapshot, runs again on the rerun; or when `VSCodePendingRestores` finds a key in a VS Code ownership record or cannot read one (an error is pending, never absence). The records are consulted even with the sync disabled or `state.json` absent: a disabled sync is not proof the colours were restored.
 
 ### VSCodePendingRestores
 
@@ -205,7 +205,7 @@ Bumps the generation (when it was enabled), sets `enabled` false, runs every sur
 
 ## Verdicts
 
-`themesync.Verdict`, per `SurfaceResult` (`surface`, `verdict`, `generation`, `path`, `detail`). Row order: `claude`, `tmux`, `herdr`, `vscode`, `follower`.
+`themesync.Verdict`, per `SurfaceResult` (`surface`, `verdict`, `generation`, `path`, `detail`). Row order: `claude`, `tmux`, `herdr`, `vscode`, `omp`, `follower`.
 
 | Verdict | Meaning |
 | --- | --- |
@@ -218,7 +218,7 @@ Bumps the generation (when it was enabled), sets `enabled` false, runs every sur
 | `DRIFT` | the surface exists but differs from the render, or the extension's ack is stale |
 | `ERROR` | the surface or the source could not be read or written; `detail` carries the cause |
 
-The read-back is generation-stamped where the surface can carry a stamp: the tmux option `@pfm-theme-generation`, the Herdr block header `gen {N}`, the VS Code ack's `generation`.
+The read-back is generation-stamped where the surface can carry a stamp: the tmux option `@pfm-theme-generation`, the Herdr block header `gen {N}`, the VS Code ack's `generation`, the omp theme file's `vars.pfmGeneration`.
 
 ## Surfaces
 
@@ -312,6 +312,28 @@ A contract that differs from the render is DRIFT, a contract written before `chr
 
 Off: writes a disabled contract (`enabled` false, no colours, no chrome, bumped generation); the `vscode` snapshot is dropped. While `VSCodePendingRestores` finds keys in either ownership record, the row reads PENDING (also with no VS Code `settings.json` present) with `VS Code colours stay in {record} target {target}: {keys}; … until VS Code with the Professor extension consumes the disabled current.json`; a record that cannot be read is ERROR. With no key held, the row reads APPLIED with `the extension clears the colours when it next reads current.json` when a VS Code `settings.json` exists, else ABSENT. The off row is APPLIED only when no record holds a key.
 
+### surfaceOmp
+
+**Surface:** `omp` — **Files:** `{omp home}/themes/professor.json`, `{omp home}/config.yml` — **Live reload:** omp's own watchers of both files
+
+The omp homes are the agent directories of pfm's omp accounts (`config.OMPHomes`, the discovery `config.Load` runs: `~/.omp/agent` once it holds a login or sessions). One theme file serves every open omp chat of a home: interactive omp watches the custom theme it draws (it reloads about 0.3 s after a rename over the file, omp 19.8.16), and both `theme.dark` and `theme.light`, the slots its terminal's background picks between, name `professor`. omp resolves its built-in names before custom files, and none is called `professor` (102 names checked in omp 19.8.16).
+
+Render (`ompThemeRender`, `omp_theme.go`): `name`, `colors` (every token omp requires, plus `assistantMessageText`, `thinkingMax`, `btwMode`, `mdExtensionLink` and `subagent1` to `subagent6`), `terminal` (background, foreground, 16 `ansi`) and `vars.pfmGeneration`, the generation spelled as a colour (`#00002a` is 42), so it is valid in the one place omp reads names it does not use. omp refuses a file that lacks a required token and draws its built-in dark theme. The colours come from the side the appearance shows (`Applied.variant`), through the roles and the syntax the VS Code theme derives (`readVSCodeRoles`, `readVSCodeSyntax`); an omp theme takes no profile pin:
+
+- Card backgrounds are tints of the background (`ompGround`): the user message and the status line the `Surface`, custom messages 10% `Accent`, a pending tool 12% `Muted`, a successful one 10% `State.Done`, a failed one 12% red, the selection the `SelectionBackground`; each is weakened until body text reads on it at 7:1, and the selection until the accent (4.5:1) and muted text (3.5:1) do too.
+- Every text token is lifted (`liftColorAll`) on the background and on every card, since omp draws most of them on both: 4.5:1, or 3.5:1 for dim text, comments, code fences and status separators. `terminal.ansi` 1 to 15 is lifted the same way, omp's coloured Markdown painting headings, emphasis and code from it. The diff's two colours are measured on the background and the tool cards alone.
+- Red (`error`, the failed tool, a removed line) and the green of an added line keep to the hues a reader calls red and green (`ompHueWithin`): a theme's orange `red` or lime `green` moves to the near end of that arc.
+- The seven thinking levels are a ramp (`ompRamp`): the hue moves from `Muted` to `Accent` while the contrast against the background climbs by equal ratios from 3:1 to 7:1, on a dark and a light theme alike.
+- The six agent names (`ompAgentInks`) are the theme's blue, green, yellow, purple, cyan and orange, each kept when it is no red and stands 0.10 in OKLab, omp's own measure, from the accent, the error red and every name before it; the rest come from a hue wheel, the farthest from everything chosen first.
+
+Apply (`applyOmpHome`): the home's two slots, and a copy beside it of a `professor.json` the user already had, are kept in `state.json` before the first change; then the theme file is replaced by a rename in its directory, only when its bytes differ, and each slot that does not name `professor` is set.
+
+`config.yml` is read in process (`ompSlotValues`, YAML) and written by omp alone, `omp config set theme.dark professor` with `PI_CODING_AGENT_DIR` on the home, an empty `OMP_PROFILE` (a named profile ignores that variable) and a one-minute limit. A running omp saves its settings by re-reading the file under its own lock, and `omp config` takes the same lock and keeps every other key and comment (it normalises indentation, as any save of omp's does). An edit by pfm would hold no lock omp knows: a save landing between pfm's read and its rename would be lost, or pfm's edit would be. omp starts only for a slot that differs, so a theme change costs no omp run. omp's retired one-line `theme: {name}` is an ERROR naming the file, since only omp can say which slot it meant.
+
+Read-back: the theme file equals the render at the state's generation and both slots name `professor`; anything else is DRIFT, naming the file or the slot and its value, and the next sync heals it: a theme picked in omp by hand while the sync is on is repainted as a hand-set tmux option is. No omp home in use is ABSENT, and so is a home never themed while omp is not on PATH; neither creates anything. A home already themed whose slot needs setting while omp is not on PATH, and an `omp config` that fails, are ERROR.
+
+Off (`restoreOmpHome`): each slot still naming `professor` is set back to the value kept, or reset when it was unset (a `config.yml` that did not exist stays as omp's empty `{}`); a slot the user pointed elsewhere since the last sync is left and named in the detail; then the theme file is removed, or the user's own put back. A home deleted meanwhile is RESTORED as gone. A failure is ERROR and keeps that home's snapshot, so another off or the uninstall retries.
+
 ### surfaceFollower
 
 **Surface:** `follower` — **File:** `~/Library/LaunchAgents/com.professor.pfm.theme.plist` on macOS, `~/.config/systemd/user/pfm-theme.path` elsewhere — **Live reload:** `launchctl`, or `systemctl --user`
@@ -328,7 +350,7 @@ Output goes to `follow.log`, with `EnvironmentVariables` `PATH` set to `paths.Se
 In its own job (`XPC_SERVICE_NAME`, which themecmd passes as `Env.LaunchdJob`, equals `com.professor.pfm.theme`) `sync` is quiet:
 
 - A run that changed nothing and reads every surface IN-SYNC or PENDING prints nothing.
-- A run that applied prints one stdout line, `theme sync gen {N}: {value} ({appearance}) from {settings path} · tmux {n} · herdr · vscode contract`.
+- A run that applied prints one stdout line, `theme sync gen {N}: {value} ({appearance}) from {settings path} · tmux {n} · herdr · vscode contract · omp`.
 - A failure prints `theme sync gen {N} failed: {surface VERDICT detail; …}` or `theme sync: {error}` on stderr on every run, repeated ones too, and writes it to the activity log as `theme sync failed`, exit 1.
 
 The agent never reloads itself: inside its own job a `bootout` would make launchd stop the running sync before `bootstrap`, leaving no agent. There a changed plist is written, the follower is marked `due`, and the row is ERROR (`launch agent plist rewritten; the agent cannot reload itself from inside launchd: run `pfm theme sync` in a shell`); the next run outside launchd boots it out, bootstraps it and clears `due`. An agent that is not loaded is bootstrapped even inside the job, since no bootout is needed. The follower unloads and loads through `servicemanager.Launchd` (`pfm/internal/servicemanager/launchd.go`). `Bootout` confirms with `launchctl print`: a non-zero `bootout` that leaves the agent unloaded (print no longer finds it) is no failure, a bootout that cannot run, or a print that cannot answer, is an error, and an agent print still finds after 20 checks 100ms apart (`BootstrapAttempts`, `BootstrapRetryInterval`) is an error. `Bootstrap` retries up to 20 times 100ms apart over a teardown still in progress. A failed `print`, `bootout` or `bootstrap` leaves the reload owed to the next run.

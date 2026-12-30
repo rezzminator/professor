@@ -84,7 +84,7 @@ func (run runner) use(args []string) int {
 	case report != nil:
 		drawMatrix(run.stdout, *report, run.deps.Color)
 	case !syncOn:
-		fmt.Fprintln(run.stdout, "theme sync is off: run pfm theme on to repaint tmux, herdr and VS Code")
+		fmt.Fprintln(run.stdout, "theme sync is off: run pfm theme on to repaint tmux, herdr, VS Code and omp")
 	}
 	fmt.Fprintln(
 		run.stdout,

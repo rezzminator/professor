@@ -218,7 +218,7 @@ func TestRunVerbs(t *testing.T) {
 			wantCalls: []call{{verb: "use", name: "tokyo-night"}},
 			wantStdout: []string{
 				"wrote " + twoAccounts[0],
-				"theme sync is off: run pfm theme on to repaint tmux, herdr and VS Code",
+				"theme sync is off: run pfm theme on to repaint tmux, herdr, VS Code and omp",
 				"open chats without a pinned theme follow live; for pinned chats, enable theme sync and run pfm chat reload in each one",
 			},
 		},

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/themesync"
 )
 
@@ -114,7 +115,7 @@ func flipLine(flip themesync.Flip) string {
 	}
 	parts := []string{
 		measured("tmux", flip.Tmux), measured("herdr", flip.Herdr),
-		measured("vscode contract", flip.VSCode),
+		measured("vscode contract", flip.VSCode), measured(engine.MustLookup(engine.OMP).LongName, flip.Omp),
 	}
 	line := fmt.Sprintf("last flip %s %s: %s", at, flip.Source, strings.Join(parts, " · "))
 	if flip.Ack != nil {

@@ -1,0 +1,165 @@
+package installer
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/deps"
+)
+
+// ompSettingsRunner is omp's `config list|set|reset` over an in-memory config.
+type ompSettingsRunner struct {
+	deps.Runner
+	home   string
+	values map[string]any
+	fail   string
+}
+
+func (runner *ompSettingsRunner) Run(
+	_ context.Context,
+	argv []string,
+	options deps.RunOptions,
+) (deps.RunResult, error) {
+	if !slices.Contains(options.Env, "PI_CODING_AGENT_DIR="+runner.home) {
+		return deps.RunResult{}, errors.New("omp ran on another home")
+	}
+	if argv[2] == runner.fail {
+		return deps.RunResult{ExitCode: 1, Stderr: []byte("config is locked\n")}, nil
+	}
+	switch argv[2] {
+	case "list":
+		listed := map[string]map[string]any{}
+		for key, value := range runner.values {
+			listed[key] = map[string]any{"value": value, "type": "any"}
+		}
+		out, err := json.Marshal(listed)
+		return deps.RunResult{Stdout: out}, err
+	case "set":
+		var list []string
+		if json.Unmarshal([]byte(argv[4]), &list) == nil {
+			runner.values[argv[3]] = list
+		} else {
+			runner.values[argv[3]] = argv[4]
+		}
+	case "reset":
+		delete(runner.values, argv[3])
+	}
+	return deps.RunResult{}, nil
+}
+
+// TestOMPUIRoundTrip: install stages the status lines and /ultimate and turns
+// off omp's own copies of what they show, except a setting the user chose; a
+// later run leaves settings alone, also one turned back since; uninstall
+// removes the files and resets only what still holds install's value. A failed
+// settings change leaves the extension absent, so the next run repeats it.
+func TestOMPUIRoundTrip(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	home, repo := filepath.Join(root, "agent"), filepath.Join(root, "clone")
+	body := "# Ultimate\n\nGo past it.\n"
+	writeFixture(
+		t,
+		filepath.Join(repo, filepath.FromSlash(ompUltimateSkill)),
+		"---\nname: ultimate\ndescription: d\n---\n"+body,
+	)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner := &ompSettingsRunner{home: home, values: map[string]any{"display.pinnedAgents": "full"}, fail: "set"}
+	var output bytes.Buffer
+	e := &engine{apply: true, options: Options{
+		Mode: ModeApply, Home: root, SourceRepo: repo, OMPHomes: []string{home}, ProcessRunner: runner, Stdout: &output,
+	}}
+	extension, command := filepath.Join(
+		home,
+		"extensions",
+		"professor-ui.ts",
+	), filepath.Join(
+		home,
+		"commands",
+		"ultimate.md",
+	)
+
+	if err := e.wireOMPUI(t.Context()); err == nil || !strings.Contains(err.Error(), "config is locked") {
+		t.Fatalf("a refused setting returned %v, want omp's own words", err)
+	}
+	if _, err := os.Stat(extension); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("extension staged over a refused setting: %v", err)
+	}
+
+	runner.fail = ""
+	if err := e.wireOMPUI(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	want, err := readAsset(ompUIAsset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFixture(t, extension); got != string(want) {
+		t.Fatalf("staged extension differs from the asset: %d bytes, want %d", len(got), len(want))
+	}
+	if got := readFixture(
+		t,
+		command,
+	); !strings.HasSuffix(got, "\n---\n"+body) ||
+		strings.Contains(got, "name: ultimate") {
+		t.Fatalf("command is not the skill's body under omp's frontmatter:\n%s", got)
+	}
+	if runner.values["display.pinnedAgents"] != "full" || runner.values["statusLine.preset"] != "custom" {
+		t.Fatalf("settings after install: %v", runner.values)
+	}
+
+	runner.values["statusLine.preset"] = "nerd"
+	delete(runner.values, "statusLine.contextLine")
+	writeFixture(t, extension, "// an older release\n")
+	if err := e.wireOMPUI(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, set := runner.values["statusLine.contextLine"]; set || runner.values["statusLine.preset"] != "nerd" {
+		t.Fatalf("an update changed settings the user turned back: %v", runner.values)
+	}
+
+	e.options.Mode = ModeUninstall
+	if err := e.wireOMPUI(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{extension, command} {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("uninstall left %s: %v", path, err)
+		}
+	}
+	if len(runner.values) != 2 || runner.values["display.pinnedAgents"] != "full" ||
+		runner.values["statusLine.preset"] != "nerd" {
+		t.Fatalf("uninstall left settings %v, want only the user's two", runner.values)
+	}
+}
+
+// TestOMPUltimateKeepsTheUsersOwnCommand: a file of that name pfm did not write
+// survives install and uninstall.
+func TestOMPUltimateKeepsTheUsersOwnCommand(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	command := filepath.Join(home, "commands", "ultimate.md")
+	writeFixture(t, command, "mine\n")
+	for _, mode := range []Mode{ModeApply, ModeUninstall} {
+		var output bytes.Buffer
+		e := &engine{apply: true, options: Options{Mode: mode, Home: home, SourceRepo: home, Stdout: &output}}
+		if err := e.wireOMPUltimate(home); err != nil {
+			t.Fatal(err)
+		}
+		if got := readFixture(t, command); got != "mine\n" {
+			t.Fatalf("mode %v rewrote the user's command: %q", mode, got)
+		}
+		if want := "  warn    keep " + command + " as it is: pfm did not write it\n"; output.String() != want {
+			t.Fatalf("mode %v: output %q, want %q", mode, output.String(), want)
+		}
+	}
+}

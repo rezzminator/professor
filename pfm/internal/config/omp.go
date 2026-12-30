@@ -43,6 +43,20 @@ func discoverOMP(home string) ([]OMPAccount, []AccountSkip) {
 	return []OMPAccount{{ID: 1, Home: agent}}, nil
 }
 
+// OMPHomes are the agent directories of the omp accounts under home, as Load
+// discovers them, for a caller that serves a home without loading its config.
+func OMPHomes(home string) ([]string, error) {
+	accounts, skips := discoverOMP(home)
+	if len(skips) != 0 {
+		return nil, errors.New(skips[0].Reason)
+	}
+	homes := make([]string, 0, len(accounts))
+	for _, account := range accounts {
+		homes = append(homes, account.Home)
+	}
+	return homes, nil
+}
+
 // ompStoreExists recognizes an omp agent directory in use: one with a login or
 // other state (agent.db), or with sessions. As openCodeStoreExists, an absent
 // one is (false, nil) and a failed stat an error.

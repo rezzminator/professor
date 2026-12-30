@@ -61,6 +61,7 @@ func (s *session) surfaces() []surfaceOps {
 		{surfaceTmux, s.applyTmux, s.readTmux, s.restoreTmux},
 		{surfaceHerdr, s.applyHerdr, s.readHerdr, s.restoreHerdr},
 		{surfaceVscode, s.applyVscode, s.readVscode, s.restoreVscode},
+		{surfaceOmp, s.applyOmp, s.readOmp, s.restoreOmp},
 		{surfaceFollower, s.applyFollower, s.readFollower, s.restoreFollower},
 	}
 }
@@ -263,7 +264,7 @@ func (s *session) applyOne(ctx context.Context, ops surfaceOps) SurfaceResult {
 
 // stamp records how long after the flip's origin a surface finished applying.
 func (s *session) stamp(surface string) {
-	if s.origin == nil || (surface != surfaceTmux && surface != surfaceHerdr && surface != surfaceVscode) {
+	if s.origin == nil || surface == surfaceClaude || surface == surfaceFollower {
 		return
 	}
 	if s.offsets == nil {
@@ -286,6 +287,7 @@ func (s *session) recordFlip() {
 	s.state.LastFlip = &Flip{
 		At: s.origin.at.UTC().Format(time.RFC3339Nano), Source: s.origin.path,
 		Tmux: measured(surfaceTmux), Herdr: measured(surfaceHerdr), VSCode: measured(surfaceVscode),
+		Omp: measured(surfaceOmp),
 	}
 }
 

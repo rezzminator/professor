@@ -17,7 +17,8 @@
 //   - find.go searches transcripts.
 //   - names.go resolves a chat's name; workbench_name.go reserves workbench names.
 //   - open.go dispatches a Claude daemon agent's row; restored.go resumes a restored pane on crosschat;
-//     kill_server.go exits and kills chats; restart_end.go ends one for pfm restart, its seat kept for a later open.
+//     kill_server.go exits and kills chats; restart_end.go ends one for pfm restart, its seat kept for a later open;
+//     end_absent.go waits for an ended pane's terminal to leave Herdr's list.
 //   - continued_session.go finds the session a continued conversation now runs under.
 //   - schedule_seen.go clears a chat's unseen-schedule flag, for an open and for the picker's dismiss.
 //   - restored_resume.go rebinds a dead native seat to the Herdr pane whose `claude --resume` resumes it,

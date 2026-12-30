@@ -16,6 +16,7 @@ import (
 )
 
 func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
+	stepEndClock(t)
 	for _, scenario := range []struct {
 		name, state, refusal string
 		want                 int
@@ -141,6 +142,7 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 }
 
 func TestNativeEndRefusesRecycledOwnerAndKeepsRecoverableIntent(t *testing.T) {
+	stepEndClock(t)
 	for _, mode := range []string{"recycled", "unknown-close", "moved"} {
 		t.Run(mode, func(t *testing.T) {
 			testjail.Fleet(t)
@@ -200,6 +202,7 @@ func TestNativeEndRefusesRecycledOwnerAndKeepsRecoverableIntent(t *testing.T) {
 }
 
 func TestNativePendingEndReconcilesOnlyConfirmedDisappearance(t *testing.T) {
+	stepEndClock(t)
 	for _, reply := range []string{"absent", "present", "malformed", "transport"} {
 		t.Run(reply, func(t *testing.T) {
 			testjail.Fleet(t)
@@ -286,6 +289,7 @@ func TestNativeEndScheduleReprovesDowngradedBinding(t *testing.T) {
 // end: every step it takes lands in the steps writer, and a refusal lands as an
 // error line, so an empty log never means "nothing happened".
 func TestEndHerdrStepsLogEachStepAndTheFailure(t *testing.T) {
+	stepEndClock(t)
 	for _, scenario := range []struct {
 		name, refusal string
 		// ack is the pane.close result; closes drops the pane from pane.list

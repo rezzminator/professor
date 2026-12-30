@@ -39,6 +39,8 @@ type themeState struct {
 	LastFlip   *Flip             `json:"lastFlip,omitempty"`
 	Herdr      *herdrSnapshot    `json:"herdr,omitempty"`
 	VSCode     map[string]string `json:"vscode,omitempty"`
+	// Omp is what each themed omp home held before, by agent directory (omp.go).
+	Omp map[string]ompSnapshot `json:"omp,omitempty"`
 	// VSCodePick is the VS Code scope whose pick made this generation (vscode_pick.go).
 	VSCodePick string `json:"vscodePick,omitempty"`
 	// HerdrSessions are the named Herdr sessions with a theme of their own

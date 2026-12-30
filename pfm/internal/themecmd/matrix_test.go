@@ -98,7 +98,7 @@ func TestStatusJSONWithTheSyncOff(t *testing.T) {
 }
 
 func TestStatusEndsOnTheMeasuredLastFlip(t *testing.T) {
-	tmux, herdr, vscode, ack := 0.25, 0.5, 0.75, 1.5
+	tmux, herdr, vscode, omp, ack := 0.25, 0.5, 0.75, 1.0, 1.5
 	report := matrix(themesync.VerdictSource, themesync.VerdictInSync)
 	report.LastFlip = &themesync.Flip{
 		At:     "2026-10-16T03:00:00.250Z",
@@ -106,6 +106,7 @@ func TestStatusEndsOnTheMeasuredLastFlip(t *testing.T) {
 		Tmux:   &tmux,
 		Herdr:  &herdr,
 		VSCode: &vscode,
+		Omp:    &omp,
 		Ack:    &ack,
 	}
 	fake := fakeThemesync{on: true, report: report}
@@ -128,7 +129,7 @@ func TestFlipLineDistinguishesUnmeasuredFromZero(t *testing.T) {
 		noErr(t, json.Unmarshal([]byte(raw), &flip))
 		if got, want := flipLine(
 			flip,
-		), "last flip 2026-10-16T03:00:00Z settings.json: tmux unmeasured · herdr +0.00 s · vscode contract +0.25 s"; got != want {
+		), "last flip 2026-10-16T03:00:00Z settings.json: tmux unmeasured · herdr +0.00 s · vscode contract +0.25 s · omp unmeasured"; got != want {
 			t.Errorf("flipLine = %q, want %q", got, want)
 		}
 	}
@@ -159,7 +160,7 @@ func TestQuietFollowerSync(t *testing.T) {
 		{
 			name:       "an apply prints one line",
 			fake:       fakeThemesync{on: true, report: changed},
-			wantStdout: "theme sync gen 7: custom:tokyo-night (dark) from /h/.claude/settings.json · tmux 2 · herdr · vscode contract\n",
+			wantStdout: "theme sync gen 7: custom:tokyo-night (dark) from /h/.claude/settings.json · tmux 2 · herdr · vscode contract · omp\n",
 		},
 		{
 			name: "a drifted surface fails", fake: fakeThemesync{on: true, report: drifted}, wantCode: 1,

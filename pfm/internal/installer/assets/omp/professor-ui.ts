@@ -1,0 +1,661 @@
+// Professor's status lines and sub-agent list for omp, drawn below the input box.
+// Installed by `pfm install` as {omp home}/extensions/professor-ui.ts; edit the
+// source in the Professor clone (pfm/internal/installer/assets/omp/), never the copy.
+//
+// It only draws. It registers no tool, command or prompt and sends no message, so
+// nothing here ever reaches the model. Every colour is a theme token, so the lines
+// follow the theme `pfm` syncs.
+import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+
+// The parts of omp's extension API these lines read. omp ships no types an installed file can import.
+type Ctx = {
+	mode: string; hasUI: boolean; cwd: string;
+	model?: { id: string; provider: string; contextWindow?: number };
+	getContextUsage(): { tokens?: number | null; contextWindow: number } | undefined;
+	sessionManager: { getSessionFile(): string | undefined };
+	ui: { setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void };
+};
+type Host = { requestRender(): void };
+type Theme = { fg(tone: string, text: string): string };
+type Rows = { render(columns: number): string[]; invalidate(): void };
+type Run = (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; code: number }>;
+type Api = {
+	on(event: "session_start" | "session_switch" | "session_shutdown", handler: (event: unknown, ctx: Ctx) => void): void;
+	events: { on(channel: string, handler: (event: unknown) => void): unknown };
+	exec: Run;
+	getSessionName(): string | undefined;
+	getThinkingLevel(): string | undefined;
+	logger: { warn(text: string): void };
+};
+type Progress = {
+	id?: string; status?: string; agent?: string; description?: string; durationMs?: number; toolCount?: number;
+	contextTokens?: number; contextWindow?: number; resolvedModel?: string; resolvedModelIdentity?: string; resolvedThinkingLevel?: string;
+	currentTool?: string; currentToolIntent?: string; lastIntent?: string; retryState?: unknown;
+};
+/** `task:subagent:progress` carries `progress`; `task:subagent:lifecycle` carries the same names on the event itself. */
+export type AgentEvent = Progress & { progress?: Progress; sessionFile?: string };
+type Usage = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
+type Entry = { type?: string; timestamp?: string; message?: { role?: string; isError?: boolean; usage?: Usage } };
+export type UsageReport = {
+	reports?: { provider: string; limits?: { label?: string; scope?: { tier?: string }; window?: { id?: string; resetsAt?: number }; amount?: { usedFraction?: number } }[] }[];
+};
+type GitAnswer = { value?: { branch?: string; staged: number; modified: number } | null; error?: string };
+
+type Paint = (tone: string, text: string) => string;
+type Cell = { text: string; tone?: string };
+type Part = Cell[];
+
+const GAUGE_CELLS = 8;
+const PULSE_CELLS = 6;
+const PULSE_STEP_MS = 5_000;
+const PULSE_BIG_FROM = 5_000; // tokens one step must add to draw the large dot (pfm's pulse.go scale)
+const PULSE_DROP_FROM = 1_000;
+const MAX_AGENT_ROWS = 8;
+const DONE_LINGER_MS = 60_000;
+const IDLE_AFTER_MS = 60_000;
+const GIT_EVERY_MS = 5_000;
+const QUOTA_EVERY_MS = 120_000;
+const FILES_EVERY_MS = 2_000;
+const READ_CHUNK = 1 << 20;
+const READ_PER_PASS = 8 << 20;
+
+// ── text ────────────────────────────────────────────────────────────────────
+
+export const cells = (text: string): number => Bun.stringWidth(text);
+
+/** One line, no control characters: what a model or a file name put in a row cannot move the cursor. */
+export const oneLine = (text: string): string => text.replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").replace(/ {2,}/g, " ").trim();
+
+export function cut(text: string, width: number): string {
+	if (width <= 0) return "";
+	if (cells(text) <= width) return text;
+	let out = "";
+	let used = 0;
+	for (const { segment } of new Intl.Segmenter().segment(text)) {
+		const wide = cells(segment);
+		if (used + wide > width - 1) break;
+		out += segment;
+		used += wide;
+	}
+	return `${out}…`;
+}
+
+export function tokens(count: number): string {
+	if (count >= 999_950) return `${(count / 1e6).toFixed(1)}M`;
+	if (count >= 1_000) return `${(count / 1e3).toFixed(1)}K`;
+	return String(Math.round(count));
+}
+
+export function span(ms: number): string {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	if (s < 60) return `${s}s`;
+	const m = Math.floor(s / 60);
+	if (m < 60) return `${m}m${String(s % 60).padStart(2, "0")}s`;
+	const h = Math.floor(m / 60);
+	return h < 48 ? `${h}h${String(m % 60).padStart(2, "0")}m` : `${Math.floor(h / 24)}d${h % 24}h`;
+}
+
+/** A span that changes once a minute from five minutes up, so an idle chat is not redrawn every second. */
+export const calmSpan = (ms: number): string => (ms >= 300_000 ? span(ms).replace(/m\d\ds$/, "m") : span(ms));
+
+export function modelName(id: string): { glyph: string; label: string } {
+	const bare = (id.split("/").pop() ?? id).replace(/^claude-/, "").replace(/\[.*$/, "").replace(/-\d{8}$/, "");
+	const claude = /^(opus|sonnet|haiku|fable)-?([\d-]*)$/.exec(bare);
+	const glyph = { opus: "◆", sonnet: "◇", haiku: "○", fable: "✦" }[claude?.[1] ?? ""] ?? "⬢";
+	if (!claude) return { glyph, label: bare };
+	const version = claude[2].replace(/^-|-$/g, "").replaceAll("-", ".");
+	return { glyph, label: `${claude[1][0].toUpperCase()}${claude[1].slice(1)}${version ? ` ${version}` : ""}` };
+}
+
+const EFFORT: Record<string, [bars: number, tone: string]> = {
+	minimal: [1, "thinkingMinimal"], low: [1, "thinkingLow"], medium: [2, "thinkingMedium"],
+	high: [3, "thinkingHigh"], xhigh: [4, "thinkingXhigh"], max: [5, "thinkingMax"],
+};
+
+const levelTone = (percent: number): string => (percent >= 80 ? "error" : percent >= 50 ? "warning" : "success");
+const spendTone = (usd: number): string => (usd >= 10 ? "error" : usd >= 2 ? "warning" : "text");
+const hitTone = (hit: number): string => (hit >= 80 ? "success" : hit >= 50 ? "warning" : "error");
+
+export function gauge(percent: number, width = GAUGE_CELLS): Part {
+	const on = Math.min(width, Math.max(percent > 0 ? 1 : 0, Math.round((percent * width) / 100)));
+	return [{ text: "▰".repeat(on), tone: levelTone(percent) }, { text: "▱".repeat(width - on), tone: "dim" }];
+}
+
+/** The context growth of the last steps, newest on the right; `↓` is a step that shed tokens (a compaction). */
+export class Pulse {
+	#steps: number[] = [];
+	#at = 0;
+	#last: number | undefined;
+	feed(now: number, context: number): void {
+		const step = Math.floor(now / PULSE_STEP_MS);
+		if (this.#last === undefined) [this.#last, this.#at] = [context, step];
+		for (let gap = Math.min(step - this.#at, PULSE_CELLS); gap > 0; gap--) this.#steps.push(0);
+		this.#at = step;
+		if (!this.#steps.length) this.#steps.push(0);
+		this.#steps[this.#steps.length - 1] += context - this.#last;
+		this.#last = context;
+		this.#steps = this.#steps.slice(-PULSE_CELLS);
+	}
+	draw(): Part {
+		const pad = PULSE_CELLS - this.#steps.length;
+		return [
+			{ text: "·".repeat(pad), tone: "dim" },
+			...this.#steps.map((grown): Cell => {
+				if (grown <= -PULSE_DROP_FROM) return { text: "↓", tone: "warning" };
+				return grown < 1 ? { text: "·", tone: "dim" } : { text: grown >= PULSE_BIG_FROM ? "●" : "•", tone: "accent" };
+			}),
+		];
+	}
+}
+
+const paintPart = (part: Part, fg: Paint): string => part.map((c) => (c.tone && c.text ? fg(c.tone, c.text) : c.text)).join("");
+const partCells = (part: Part): number => part.reduce((sum, c) => sum + cells(c.text), 0);
+
+/** Parts joined by │. A narrow terminal gives up the last-ranked part first; what still overflows is cut. */
+export function joinParts(parts: { part: Part; rank: number }[], width: number, fg: Paint): string {
+	const shown = parts.filter((p) => partCells(p.part) > 0);
+	const wide = () => shown.reduce((sum, p) => sum + partCells(p.part), 0) + 3 * Math.max(0, shown.length - 1);
+	while (shown.length > 1 && wide() > width) {
+		shown.splice(shown.indexOf(shown.reduce((worst, p) => (p.rank >= worst.rank ? p : worst))), 1);
+	}
+	if (shown.length === 1) return fit(shown[0].part, width, fg);
+	return shown.map((p) => paintPart(p.part, fg)).join(fg("statusLineSep", " │ "));
+}
+
+function fit(part: Part, width: number, fg: Paint): string {
+	let left = width;
+	const kept: Part = [];
+	for (const c of part) {
+		if (left <= 0) break;
+		const text = cut(c.text, left);
+		kept.push({ ...c, text });
+		left -= cells(text);
+	}
+	return paintPart(kept, fg);
+}
+
+// ── session files: tokens, dollars, cache and errors ────────────────────────
+
+export type Spend = { input: number; output: number; usd: number; unpriced: boolean; tools: number; errors: number; compactions: number };
+const noSpend = (): Spend => ({ input: 0, output: 0, usd: 0, unpriced: false, tools: 0, errors: 0, compactions: 0 });
+
+export function addSpend(into: Spend, from: Spend): Spend {
+	for (const key of ["input", "output", "usd", "tools", "errors", "compactions"] as const) into[key] += from[key];
+	into.unpriced ||= from.unpriced;
+	return into;
+}
+
+/** One session file, read on from where the last pass stopped. */
+export class SessionFile {
+	spend = noSpend();
+	startedAt = 0;
+	lastAt = 0;
+	cacheHit = -1;
+	#offset = 0;
+	#rest = Buffer.alloc(0);
+	constructor(readonly path: string) {}
+
+	/** Reads at most `budget` bytes; the bytes it read. */
+	async advance(budget: number): Promise<number> {
+		const file = await open(this.path, "r").catch((error: NodeJS.ErrnoException) => {
+			if (error.code === "ENOENT") return undefined; // not written yet
+			throw error;
+		});
+		if (!file) return 0;
+		try {
+			if ((await file.stat()).size < this.#offset) this.#restart(); // rewritten in place
+			let read = 0;
+			while (read < budget) {
+				const chunk = Buffer.allocUnsafe(READ_CHUNK);
+				const { bytesRead } = await file.read(chunk, 0, READ_CHUNK, this.#offset);
+				if (!bytesRead) break;
+				this.#offset += bytesRead;
+				read += bytesRead;
+				this.#take(chunk.subarray(0, bytesRead));
+			}
+			return read;
+		} finally {
+			await file.close();
+		}
+	}
+
+	#restart(): void {
+		[this.spend, this.startedAt, this.lastAt, this.cacheHit, this.#offset, this.#rest] = [noSpend(), 0, 0, -1, 0, Buffer.alloc(0)];
+	}
+
+	#take(chunk: Buffer): void {
+		let from = 0;
+		for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
+			const line = this.#rest.length ? Buffer.concat([this.#rest, chunk.subarray(from, end)]) : chunk.subarray(from, end);
+			this.#rest = Buffer.alloc(0);
+			from = end + 1;
+			this.line(line.toString("utf8"));
+		}
+		if (from < chunk.length) this.#rest = Buffer.concat([this.#rest, chunk.subarray(from)]);
+	}
+
+	line(text: string): void {
+		let entry: Entry;
+		try {
+			entry = JSON.parse(text) as Entry; // omp's own file; every field below is read as optional
+		} catch {
+			return; // a torn line is no entry
+		}
+		const at = Date.parse(entry?.timestamp ?? "") || 0;
+		if (entry?.type === "session") {
+			this.startedAt = at;
+			return;
+		}
+		if (at && at < this.startedAt) return; // copied in by a fork: billed to the chat it came from
+		if (at > this.lastAt) this.lastAt = at;
+		if (entry?.type === "compaction") this.spend.compactions++;
+		const message = entry?.type === "message" ? entry.message : undefined;
+		if (message?.role === "toolResult") {
+			this.spend.tools++;
+			if (message.isError) this.spend.errors++;
+		}
+		const usage = message?.role === "assistant" ? message.usage : undefined;
+		if (!usage) return;
+		const prompt = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
+		this.spend.input += prompt;
+		this.spend.output += usage.output ?? 0;
+		const usd = usage.cost?.total;
+		if (typeof usd === "number") this.spend.usd += usd;
+		if (prompt > 0 && !usd) this.spend.unpriced = true;
+		if (prompt > 0) this.cacheHit = Math.round(((usage.cacheRead ?? 0) * 100) / prompt);
+	}
+}
+
+/** A session's file and every sub-agent's under it: omp keeps an agent of `X.jsonl` as `X/{agent}.jsonl`, at any depth. */
+export class SessionTree {
+	#files = new Map<string, SessionFile>();
+	constructor(readonly root: string) {}
+
+	file(path: string): SessionFile | undefined {
+		return this.#files.get(path);
+	}
+
+	async refresh(): Promise<void> {
+		const paths = [this.root, ...(await below(this.root))];
+		let budget = READ_PER_PASS;
+		for (const path of paths) {
+			let file = this.#files.get(path);
+			if (!file) this.#files.set(path, (file = new SessionFile(path)));
+			if (budget > 0) budget -= await file.advance(budget);
+		}
+	}
+
+	/** The spend of one session file and of everything below it, and how many agents that is. */
+	total(path: string): { spend: Spend; agents: number } {
+		const folder = `${path.slice(0, -".jsonl".length)}/`;
+		const spend = noSpend();
+		let agents = 0;
+		for (const [at, file] of this.#files) {
+			if (at !== path && !at.startsWith(folder)) continue;
+			addSpend(spend, file.spend);
+			if (at !== path && !basename(at).startsWith("__")) agents++;
+		}
+		return { spend, agents };
+	}
+}
+
+async function below(session: string): Promise<string[]> {
+	const folder = session.slice(0, -".jsonl".length);
+	const entries = await readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === "ENOENT") return [];
+		throw error;
+	});
+	const files = entries.filter((e) => e.isFile() && e.name.endsWith(".jsonl")).map((e) => join(folder, e.name));
+	return [...files, ...(await Promise.all(files.map(below))).flat()];
+}
+
+// ── git, from pfm's shared source daemon ────────────────────────────────────
+
+type Git = { branch: string; staged: number; modified: number; stale: boolean };
+
+async function checkoutTop(from: string): Promise<string | undefined> {
+	for (let at = from; ; at = dirname(at)) {
+		if (await stat(join(at, ".git")).then(() => true, () => false)) return at;
+		if (dirname(at) === at) return undefined;
+	}
+}
+
+/** One lookup every chat on the machine shares, so many open chats start one git, not one each. */
+function askGit(top: string): Promise<Git | undefined> {
+	const { promise, resolve, reject } = Promise.withResolvers<Git | undefined>();
+	const socket = connect(join(homedir(), ".local/state/pfm/statusline-source.sock"));
+	let answer = "";
+	socket.setTimeout(2_000, () => reject(new Error("pfm's source daemon did not answer")));
+	socket.on("error", reject);
+	socket.on("end", () => reject(new Error("pfm's source daemon hung up")));
+	socket.on("connect", () => socket.write(`${JSON.stringify({ source: "git", key: top })}\n`));
+	socket.on("data", (data) => {
+		answer += data;
+		if (!answer.includes("\n")) return;
+		try {
+			const { value, error } = JSON.parse(answer) as GitAnswer;
+			resolve(value?.branch ? { branch: value.branch, staged: value.staged, modified: value.modified, stale: Boolean(error) } : undefined);
+		} catch (error) {
+			reject(error);
+		}
+	});
+	return promise.finally(() => socket.destroy());
+}
+
+// ── quotas, from `omp usage` ────────────────────────────────────────────────
+
+export type Quota = { label: string; percent: number; resetsAt: number };
+
+/** The provider's windows, each at its fullest account; a single model's own window shows once it is used. */
+export function quotas(report: UsageReport | undefined, provider: string): Quota[] {
+	const found = new Map<string, Quota>();
+	for (const one of report?.reports ?? []) {
+		if (one.provider !== provider) continue;
+		for (const limit of one.limits ?? []) {
+			const used = limit.amount?.usedFraction;
+			if (typeof used !== "number") continue;
+			const tier = limit.scope?.tier;
+			if (tier && used === 0) continue;
+			const label = `${limit.window?.id ?? limit.label}${tier ? `-${tier}` : ""}`;
+			const quota = { label: oneLine(String(label)), percent: Math.round(used * 100), resetsAt: limit.window?.resetsAt ?? 0 };
+			if ((found.get(quota.label)?.percent ?? -1) < quota.percent) found.set(quota.label, quota);
+		}
+	}
+	return [...found.values()];
+}
+
+async function readQuotas(run: Run): Promise<UsageReport> {
+	const home = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omp/agent");
+	const cache = join(homedir(), ".cache/professor", `omp-usage-${Bun.hash(home).toString(36)}.json`);
+	const age = await stat(cache).then((s) => Date.now() - s.mtimeMs, () => Number.POSITIVE_INFINITY);
+	if (age < QUOTA_EVERY_MS) return JSON.parse(await readFile(cache, "utf8")) as UsageReport;
+	const { stdout, code } = await run(process.execPath, ["usage", "--json", "--redact", "--no-extensions"], { timeout: 20_000 });
+	if (code !== 0) throw new Error(`omp usage exited ${code}`);
+	const report = JSON.parse(stdout) as UsageReport;
+	await mkdir(dirname(cache), { recursive: true });
+	await writeFile(`${cache}.${process.pid}`, stdout, { mode: 0o600 });
+	await rename(`${cache}.${process.pid}`, cache);
+	return report;
+}
+
+// ── sub-agents ──────────────────────────────────────────────────────────────
+
+export type Agent = {
+	id: string; type: string; status: string; model: string; effort: string; context: number; window: number;
+	tools: number; doing: string; title: string; startedAt: number; endedAt: number; seenAt: number; sessionFile: string; pulse: Pulse;
+};
+
+const ENDED: Record<string, true> = { completed: true, failed: true, aborted: true };
+
+export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: number): void {
+	const progress = event.progress ?? event;
+	const id = progress.id;
+	if (typeof id !== "string") return;
+	let agent = agents.get(id);
+	if (!agent) {
+		agent = {
+			id, type: "", status: "pending", model: "", effort: "", context: 0, window: 0, tools: 0, doing: "", title: "",
+			startedAt: now - (progress.durationMs ?? 0), endedAt: 0, seenAt: now, sessionFile: "", pulse: new Pulse(),
+		};
+		agents.set(id, agent);
+	}
+	const status = progress.status === "started" ? "running" : (progress.status ?? agent.status);
+	if (ENDED[agent.status] && !ENDED[status]) agent.startedAt = now; // woken for another turn
+	agent.endedAt = ENDED[status] ? agent.endedAt || now : 0;
+	agent.status = status;
+	agent.seenAt = now;
+	agent.type = progress.agent ?? agent.type;
+	agent.sessionFile = event.sessionFile ?? agent.sessionFile;
+	agent.model = progress.resolvedModelIdentity ?? progress.resolvedModel ?? agent.model;
+	agent.effort = progress.resolvedThinkingLevel ?? agent.effort;
+	agent.context = progress.contextTokens ?? agent.context;
+	agent.window = progress.contextWindow ?? agent.window;
+	agent.tools = progress.toolCount ?? agent.tools;
+	agent.title = oneLine(progress.description ?? agent.title);
+	agent.doing = oneLine(progress.currentToolIntent ?? progress.currentTool ?? progress.lastIntent ?? agent.doing);
+	if (progress.retryState) agent.doing = "waiting to retry the model";
+}
+
+/** The rows' order: what runs, oldest first, then what just ended. */
+export function shownAgents(agents: Iterable<Agent>, now: number): Agent[] {
+	return [...agents]
+		.filter((a) => !a.endedAt || now - a.endedAt < DONE_LINGER_MS)
+		.sort((a, b) => Number(a.endedAt > 0) - Number(b.endedAt > 0) || a.startedAt - b.startedAt);
+}
+
+type Column = { rank: number; right?: boolean; of: (agent: Agent) => Part };
+
+export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: number, now: number, fg: Paint): string[] {
+	const rows = shown.slice(0, MAX_AGENT_ROWS);
+	if (!rows.length) return [];
+	const facts = new Map(rows.map((a) => [a.id, a.sessionFile && tree ? tree.total(a.sessionFile) : undefined]));
+	const percent = (a: Agent) => (a.window ? Math.round((a.context * 100) / a.window) : 0);
+	const columns: Column[] = [
+		{ rank: 0, of: (a) => [mark(a), { text: ` ${cut(a.id, 24)}`, tone: a.endedAt ? "muted" : "text" }] },
+		{ rank: 4, of: (a) => [...gauge(percent(a)), { text: " " }, ...a.pulse.draw()] },
+		{ rank: 1, right: true, of: (a) => (a.window ? [{ text: `${percent(a)}%`, tone: levelTone(percent(a)) }] : []) },
+		{ rank: 6, right: true, of: (a) => (a.window ? [{ text: tokens(a.context), tone: "text" }, { text: `/${tokens(a.window)}`, tone: "muted" }] : []) },
+		{ rank: 7, of: (a) => [{ text: cut(a.type, 16), tone: "muted" }] },
+		{ rank: 5, of: (a) => modelPart(a.model, a.effort) },
+		{ rank: 2, right: true, of: (a) => state(a, tree?.file(a.sessionFile)?.lastAt ?? 0, now) },
+		{ rank: 3, right: true, of: (a) => usdPart(facts.get(a.id)?.spend) },
+		{ rank: 9, right: true, of: (a) => flowPart(facts.get(a.id)?.spend) },
+		{ rank: 8, right: true, of: (a) => [{ text: String(a.tools), tone: "accent" }, { text: a.tools === 1 ? " tool " : " tools", tone: "muted" }] },
+		{ rank: 10, right: true, of: (a) => cachePart(tree?.file(a.sessionFile)?.cacheHit ?? -1) },
+		{ rank: 3, of: (a) => flags(facts.get(a.id)) },
+	];
+	const drawn = columns.map((column) => {
+		const parts = rows.map((agent) => column.of(agent));
+		return { column, parts, wide: Math.max(...parts.map(partCells)) };
+	}).filter((c) => c.wide > 0);
+	const tail = Math.min(36, Math.floor(width / 3)); // what each agent is doing keeps at least this
+	while (drawn.length > 1 && drawn.reduce((sum, c) => sum + c.wide + 2, 0) + tail > width) {
+		drawn.splice(drawn.indexOf(drawn.reduce((worst, c) => (c.column.rank >= worst.column.rank ? c : worst))), 1);
+	}
+	const lines = rows.map((agent, row) => {
+		if (drawn.length === 1 && drawn[0].wide + 2 >= width) return fit(drawn[0].parts[row], width, fg);
+		let line = "";
+		let used = 0;
+		for (const { column, parts, wide } of drawn) {
+			const pad = " ".repeat(wide - partCells(parts[row]));
+			line += (column.right ? pad : "") + paintPart(parts[row], fg) + (column.right ? "" : pad) + "  ";
+			used += wide + 2;
+		}
+		const doing = agent.endedAt ? agent.title : agent.doing || agent.title || "starting";
+		return line + (width > used ? fg(agent.endedAt ? "dim" : "muted", cut(doing, width - used)) : "");
+	});
+	const hidden = shown.length - rows.length;
+	if (hidden > 0) lines.push(fg("dim", cut(`↓ ${hidden} more · Alt+A opens every agent`, width)));
+	return lines;
+}
+
+function mark(agent: Agent): Cell {
+	if (agent.status === "completed") return { text: "✓", tone: "success" };
+	if (agent.status === "failed") return { text: "✗", tone: "error" };
+	if (agent.status === "aborted") return { text: "■", tone: "warning" };
+	return agent.status === "pending" ? { text: "○", tone: "dim" } : { text: "●", tone: "statusLineSubagents" };
+}
+
+function state(agent: Agent, lastEntry: number, now: number): Part {
+	if (agent.endedAt) return [{ text: `${agent.status === "completed" ? "done" : agent.status} ${span(agent.endedAt - agent.startedAt)}`, tone: "muted" }];
+	if (agent.status === "pending") return [{ text: "queued", tone: "dim" }];
+	const quiet = now - Math.max(agent.seenAt, lastEntry);
+	return quiet >= IDLE_AFTER_MS ? [{ text: `quiet ${span(quiet)}`, tone: "warning" }] : [{ text: span(now - agent.startedAt), tone: "text" }];
+}
+
+function modelPart(id: string, effort: string): Part {
+	if (!id) return [];
+	const { glyph, label } = modelName(id);
+	const [bars, tone] = EFFORT[effort] ?? [0, "muted"];
+	const name: Part = [{ text: `${glyph} ${cut(oneLine(label), 22)}`, tone: "statusLineModel" }];
+	return bars ? [...name, { text: ` ${"▰".repeat(bars)} ${effort}`, tone }] : name;
+}
+
+const usdPart = (spend?: Spend): Part =>
+	!spend ? [] : spend.unpriced && !spend.usd ? [{ text: "$?", tone: "muted" }]
+		: [{ text: `$${spend.usd.toFixed(2)}`, tone: spendTone(spend.usd) }, ...(spend.unpriced ? [{ text: "+?", tone: "warning" }] : [])];
+const flowPart = (spend?: Spend): Part =>
+	spend ? [{ text: tokens(spend.input), tone: "text" }, { text: " in ", tone: "muted" }, { text: tokens(spend.output), tone: "text" }, { text: " out", tone: "muted" }] : [];
+const cachePart = (hit: number): Part => (hit < 0 ? [] : [{ text: "cache ", tone: "muted" }, { text: `${hit}%`, tone: hitTone(hit) }]);
+
+function flags(facts?: { spend: Spend; agents: number }): Part {
+	if (!facts) return [];
+	const { spend, agents } = facts;
+	const out: Part = [];
+	if (agents) out.push({ text: `↳${agents} `, tone: "statusLineSubagents" });
+	if (spend.errors) out.push({ text: `${spend.errors} ${spend.errors === 1 ? "error" : "errors"} `, tone: "error" });
+	if (spend.compactions) out.push({ text: `⟲${spend.compactions} `, tone: "warning" });
+	return out;
+}
+
+// ── the extension ───────────────────────────────────────────────────────────
+
+export default function professorUI(pi: Api): void {
+	const agents = new Map<string, Agent>();
+	const pulse = new Pulse();
+	let ctx: Ctx | undefined;
+	let ui: Host | undefined;
+	let theme: Theme | undefined;
+	let tree: SessionTree | undefined;
+	let git: Git | undefined;
+	let gitTop: string | undefined;
+	let gitFor = "";
+	let report: UsageReport | undefined;
+	let drawn = "";
+	let failed = "";
+	let timer: NodeJS.Timeout | undefined;
+	const due = { git: 0, quota: 0, files: 0 };
+	const busy = new Set<string>();
+
+	/** Runs one background read at a time per source; a failure is logged once and leaves the last value drawn. */
+	const read = (name: "git" | "quota" | "files", every: number, now: number, work: () => Promise<void>) => {
+		if (busy.has(name) || now < due[name]) return;
+		busy.add(name);
+		work()
+			.catch((error) => {
+				const text = `professor-ui: ${name}: ${error}`;
+				if (text !== failed) pi.logger.warn((failed = text));
+			})
+			.finally(() => {
+				busy.delete(name);
+				due[name] = Date.now() + every;
+			});
+	};
+
+	const lines = (ctx: Ctx, theme: Theme, width: number, now: number): string[] => {
+		const fg: Paint = (tone, text) => theme.fg(tone, text);
+		const usage = ctx.getContextUsage();
+		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
+		const context = usage?.tokens ?? 0;
+		const percent = window ? Math.round((context * 100) / window) : 0;
+		const shown = shownAgents(agents.values(), now);
+		const running = shown.filter((a) => !a.endedAt).length;
+		const name = oneLine(pi.getSessionName() ?? "");
+		const root = tree?.file(tree.root);
+		const all = tree?.total(tree.root);
+		const spend = all?.spend;
+		const dirty: Part = git ? [
+			...(git.staged ? [{ text: ` +${git.staged}`, tone: "statusLineStaged" }] : []),
+			...(git.modified ? [{ text: ` ~${git.modified}`, tone: "statusLineDirty" }] : []),
+			...(git.stale ? [{ text: " stale", tone: "warning" }] : []),
+		] : [];
+		const branch: Part = git ? [{ text: `⎇ ${cut(oneLine(git.branch), 32)}`, tone: dirty.length ? "statusLineGitDirty" : "statusLineGitClean" }, ...dirty] : [];
+		const out = [
+			joinParts([
+				{ rank: 0, part: ctx.model ? modelPart(ctx.model.id, pi.getThinkingLevel() ?? "") : [{ text: "no model", tone: "warning" }] },
+				{ rank: 2, part: [{ text: cut(oneLine(basename(ctx.cwd) || ctx.cwd), 32), tone: "statusLinePath" }] },
+				{ rank: 3, part: branch },
+				{ rank: 4, part: name ? [{ text: cut(name, 40), tone: "text" }] : [] },
+				{ rank: 1, part: running ? [{ text: `${running} ${running === 1 ? "agent" : "agents"} running`, tone: "statusLineSubagents" }] : [] },
+			], width, fg),
+			joinParts([
+				{ rank: 0, part: [...gauge(percent), { text: " " }, ...(width >= 90 ? [...pulse.draw(), { text: " " }] : []), { text: `${percent}% `, tone: levelTone(percent) }, { text: tokens(context), tone: "text" }, { text: `/${tokens(window)}`, tone: "muted" }] },
+				{ rank: 4, part: root?.startedAt ? [{ text: calmSpan(now - root.startedAt), tone: "muted" }] : [] },
+				{ rank: 1, part: usdPart(spend) },
+				{ rank: 3, part: spend ? [...flowPart(spend), { text: " · ", tone: "dim" }, { text: String(spend.tools), tone: "accent" }, { text: spend.tools === 1 ? " tool" : " tools", tone: "muted" }] : [] },
+				{ rank: 2, part: cachePart(root?.cacheHit ?? -1) },
+				...quotas(report, ctx.model?.provider ?? "").map((q, i) => ({
+					rank: 5 + i,
+					part: [{ text: `${q.label} `, tone: "muted" }, ...gauge(q.percent, 6), { text: ` ${q.percent}%`, tone: levelTone(q.percent) }, ...(q.resetsAt > now ? [{ text: ` resets ${calmSpan(q.resetsAt - now)}`, tone: "dim" }] : [])] as Part,
+				})),
+			], width, fg),
+		];
+		return [...out, ...agentRows(shown, tree, width, now, fg)];
+	};
+
+	let width = 0;
+	const tick = () => {
+		if (!ctx) return;
+		const [now, chat] = [Date.now(), ctx];
+		try {
+			const cwd = chat.cwd;
+			const context = chat.getContextUsage()?.tokens;
+			if (context && (tree?.file(tree.root)?.cacheHit ?? -1) >= 0) pulse.feed(now, context); // omp's figure is an estimate until a reply lands
+			for (const [id, agent] of agents) {
+				if (agent.endedAt && now - agent.endedAt >= DONE_LINGER_MS) agents.delete(id);
+				else agent.pulse.feed(now, agent.context);
+			}
+			read("git", GIT_EVERY_MS, now, async () => {
+				if (gitFor !== cwd) [gitTop, gitFor] = [await checkoutTop(cwd), cwd];
+				git = gitTop ? await askGit(gitTop) : undefined;
+			});
+			read("files", FILES_EVERY_MS, now, async () => {
+				const file = chat.sessionManager.getSessionFile();
+				const next = file ? (tree?.root === file ? tree : new SessionTree(file)) : undefined;
+				await next?.refresh();
+				tree = next;
+			});
+			read("quota", QUOTA_EVERY_MS, now, async () => {
+				report = await readQuotas(pi.exec);
+			});
+			if (!ui || !theme || !width) return;
+			const next = lines(chat, theme, width, now).join("\n");
+			if (next !== drawn) ui.requestRender(); // an unchanged chat costs no repaint
+		} catch (error) {
+			const text = `professor-ui: ${error}`;
+			if (text !== failed) pi.logger.warn((failed = text));
+		}
+	};
+
+	const start = (_event: unknown, chat: Ctx) => {
+		if (chat.mode !== "tui" || !chat.hasUI) return; // headless runs and sub-agents draw nothing
+		ctx = chat;
+		agents.clear();
+		tree = undefined;
+		due.files = due.git = 0;
+		chat.ui.setWidget("professor-ui", (host, active) => {
+			ui = host;
+			theme = active;
+			return {
+				render(columns: number): string[] {
+					width = columns;
+					const out = lines(chat, active, columns, Date.now());
+					drawn = out.join("\n");
+					return out;
+				},
+				invalidate() {
+					drawn = "";
+				},
+			};
+		}, { placement: "belowEditor" });
+		timer ??= setInterval(tick, 1_000);
+		timer.unref();
+		tick();
+	};
+
+	pi.on("session_start", start);
+	pi.on("session_switch", start); // /new and /resume take the widgets away
+	pi.on("session_shutdown", () => {
+		clearInterval(timer);
+		timer = undefined;
+		ui = undefined;
+	});
+	for (const channel of ["task:subagent:progress", "task:subagent:lifecycle"]) {
+		pi.events.on(channel, (event) => {
+			if (ctx) noteAgent(agents, event as AgentEvent, Date.now()); // omp's own event; noteAgent reads every field as optional
+		});
+	}
+}

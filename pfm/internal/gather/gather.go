@@ -8,6 +8,8 @@
 // A recorded native seat is read, and its supervisor's birth stamped on it, in herdrseat.go.
 // What Claude records of a process of its own, a background agent among them, is read in agents_bgjob.go.
 // What an OpenCode terminal title says of its chat is read in opencodetitle.go.
+// A live omp chat is found on its pane in ompproc.go, and the session it shows named in ompsession.go.
+// An omp chat's Herdr seat follows it to the session it moved to in ompseat.go.
 // A polling loop's hint that a process ended is GoneWake, in gonewake.go.
 // Many options of a tmux server are read at once in tmuxoptions.go.
 // A Claude server's panes and its chat's screen are read in one tmux process in panescreens.go.
@@ -28,6 +30,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
@@ -60,7 +63,7 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 	}
 
 	// Fetched once and shared: the Codex, agent and Claude detectors used to
-	// enumerate every /proc pid separately. One walk feeds them and OpenCode's.
+	// enumerate every /proc pid separately. One walk feeds them, OpenCode's and omp's.
 	cmdlines, err := processCmdlines(gatherer.proc)
 	if err != nil {
 		return Snapshot{}, err
@@ -69,6 +72,8 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 	var crumbs CrumbProbe
 	var codex []LiveCodex
 	var openCode []LiveOpenCode
+	var omp []LiveOMP
+	var ompWarnings []string
 	var claudeProcesses []ClaudeProcess
 	var agents []Agent
 	var agentWarnings []string
@@ -109,6 +114,17 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 			gatherer.openCodeBinary,
 		)
 		return err
+	})
+	group.Go(func() error {
+		omp, ompWarnings = detectOMPFrom(
+			cmdlines,
+			gatherer.proc,
+			gatherer.paths.Roots[pfmengine.OMP],
+			tmuxProbe.Panes,
+			gatherer.ompSessions,
+			gatherer.ompBinary,
+		)
+		return nil
 	})
 	group.Go(func() error {
 		var err error
@@ -158,13 +174,14 @@ func (gatherer *Gatherer) Gather(ctx context.Context) (Snapshot, error) {
 		Crumbs:            append([]Crumb(nil), crumbs.Crumbs...),
 		Codex:             append([]LiveCodex(nil), codex...),
 		OpenCode:          append([]LiveOpenCode(nil), openCode...),
+		OMP:               omp,
 		ClaudeProcesses:   append([]ClaudeProcess(nil), claudeProcesses...),
 		Agents:            append([]Agent(nil), agents...),
 		Renames:           renames,
 		CrumblessLive:     append([]CrumblessLive(nil), crumblessLive...),
 		CorpseSwept:       append([]string(nil), tmuxProbe.CorpseSwept...),
 		StaleSwept:        append([]string(nil), crumbs.StaleSwept...),
-		Warnings:          slices.Concat(tmuxProbe.ProbeWarnings, agentWarnings, crumbs.Warnings),
+		Warnings:          slices.Concat(tmuxProbe.ProbeWarnings, agentWarnings, crumbs.Warnings, ompWarnings),
 		UnreadableSockets: maps.Clone(tmuxProbe.Unreadable),
 	}, nil
 }

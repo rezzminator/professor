@@ -24,7 +24,8 @@ import (
 // under its own source and pfm's reporter is locked out of it
 // (docs/design/hooks/hooks.md § Herdr reporter). Claude is the other way round:
 // Herdr's own Claude integration must be present, exactly once per Claude settings
-// store (herdr.ClaudeStores). Herdr is optional: a host without it passes.
+// store (herdr.ClaudeStores). Herdr's own omp integration is its user's to install or not: pfm reports no omp
+// state, so nothing is locked out, and no row judges it. Herdr is optional: a host without it passes.
 const (
 	herdrIntegrationRow = "doctor: herdr-integration:"
 	// herdrStatusBound caps the one subprocess the check starts.

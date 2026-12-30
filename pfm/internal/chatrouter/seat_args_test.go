@@ -44,6 +44,8 @@ func TestTakeEffort(t *testing.T) {
 			rest: []string{"-c", "k=v", "-c"}, effort: "low",
 		},
 		{engine: pfmengine.OpenCode, args: []string{"--variant", "high"}, rest: []string{"--variant", "high"}},
+		{engine: pfmengine.OMP, args: []string{"-e", "x", "--thinking=max"}, rest: []string{"-e", "x"}, effort: "max"},
+		{engine: pfmengine.OMP, args: []string{"--effort", "high"}, rest: []string{"--effort", "high"}},
 	} {
 		if rest, effort := takeEffort(
 			test.engine,
@@ -86,6 +88,9 @@ func TestLeadingWords(t *testing.T) {
 		{pfmengine.Codex, []string{"exec", "resume", "id", "--json"}, 3},
 		{pfmengine.Codex, []string{"resume", "id"}, 2},
 		{pfmengine.OpenCode, nil, 0},
+		{pfmengine.OMP, []string{"-p", "--mode", "json"}, 1},
+		{pfmengine.OMP, []string{"--resume", "id"}, 0},
+		{pfmengine.OMP, nil, 0},
 	} {
 		if got := leadingWords(test.engine, test.args); got != test.want {
 			t.Errorf("leadingWords(%s, %q) = %d, want %d", test.engine, test.args, got, test.want)

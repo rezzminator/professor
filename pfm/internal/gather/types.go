@@ -103,6 +103,21 @@ type LiveOpenCode struct {
 	SessionID   string
 }
 
+// LiveOMP maps a running omp chat onto the om- pane hosting it. SessionID is
+// what DetectOMP's evidence names, an id the index may not hold yet: omp writes
+// a new session's file only at its first answer. "" leaves the seat live and
+// addressable by its socket alone.
+type LiveOMP struct {
+	Socket      string
+	SessionName string
+	PaneID      string
+	PID         int
+	PanePID     int
+	CWD         string
+	PaneTitle   string
+	SessionID   string
+}
+
 // ClaudeProcess maps one live Claude process onto its owning tmux pane.
 type ClaudeProcess struct {
 	PID              int
@@ -168,6 +183,7 @@ type Snapshot struct {
 	Crumbs          []Crumb
 	Codex           []LiveCodex
 	OpenCode        []LiveOpenCode
+	OMP             []LiveOMP
 	ClaudeProcesses []ClaudeProcess
 	Agents          []Agent
 	Renames         []WindowRename

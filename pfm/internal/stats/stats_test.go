@@ -705,17 +705,20 @@ func TestSamplerCountsAMultiRecordAssistantMessageOnce(t *testing.T) {
 	}
 }
 
-// A live OpenCode seat is a live chat for counting, and its usage belongs to
-// OpenCode. The engine-name fallback returns CLAUDE for anything it does not
-// recognise, so a missing arm here does not read as "unknown" — it reads as
-// somebody else's chat.
-func TestLiveOpenCodeCountsAsItsOwnEngine(t *testing.T) {
-	if !liveKind(compose.LiveOpenCode) {
-		t.Fatal("liveKind(LiveOpenCode)=false, want true")
-	}
-	want := pfmengine.MustLookup(pfmengine.OpenCode).LongName
-	if got := statsEngineName(compose.LiveOpenCode); got != want {
-		t.Fatalf("statsEngineName(LiveOpenCode)=%q, want %q", got, want)
+// A live OpenCode or omp seat is a live chat for counting, and its usage
+// belongs to its engine. The engine-name fallback returns CLAUDE for anything
+// it does not recognise, so a missing arm here does not read as "unknown" — it
+// reads as somebody else's chat.
+func TestLiveSeatsCountAsTheirOwnEngine(t *testing.T) {
+	for kind, engine := range map[compose.Kind]pfmengine.ID{
+		compose.LiveOpenCode: pfmengine.OpenCode, compose.LiveOMP: pfmengine.OMP,
+	} {
+		if !liveKind(kind) {
+			t.Errorf("liveKind(%v)=false, want true", kind)
+		}
+		if got, want := statsEngineName(kind), pfmengine.MustLookup(engine).LongName; got != want {
+			t.Errorf("statsEngineName(%v)=%q, want %q", kind, got, want)
+		}
 	}
 }
 

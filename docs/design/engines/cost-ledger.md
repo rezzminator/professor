@@ -261,7 +261,7 @@ callmeter names the same difference as `PRE-LEDGER USD` in `report cost`, from t
 
 ## pfm tokens
 
-`pfm tokens` and `pfm tokens --session SID` (`pfm/internal/tokens/costreport.go`) read each Claude chat's ledger beside its transcripts, and print what the status line's markers point at. The ledger directory is `paths.CostLedgerDir`, so `PFM_COST_LEDGER_DIR` redirects it. Codex and OpenCode runs have no Claude ledger and are unchanged.
+`pfm tokens` and `pfm tokens --session SID` (`pfm/internal/tokens/costreport.go`) read each Claude chat's ledger beside its transcripts, and print what the status line's markers point at. The ledger directory is `paths.CostLedgerDir`, so `PFM_COST_LEDGER_DIR` redirects it. Codex, OpenCode and omp runs have no Claude ledger and are unchanged.
 
 Which ledgers are read:
 

@@ -38,6 +38,45 @@ type OpenCodeSession struct {
 	TimeArchivedMS int64
 }
 
+// OMPSession is one omp chat, read from its session file.
+type OMPSession struct {
+	ID   string
+	Path string
+	// Size, MTimeNS, Device and Inode are the file as it was read, ParsedOffset the end of its last whole line and
+	// Anchor the bytes just before it. An append keeps all four; omp's own rewrite of a file is a new one, which is
+	// read whole, and one that reuses the inode is told by its Anchor.
+	Size         int64
+	MTimeNS      int64
+	Device       int64
+	Inode        int64
+	ParsedOffset int64
+	Anchor       string
+	Title        string
+	// UserTitle says a user chose Title, not omp.
+	UserTitle bool
+	// Directory is the session's working directory.
+	Directory string
+	// ParentID is what the header names as the session's origin, a session id or a session file's path: a
+	// fork or branch is a chat of its own, never a sub-agent (those are nested files, never indexed).
+	ParentID       string
+	Model          string
+	FirstPrompt    string
+	PromptCount    int64
+	AssistantCount int64
+	// The tokens and the cost cover every model call the file records, its side calls (model_usage) too.
+	// TokensInput excludes both cache counts.
+	TokensInput      int64
+	TokensOutput     int64
+	TokensCacheRead  int64
+	TokensCacheWrite int64
+	// CostNanoUSD is in billionths of a dollar: a side call can cost less than a millicent.
+	CostNanoUSD   int64
+	TimeCreatedMS int64
+	TimeUpdatedMS int64
+	// Fault says why the file could not be read as a session; the other fields are then its last good read.
+	Fault string
+}
+
 // Transcript is one indexed Claude transcript.
 type Transcript struct {
 	UUID         string

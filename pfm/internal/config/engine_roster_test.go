@@ -47,8 +47,9 @@ func TestLoadEngineRosterMatrixAndDefaultEngine(t *testing.T) {
 			engine, err := machine.DefaultEngine()
 			if row.err != "" {
 				if err == nil || !strings.Contains(err.Error(), row.err) ||
-					!strings.Contains(err.Error(), "Codex roster empty") {
-					t.Fatalf("DefaultEngine()=(%q,%v), want error naming both empty rosters", engine, err)
+					!strings.Contains(err.Error(), "Codex roster empty") ||
+					!strings.Contains(err.Error(), "omp agent directory absent") {
+					t.Fatalf("DefaultEngine()=(%q,%v), want error naming every empty roster", engine, err)
 				}
 				return
 			}

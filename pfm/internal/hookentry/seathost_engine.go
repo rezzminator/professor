@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/costsink"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -61,12 +62,13 @@ func seatCommand(run fleetdb.SeatRun, argv0 string, tty *os.File, _, _ io.Writer
 }
 
 // seatRunEnvironment is the environment run's engine starts with from a seat host
-// whose own is host: the recipe applied over host without a Codex tool shell's
-// markers (fleetdb.SeatRun.Environ, claudelaunch.WithoutCodexToolShell), then
+// whose own is host: the recipe applied over host without a Codex or omp tool shell's markers
+// (fleetdb.SeatRun.Environ, claudelaunch.WithoutCodexToolShell, action.WithoutOMPToolShell), then
 // the pane's identity (seatPaneKeys), whatever the recipe says of it.
 func seatRunEnvironment(run fleetdb.SeatRun, host []string) []string {
 	return seatEnvironment(
-		run.Environ(claudelaunch.WithoutCodexToolShell(host)), host, seatPaneKeys(run.Env, host),
+		run.Environ(action.WithoutOMPToolShell(claudelaunch.WithoutCodexToolShell(host))),
+		host, seatPaneKeys(run.Env, host),
 	)
 }
 

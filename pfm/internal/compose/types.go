@@ -10,140 +10,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/workbench"
 )
 
-// Kind identifies the action and visual treatment for a row.
-type Kind uint8
-
-const (
-	LiveClaude Kind = iota + 1
-	LiveCodex
-	LiveSplit
-	Agent
-	ResumeClaude
-	ResumeCodex
-	NewClaude
-	NewCodex
-	// Booting is a chat still sitting at a startup prompt (folder trust, MCP
-	// approval): its pane and process are live but its statusline has not
-	// written a SID crumb yet, so no transcript identity exists to key an
-	// ordinary live row on. Not hideable, not resumable: Enter attaches, and
-	// ⌃X ends its pane by address alone, recording no kill, matching the
-	// socket-only identity it carries.
-	Booting
-	// ResumeOpenCode is one indexed OpenCode session. Appended last ON PURPOSE:
-	// Kind values are compared numerically in golden fixtures, so renumbering
-	// an existing kind would silently rewrite every fixture row.
-	ResumeOpenCode
-	// NewOpenCode is appended for the same compatibility reason. It launches a
-	// fresh OpenCode TUI in a fleet-owned ox socket.
-	NewOpenCode
-	// ProfessorUpdate is a cached, interactive-only release notice inserted by
-	// cmd/pfm ahead of the merged new-chat row. It is deliberately not emitted
-	// by Compose, so plain and TSV output retain their stable row contracts.
-	ProfessorUpdate
-	// ProfessorUpdateFailed is ProfessorUpdate's failure twin: the detached
-	// update checker has been failing on every attempt instead of finding (or
-	// ruling out) a release. It gets its own row for the same reason
-	// ProfessorUpdate does — a stderr line printed before the interactive
-	// picker takes the terminal is gone the instant the alt screen opens, and
-	// a swallowed failure must never render identically to "no update
-	// available". Never emitted by Compose either, for the same reason.
-	ProfessorUpdateFailed
-	// LiveOpenCode is a RUNNING OpenCode TUI on an ox- socket, detected from
-	// the pane's own process tree (gather.DetectOpenCode) rather than read out
-	// of the session store. Appended last for the same compatibility reason
-	// ResumeOpenCode was. Before it existed, a running OpenCode chat could
-	// only ever be listed as its own resume row — "resume-opencode", dead to
-	// every chat verb, while its TUI sat there answering keystrokes.
-	LiveOpenCode
-	WorkbenchInvalid
-)
-
-func (kind Kind) String() string {
-	switch kind {
-	case LiveClaude:
-		return "live-claude"
-	case LiveCodex:
-		return "live-codex"
-	case LiveSplit:
-		return "live-split"
-	case Agent:
-		return "agent"
-	case ResumeClaude:
-		return "resume-claude"
-	case ResumeCodex:
-		return "resume-codex"
-	case NewClaude:
-		return "new-claude"
-	case NewCodex:
-		return "new-codex"
-	case Booting:
-		return "booting"
-	case ResumeOpenCode:
-		return "resume-opencode"
-	case NewOpenCode:
-		return "new-opencode"
-	case ProfessorUpdate:
-		return "professor-update"
-	case ProfessorUpdateFailed:
-		return "professor-update-failed"
-	case LiveOpenCode:
-		return "live-opencode"
-	case WorkbenchInvalid:
-		return "workbench-invalid"
-	default:
-		return "unknown"
-	}
-}
-
-// IsResumable reports whether kind is a chat with no live seat, one Enter
-// resumes.
-func (kind Kind) IsResumable() bool {
-	return kind == ResumeClaude || kind == ResumeCodex || kind == ResumeOpenCode
-}
-
-// IsLiveSeat reports whether kind is a running primary chat seat.
-func (kind Kind) IsLiveSeat() bool {
-	return kind == LiveClaude || kind == LiveCodex || kind == LiveSplit ||
-		kind == LiveOpenCode
-}
-
-// ResumeKindFor is the ONE demotion a live seat takes when it stops being
-// live — its tmux server died under it (action.Executor.Open), its native
-// seat is no longer live (SeatKindFor) or the picker deliberately killed it to reboot it
-// (picker.rebootRow). The answer is the resumable kind of the seat's OWN
-// engine: the if/else these three call sites each used to spell mapped
-// everything that was not Codex onto ResumeClaude, so an OpenCode seat came
-// back as somebody else's chat entirely. A non-live kind is returned
-// unchanged — there is nothing to demote.
-func ResumeKindFor(kind Kind) Kind {
-	switch kind {
-	case LiveCodex:
-		return ResumeCodex
-	case LiveOpenCode:
-		return ResumeOpenCode
-	case LiveClaude, LiveSplit:
-		return ResumeClaude
-	default:
-		return kind
-	}
-}
-
-// SeatKindFor is the ONE classification of a native seat's row by its state:
-// kind while the seat is live, its resumable kind once it is not (lost,
-// failed, ended), so no reader attaches a seat nothing runs in.
-func SeatKindFor(kind Kind, state string) Kind {
-	if state != seatLive {
-		return ResumeKindFor(kind)
-	}
-	return kind
-}
-
-// IsAddressable reports whether kind has a live process or pane that chat
-// verbs can address.
-func (kind Kind) IsAddressable() bool {
-	return kind.IsLiveSeat() || kind == Agent || kind == Booting
-}
-
 // View selects the default, all, or killed-only row set.
 type View uint8
 
@@ -175,6 +41,8 @@ type Options struct {
 	PrimaryCodexAccount int
 	OpenCodeAccountIDs  []int
 	PrimaryOpenCode     int
+	OMPAccountIDs       []int
+	PrimaryOMP          int
 	NowNS               int64
 }
 
@@ -188,6 +56,7 @@ type Input struct {
 	Rollouts         []store.Rollout
 	Conversations    *store.CodexConversations // ResolveCodexLineages' answer for Rollouts, or nil
 	OpenCodeSessions []store.OpenCodeSession
+	OMPSessions      []store.OMPSession
 	CxNames          map[string]string
 	Killed           []store.Killed
 	// CachedCounts is set when Transcripts and Rollouts are
@@ -245,7 +114,7 @@ type Row struct {
 	CWD           string
 	Size          int64
 	PromptCount   int64
-	// AssistantCount is set only for a ResumeOpenCode row: an OpenCode
+	// AssistantCount is set only for an OpenCode or omp session's row: an OpenCode
 	// session has no file size, so its reality signal is prompts answered,
 	// not bytes on disk. A session with prompts but no assistant reply is
 	// exactly as empty as a Claude transcript with no visible turns.

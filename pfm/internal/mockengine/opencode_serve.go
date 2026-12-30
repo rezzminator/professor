@@ -23,7 +23,7 @@ const (
 	openCodeCostKey      = "cost"
 	openCodeTokensKey    = "tokens"
 	openCodeOutputKey    = "output"
-	openCodeNameKey      = "name"
+	keyName              = "name"
 )
 
 const openCodeSchemaRefusal = "mock-engine: opencode schema seeding is unpinned — the mock plays no StructuredOutput tool"
@@ -196,8 +196,8 @@ func (state *openCodeServerState) message(writer http.ResponseWriter, request *h
 			"userMessageID":      userID,
 			"assistantIDs":       []string{},
 			"error": map[string]any{
-				openCodeNameKey: "MockCrash",
-				"data":          map[string]string{payloadMessage: message},
+				keyName: "MockCrash",
+				"data":  map[string]string{payloadMessage: message},
 			},
 		}
 		if err := state.marker(marker); err != nil {
@@ -215,7 +215,7 @@ func (state *openCodeServerState) message(writer http.ResponseWriter, request *h
 	now := time.Now().UnixMilli()
 	cost := usageCost(usage)
 	tokens := map[string]any{
-		"input":           usage.Input,
+		keyInput:          usage.Input,
 		openCodeOutputKey: usage.Output,
 		"reasoning":       0,
 		"cache":           map[string]int64{"read": usage.CacheRead, "write": usage.CacheCreation},

@@ -89,7 +89,7 @@ func wizardRowKey(row compose.Row) string {
 }
 
 func isNewChatActionKind(kind compose.Kind) bool {
-	return kind == compose.NewClaude || kind == compose.NewCodex || kind == compose.NewOpenCode
+	return compose.IsNewChatKind(kind)
 }
 
 // wizardOn reports whether the wizard is open on this row. A resume walk is
@@ -109,6 +109,8 @@ func (model Model) accountsOf(engine pfmengine.ID) []int {
 		return model.codexAccountIDs
 	case pfmengine.OpenCode:
 		return model.openCodeAccountIDs
+	case pfmengine.OMP:
+		return model.ompAccountIDs
 	default:
 		return model.accountIDs
 	}
@@ -146,7 +148,7 @@ func (model Model) defaultCache(account int) bool {
 }
 
 // applyLaunchMemory folds the remembered launch into the Model's defaults:
-// the engine, the Codex and OpenCode accounts and each Claude account's
+// the engine, the Codex, OpenCode and omp accounts and each Claude account's
 // cache. The Claude account is the primary account, which a launch already
 // persists through fleet.SetPrimaryAccount.
 func (model *Model) applyLaunchMemory(memory fleetdb.LaunchMemory) {
@@ -160,6 +162,9 @@ func (model *Model) applyLaunchMemory(memory fleetdb.LaunchMemory) {
 	}
 	if account, ok := memory.Accounts[string(pfmengine.OpenCode)]; ok {
 		model.openCodePrimary = validAccount(account, model.openCodeAccountIDs)
+	}
+	if account, ok := memory.Accounts[string(pfmengine.OMP)]; ok {
+		model.ompPrimary = validAccount(account, model.ompAccountIDs)
 	}
 }
 
@@ -263,7 +268,7 @@ func accountEmoji(engine pfmengine.ID, account int) string {
 	switch engine {
 	case pfmengine.Codex:
 		configured = configuredCodexAccountEmojis
-	case pfmengine.OpenCode:
+	case pfmengine.OpenCode, pfmengine.OMP:
 		configured = nil
 	}
 	if configured == nil {

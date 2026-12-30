@@ -1,6 +1,6 @@
 # The fake engine's reach
 
-The fake engine stands in for Claude Code, Codex and OpenCode in every pfm suite; `mockengine.go` names what each file plays. This file holds what the code cannot say: the real-engine behaviour each fake step exists for, and the real behaviours no suite plays.
+The fake engine stands in for Claude Code, Codex, OpenCode and omp in every pfm suite; `mockengine.go` names what each file plays. This file holds what the code cannot say: the real-engine behaviour each fake step exists for, and the real behaviours no suite plays.
 
 Go paths are relative to `pfm/`; a file named alone is in this package.
 
@@ -31,6 +31,17 @@ Each row is a Claude Code behaviour a past fix depended on, played by the fake C
 | A background job: the conversation continues under a new session in a detached `claude bg-spare` daemon; the old transcript ends on `continued-in` | `claude_background_job.go` | `TestClaudeBackgroundJobContinuesUnderANewSession`, `TestServeBackgroundJobHoldsItsRecordWhileTheHostLives` | …/resume-in-app/background-job/{one-chat, schedule-follows, open-finds-seat} |
 
 **UNPLAYED by the fake Claude:** an automatic title that lands before the native tab's first status paint (herdr-native/claude-typed writes its title after the tab's first paint); `/pfm:reload` in a chat served by a 2026-09 `bg-spare` with tmux ancestry (today's daemon is detached; one fake cannot be both); a launch whose fast child closes the last tmux pane before the waiter attaches (needs a pfm seam); Herdr's blocked state for a plugin's `AskUserQuestion` and a sub-agent's permission prompt (pfm sends no state on a pane Herdr sees Claude in, so the reporter path is unreachable); a task-notification turn is played by the fake (`TestClaudeGatedAgentsEndWithTheirOwnTurn`) but no journey step restores a chat with a loss note and then runs one.
+
+## Real-omp behaviours the fake omp plays
+
+Read from omp 19.8.16 and its session documentation; no journey step runs the fake omp yet.
+
+| Behaviour | Fake omp | Unit test |
+| --- | --- | --- |
+| A session file `{agent dir}/sessions/{encoded cwd}/{timestamp}_{id}.jsonl`: a 256-byte title slot, the header, then entries chained by `parentId`; it exists only from the first assistant message on | `omp.go` | `TestOMPPrintWritesTheFilePfmReads`, `TestOMPTUITurnRenameAndCompact` |
+| `-p`, `--session-id`, `--resume {id prefix or path}`, and `--fork`, which copies the entries under their own ids into a new file | `omp.go` | `TestOMPPrintWritesTheFilePfmReads` |
+| `/rename` rewrites the title slot in place and appends a `title_change` | `omp.go` | `TestOMPTUITurnRenameAndCompact` |
+| The `Working…` row while a turn runs | `omp.go` | `TestOMPTUITurnRenameAndCompact` |
 
 ## Flows the fake engine does not yet play
 
@@ -83,6 +94,19 @@ The mock plays a chat's own app server (`codex app-server --listen unix://…`, 
 
 - **UNPLAYED** — Real Codex honouring the workbench `developer_instructions` and its mirror’s skills; fixtures prove argv and mirror artifacts.
 - **UNPLAYED** — Real OpenCode merging the workbench prompt's `instructions` entry and running the seat plugin's `experimental.chat.system.transform`; Node fixtures prove the plugin on OpenCode 1.18.18's system shape, Go fixtures the environment and staging.
+
+### omp
+
+The fake omp draws the shared pane, its composer and compaction words taken from the scenario. **UNPLAYED:**
+
+- omp's real screen: its input box, dialogs (approval, `ask`, session picker) and terminal title.
+- An extension loaded with `-e`, crosschat's among them: messages, orders and title changes that reach a chat through it.
+- Sub-agents: their nested session files, the background results that wake a chat, and the `task` tool.
+- `--mode json`, `--mode rpc`, `--mode acp`, `--no-session`, `--continue`, `--restore` and `omp join`; `--mode` and `--no-session` are refused by name, another flag is ignored, and a subcommand's name is read as a prompt.
+- Going back inside one file (`/tree`), and the new file a rewind or retry makes.
+- `model_usage` side calls, automatic titles written by a model, fallback model changes, and a turn that ends on a provider error.
+- The session file held open by the process, the per-terminal note under `terminal-sessions/`, and a session file another omp already writes.
+- A tool shell's `PI_SESSION_ID` and `PI_SESSION_FILE`, and a tool call carried out: each call's result is `done`.
 
 ### Claude process and UI
 

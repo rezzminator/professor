@@ -14,6 +14,7 @@ func TestReadHerdrSeatFindsOnlyTheNativeSeatOfTheChat(t *testing.T) {
 	ctx := context.Background()
 	_, values := openState(t,
 		fleetdb.Seat{SeatID: "native", SessionID: "s1", Engine: "cc", Backend: "herdr", State: "live"},
+		fleetdb.Seat{SeatID: "moving", SessionID: "s3", Engine: "om", Backend: "herdr", State: "live"},
 		fleetdb.Seat{SeatID: "tmux", SessionID: "s2", Engine: "cc", Backend: "tmux", State: "live"},
 	)
 	for _, tc := range []struct{ name, id, seatID, want string }{
@@ -21,6 +22,8 @@ func TestReadHerdrSeatFindsOnlyTheNativeSeatOfTheChat(t *testing.T) {
 		{"by seat id as the chat", "native", "", "native"},
 		{"by seat id", "s1", "native", "native"},
 		{"seat of another chat", "s2", "native", ""},
+		{"omp seat whose chat moved on, unrecorded", "s4", "moving", "moving"},
+		{"omp seat by a session it does not record", "s4", "", ""},
 		{"not a Herdr seat", "s2", "", ""},
 		{"unknown", "ghost", "", ""},
 		{"nothing asked", "", "", ""},

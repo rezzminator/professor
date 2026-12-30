@@ -28,6 +28,8 @@ func (source builtinTestSource) Sync(
 		return SyncCodex(ctx, database, roots, counters)
 	case pfmengine.OpenCode:
 		return SyncOpenCode(ctx, database, roots, counters)
+	case pfmengine.OMP:
+		return SyncOMP(ctx, database, roots, counters)
 	default:
 		return nil
 	}
@@ -37,6 +39,7 @@ func init() {
 	RegisterSource(pfmengine.Claude, builtinTestSource{id: pfmengine.Claude})
 	RegisterSource(pfmengine.Codex, builtinTestSource{id: pfmengine.Codex})
 	RegisterSource(pfmengine.OpenCode, builtinTestSource{id: pfmengine.OpenCode})
+	RegisterSource(pfmengine.OMP, builtinTestSource{id: pfmengine.OMP})
 }
 
 func TestUnknownEngineIsANamedError(t *testing.T) {

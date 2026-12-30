@@ -22,8 +22,8 @@ type ProcessTree struct {
 	binaries map[pfmengine.ID]string
 }
 
-// NewProcessTree reads every process once.
-func NewProcessTree(proc gather.ProcFS, binaries ...string) (*ProcessTree, error) {
+// NewProcessTree reads every process once; binaries are the configured engine commands, by engine.
+func NewProcessTree(proc gather.ProcFS, binaries map[pfmengine.ID]string) (*ProcessTree, error) {
 	pids, err := proc.PIDs()
 	if err != nil {
 		return nil, fmt.Errorf("list processes for the reap sweep: %w", err)
@@ -34,13 +34,7 @@ func NewProcessTree(proc gather.ProcFS, binaries ...string) (*ProcessTree, error
 		cmdline:  make(map[int][]string, len(pids)),
 		rssKB:    make(map[int]int64, len(pids)),
 		matchers: make(map[pfmengine.ID]gather.Matcher, len(pfmengine.All())),
-		binaries: make(map[pfmengine.ID]string, len(pfmengine.All())),
-	}
-	for index, id := range pfmengine.All() {
-		if index >= len(binaries) {
-			break
-		}
-		tree.binaries[id] = binaries[index]
+		binaries: binaries,
 	}
 	for _, id := range pfmengine.All() {
 		matcher, err := gather.MatcherFor(id)
@@ -101,12 +95,16 @@ func (tree *ProcessTree) SubtreeRSSKB(roots ...int) int64 {
 //   - a shell leader is transparent, and the walk descends through it;
 //   - anything else is foreign, and one is enough to make the socket
 //     load-bearing however long it has been quiet.
-func (tree *ProcessTree) ForeignProcesses(panePIDs []int) []string {
+//
+// omp is a chat only on a socket of its own: nothing looks for one on another
+// engine's, so there it is a process like any other, and its server is kept.
+func (tree *ProcessTree) ForeignProcesses(socket string, panePIDs []int) []string {
+	owner, _ := pfmengine.FromSocket(socket)
 	found := make(map[string]struct{})
 	for _, panePID := range panePIDs {
 		tree.walk([]int{panePID}, func(pid int) bool {
 			cmdline := tree.cmdline[pid]
-			if tree.isChatProcess(cmdline) {
+			if tree.isChatProcess(owner, cmdline) {
 				return false
 			}
 			if isShellProcess(cmdline) {
@@ -145,8 +143,11 @@ func (tree *ProcessTree) walk(roots []int, visit func(pid int) bool) {
 	}
 }
 
-func (tree *ProcessTree) isChatProcess(cmdline []string) bool {
+func (tree *ProcessTree) isChatProcess(owner pfmengine.ID, cmdline []string) bool {
 	for id, matcher := range tree.matchers {
+		if id == pfmengine.OMP && owner != pfmengine.OMP {
+			continue
+		}
 		if matcher.IsCommand(cmdline, tree.binaries[id]) {
 			return true
 		}

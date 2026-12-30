@@ -269,7 +269,8 @@ func Run(
 	// backing out with Esc/⌃C must not write it. Nor does a non-positive
 	// PrimaryAccount ever mean a deliberate choice — see primaryWriteback.
 	claudePrimary := outcome.ClaudePrimaryAccount
-	if claudePrimary == 0 && compose.EngineForKind(outcome.Row.Kind) != pfmengine.Codex {
+	if engine := compose.EngineForKind(outcome.Row.Kind); claudePrimary == 0 &&
+		engine != pfmengine.Codex && engine != pfmengine.OMP {
 		claudePrimary = outcome.PrimaryAccount
 	}
 	currentPrimary, err := fleet.PrimaryAccount(scan.Paths, runtime.Config)
@@ -408,9 +409,7 @@ func rememberLaunch(ctx context.Context, state *fleetdb.Store, outcome ui.Outcom
 
 // isNewChatLaunch reports whether the picker chose to start a new chat.
 func isNewChatLaunch(outcome ui.Outcome) bool {
-	kind := outcome.Row.Kind
-	return outcome.Kind == ui.OutcomeSelected &&
-		(kind == compose.NewClaude || kind == compose.NewCodex || kind == compose.NewOpenCode)
+	return outcome.Kind == ui.OutcomeSelected && compose.IsNewChatKind(outcome.Row.Kind)
 }
 
 // resolveSelectedRow re-resolves an OutcomeSelected row against the current
@@ -459,8 +458,8 @@ func resolveSelectedRow(ctx context.Context, look *fleet.Look, row compose.Row) 
 }
 
 // resumeUnder applies a resume walk's choice to the chat it opens: the row's
-// account, which a Claude resume launches under, the primary account a Codex
-// or OpenCode resume launches under, and the prompt cache. A row no longer
+// account, which a Claude resume launches under, the primary account a Codex,
+// OpenCode or omp resume launches under, and the prompt cache. A row no longer
 // resumable (resumed elsewhere since the Enter) opens as it is.
 func resumeUnder(row compose.Row, outcome ui.Outcome, cache1H bool) (compose.Row, int, bool) {
 	if outcome.Resume == nil || !row.Kind.IsResumable() {
@@ -471,19 +470,7 @@ func resumeUnder(row compose.Row, outcome ui.Outcome, cache1H bool) (compose.Row
 }
 
 func limitAccounts(runtime pfmconfig.Runtime) []pfmstats.LimitAccount {
-	accounts := make(
-		[]pfmstats.LimitAccount,
-		0,
-		len(
-			runtime.Config.Accounts,
-		)+len(
-			runtime.Config.AccountSkips,
-		)+len(
-			runtime.Config.CodexAccounts,
-		)+len(
-			runtime.Config.OpenCodeAccounts,
-		)+3,
-	)
+	var accounts []pfmstats.LimitAccount
 	if len(runtime.Config.Accounts) == 0 {
 		accounts = append(accounts, pfmstats.LimitAccount{
 			Engine: pfmengine.Claude,
@@ -528,18 +515,24 @@ func limitAccounts(runtime pfmconfig.Runtime) []pfmstats.LimitAccount {
 			CodexAuthPath: filepath.Join(account.Home, "auth.json"),
 		})
 	}
-	if len(runtime.Config.OpenCodeAccounts) == 0 {
-		accounts = append(accounts, pfmstats.LimitAccount{
-			Engine: pfmengine.OpenCode,
-			Label:  "no " + pfmengine.MustLookup(pfmengine.OpenCode).Short + " accounts configured",
-			Absent: true,
-		})
-	}
-	for _, account := range runtime.Config.OpenCodeAccounts {
-		accounts = append(accounts, pfmstats.LimitAccount{
-			ID: account.ID, Engine: pfmengine.OpenCode,
-			Label: fmt.Sprintf("%s %d", pfmengine.MustLookup(pfmengine.OpenCode).Short, account.ID),
-		})
+	for _, engine := range []struct {
+		id       pfmengine.ID
+		accounts []int
+	}{
+		{pfmengine.OpenCode, runtime.Config.OpenCodeAccountIDs()},
+		{pfmengine.OMP, runtime.Config.OMPAccountIDs()},
+	} {
+		short := pfmengine.MustLookup(engine.id).Short
+		if len(engine.accounts) == 0 {
+			accounts = append(accounts, pfmstats.LimitAccount{
+				Engine: engine.id, Label: "no " + short + " accounts configured", Absent: true,
+			})
+		}
+		for _, account := range engine.accounts {
+			accounts = append(accounts, pfmstats.LimitAccount{
+				ID: account, Engine: engine.id, Label: fmt.Sprintf("%s %d", short, account),
+			})
+		}
 	}
 	return accounts
 }

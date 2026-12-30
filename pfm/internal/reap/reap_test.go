@@ -540,6 +540,14 @@ func TestPlanClassifiesEverySocket(t *testing.T) {
 			action: ActionNone,
 		},
 		{
+			name: "an omp socket without a breadcrumb is busy-unknown too, never killed",
+			input: Input{
+				AgentsOK: true, Apply: true, Sockets: []Socket{{Name: "om-100-1-1", HasServer: true}},
+			},
+			want:   StateSkip,
+			action: ActionNone,
+		},
+		{
 			name: "an old socket file with no server is a corpse",
 			input: Input{
 				AgentsOK:  true,

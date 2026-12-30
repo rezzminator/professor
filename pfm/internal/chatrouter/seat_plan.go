@@ -17,6 +17,9 @@ import (
 // envCrosschatGiven names the variables a chat was started with, what its terminal merely inherited left out.
 const envCrosschatGiven = "CROSSCHAT_ENV"
 
+// envCrosschatName is the name crosschat gives a new or forked omp chat.
+const envCrosschatName = "CROSSCHAT_NAME"
+
 // SeatStart is one start of a chat by crosschat's own settings, as its launcher meets it.
 type SeatStart struct {
 	Engine    pfmengine.ID
@@ -91,9 +94,19 @@ func (verbs Verbs) PlanSeat(start SeatStart) (SeatPlan, error) {
 		ownWords = at
 	}
 	args, prompt := slices.Clone(start.Args[:ownWords]), start.Args[ownWords:]
-	input.Name = flagValue(args, "-n")
-	if start.Engine == pfmengine.OpenCode {
+	switch start.Engine {
+	case pfmengine.OpenCode:
 		input.Name = flagValue(args, "--title")
+	case pfmengine.OMP: // no flag names an omp chat: crosschat hands its own extension the name
+		input.Name = verbs.Env.Get(envCrosschatName)
+		if err := action.CheckOMPArgs(args); err != nil {
+			return SeatPlan{}, err
+		}
+		if flagValue(args, "--agent") != "" { // whatever the account, before omp meets a flag it does not know
+			return SeatPlan{}, agentrole.ValidateSeatPromptPolicy(start.Engine, "")
+		}
+	default:
+		input.Name = flagValue(args, "-n")
 	}
 	plan := SeatPlan{Recipe: SeatRecipe{
 		Engine: start.Engine, Binary: descriptor.Binary, Name: input.Name, Terminal: input.Terminal,
@@ -129,6 +142,8 @@ func (verbs Verbs) PlanSeat(start SeatStart) (SeatPlan, error) {
 	case launch.Effort == "":
 	case start.Engine == pfmengine.Codex:
 		own = append(own, action.CodexEffortArg(launch.Effort)...)
+	case start.Engine == pfmengine.OMP:
+		own = append(own, action.OMPThinkingFlag, launch.Effort)
 	default:
 		own = append(own, "--effort", launch.Effort)
 	}
@@ -154,6 +169,8 @@ func (verbs Verbs) seatAccount(start SeatStart) int {
 		account = machine.AccountOwningConfigDir(cmp.Or(start.home, claudelaunch.ClaudeStore(home)))
 	case pfmengine.Codex:
 		account = machine.CodexAccountOwningHome(cmp.Or(start.home, paths.CodexHome(home)))
+	case pfmengine.OMP:
+		account = machine.OMPAccountOwningHome(start.home)
 	}
 	if account == 0 && start.home == "" {
 		account = machine.PrimaryAccountFor(start.Engine, start.Primary)
@@ -162,7 +179,8 @@ func (verbs Verbs) seatAccount(start SeatStart) int {
 }
 
 // seatRole takes `--agent NAME` out of args and gives its role as the chat's prompt channel. Where pfm composes no
-// role, on OpenCode and on a Claude account without the fleet prompt, the flag stays the engine's own.
+// role, on OpenCode and on a Claude account without the fleet prompt, the flag stays the engine's own (PlanSeat
+// refuses it for omp).
 func (verbs Verbs) seatRole(start SeatStart, account int, args []string) (rest []string, channel string, err error) {
 	policy := verbs.Runtime.Config.EffectiveClaude(account).SystemPrompt
 	if agentrole.ValidateSeatPromptPolicy(start.Engine, policy) != nil {

@@ -15,7 +15,7 @@ import (
 )
 
 // pickedData loads id's own index rows — a Claude chat's continued-in chain, a
-// Codex chat's lineage, the OpenCode mirror — reread where their files changed,
+// Codex chat's lineage, the OpenCode mirror, the omp sessions — reread where their files changed,
 // and what compose reads beside them. They are not enough when id or the chat
 // it continued in is unindexed, a file is gone, or a transcript has a copy.
 func (look *Look) pickedData(
@@ -27,10 +27,10 @@ func (look *Look) pickedData(
 		enough, err = look.pickedTranscripts(ctx, id, &data, loaded)
 	case pfmengine.Codex:
 		enough, err = look.pickedRollouts(ctx, id, &data)
-	case pfmengine.OpenCode:
+	case pfmengine.OpenCode, pfmengine.OMP:
 		var source fleetindex.Source
 		if source, err = fleetindex.SourceFor(engine); err == nil {
-			// Its sync reads nothing while the OpenCode stores are unchanged.
+			// Its sync reads nothing of a store or session file that is unchanged.
 			err = source.Sync(ctx, look.database, look.env.Paths.Roots[engine], &fleetindex.Counters{})
 		}
 		enough = true
@@ -38,11 +38,12 @@ func (look *Look) pickedData(
 	if err != nil || !enough {
 		return data, loaded, false, err
 	}
-	var readErr [4]error
+	var readErr [5]error
 	data.OpenCodeSessions, readErr[0] = look.database.OpenCodeSessions(ctx)
 	data.CxNames, readErr[1] = look.database.CxNames(ctx)
 	data.Killed, readErr[2] = look.database.KilledChats(ctx)
 	data.Spaces, readErr[3] = look.database.ChatSpaces(ctx)
+	data.OMPSessions, readErr[4] = look.database.OMPSessions(ctx)
 	return data, loaded, true, errors.Join(readErr[:]...)
 }
 

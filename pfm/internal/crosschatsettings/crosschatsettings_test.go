@@ -146,6 +146,34 @@ func TestPartSync(t *testing.T) {
 	}
 }
 
+// omp takes a home and a launcher as every engine with accounts does, and nothing else of pfm's.
+func TestPartSyncWritesOMPsHomeAndLauncher(t *testing.T) {
+	const omp = `{
+  "engines": {
+    "omp": {
+      "bin": "/h/state/seat-engine-omp",
+      "default": "1",
+      "homes": {
+        "1": "/h/.omp/agent"
+      }
+    }
+  }
+}
+`
+	machine := pfmconfig.Config{OMPAccounts: []pfmconfig.OMPAccount{{ID: 1, Home: "/h/.omp/agent"}}}
+	part := PartOf(&paths.MapEnv{Values: map[string]string{"XDG_CONFIG_HOME": t.TempDir()}},
+		paths.Values{Home: "/h", StateDB: "/h/state/pfm.db"}, machine, 2)
+	if changed, err := part.Sync(); err != nil || !changed {
+		t.Fatalf("Sync() = %v, %v", changed, err)
+	}
+	if got, err := os.ReadFile(part.Path); err != nil || string(got) != omp {
+		t.Fatalf("the file holds %s, %v\nwant %s", got, err, omp)
+	}
+	if launchers := part.Launchers(); len(launchers) != 1 || launchers["omp"] != "/h/state/seat-engine-omp" {
+		t.Errorf("Launchers() = %v, want omp's alone", launchers)
+	}
+}
+
 // A linked file keeps its link when nothing of its user's is left, a `null` file takes pfm's part, and a number
 // too big for a float stays as written.
 func TestPartSyncKeepsWhatItsUserOwns(t *testing.T) {

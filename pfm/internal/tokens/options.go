@@ -18,13 +18,15 @@ const usage = `usage: pfm tokens [--since 24h|3d] [--root DIR]... [--project SUB
                   [--host-label NAME] [--prices FILE]
        pfm tokens --codex [--since 24h|3d] [--project SUBSTR] [--codex-root DIR] [--top N] [--prices FILE]
        pfm tokens --opencode [--since 24h|3d] [--project SUBSTR] [--opencode-root DIR] [--top N] [--prices FILE]
+       pfm tokens --omp [--since 24h|3d] [--project SUBSTR] [--omp-root DIR] [--top N] [--prices FILE]
        pfm tokens --tree SESSION|AGENT [--worktree DIR --base SHA] [--root DIR]... [--json] [--out FILE]
                   [--prices FILE]
 
 Audits agent transcripts: where did the tokens go? Claude Code transcripts,
-Codex rollouts (--codex) and OpenCode sessions (--opencode, from each message's
-own token record; OpenCode's recorded cost is shown beside the estimate, never
-in its place), priced from the one table pfm model-cost serves (or a saved
+Codex rollouts (--codex), OpenCode sessions (--opencode, from each message's own
+token record) and omp sessions (--omp, sub-agents and omp's own side calls
+included); the cost OpenCode or omp recorded is shown beside the estimate, never
+in its place. All are priced from the one table pfm model-cost serves (or a saved
 ` + "`pfm model-cost --json --all`" + ` document / prices.json via --prices). A text report on
 stdout; --out, --view and --briefs write JSON. --tree measures one Claude spawn
 tree (a session and every sub-agent, or one agent and its descendants): per
@@ -49,6 +51,8 @@ type flags struct {
 	codexHome      string
 	opencode       bool
 	opencodeRoot   string
+	omp            bool
+	ompRoot        string
 	hostLabel      string
 	roots          []string
 	prices         string
@@ -95,6 +99,8 @@ func readFlags(args []string, host string) (flags, error) {
 	set.StringVar(&parsed.codexHome, "codex-root", "", "the Codex home to read")
 	set.BoolVar(&parsed.opencode, engineOpenCode, false, "one row per OpenCode session")
 	set.StringVar(&parsed.opencodeRoot, "opencode-root", "", "the OpenCode root (holding opencode.db) to read")
+	set.BoolVar(&parsed.omp, engineOMP, false, "one row per omp session")
+	set.StringVar(&parsed.ompRoot, "omp-root", "", "the omp agent directory (holding sessions/) to read")
 	set.StringVar(&parsed.hostLabel, "host-label", host, "--view: the host name the page shows")
 	set.StringVar(&parsed.prices, "prices", "", "a saved price document or prices.json instead of the served table")
 	set.Var((*listFlag)(&parsed.roots), "root", "a transcript root (repeatable)")
@@ -141,6 +147,15 @@ func readFlags(args []string, host string) (flags, error) {
 	} else if given["opencode-root"] {
 		return flags{}, usageError("--opencode-root reads OpenCode only: pass --opencode with it")
 	}
+	if parsed.omp {
+		for _, name := range append([]string{engineOpenCode, "opencode-root", "codex-root"}, openCodeRefuses...) {
+			if given[name] {
+				return flags{}, usageError("--omp is its own mode: it takes no --%s", name)
+			}
+		}
+	} else if given["omp-root"] {
+		return flags{}, usageError("--omp-root reads omp only: pass --omp with it")
+	}
 	return parsed, treeFlags(parsed, given)
 }
 
@@ -161,9 +176,9 @@ func treeFlags(parsed flags, given map[string]bool) error {
 	}
 	for _, name := range treeRefuses {
 		if given[name] {
-			return usageError("--tree is its own mode: it takes no --codex, --opencode, --since, --project, " +
-				"--family, --family-rx, --session, --top, --view, --briefs, --host-label, --codex-root or " +
-				"--opencode-root")
+			return usageError("--tree is its own mode: it takes no --codex, --opencode, --omp, --since, --project, " +
+				"--family, --family-rx, --session, --top, --view, --briefs, --host-label, --codex-root, " +
+				"--opencode-root or --omp-root")
 		}
 	}
 	if given["worktree"] != given["base"] || (given["worktree"] && (parsed.worktree == "" || parsed.base == "")) {
@@ -175,7 +190,7 @@ func treeFlags(parsed flags, given map[string]bool) error {
 // treeRefuses are the flags --tree cannot honour.
 var treeRefuses = []string{
 	pricing.EngineCodex, engineOpenCode, "since", "project", "family", "family-rx", "session", "top", "view",
-	"briefs", "host-label", "codex-root", "opencode-root",
+	"briefs", "host-label", "codex-root", "opencode-root", engineOMP, "omp-root",
 }
 
 // openCodeRefuses are the flags --opencode cannot honour: another mode, or a

@@ -18,8 +18,9 @@
 // lineage.go: CodexLineage, one user-visible Codex conversation across its threads.
 // lineage_cached.go: the indexed conversations, resolved once per write to the index.
 // logged.go: the db door every cache statement is logged through.
-// models.go: Transcript, Rollout, CxName, OpenCodeSession and Killed, the row types.
+// models.go: Transcript, Rollout, CxName, OpenCodeSession, OMPSession and Killed, the row types.
 // ocsessions.go: the oc_sessions mirror of OpenCode's sessions.
+// ompsessions.go: the omp_sessions index of omp's session files.
 // open.go: Open, OpenContext and OpenMemory, the doors a Store is built through, and their options.
 // queries.go: transcript, rollout, Codex-name and meta queries.
 // readonly.go: OpenWithoutMigrating, both databases read-only for doctor; ChatCwds and ReadChatCwds, every indexed chat's working directory.
@@ -47,7 +48,7 @@ import (
 
 const (
 	// SchemaVersion is the newest database schema understood by this binary.
-	SchemaVersion = 9
+	SchemaVersion = 10
 )
 
 //go:embed schema.sql
@@ -77,6 +78,9 @@ var schemaV8 string
 //go:embed migration_v9.sql
 var schemaV9 string
 
+//go:embed migration_v10.sql
+var schemaV10 string
+
 var migrations = [...]string{
 	schemaV1,
 	schemaV2,
@@ -87,6 +91,7 @@ var migrations = [...]string{
 	schemaV7,
 	schemaV8,
 	schemaV9,
+	schemaV10,
 }
 
 // Store is a single-connection handle to the pfm SQLite database.

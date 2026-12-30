@@ -56,11 +56,23 @@ func TestAgentAndOpenCodeCarryTheirEngineBadge(t *testing.T) {
 
 func TestRowMarkerNamesEveryKind(t *testing.T) {
 	cases := map[compose.Kind]string{
-		compose.LiveClaude: "●", compose.LiveCodex: "●", compose.LiveSplit: "●", compose.LiveOpenCode: "●",
-		compose.Booting: "◐", compose.Agent: "⚙",
-		compose.ResumeClaude: "↻", compose.ResumeCodex: "↻", compose.ResumeOpenCode: "↻",
-		compose.NewClaude: "✦", compose.NewCodex: "✦", compose.NewOpenCode: "✦",
-		compose.ProfessorUpdate: "⬆", compose.ProfessorUpdateFailed: "·",
+		compose.LiveClaude:            "●",
+		compose.LiveCodex:             "●",
+		compose.LiveSplit:             "●",
+		compose.LiveOpenCode:          "●",
+		compose.LiveOMP:               "●",
+		compose.Booting:               "◐",
+		compose.Agent:                 "⚙",
+		compose.ResumeClaude:          "↻",
+		compose.ResumeCodex:           "↻",
+		compose.ResumeOpenCode:        "↻",
+		compose.ResumeOMP:             "↻",
+		compose.NewClaude:             "✦",
+		compose.NewCodex:              "✦",
+		compose.NewOpenCode:           "✦",
+		compose.NewOMP:                "✦",
+		compose.ProfessorUpdate:       "⬆",
+		compose.ProfessorUpdateFailed: "·",
 	}
 	for kind, want := range cases {
 		if got := rowMarker(kind); got != want {

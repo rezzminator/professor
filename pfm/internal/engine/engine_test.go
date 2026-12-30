@@ -7,12 +7,14 @@ import (
 )
 
 func TestParseAcceptsShortAndLongSpellings(t *testing.T) {
-	const spacedCodex = " codex "
+	const spacedCodex, spacedOMP = " codex ", " OMP"
 	tests := map[string]ID{
 		"cc":        Claude,
 		"Claude":    Claude,
 		spacedCodex: Codex,
 		"OX":        OpenCode,
+		spacedOMP:   OMP,
+		"om":        OMP,
 	}
 	for value, want := range tests {
 		t.Run(value, func(t *testing.T) {
@@ -25,7 +27,7 @@ func TestParseAcceptsShortAndLongSpellings(t *testing.T) {
 }
 
 func TestParseRefusesEmptyAndUnknown(t *testing.T) {
-	for value, want := range map[string]string{"": "no engine given (want cc/claude, cx/codex, ox/opencode)", "bogus": "unknown engine \"bogus\" (want cc/claude, cx/codex, ox/opencode)"} {
+	for value, want := range map[string]string{"": "no engine given (want cc/claude, cx/codex, om/omp, ox/opencode)", "bogus": "unknown engine \"bogus\" (want cc/claude, cx/codex, om/omp, ox/opencode)"} {
 		if _, err := Parse(value); fmt.Sprint(err) != want {
 			t.Errorf("Parse(%q) error = %q, want %q", value, err, want)
 		}

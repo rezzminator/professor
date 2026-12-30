@@ -18,7 +18,6 @@ internal/archive/manifest.go
 internal/call/types.go
 internal/chat/call_engine.go
 internal/claudelaunch/claudelaunch.go
-internal/compose/doc.go
 internal/compose/types.go
 internal/coverflush/init_pfmcover.go
 internal/deps/deps.go

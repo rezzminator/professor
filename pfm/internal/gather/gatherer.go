@@ -45,8 +45,12 @@ type Dependencies struct {
 	// names a live pane from. gather never opens opencode.db itself — the
 	// rows arrive already read (fleet.Gather).
 	OpenCodeSessions []OpenCodeSession
-	LabelEmojis      []string
-	ReadOnly         bool
+	// OMPBinary is the configured omp launch command, as OpenCodeBinary is OpenCode's; OMPSessions is the
+	// indexed chats DetectOMP names a live pane from.
+	OMPBinary   string
+	OMPSessions []OMPSession
+	LabelEmojis []string
+	ReadOnly    bool
 	// NoRenames leaves Snapshot.Renames empty and captures no Claude pane: the
 	// labels those captures read (one tmux process a pane) plan renames alone.
 	NoRenames bool
@@ -66,6 +70,8 @@ type Gatherer struct {
 	codexBinary      string
 	openCodeBinary   string
 	openCodeSessions []OpenCodeSession
+	ompBinary        string
+	ompSessions      []OMPSession
 	labelEmojis      []string
 	readOnly         bool
 	noRenames        bool
@@ -123,6 +129,8 @@ func New(dependencies Dependencies) (*Gatherer, error) {
 		openCodeBinary: dependencies.OpenCodeBinary,
 		openCodeSessions: append(
 			[]OpenCodeSession(nil), dependencies.OpenCodeSessions...),
+		ompBinary:   dependencies.OMPBinary,
+		ompSessions: append([]OMPSession(nil), dependencies.OMPSessions...),
 		labelEmojis: append([]string(nil), dependencies.LabelEmojis...),
 		readOnly:    dependencies.ReadOnly,
 		noRenames:   dependencies.NoRenames,

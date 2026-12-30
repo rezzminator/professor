@@ -62,6 +62,10 @@ func PartOf(env paths.Env, values paths.Values, machine pfmconfig.Config, claude
 			for _, account := range machine.CodexAccounts {
 				set.homes[strconv.Itoa(account.ID)] = account.Home
 			}
+		case pfmengine.OMP:
+			for _, account := range machine.OMPAccounts {
+				set.homes[strconv.Itoa(account.ID)] = account.Home
+			}
 		}
 		if machine.AccountChoices(id) > 0 {
 			set.bin = values.EngineLauncher(name)

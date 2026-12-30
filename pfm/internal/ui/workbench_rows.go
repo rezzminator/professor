@@ -106,6 +106,8 @@ func (model Model) newChatEngines() []pfmengine.ID {
 			appendUnique(pfmengine.Codex)
 		case compose.NewOpenCode:
 			appendUnique(pfmengine.OpenCode)
+		case compose.NewOMP:
+			appendUnique(pfmengine.OMP)
 		}
 	}
 	for _, id := range spawn.RegisteredLaunchers() {

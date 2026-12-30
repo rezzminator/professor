@@ -13,6 +13,8 @@ func TestSocketKeyedIDNamesOnlyAnAddressAsAnIdentity(t *testing.T) {
 	}{
 		{name: "unidentified OpenCode seat", engine: OpenCode, id: socket, socket: socket, want: true},
 		{name: "identified OpenCode seat", engine: OpenCode, id: "ses_live", socket: socket, want: false},
+		{name: "unidentified omp seat", engine: OMP, id: "om-1-2-3", socket: "om-1-2-3", want: true},
+		{name: "identified omp seat", engine: OMP, id: "0192e4a0", socket: "om-1-2-3", want: false},
 		{name: "resumable OpenCode row", engine: OpenCode, id: "ses_cold", socket: "", want: false},
 		{name: "no id and no socket", engine: OpenCode, id: "", socket: "", want: false},
 		{name: "Claude seat", engine: Claude, id: "cc-1-2-3", socket: "cc-1-2-3", want: false},

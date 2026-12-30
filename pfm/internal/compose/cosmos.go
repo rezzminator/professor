@@ -363,7 +363,7 @@ func drawnLive(row Row) bool {
 // chat the user is actively looking at.
 func liveRow(row Row) bool {
 	switch row.Kind {
-	case LiveClaude, LiveCodex, LiveOpenCode, LiveSplit, Agent, Booting:
+	case LiveClaude, LiveCodex, LiveOpenCode, LiveOMP, LiveSplit, Agent, Booting:
 		return true
 	default:
 		return false

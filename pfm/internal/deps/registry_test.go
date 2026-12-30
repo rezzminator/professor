@@ -2,8 +2,12 @@ package deps
 
 import (
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 func TestLoginShellCommandsAreOptionalAndPlatformGated(t *testing.T) {
@@ -140,6 +144,31 @@ func TestAtLeastComparesNumericFieldsIncludingPreReleaseSuffixes(t *testing.T) {
 	}
 }
 
+// Each engine's row reads the version line its real CLI prints.
+func TestEngineRowsReadTheirVersionLine(t *testing.T) {
+	lines := map[pfmengine.ID][2]string{
+		pfmengine.Claude:   {"2.1.238 (Claude Code)", "2.1.238"},
+		pfmengine.Codex:    {"codex-cli 0.148.0", "0.148.0"},
+		pfmengine.OpenCode: {"1.14.30", "1.14.30"},
+		pfmengine.OMP:      {"omp/19.8.16", "19.8.16"},
+	}
+	read := 0
+	entries := Registry(Options{Home: t.TempDir()})
+	for index := range entries {
+		engine := entries[index].Engine
+		if engine == "" {
+			continue
+		}
+		read++
+		if got, err := entries[index].Parse(lines[engine][0] + "\n"); err != nil || got != lines[engine][1] {
+			t.Errorf("%s: Parse(%q) = %q, %v; want %q", engine, lines[engine][0], got, err, lines[engine][1])
+		}
+	}
+	if read != len(lines) {
+		t.Errorf("%d engine rows, want %d", read, len(lines))
+	}
+}
+
 // TestPython3RegistryEntryIsRequiredAndPlatformGated pins the python3 row: the
 // flights:tracer's tracetree kit runs on it, so a missing python3
 // fails the install's pre-change check and the doctor dependency preflight like
@@ -196,6 +225,46 @@ func TestGoRegistryInstallHintNamesTheModuleToolchainFloor(t *testing.T) {
 		return
 	}
 	t.Fatal("registry has no go entry")
+}
+
+// Each engine's row runs its configured binary, its bare name standing in for an unset one; only an engine with a
+// self-doctor command is asked for it, in a throwaway home.
+func TestEngineRegistryRows(t *testing.T) {
+	type row struct {
+		name, command, hint string
+		selfDoctor, checks  []string
+		probeHome           bool
+	}
+	var got []row
+	for _, entry := range Registry(Options{Home: t.TempDir(), CodexBinary: "/opt/codex", OMPBinary: " /opt/omp "}) {
+		if entry.Engine != "" {
+			got = append(got, row{
+				entry.Name,
+				entry.Command,
+				entry.InstallHint,
+				entry.SelfDoctorArgs,
+				entry.AccountChecks,
+				entry.ProbeHome,
+			})
+			if !slices.Equal(entry.VersionArgs, []string{"--version"}) || entry.Parse == nil {
+				t.Errorf("%s asks its version with %q", entry.Name, entry.VersionArgs)
+			}
+		}
+	}
+	want := []row{
+		{"claude", "claude", "install the configured Claude CLI", []string{"doctor"}, nil, true},
+		{
+			"codex", "/opt/codex", "install the configured Codex CLI",
+			[]string{"doctor", "--summary", "--ascii", "--no-color"},
+			[]string{"auth"},
+			true,
+		},
+		{"opencode", "opencode", "install the configured OpenCode CLI", nil, nil, false},
+		{"omp", "/opt/omp", "install the configured omp CLI", nil, nil, false},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("engine rows = %+v\nwant %+v", got, want)
+	}
 }
 
 func TestHerdrRegistryEntryNamesItsInstallRouteAndWhatItsAbsenceCosts(t *testing.T) {

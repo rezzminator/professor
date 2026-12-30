@@ -9,7 +9,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
-// PlanSeat synthesizes the Codex or OpenCode launch a native seat runs, for the
+// PlanSeat synthesizes the Codex, OpenCode or omp launch a native seat runs, for the
 // callers that reopen a chat rather than start a headless one.
 func PlanSeat(request HeadlessRequest) (HeadlessPlan, error) {
 	switch request.Engine {
@@ -17,6 +17,8 @@ func PlanSeat(request HeadlessRequest) (HeadlessPlan, error) {
 		return PlanCodex(request)
 	case pfmengine.OpenCode:
 		return PlanOpenCode(request)
+	case pfmengine.OMP:
+		return PlanOMP(request)
 	}
 	return HeadlessPlan{}, fmt.Errorf("engine %s has no native seat plan", request.Engine)
 }

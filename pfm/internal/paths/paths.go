@@ -8,6 +8,7 @@
 // prices.go: PricesStatePath and PricesStampPath, the refreshed price table and its check stamp.
 // home_dir.go: HomeRelative, HomeRelativeCWD and ExpandHomeDir, a directory as a `~/` path under this home and back.
 // crosschat.go, executable.go: CrosschatBinary, the installed crosschat, and ExecutableFile, why a path is no program.
+// fleet_prompt.go: GeneratedHarnessPrompt, an engine's fleet prompt in the clone, and which engines take one.
 // global_templates.go: GlobalTemplatesDir and GlobalScriptsDir, the machine-global tier of a clone.
 package paths
 
@@ -173,20 +174,6 @@ func GlobalSourceRepo(home string) (string, error) {
 		return "", err
 	}
 	return filepath.Clean(repo), nil
-}
-
-// GeneratedHarnessPrompt locates the installed engine prompt in the recorded clone.
-func GeneratedHarnessPrompt(home string, id pfmengine.ID) (string, error) {
-	repo, err := ReadSourceRepoMarker(home)
-	if err != nil {
-		return "", fmt.Errorf("resolve generated harness prompt: %w", err)
-	}
-	return GeneratedHarnessPromptIn(repo, id), nil
-}
-
-// GeneratedHarnessPromptIn locates the engine prompt in the given clone.
-func GeneratedHarnessPromptIn(repo string, id pfmengine.ID) string {
-	return filepath.Join(repo, "pfm", "harness-prompts", "generated", pfmengine.MustLookup(id).LongName+".md")
 }
 
 // EnsureTmuxDir creates the private socket directory a fresh machine does not

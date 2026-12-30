@@ -357,13 +357,13 @@ func (session *codexSession) findRollout(threadID string) (string, error) {
 func (session *codexSession) sessionMeta(threadID, parent string, now time.Time) codexRecord {
 	payload := map[string]any{
 		"id": threadID, "timestamp": stamp(now), keyCWD: session.proc.cwd, "originator": "codex_cli_rs",
-		"cli_version": strings.TrimPrefix(session.proc.script.Version, "codex-cli "), "source": "cli",
+		"cli_version": strings.TrimPrefix(session.proc.script.Version, "codex-cli "), keySource: "cli",
 		"thread_source": roleUser,
 	}
 	if parent != "" {
 		payload["thread_source"] = "subagent"
 		payload["parent_thread_id"] = parent
-		payload["source"] = map[string]any{
+		payload[keySource] = map[string]any{
 			"subagent": map[string]any{"thread_spawn": map[string]any{"parent_thread_id": parent}},
 		}
 	}
@@ -407,7 +407,7 @@ func (session *codexSession) start(resumed bool) error {
 		return err
 	}
 	session.seat = seat
-	answers, err := session.fire(hookSessionStart, source, map[string]any{"source": source})
+	answers, err := session.fire(hookSessionStart, source, map[string]any{keySource: source})
 	if err != nil {
 		return err
 	}
@@ -417,7 +417,7 @@ func (session *codexSession) start(resumed bool) error {
 // turnContext carries the model internal/transcript/meta.go:139 reads.
 func (session *codexSession) turnContext() codexRecord {
 	return codexRecord{Type: "turn_context", Payload: map[string]any{
-		keyCWD: session.proc.cwd, "approval_policy": "never", "model": session.model, "summary": "auto",
+		keyCWD: session.proc.cwd, "approval_policy": "never", keyModel: session.model, "summary": "auto",
 	}}
 }
 
@@ -533,7 +533,7 @@ func (session *codexSession) mcp(step Step) error {
 	}
 	callID := "call_" + uuid.NewV4().String()[:8]
 	if err := session.write(codexRecord{Type: recordResponseItem, Payload: map[string]any{
-		keyType: "function_call", "name": step.Tool, "arguments": string(input), "call_id": callID,
+		keyType: "function_call", keyName: step.Tool, keyArguments: string(input), "call_id": callID,
 	}}); err != nil {
 		return err
 	}
@@ -553,7 +553,7 @@ func (session *codexSession) mcp(step Step) error {
 		return err
 	}
 	return session.write(codexRecord{Type: recordResponseItem, Payload: map[string]any{
-		keyType: "function_call_output", "call_id": callID, "output": string(encoded),
+		keyType: "function_call_output", "call_id": callID, keyOutput: string(encoded),
 	}})
 }
 

@@ -73,7 +73,7 @@ func TestDatabaseEngineEdgeRejectsUnknownWithAcceptedSet(t *testing.T) {
 	_, err := scanKilled(killedRowFixture{id: "row-7", engine: "bogus"})
 	if got, want := fmt.Sprint(
 		err,
-	), "pfm.db row row-7: unknown engine \"bogus\" (want cc/claude, cx/codex, ox/opencode)"; got != want {
+	), "pfm.db row row-7: unknown engine \"bogus\" (want cc/claude, cx/codex, om/omp, ox/opencode)"; got != want {
 		t.Fatalf("scanKilled(bogus) error = %q, want %q", got, want)
 	}
 }

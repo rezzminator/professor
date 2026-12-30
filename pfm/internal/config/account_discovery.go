@@ -109,13 +109,13 @@ func openCodeStoreExists(home string) (bool, error) {
 	return false, nil
 }
 
-// openCodeAccountHome is the OpenCode data home account discovery reads: the
-// engine descriptor's default root under home, relocated by the descriptor's
-// own PFM_* jail variable. The env read goes through internal/paths — the one
-// place a PFM_* override is resolved — so a jailed test never reaches the
-// operator's real ~/.local/share/opencode.
-func openCodeAccountHome(home string) string {
-	descriptor := pfmengine.MustLookup(pfmengine.OpenCode)
+// implicitAccountHome is the data home account discovery reads for an engine
+// with one implicit account (OpenCode, omp): the engine descriptor's default
+// root under home, relocated by the descriptor's own PFM_* jail variable. The
+// env read goes through internal/paths — the one place a PFM_* override is
+// resolved — so a jailed test never reaches the operator's real store.
+func implicitAccountHome(id pfmengine.ID, home string) string {
+	descriptor := pfmengine.MustLookup(id)
 	root := descriptor.DefaultRoots(home)[0]
 	if roots := strings.TrimSpace(paths.EnvOr(descriptor.RootEnv, "")); roots != "" {
 		if first := filepath.SplitList(roots); len(first) != 0 && strings.TrimSpace(first[0]) != "" {

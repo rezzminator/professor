@@ -46,9 +46,9 @@ func TestKeepChoicesRanksWhoNamedTheTier(t *testing.T) {
 		}.withPersona(
 			tc.persona,
 		)
-		got := keepChoices(request, saved, tc.now, io.Discard)
-		if got.Model != tc.want.model || got.Effort != tc.want.effort {
-			t.Errorf("%s: %s/%s, want %+v", tc.name, got.Model, got.Effort, tc.want)
+		got, err := keepChoices(request, saved, tc.now, io.Discard)
+		if err != nil || got.Model != tc.want.model || got.Effort != tc.want.effort {
+			t.Errorf("%s: %s/%s, %v, want %+v", tc.name, got.Model, got.Effort, err, tc.want)
 		}
 	}
 }

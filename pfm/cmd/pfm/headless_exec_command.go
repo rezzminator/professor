@@ -31,7 +31,7 @@ var headlessExecRunner deps.Runner // the engine child's Runner; nil is the real
 
 func runHeadlessExec(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime commandRuntime) int {
 	flags := cli.NewFlagSet("headless exec", "usage: pfm headless exec [options] [-- ENGINE_ARGS...]\n"+
-		"  --engine claude|codex|opencode --model MODEL --effort EFFORT --account ID\n"+
+		"  --engine claude|codex|opencode|omp --model MODEL --effort EFFORT --account ID\n"+
 		"  --prompt TEXT | --prompt-file FILE | stdin\n"+
 		"  --files FILE... --labels LABEL... --task TEXT | --task-file FILE\n"+
 		"  --system TEXT | --system-file FILE --schema FILE | --json-schema JSON\n"+

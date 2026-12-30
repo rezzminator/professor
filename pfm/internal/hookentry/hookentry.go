@@ -43,11 +43,12 @@
 // codex_screen.go runs a Codex TUI pfm starts itself on a server of its own, through crosschat.
 // codex_typed.go is the shell's cx: a Codex chat in the terminal it is typed in.
 // seat_engine.go is what crosschat starts as the engine of a chat pfm launched, and, as its settings say, of one it starts itself, which it plans first: it keeps pfm's records of the
-// start and becomes the engine, or the native seat's host in Herdr (seat_engine_place.go: its pane or tmux server; seat_engine_record.go: what it keeps; seat_engine_codex_server.go: a Codex chat's own app server, no seat).
+// start and becomes the engine, or the native seat's host in Herdr (seat_engine_place.go: its pane or tmux server; seat_engine_record.go: what it keeps; seat_engine_codex_server.go: a Codex chat's own app server, no seat; seat_engine_omp.go: the session omp's arguments name, and the restrictions a lost omp chat starts with again).
 // seathost_close.go decides what an ended engine does to its seat: restart the reload it awaits, hand its pane to the user's shell, or close it.
 // seat_engine_replaced.go retires, at a start, the seats of chats `reload --new` replaced.
 // seathost_shell.go hands the pane of a chat ended by a plain /exit to the user's shell, retiring its seat.
 // seathost_engine.go builds and runs a seat's foreground engine from its recipe and the current pane.
+// seathost_omp.go keeps on an omp's seat the chat it ended in, which /new may have moved it to.
 // seathost_exit.go logs an engine's non-zero exit with the pane's last lines, and judges a resumed start that died.
 // seathost_image.go re-execs a seat-host from the installed pfm when an install replaced its binary,
 // an ended engine's close resuming there.

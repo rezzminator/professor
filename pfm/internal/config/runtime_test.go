@@ -426,6 +426,7 @@ func TestDepsOptionsProbesEveryConfiguredEngineBinary(t *testing.T) {
 	runtime.Config.Claude.Binary = "/opt/example/claude-pinned"
 	runtime.Config.Codex.Binary = "/opt/example/codex-pinned"
 	runtime.Config.OpenCode.Binary = "/opt/example/opencode-pinned"
+	runtime.Config.OMP.Binary = "/opt/example/omp-pinned"
 	got := map[pfmengine.ID]string{}
 	for _, entry := range deps.Registry(runtime.DepsOptions()) {
 		if entry.Engine != "" {
@@ -436,6 +437,7 @@ func TestDepsOptionsProbesEveryConfiguredEngineBinary(t *testing.T) {
 		pfmengine.Claude:   "/opt/example/claude-pinned",
 		pfmengine.Codex:    "/opt/example/codex-pinned",
 		pfmengine.OpenCode: "/opt/example/opencode-pinned",
+		pfmengine.OMP:      "/opt/example/omp-pinned",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("engine row commands = %v, want %v", got, want)

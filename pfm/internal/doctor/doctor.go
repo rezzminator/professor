@@ -24,6 +24,7 @@
 // herdr_reload_rule.go: the herdr-reload-rule row, Herdr's Claude override and pfm's plugin-reload rule.
 // claude_statusline.go: the claude.statusLine row, the configured status line command and whether it resolves.
 // system_prompt_checks.go: each Claude account's system prompt mode, warned when the built fleet prompt is not injected.
+// omp.go: the omp store row, whether each account's session files can be listed and read.
 package doctor
 
 import (
@@ -162,6 +163,7 @@ func Run(
 	tally.warnings += printPrices(stdout, runtime, dependencies)
 	tally.warnings += printEngineDoctor(stdout, runtime.Config)
 	tally.warnings += printOpenCodeStoreDoctor(context.Background(), stdout, runtime.Config)
+	tally.warnings += printOMPStoreDoctor(stdout, runtime.Config)
 	tally.warnings += PrintEngineCapabilities(stdout, dependencies)
 	tally.warnings += PrintMCPClientCutover(stdout, runtime)
 	// Read-only: doctor never creates or migrates a database (store.OpenWithoutMigrating),

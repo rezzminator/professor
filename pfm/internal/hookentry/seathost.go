@@ -24,6 +24,7 @@ import (
 const (
 	nativeSeatLive  = "live"
 	seatStateFailed = "failed"
+	seatStateLost   = "lost"
 	internalCommand = "internal"
 )
 
@@ -161,6 +162,11 @@ func SeatHostWith(args []string, stdout, stderr io.Writer, runtime config.Runtim
 				seat = current
 				return nil
 			})
+			if started {
+				seat = keepEndedOMPSession(
+					ctx, db, seat, runtime.Paths.Roots[pfmengine.OMP], terminalPath, engineStart, stderr,
+				)
+			}
 			if started && runErr == nil {
 				exited := clock.Real.Now()
 				current, found, readErr := db.Seat(ctx, seat.SeatID)

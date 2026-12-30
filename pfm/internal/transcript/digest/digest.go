@@ -1,5 +1,5 @@
 // Package digest is `pfm transcript`, the mechanical reader of one Claude Code,
-// Codex or OpenCode session transcript. One pass parses a transcript into events
+// Codex, OpenCode or omp session transcript. One pass parses a transcript into events
 // (prompts, replies, tool calls with their results, notes); filters select; a
 // renderer prints one compact line per event, its transcript line number
 // first. Every record not rendered is counted by type and named in the
@@ -11,6 +11,10 @@
 // beside the case it changes. It reads through the shared transcript record,
 // block, title, timestamp and lookup types, never a decoder of its own, and an
 // OpenCode session's store rows through internal/index (opencode.go maps them).
+// omp.go reads an omp session file along the active branch of its entry tree,
+// omp_message.go its messages; omp_agents.go lists its sub-agents and
+// omp_find.go finds one by id or title. resolve_paths.go compares the paths a
+// lookup finds; tally.go counts labels.
 package digest
 
 import (
@@ -33,22 +37,24 @@ const (
 	warningPrefix = "TRANSCRIPT WARNING — "
 )
 
-// Env is where a run looks: pfm's resolved Claude roots, Codex homes and
-// OpenCode roots, and the home directory a digest shortens to "~/".
+// Env is where a run looks: pfm's resolved Claude roots, Codex homes, OpenCode
+// roots and omp agent directories, and the home directory a digest shortens to "~/".
 type Env struct {
 	ClaudeRoots   []string
 	CodexHomes    []string
 	OpenCodeRoots []string
+	OMPRoots      []string
 	Home          string
 }
 
 // EnvOf is the Env pfm's resolved paths name: every Claude projects root,
-// every Codex home, every OpenCode root and the home directory.
+// every Codex home, every OpenCode root, every omp root and the home directory.
 func EnvOf(values paths.Values) Env {
 	return Env{
 		ClaudeRoots:   values.Roots[pfmengine.Claude],
 		CodexHomes:    values.Roots[pfmengine.Codex],
 		OpenCodeRoots: values.Roots[pfmengine.OpenCode],
+		OMPRoots:      values.Roots[pfmengine.OMP],
 		Home:          values.Home,
 	}
 }
@@ -106,6 +112,8 @@ func DigestTranscript(ctx context.Context, args []string, env Env) (Output, erro
 	case "agents":
 		if storePath, id, ok := splitOpenCodeLocator(path); ok {
 			out.Text, err = openCodeAgents(ctx, storePath, id)
+		} else if isOMPSession(path) {
+			out.Text, err = ompAgents(path)
 		} else {
 			out.Text, err = sessionAgents(path)
 		}
@@ -194,5 +202,5 @@ var claudeTargets = toolTargets{
 		return firstTruthy(member(input, "file_path"), member(input, "notebook_path"))
 	},
 	old: "old_string", updated: "new_string",
-	search: []string{"pattern", "path", "glob"}, other: []string{"skill", "url", "query"},
+	search: []string{memberPattern, memberPath, "glob"}, other: []string{"skill", memberURL, memberQuery},
 }

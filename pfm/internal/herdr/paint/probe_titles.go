@@ -41,7 +41,7 @@ type tabTranscriptRead struct {
 // still holds; a first read starts tabTitleSeed before it.
 func (probe *tabProbe) scannedTranscript(target *headless.Chat, scanned, size int64) {
 	if target.Engine != pfmengine.Claude {
-		return // Codex and OpenCode titles live outside the transcript
+		return // Codex and OpenCode titles live outside the transcript, omp's at its head (ompTitle)
 	}
 	if scanned <= 0 || scanned > size {
 		scanned = size
@@ -129,6 +129,19 @@ func (probe *tabProbe) forgetTranscriptReads() {
 		tabbed[probe.tabbed[i].Path] = true
 	}
 	maps.DeleteFunc(probe.transcriptReads, func(path string, _ tabTranscriptRead) bool { return !tabbed[path] })
+}
+
+// ompTitle is the title an omp chat's session file holds now, quoted, "" for another engine's chat: omp rewrites
+// it in place, so the file's size need not tell.
+func ompTitle(target *headless.Chat) string {
+	if target.Engine != pfmengine.OMP {
+		return ""
+	}
+	head, err := transcript.ReadOMPHead(target.Path)
+	if err != nil {
+		return fmt.Sprintf("error %q", err)
+	}
+	return strconv.Quote(head.Title)
 }
 
 // openCodeIDs are the tabbed OpenCode chats, sorted: the chats whose titles

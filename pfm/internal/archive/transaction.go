@@ -173,7 +173,7 @@ func (runner *Runner) resumePublication(move *Move) (bool, error) {
 // holdBackWriters checks every move at one phase — before or after its source
 // was removed — against a fresh live reading and the files themselves.
 func (runner *Runner) holdBackWriters(moves []Move, removed bool) {
-	var live map[string]struct{}
+	var live Live
 	var readErr error
 	read := false
 	for index := range moves {
@@ -192,11 +192,14 @@ func (runner *Runner) holdBackWriters(moves []Move, removed bool) {
 }
 
 // writerEvidence names why a writer may own the transcript now, or "".
-func writerEvidence(move *Move, live map[string]struct{}, readErr error) string {
+func writerEvidence(move *Move, live Live, readErr error) string {
 	if readErr != nil {
 		return fmt.Sprintf("the live re-reading could not run: %v", readErr)
 	}
-	if transcriptLive(live, move.ID, move.Source) {
+	if live.OMPUnknown != nil && move.Engine == string(pfmengine.OMP) {
+		return ompUnknownCause(live.OMPUnknown)
+	}
+	if transcriptLive(live.IDs, move.ID, move.Source) {
 		return "a writer for this transcript registered after the live snapshot"
 	}
 	if !move.removed {
@@ -293,15 +296,6 @@ func transcriptLive(live map[string]struct{}, id, source string) bool {
 		}
 	}
 	return false
-}
-
-func (runner *Runner) liveSessions() (map[string]struct{}, error) {
-	return LiveSessions(
-		runner.proc,
-		firstEngineRoot(runner.paths.Roots[pfmengine.Codex]),
-		runner.paths.SIDDir,
-		runner.codexBinary,
-	)
 }
 
 // changedSince reports a transcript that is no longer the file the plan saw:

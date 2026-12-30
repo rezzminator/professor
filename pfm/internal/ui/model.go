@@ -110,6 +110,8 @@ type Model struct {
 	codexAccountIDs      []int
 	openCodePrimary      int
 	openCodeAccountIDs   []int
+	ompPrimary           int
+	ompAccountIDs        []int
 	cache1H              bool
 	cache1HByAccount     map[int]bool
 	tab                  Tab
@@ -245,6 +247,8 @@ func NewModel(snapshot Snapshot) Model {
 		codexAccountIDs:     normalizedAccountIDs(snapshot.CodexAccountIDs),
 		openCodePrimary:     validAccount(snapshot.OpenCodePrimaryAccount, snapshot.OpenCodeAccountIDs),
 		openCodeAccountIDs:  normalizedAccountIDs(snapshot.OpenCodeAccountIDs),
+		ompPrimary:          validAccount(snapshot.OMPPrimaryAccount, snapshot.OMPAccountIDs),
+		ompAccountIDs:       normalizedAccountIDs(snapshot.OMPAccountIDs),
 		cache1H:             snapshot.Cache1H,
 		cache1HByAccount:    snapshot.Cache1HByAccount,
 		query:               input,
@@ -289,6 +293,7 @@ func NewModel(snapshot Snapshot) Model {
 			snapshot.AccountIDs,
 			snapshot.CodexAccountIDs,
 			snapshot.OpenCodeAccountIDs,
+			snapshot.OMPAccountIDs,
 		),
 	}
 	model.defaultEngine = model.newChatEngine
@@ -856,10 +861,8 @@ func liveEngineCounts(rows []compose.Row) map[pfmengine.ID]int {
 	for index := range rows {
 		row := &rows[index]
 		switch row.Kind {
-		case compose.LiveCodex:
-			counts[pfmengine.Codex]++
-		case compose.LiveOpenCode:
-			counts[pfmengine.OpenCode]++
+		case compose.LiveCodex, compose.LiveOpenCode, compose.LiveOMP:
+			counts[compose.EngineForKind(row.Kind)]++
 		case compose.LiveSplit:
 			counts[pfmengine.Claude] += maxInt(1, row.SplitCount)
 		case compose.LiveClaude, compose.Agent, compose.Booting:
@@ -1456,6 +1459,8 @@ func (model *Model) primaryOf(engine pfmengine.ID) *int {
 		return &model.codexPrimary
 	case pfmengine.OpenCode:
 		return &model.openCodePrimary
+	case pfmengine.OMP:
+		return &model.ompPrimary
 	default:
 		return &model.primary
 	}

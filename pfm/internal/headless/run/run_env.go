@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -73,6 +74,11 @@ func setEnvironment(
 					}
 				}
 			}
+		}
+	}
+	if id == pfmengine.OMP {
+		for _, omp := range action.OMPStripNames() {
+			dropped[omp] = struct{}{}
 		}
 	}
 	name := pfmengine.MustLookup(id).HomeEnv

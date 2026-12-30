@@ -29,8 +29,8 @@ func TestNoEngineLiteralOutsideEnginePackage(t *testing.T) {
 			"a theme token key the producer fixes, not an engine id",
 	}
 	literals := []string{
-		"cc", "cx", "ox", "claude", "codex", "opencode",
-		"cc-", "cx-", "ox-", "Claude", "Codex", "OpenCode",
+		"cc", "cx", "ox", "om", "claude", "codex", "opencode", "omp",
+		"cc-", "cx-", "ox-", "om-", "Claude", "Codex", "OpenCode",
 	}
 	quoted := make([]string, 0, len(literals))
 	for _, literal := range literals {

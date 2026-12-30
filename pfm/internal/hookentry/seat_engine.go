@@ -86,12 +86,18 @@ func launchSeatEngine(
 		return err
 	}
 	birth := seatBirth{recipe: recipe, runtime: runtime, stderr: stderr}
+	if recipe.Engine == pfmengine.OMP { // whatever door the arguments came by
+		if err := action.CheckOMPArgs(args); err != nil {
+			return err
+		}
+	}
 	birth.session = cmp.Or(sessionOfArgs(recipe.Engine, args), env.Get(paths.EnvCrosschatChat))
 	if birth.session == "" {
 		return errors.New("neither its arguments nor " + paths.EnvCrosschatChat + " name the chat")
 	}
 	// A new chat, by what crosschat hands its engine, keeps the space it is born in; a later start has its own.
-	born := recipe.Engine == pfmengine.Claude && slices.Contains(args, claudelaunch.FlagSessionID) ||
+	born := (recipe.Engine == pfmengine.Claude || recipe.Engine == pfmengine.OMP) &&
+		slices.Contains(args, claudelaunch.FlagSessionID) ||
 		sessionOfArgs(recipe.Engine, args) == ""
 	serves := recipe.Engine == pfmengine.Codex && codexServer(args)
 	server := args
@@ -155,8 +161,8 @@ func launchSeatEngine(
 		return err
 	}
 	// pfm's Claude launcher runs the binary in place under this mark: this pane is already the chat's.
-	environ := append(birth.run.Environ(claudelaunch.WithoutCodexToolShell(herdr.StripPane(os.Environ()))),
-		claudelaunch.LaunchPassThroughEnv+"=1")
+	host := action.WithoutOMPToolShell(claudelaunch.WithoutCodexToolShell(herdr.StripPane(os.Environ())))
+	environ := append(birth.run.Environ(host), claudelaunch.LaunchPassThroughEnv+"=1")
 	if err := LaunchExec(path, argv, environ); err != nil {
 		return fmt.Errorf("start %s: %w", recipe.Binary, err)
 	}
@@ -166,7 +172,9 @@ func launchSeatEngine(
 // headlessTurn reports whether crosschat runs one turn of a closed chat, a schedule's or a waking call's: it has
 // no terminal of its own, and the one in its environment is of whoever ran the command that woke it.
 func headlessTurn(engine pfmengine.ID, args []string) bool {
-	verb := map[pfmengine.ID]string{pfmengine.Claude: "-p", pfmengine.Codex: pfmengine.CodexExec, pfmengine.OpenCode: "run"}[engine]
+	verb := map[pfmengine.ID]string{
+		pfmengine.Claude: "-p", pfmengine.Codex: pfmengine.CodexExec, pfmengine.OpenCode: "run", pfmengine.OMP: "-p",
+	}[engine]
 	return len(args) > 0 && args[0] == verb
 }
 
@@ -185,6 +193,8 @@ func sessionOfArgs(engine pfmengine.ID, args []string) string {
 		if at := slices.Index(args, "-s"); at >= 0 && at+1 < len(args) {
 			return args[at+1]
 		}
+	case engine == pfmengine.OMP:
+		return ompSession(args)
 	}
 	return ""
 }

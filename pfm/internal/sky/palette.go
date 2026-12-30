@@ -29,6 +29,11 @@ const (
 	clsOpenCode2 // bright magenta
 	clsOpenCode3 // bold magenta core
 
+	clsOMP0 // far-dim green (faint)
+	clsOMP1 // dim green
+	clsOMP2 // bright green
+	clsOMP3 // bold green core
+
 	clsFallback0 // far-dim fallback for a newly registered engine
 	clsFallback1 // dim fallback
 	clsFallback2 // bright fallback
@@ -51,6 +56,7 @@ var starBase = map[pfmengine.ID]styleClass{
 	pfmengine.Claude:   clsClaude0,
 	pfmengine.Codex:    clsCodex0,
 	pfmengine.OpenCode: clsOpenCode0,
+	pfmengine.OMP:      clsOMP0,
 }
 
 // bodyCls maps engine x brightness level (0..3, clamped) to a styleClass.
@@ -95,7 +101,12 @@ var styleTab = func() [numClasses]lipgloss.Style {
 	t[clsOpenCode2] = fg("13")
 	t[clsOpenCode3] = fg("13").Bold(true)
 
-	// A fourth engine is visible without a palette edit. The neutral cyan
+	t[clsOMP0] = fg("2").Faint(true)
+	t[clsOMP1] = fg("2")
+	t[clsOMP2] = fg("10")
+	t[clsOMP3] = fg("10").Bold(true)
+
+	// One more engine is visible without a palette edit. The neutral cyan
 	// fallback is deliberately not clsBgStar: a live chat must never render as
 	// the same faint dot as an empty fleet.
 	t[clsFallback0] = fg("6").Faint(true)

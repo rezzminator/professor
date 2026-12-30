@@ -70,20 +70,18 @@ type Picker interface {
 // Snapshot is all state needed for a frame. Rendering never probes the
 // filesystem, processes, tmux, or the clock.
 type Snapshot struct {
-	Rows                   []compose.Row
-	View                   compose.View
-	KilledCount            int
-	SuppressedCount        int
-	Refreshing             bool
-	PrimaryAccount         int
-	AccountIDs             []int
-	AccountEmojis          map[int]string
-	CodexPrimaryAccount    int
-	CodexAccountIDs        []int
-	CodexAccountEmojis     map[int]string
-	OpenCodePrimaryAccount int
-	OpenCodeAccountIDs     []int
-	Theme                  string
+	Rows                                                           []compose.Row
+	View                                                           compose.View
+	KilledCount                                                    int
+	SuppressedCount                                                int
+	Refreshing                                                     bool
+	PrimaryAccount                                                 int
+	AccountIDs                                                     []int
+	AccountEmojis                                                  map[int]string
+	CodexPrimaryAccount, OpenCodePrimaryAccount, OMPPrimaryAccount int
+	CodexAccountIDs, OpenCodeAccountIDs, OMPAccountIDs             []int
+	CodexAccountEmojis                                             map[int]string
+	Theme                                                          string
 	// ThemePalette is the cached Applied theme; nil preserves the legacy Theme.
 	ThemePalette *theme.Palette
 	// ThemeError distinguishes an unreadable sync state from sync being off.

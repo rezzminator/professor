@@ -76,6 +76,7 @@ func (meta Meta) ContextPercent() float64 {
 }
 
 type metaScanState struct {
+	// claudeUsageSeen says an assistant usage counted (Claude's or omp's).
 	claudeUsageSeen bool
 	// claudeUsageID is the message.id of the last record whose usage counted.
 	claudeUsageID string
@@ -170,6 +171,10 @@ func (fold *MetaFold) Line(line []byte, engine string) {
 }
 
 func applyMeta(meta *Meta, state *metaScanState, line []byte, engine string) {
+	if isOMP(engine) {
+		applyOMPMeta(meta, state, line)
+		return
+	}
 	var parsed metaRecord
 	if DecodeTolerant(line, &parsed) != nil {
 		return

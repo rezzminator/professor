@@ -16,13 +16,15 @@ var verbChoices = []string{"show", "locate", "agents"}
 
 const usageText = `usage: pfm transcript {show,locate,agents} TARGET [options]
 
-Mechanical reader of Claude Code, Codex and OpenCode transcripts.
+Mechanical reader of Claude Code, Codex, OpenCode and omp transcripts.
 
 TARGET is a transcript path, a session id or its prefix, a Claude agent id, a
 Codex agent path (/root/{name}), a Claude chat name (its last title), an
-OpenCode session's title, or an OpenCode locator {store}#{session id}.
+OpenCode or omp session's title, or an OpenCode locator {store}#{session id}.
 An OpenCode session is read from its store: its line numbers are record numbers
 (each message, then its parts) and its records carry no byte size.
+An omp session is shown along its active branch; a BRANCHES line says when the
+file holds others, whose records the SKIPPED line counts.
 
 options:
   --root DIR        an extra directory searched for the id or chat name (repeatable)

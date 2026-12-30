@@ -30,6 +30,10 @@ func TestSplitOwnArgsKeepsWhatCrosschatDoesNotSet(t *testing.T) {
 			args: []string{"-c", `model_reasoning_effort="low"`, "-c", "tui=1", "--model", "gpt"},
 			kept: []string{"-c", "tui=1"}, model: "gpt", effort: "low",
 		},
+		{
+			args: []string{"--model", "lab/large", "--thinking", "auto", "--allow-home"},
+			kept: []string{"--allow-home"}, model: "lab/large", effort: "auto",
+		},
 		{args: []string{"--remote-control", "--model"}, kept: []string{"--remote-control"}},
 		{},
 	} {
@@ -99,6 +103,17 @@ func TestLaunch(t *testing.T) {
 			name: "codex", input: LaunchInput{Engine: pfmengine.Codex, Name: "w1", Effort: "high"},
 			home: "{home}/.codex", effort: "high", env: []string{"CODEX_HOME={home}/.codex"},
 			recipe: SeatRecipe{Engine: pfmengine.Codex, Binary: "codex", Name: "w1", Terminal: "tmux"},
+		},
+		{
+			name: "omp, nothing of pfm's on its line", home: "{home}/.omp/agent", model: "lab/large", effort: "xhigh",
+			input:  LaunchInput{Engine: pfmengine.OMP, Name: "w1", Model: "lab/large", Effort: "XHigh"},
+			env:    []string{"PI_CODING_AGENT_DIR={home}/.omp/agent"},
+			recipe: SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Name: "w1", Terminal: "tmux"},
+		},
+		{
+			name: "a prompt channel for omp", usage: true,
+			input:   LaunchInput{Engine: pfmengine.OMP, Name: "w1", PromptChannel: "{home}/role.md"},
+			wantErr: "omp keeps its own context: it takes no role, workbench persona or system prompt from Professor",
 		},
 		{
 			name: "an effort Claude has not", input: LaunchInput{Name: "w1", Effort: "galactic"}, usage: true,

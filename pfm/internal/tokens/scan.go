@@ -160,7 +160,7 @@ func (a *auditor) gapsLine() string {
 		loud = append(loud, num(float64(len(scan.readErrors)))+" READ ERRORS: "+
 			strings.Join(scan.readErrors[:min(3, len(scan.readErrors))], " | "))
 	}
-	if !a.opts.codex && !a.opts.opencode {
+	if !a.opts.codex && !a.opts.opencode && !a.opts.omp {
 		loud = append(loud, backgroundGap)
 		if book.billing == nil || !book.billing.Configured {
 			loud = append(loud, billingGap)

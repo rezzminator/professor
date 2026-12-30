@@ -1,5 +1,6 @@
 // Package transcript parses what a chat actually said, from the engine's own
-// transcript file — a Claude registry jsonl or a Codex rollout jsonl.
+// transcript file — a Claude registry jsonl, a Codex rollout jsonl or an omp
+// session jsonl.
 //
 // It is the single parser in this tree: reading a chat off its tmux pane loses
 // everything that scrolled, blurs a dead chat into a quiet one, and breaks the
@@ -12,6 +13,10 @@
 // (FileClearedFrom). newest.go reads a transcript's newest entry with its
 // facts (ReadNewest); tail.go reads backward from the end;
 // backward.go reads a Codex rollout's newest turn's model and effort there.
+// condensed.go prints an entry as one line. omp.go decodes an omp session file:
+// omp_tree.go its entry tree, omp_files.go its header and where its files lie,
+// omp_entries.go its entries, omp_meta.go its facts, omp_tail.go its end and
+// omp_newest.go, for a Reader, the newest entry of its active branch.
 package transcript
 
 import (
@@ -23,7 +28,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -38,14 +42,6 @@ const (
 	RoleAssistant = "assistant"
 	RoleTool      = "tool"
 	RoleSummary   = "summary"
-)
-
-// Condensed line caps, the established recipe for feeding a transcript to
-// another model cheaply: a tool call is identified, not reproduced; a message
-// is recognizable, not complete.
-const (
-	ToolInputCap = 160
-	TextCap      = 220
 )
 
 // Entry is one thing that happened in a chat.
@@ -110,7 +106,8 @@ type codexTurnError struct {
 
 // Parse reads one transcript line. The second result is false for every line
 // that carries nothing a reader would want: sidechains, compaction summaries,
-// token counts, and the harness-injected records naming.IsJunkPrompt names.
+// token counts, and the harness-injected records naming.IsJunkPrompt names. An
+// omp line can hold several entries (ompEntries): Parse is its newest.
 func Parse(line []byte, engine string) (Entry, bool) {
 	entry, ok, _ := parseLine(line, engine)
 	return entry, ok
@@ -119,6 +116,17 @@ func Parse(line []byte, engine string) (Entry, bool) {
 // parseLine is Parse that also says whether the line was no JSON at all, the
 // one loss Parse cannot tell from a record with nothing to show.
 func parseLine(line []byte, engine string) (entry Entry, ok, malformed bool) {
+	if isOMP(engine) {
+		record, decoded := DecodeOMPRecord(line)
+		if !decoded {
+			return Entry{}, false, len(bytes.TrimSpace(line)) > 0
+		}
+		entries := ompEntries(&record)
+		if len(entries) == 0 {
+			return Entry{}, false, false
+		}
+		return entries[len(entries)-1], true, false
+	}
 	var parsed record
 	if err := DecodeTolerant(line, &parsed); err != nil {
 		return Entry{}, false, len(bytes.TrimSpace(line)) > 0
@@ -387,43 +395,6 @@ func Visible(raw json.RawMessage) string {
 	return strings.Join(texts, "\n\n")
 }
 
-// Condensed renders one entry as a single line: T for a tool call, A for the
-// assistant, E for the error a turn ended on, U for the human, S for a
-// compaction summary.
-func Condensed(entry Entry) string {
-	switch entry.Role {
-	case RoleTool:
-		return "T " + entry.Tool + "|" + flatten(Truncate(entry.Input, ToolInputCap))
-	case RoleAssistant:
-		if entry.Error != "" {
-			return "E " + entry.Error + ": " + flatten(Truncate(entry.Text, TextCap))
-		}
-		return "A " + flatten(Truncate(entry.Text, TextCap))
-	case RoleUser:
-		return "U " + flatten(Truncate(entry.Text, TextCap))
-	case RoleSummary:
-		return "S " + flatten(Truncate(entry.Text, TextCap))
-	default:
-		return ""
-	}
-}
-
-func flatten(value string) string {
-	return strings.Join(strings.Fields(value), " ")
-}
-
-// Truncate cuts to a byte budget without splitting a rune.
-func Truncate(value string, limit int) string {
-	if len(value) <= limit {
-		return value
-	}
-	value = value[:limit]
-	for !utf8.ValidString(value) && value != "" {
-		value = value[:len(value)-1]
-	}
-	return value
-}
-
 // Tail returns the last lastN entries, each capped at maxBytes, and whether
 // anything was left out: whether any earlier entry exists.
 func Tail(
@@ -433,6 +404,9 @@ func Tail(
 ) (entries []Entry, truncated bool, returnErr error) {
 	if lastN < 1 {
 		return nil, false, fmt.Errorf("tail count must be positive, got %d", lastN)
+	}
+	if isOMP(engine) {
+		return tailOMP(ctx, path, lastN, maxBytes)
 	}
 	if !codexmeta.Compressed(path) {
 		return tailBackward(ctx, path, engine, lastN, maxBytes)
@@ -454,6 +428,9 @@ func Tail(
 // with tail/status so save and excerpt loading cannot invent a second record
 // interpretation.
 func All(ctx context.Context, path, engine string) (entries []Entry, returnErr error) {
+	if isOMP(engine) {
+		return allOMP(ctx, path)
+	}
 	file, err := codexmeta.OpenRollout(path)
 	if err != nil {
 		return nil, err

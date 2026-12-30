@@ -12,7 +12,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 )
 
-func TestParseReadsRecordShapesAndTallies(t *testing.T) {
+func TestParseReadsRecordShapes(t *testing.T) {
 	engines := []struct{ raw, want string }{
 		{`{"type":"session_meta","payload":{}}`, "codex"},
 		{`{"type":"event_msg"}`, "codex"},
@@ -36,16 +36,6 @@ func TestParseReadsRecordShapesAndTallies(t *testing.T) {
 		if got := typeLabel(json.RawMessage(row.raw)); got != row.want {
 			t.Errorf("typeLabel(%s) = %q, want %q", row.raw, got, row.want)
 		}
-	}
-	counter := newTally()
-	for _, key := range []string{"Read", "Bash", "Bash", "Grep", "Read", "Bash"} {
-		counter.add(key)
-	}
-	if got := counter.mostCommon(); !slices.Equal(got, []string{"Bash", "Read", "Grep"}) {
-		t.Errorf("mostCommon = %q", got)
-	}
-	if counter.total() != 6 {
-		t.Errorf("total = %d, want 6", counter.total())
 	}
 }
 

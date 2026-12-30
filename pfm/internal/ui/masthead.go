@@ -356,6 +356,9 @@ func (model Model) chatsHeaderLine(width int) string {
 		} else if len(model.openCodeAccountIDs) != 0 {
 			headerAccount = model.openCodePrimary
 			headerMedal = accountMedal(headerAccount)
+		} else if len(model.ompAccountIDs) != 0 {
+			headerAccount = model.ompPrimary
+			headerMedal = accountEmoji(pfmengine.OMP, headerAccount)
 		}
 	}
 	cache := modelglyph.CacheLabel(model.cache1H)

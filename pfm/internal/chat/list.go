@@ -203,5 +203,6 @@ func MatchesProject(filter, project, dir string) bool {
 
 // placeholderRow is the picker's "start a new chat" action row.
 func placeholderRow(kind compose.Kind) bool {
-	return kind == compose.NewClaude || kind == compose.NewCodex || kind == compose.NewOpenCode
+	return kind == compose.NewClaude || kind == compose.NewCodex || kind == compose.NewOpenCode ||
+		kind == compose.NewOMP
 }

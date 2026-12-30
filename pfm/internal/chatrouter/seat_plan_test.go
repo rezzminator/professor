@@ -126,6 +126,34 @@ func TestPlanSeat(t *testing.T) {
 			wantEnv: []string{"CODEX_HOME={home}/.codex"}, recipe: codex,
 		},
 		{
+			name: "a new omp chat", engine: pfmengine.OMP, env: map[string]string{"CROSSCHAT_NAME": "w1"},
+			args: []string{
+				"--session-id", session, "--model", "lab/large", "--thinking", "HIGH", "-e", "/x/omp.js", "--", "--tools",
+			},
+			want: []string{
+				"--model", "lab/large", "--thinking", "high", "--session-id", session, "-e", "/x/omp.js", "--", "--tools",
+			},
+			wantEnv: []string{"PI_CODING_AGENT_DIR={home}/.omp/agent"},
+			recipe:  SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Name: "w1", Terminal: "tmux"},
+		},
+		{
+			name: "one turn of an omp chat", engine: pfmengine.OMP,
+			args:    []string{"-p", "--mode", "json", "--resume", session, "--thinking", "low", "--", "hi"},
+			want:    []string{"-p", "--thinking", "low", "--mode", "json", "--resume", session, "--", "hi"},
+			wantEnv: []string{"PI_CODING_AGENT_DIR={home}/.omp/agent"},
+			recipe:  SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Terminal: "tmux"},
+		},
+		{
+			name: "a system prompt for omp", engine: pfmengine.OMP, args: []string{"--append-system-prompt=x"},
+			wantErr: "omp keeps its own context: it takes no role, workbench persona or system prompt from Professor; " +
+				"drop --append-system-prompt",
+		},
+		{
+			name: "a role for omp", engine: pfmengine.OMP, args: []string{"--agent", "scout"},
+			wantErr: "--agent-role is not supported for omp: omp keeps its own context: " +
+				"it takes no role, workbench persona or system prompt from Professor",
+		},
+		{
 			name: "a role nobody registered", engine: pfmengine.Codex, args: []string{"--agent=ghost"},
 			wantErr: "agent role: no cx role \"ghost\" found\n  searched {dir}/.codex/agents: directory not found\n" +
 				"  searched {home}/.codex/agents: directory not found\navailable roles: none found",

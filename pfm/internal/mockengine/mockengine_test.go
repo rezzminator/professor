@@ -20,8 +20,8 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
-// helperEnv makes THIS test binary the engine: a symlink named claude, codex
-// or opencode pointing at it re-enters TestMain, which dispatches to Run with
+// helperEnv makes THIS test binary the engine: a symlink named claude, codex,
+// opencode or omp pointing at it re-enters TestMain, which dispatches to Run with
 // the symlink's name as argv[0] — exactly how a real engine is found on PATH.
 const helperEnv = "MOCK_ENGINE_HELPER"
 
@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	os.Exit(testjail.Run(m))
 }
 
-// fixture is one jailed host: a PATH dir holding the three engine names, a
+// fixture is one jailed host: a PATH dir holding the four engine names, a
 // Claude config dir, a Codex home, an OpenCode data root, a fake /proc and a
 // sid dir, plus the scenario file every mock process in it reads.
 type fixture struct {
@@ -85,7 +85,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"claude", "codex", "opencode"} {
+	for _, name := range []string{"claude", "codex", "opencode", "omp"} {
 		if err := os.Symlink(self, filepath.Join(fix.bin, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -453,6 +453,7 @@ func TestMainAnswersWithoutStartingAnEngine(t *testing.T) {
 		{"claude version", "claude", []string{"--version"}, nil, "", DefaultClaudeVersion},
 		{"codex version", "codex", []string{"--version"}, nil, "", DefaultCodexVersion},
 		{"opencode version", "opencode", []string{"--version"}, nil, "", DefaultOpenCodeVersion},
+		{"omp version", "omp", []string{"--version"}, nil, "", DefaultOMPVersion},
 		{"scripted version", "claude", []string{"--version"}, nil, "2.1.238 (Claude Code)", "2.1.238 (Claude Code)"},
 		{
 			"codex bypass flag", "codex",
@@ -493,7 +494,7 @@ func TestMainAnswersWithoutStartingAnEngine(t *testing.T) {
 func TestMainRefusesBeforeAnyEngine(t *testing.T) {
 	fix := newFixture(t)
 	fix.refuses("/opt/tools/2.1.238", []string{"--version"}, ExitUsage, fmt.Sprintf(
-		"mock-engine: argv[0] \"2.1.238\" names no engine (claude|codex|opencode) and %s=\"\" selects none\n",
+		"mock-engine: argv[0] \"2.1.238\" names no engine (claude|codex|opencode|omp) and %s=\"\" selects none\n",
 		EnvEngine,
 	))
 	if err := os.Remove(fix.scenario); err != nil {

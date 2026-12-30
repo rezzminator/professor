@@ -362,6 +362,7 @@ func ComposeFleet(
 		Rollouts:         data.Rollouts,
 		Conversations:    data.Conversations,
 		OpenCodeSessions: data.OpenCodeSessions,
+		OMPSessions:      data.OMPSessions,
 		CxNames:          data.CxNames,
 		Killed:           data.Killed,
 		CachedCounts:     data.CachedCounts,
@@ -379,6 +380,8 @@ func ComposeFleet(
 			PrimaryCodexAccount: env.Config.PrimaryCodexAccount(),
 			OpenCodeAccountIDs:  env.Config.OpenCodeAccountIDs(),
 			PrimaryOpenCode:     env.Config.PrimaryOpenCodeAccount(),
+			OMPAccountIDs:       env.Config.OMPAccountIDs(),
+			PrimaryOMP:          env.Config.PrimaryOMPAccount(),
 			NowNS:               env.NowNS,
 		},
 	})

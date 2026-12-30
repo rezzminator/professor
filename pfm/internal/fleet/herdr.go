@@ -23,6 +23,7 @@ const liveSeat = "live"
 // NativeSeats reads the same durable native seats for every fleet surface.
 // Non-live rows retain their failure without probing an address they no longer
 // own; a positively dead seat arrives non-live from the probe and is such a row.
+// A live omp seat names the chat it shows now (gather.FollowOMPSeats).
 // Live probe failures, unknown ownership included, remain rows and scan errors.
 // An OpenCode chat in a window the user opened by hand is a live row beside
 // them, with no seat id.
@@ -41,6 +42,9 @@ func NativeSeats(
 		if seats[index].Seat.State == liveSeat && seats[index].Err != nil {
 			failures = append(failures, seats[index].Err.Error())
 		}
+	}
+	for _, err := range gather.FollowOMPSeats(ctx, values, seats, readOnly) {
+		failures = append(failures, err.Error())
 	}
 	seats, err = withOpenCodeWindows(ctx, values, seats)
 	if err != nil {
@@ -124,7 +128,7 @@ func ComposeNative(
 }
 
 // enrichNative adds only native identities omitted by the default load.
-// Kills and OpenCode sessions are already complete. A seat whose store read
+// Kills, OpenCode and omp sessions are already complete. A seat whose store read
 // fails stays unenriched and is named in the joined error and marked
 // TranscriptUnread in native, in place; the returned data always carries
 // every other seat's enrichment.

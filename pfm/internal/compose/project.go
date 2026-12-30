@@ -70,9 +70,11 @@ type Output struct {
 	includeNewClaude   bool
 	includeNewCodex    bool
 	includeNewOpenCode bool
+	includeNewOMP      bool
 	primaryAccount     int
 	primaryCodex       int
 	primaryOpenCode    int
+	primaryOMP         int
 	fallbackDir        string
 	projects           projectNames
 	liveClaims         store.LiveClaims

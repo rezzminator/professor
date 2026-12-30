@@ -43,7 +43,8 @@ func TestVariantMappingUsesOnlyDerivedColoursAndFillsEveryRole(t *testing.T) {
 		}
 	}
 	if palette.EngineRow[pfmengine.Claude] != v.Orange || palette.EngineRow[pfmengine.Codex] != v.State.Working ||
-		palette.EngineRow[pfmengine.OpenCode] != v.State.Done || palette.SelectedForeground != v.SelectionForeground {
+		palette.EngineRow[pfmengine.OpenCode] != v.State.Done || palette.EngineRow[pfmengine.OMP] != v.ANSI[13] ||
+		palette.SelectedForeground != v.SelectionForeground {
 		t.Fatal("engine identity or selected text lost its semantic colour")
 	}
 }
@@ -104,11 +105,12 @@ func TestConfiguredEmojiAndLegacyMedalsAreRecognized(t *testing.T) {
 }
 
 // TestEngineIdentityHuesHoldAcrossPalettes pins the identity the palettes now
-// promise: Claude orange, Codex white, OpenCode green, in every theme. It reads
+// promise: Claude orange, Codex blue, OpenCode green, omp pink, in every theme. It reads
 // the hue, not the exact shade, so a theme stays free to restyle.
 func TestEngineIdentityHuesHoldAcrossPalettes(t *testing.T) {
 	wantHue := map[pfmengine.ID]string{
 		pfmengine.Claude: "orange", pfmengine.Codex: "blue", pfmengine.OpenCode: "green",
+		pfmengine.OMP: "pink",
 	}
 	for _, paletteName := range []string{"default", "tokyo-night"} {
 		palette := Load(paletteName)
@@ -179,6 +181,8 @@ func hueOf(hex string) string {
 		return "green"
 	case green == high:
 		return "green"
+	case red == high && blue > green+24:
+		return "pink"
 	case red == high:
 		return "red"
 	default:

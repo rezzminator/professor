@@ -12,25 +12,26 @@ func TestArgvEngine(t *testing.T) {
 		{"/home/tester/.local/share/claude/versions/2.1.270", "", "claude", ""},
 		{"/home/tester/.local/share/claude/versions/2.1.270", "opencode", "opencode", ""},
 		{"/journey/bin/mock-engine", "codex", "codex", ""},
+		{"/journey/bin/omp", "", "omp", ""},
 		{
 			"/opt/tools/2.1.238", "", "",
-			`argv[0] "2.1.238" names no engine (claude|codex|opencode) and MOCK_ENGINE_ENGINE="" selects none`,
+			`argv[0] "2.1.238" names no engine (claude|codex|opencode|omp) and MOCK_ENGINE_ENGINE="" selects none`,
 		},
 		{
 			"/opt/tools/versions/2.1.238", "", "",
-			`argv[0] "2.1.238" names no engine (claude|codex|opencode) and MOCK_ENGINE_ENGINE="" selects none`,
+			`argv[0] "2.1.238" names no engine (claude|codex|opencode|omp) and MOCK_ENGINE_ENGINE="" selects none`,
 		},
 		{
 			"/home/tester/.local/share/claude/versions/latest", "", "",
-			`argv[0] "latest" names no engine (claude|codex|opencode) and MOCK_ENGINE_ENGINE="" selects none`,
+			`argv[0] "latest" names no engine (claude|codex|opencode|omp) and MOCK_ENGINE_ENGINE="" selects none`,
 		},
 		{
 			"/journey/bin/mock-engine", "", "",
-			`argv[0] "mock-engine" names no engine (claude|codex|opencode) and MOCK_ENGINE_ENGINE="" selects none`,
+			`argv[0] "mock-engine" names no engine (claude|codex|opencode|omp) and MOCK_ENGINE_ENGINE="" selects none`,
 		},
 		{
 			"/journey/bin/mock-engine", "gemini", "",
-			`argv[0] "mock-engine" names no engine (claude|codex|opencode) and MOCK_ENGINE_ENGINE="gemini" selects none`,
+			`argv[0] "mock-engine" names no engine (claude|codex|opencode|omp) and MOCK_ENGINE_ENGINE="gemini" selects none`,
 		},
 	} {
 		got, err := argvEngine(row.argv0, row.override)

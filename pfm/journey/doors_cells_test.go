@@ -384,9 +384,12 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		cliMatch("pfm chat history "+cxID[:8]+" | head -n 1", 0, "== "+regexp.QuoteMeta(s.Home)+
 			`/\.codex/sessions/\d{4}/\d\d/\d\d/rollout-[\dT-]+-`+cxID+`\.jsonl · last 20 messages ==\n`),
 		// pfm chat find searches Claude transcripts only, so the Codex chat's own excerpt is refused.
-		cliIs("printf '%s\\n' "+shellQuote(directive(turnStep(asked)))+" > "+excerpt+" && pfm chat find "+excerpt, 2,
-			"pfm chat find: no session contains the excerpt in the Claude transcripts searched (Codex and OpenCode "+
-				"sessions are not searched); try a longer or more distinctive chunk\n"),
+		cliIs(
+			"printf '%s\\n' "+shellQuote(directive(turnStep(asked)))+" > "+excerpt+" && pfm chat find "+excerpt,
+			2,
+			"pfm chat find: no session contains the excerpt in the Claude transcripts searched (Codex, OpenCode and omp "+
+				"sessions are not searched); try a longer or more distinctive chunk\n",
+		),
 		cliIs("pfm chat modal "+codex+" deny 1", 0, "modal denied on "+codex+"\n"),
 		// The schedule table is machine-wide (other branches arm their own), so the cell counts the rows of the id
 		// it just created.

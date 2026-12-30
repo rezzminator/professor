@@ -48,20 +48,21 @@ func TestCopyEmojisDetachesTheMap(t *testing.T) {
 	}
 }
 
-func TestDefaultNewChatEnginePrefersClaudeThenCodexThenOpenCode(t *testing.T) {
+func TestDefaultNewChatEngineTakesTheFirstWithAnAccount(t *testing.T) {
 	cases := []struct {
-		name                    string
-		claude, codex, openCode []int
-		want                    pfmengine.ID
+		name                         string
+		claude, codex, openCode, omp []int
+		want                         pfmengine.ID
 	}{
-		{"claude wins", []int{1}, []int{1}, []int{1}, pfmengine.Claude},
-		{"codex when no claude", nil, []int{2}, []int{1}, pfmengine.Codex},
-		{"opencode alone", nil, nil, []int{1}, pfmengine.OpenCode},
-		{"nothing configured is Claude", nil, nil, nil, pfmengine.Claude},
-		{"non-positive ids do not count", []int{0}, []int{1}, nil, pfmengine.Codex},
+		{"claude wins", []int{1}, []int{1}, []int{1}, []int{1}, pfmengine.Claude},
+		{"codex when no claude", nil, []int{2}, []int{1}, []int{1}, pfmengine.Codex},
+		{"opencode before omp", nil, nil, []int{1}, []int{1}, pfmengine.OpenCode},
+		{"omp alone", nil, nil, nil, []int{1}, pfmengine.OMP},
+		{"nothing configured is Claude", nil, nil, nil, nil, pfmengine.Claude},
+		{"non-positive ids do not count", []int{0}, []int{1}, nil, nil, pfmengine.Codex},
 	}
 	for _, tc := range cases {
-		if got := defaultNewChatEngine(tc.claude, tc.codex, tc.openCode); got != tc.want {
+		if got := defaultNewChatEngine(tc.claude, tc.codex, tc.openCode, tc.omp); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}

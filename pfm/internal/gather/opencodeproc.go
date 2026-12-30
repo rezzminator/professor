@@ -56,7 +56,7 @@ func detectOpenCodeFrom(
 	sessions []OpenCodeSession,
 	binaries ...string,
 ) ([]LiveOpenCode, error) {
-	paneByPID := panesByPID(openCodePanes(panes))
+	paneByPID := panesByPID(enginePanes(panes, pfmengine.OpenCode))
 	seats := make([]LiveOpenCode, 0)
 	claimedPane := make(map[string]struct{}, len(paneByPID))
 	for _, pid := range sortedPIDs(cmdlines) {
@@ -95,18 +95,6 @@ func detectOpenCodeFrom(
 	})
 	identifyOpenCodeSeats(seats, sessions, cmdlines)
 	return seats, nil
-}
-
-// openCodePanes keeps only the panes whose socket belongs to OpenCode.
-func openCodePanes(panes []ProbePane) []ProbePane {
-	kept := make([]ProbePane, 0, len(panes))
-	for index := range panes {
-		pane := panes[index]
-		if id, known := pfmengine.FromSocket(pane.Socket); known && id == pfmengine.OpenCode {
-			kept = append(kept, pane)
-		}
-	}
-	return kept
 }
 
 // IsOpenCodeCommand reports whether an argv belongs to an OpenCode process.

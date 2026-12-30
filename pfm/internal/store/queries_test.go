@@ -217,18 +217,18 @@ func hasOpenCodeSessionsAssistantCount(t *testing.T, db *sql.DB) bool {
 	return false
 }
 
-// TestFreshStoreEnsuresAssistantCountAtSchema9 pins the cache's v9 migration.
+// TestFreshStoreEnsuresAssistantCountAtSchema10 pins the cache's v10 migration.
 // assistant_count and the index write count (row_seq.sql) are additive and
-// ensured on every open, so they leave the schema at 9 and a binary built for
+// ensured on every open, so they leave the schema at 10 and a binary built for
 // it keeps opening the cache; the write count starts at zero.
-func TestFreshStoreEnsuresAssistantCountAtSchema9(t *testing.T) {
+func TestFreshStoreEnsuresAssistantCountAtSchema10(t *testing.T) {
 	fresh := openTestStore(t)
 	t.Cleanup(func() { _ = fresh.Close() })
 	got, err := fresh.UserVersion(context.Background())
 	must(t, err)
-	if got != 9 {
+	if got != 10 {
 		t.Fatalf(
-			"UserVersion() = %d, want the hardcoded 9 for the derived cache",
+			"UserVersion() = %d, want the hardcoded 10 for the derived cache",
 			got,
 		)
 	}

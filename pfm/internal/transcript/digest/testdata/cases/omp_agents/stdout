@@ -1,0 +1,4 @@
+SESSION 0199a111-0000-7000-8000-00000000000a · {HOME}/.omp/agent/sessions/-work-garden/2026-10-04T08-00-00-000Z_0199a111-0000-7000-8000-00000000000a.jsonl
+AGENTS 2 below {HOME}/.omp/agent/sessions/-work-garden/2026-10-04T08-00-00-000Z_0199a111-0000-7000-8000-00000000000a
+BedSurvey.jsonl · scout · Survey the beds · 2026-10-04 08:00:00Z → 2026-10-04 08:00:15Z · 7 records · 1.9K · 1 calls
+BedSurvey/Counter.jsonl · agent ? · no title · 2026-10-04 08:00:00Z → 2026-10-04 08:00:13Z · 3 records · 620B · 0 calls

@@ -62,6 +62,7 @@ func runReap(args []string, stdout, stderr io.Writer, runtime commandRuntime) in
 		ClaudeBinary:   runtime.Config.Claude.Binary,
 		CodexBinary:    runtime.Config.Codex.Binary,
 		OpenCodeBinary: runtime.Config.OpenCode.Binary,
+		OMPBinary:      runtime.Config.OMP.Binary,
 		CodexHomes:     runtime.Config.CodexHomes(),
 		KillServer: func(ctx context.Context, socket string) error {
 			return pfmchat.KillServer(ctx, resolved, socket, "")

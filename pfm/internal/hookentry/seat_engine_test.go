@@ -214,7 +214,7 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 		},
 		{
 			name: "one it asks an engine pfm has not", raw: "-", args: []string{"--engine", "gemini"}, wantCode: 1,
-			wantStderr: "pfm internal seat-engine: unknown engine \"gemini\" (want cc/claude, cx/codex, ox/opencode)\n",
+			wantStderr: "pfm internal seat-engine: unknown engine \"gemini\" (want cc/claude, cx/codex, om/omp, ox/opencode)\n",
 		},
 		{
 			name: "no recipe", raw: "-", args: []string{"--session-id", seatChat}, wantCode: 1,

@@ -1,10 +1,11 @@
 // Package tokens is `pfm tokens`, the read-only audit of agent transcripts:
 // where did the tokens go? It replays Claude Code JSONL transcripts and Codex
 // CLI rollouts, counts OpenCode sessions from their store's per-message token
-// records, prices every call from the one table `pfm model-cost` serves,
-// and traces each dollar to the context that caused it. A RUN is one
-// transcript (a main chat loop, a sub-agent, a Codex thread); a FAMILY is a
-// main chat plus every sub-agent it spawned; a TREE (--tree, tree.go) is one
+// records and omp sessions from their files' per-call usage (omp.go over the
+// files omp_files.go lists, printed by omp_report.go), prices every call from
+// the one table `pfm model-cost` serves, and traces each dollar to the context
+// that caused it. A RUN is one transcript (a main chat loop, a sub-agent, a
+// Codex thread); a FAMILY is a main chat plus every sub-agent it spawned; a TREE (--tree, tree.go) is one
 // session or agent and every agent below it, measured agent by agent, with the
 // code lines its worktree landed (landed.go). Dollars are list-price estimates:
 // they rank and compare, they are not a bill, and a model with no priced key
@@ -47,8 +48,8 @@ const (
 
 // Options are the run's seams: its arguments and streams, the clock that
 // fixes "now", the environment that names the host, the zone a stamp without
-// an offset reads in, pfm's resolved transcript roots (Claude, Codex and
-// OpenCode), and how the served price table loads when no --prices file is
+// an offset reads in, pfm's resolved transcript roots (Claude, Codex, OpenCode
+// and omp), and how the served price table loads when no --prices file is
 // given.
 type Options struct {
 	Args           []string
@@ -59,6 +60,7 @@ type Options struct {
 	ClaudeRoots    []string
 	CodexHomes     []string
 	OpenCodeRoots  []string
+	OMPRoots       []string
 	Served         modelcost.Options
 	// LedgerDir is the cost ledger directory; empty means no ledger can be found.
 	LedgerDir string
@@ -118,6 +120,7 @@ type auditor struct {
 	claudeRoots  []string
 	codexHomes   []string
 	openCodeRoot []string
+	ompRoots     []string
 	env          paths.Env
 	prices       *priceBook
 	scan         *scanState
@@ -160,6 +163,7 @@ func newAuditor(opts Options, parsed flags, host string) *auditor {
 		opts: parsed, stdout: opts.Stdout, stderr: opts.Stderr, loc: opts.Location, host: host, now: now,
 		since: now - float64(parsed.hours*3600e3), hours: parsed.hours,
 		claudeRoots: opts.ClaudeRoots, codexHomes: opts.CodexHomes, openCodeRoot: opts.OpenCodeRoots,
+		ompRoots:  opts.OMPRoots,
 		ledgerDir: opts.LedgerDir, env: opts.Env,
 		scan: newScanState(), global: newGlobals(), ledgered: map[string]bool{}, facts: map[string]*ledgerFacts{},
 	}
@@ -171,6 +175,9 @@ func newAuditor(opts Options, parsed flags, host string) *auditor {
 	}
 	if parsed.opencodeRoot != "" {
 		a.openCodeRoot = []string{parsed.opencodeRoot}
+	}
+	if parsed.ompRoot != "" {
+		a.ompRoots = []string{parsed.ompRoot}
 	}
 	return a
 }
@@ -202,6 +209,9 @@ func run0(ctx context.Context, opts Options) (int, error) {
 	if parsed.opencode {
 		return a.runOpenCode(ctx)
 	}
+	if parsed.omp {
+		return a.runOMP(ctx)
+	}
 	if err := a.collectRuns(); err != nil {
 		return 1, err
 	}
@@ -218,8 +228,8 @@ func Main(args []string, stdout, stderr io.Writer, runtime config.Runtime) int {
 	return Audit(context.Background(), Options{
 		Args: args, Stdout: stdout, Stderr: stderr, Clock: clock.Real, Env: paths.OSEnv{}, Location: time.Local,
 		ClaudeRoots: runtime.Paths.Roots[pfmengine.Claude], CodexHomes: runtime.Paths.Roots[pfmengine.Codex],
-		OpenCodeRoots: runtime.Paths.Roots[pfmengine.OpenCode], Served: modelcost.MachineOptions(runtime),
-		LedgerDir: paths.CostLedgerDir(paths.OSEnv{}, runtime.Paths.Home),
+		OpenCodeRoots: runtime.Paths.Roots[pfmengine.OpenCode], OMPRoots: runtime.Paths.Roots[pfmengine.OMP],
+		Served: modelcost.MachineOptions(runtime), LedgerDir: paths.CostLedgerDir(paths.OSEnv{}, runtime.Paths.Home),
 	})
 }
 

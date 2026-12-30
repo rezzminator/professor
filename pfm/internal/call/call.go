@@ -10,6 +10,7 @@
 //   - types.go declares the Request, Result, Target, Sender and Dependencies types and the receipt codes.
 //   - refusal.go words each refusal of a chat function once, as both its CLI and its MCP door answer it.
 //   - guards.go reads a captured screen: busy footer, composer draft, selector and exit dialog.
+//   - busy_omp.go reads omp's working row off a captured screen.
 //   - composer_wait.go says whether a capture draws a composer row yet.
 //   - composer_box.go reads Claude's input box: ComposerBoxed tells it from a shell line, a named chat's labelled top
 //     rule included, and ComposerBoxText and ComposerBoxEmpty read the draft rows it bounds.

@@ -32,7 +32,7 @@ const (
 
 // pfmEngine is pfm's id for crosschat's engine name; an unknown name passes through as it stands.
 func pfmEngine(name string) pfmengine.ID {
-	for _, id := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.OpenCode} {
+	for _, id := range pfmengine.All() {
 		if engineName(id) == name {
 			return id
 		}

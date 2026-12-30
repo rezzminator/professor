@@ -28,7 +28,7 @@ func setScenarioField(t *testing.T, fix *fixture, field string, value any) {
 
 func TestClaudeOnlyScenarioDoors(t *testing.T) {
 	for _, field := range []string{"quiet", "no_transcript"} {
-		for _, engine := range []string{engineClaude, engineCodex, engineOpenCode} {
+		for _, engine := range []string{engineClaude, engineCodex, engineOpenCode, engineOMP} {
 			for _, value := range []any{true, false, "yes", 1, nil} {
 				t.Run(field+"/"+engine+"/"+string(mustJSON(t, value)), func(t *testing.T) {
 					fix := newFixture(t)

@@ -29,6 +29,7 @@ type tokenCacheEntry struct {
 	modifiedNS   int64
 	claudeTokens int64
 	codexTokens  int64
+	ompTokens    int64
 	codexPeak    int64
 	codexClosed  int64
 	known        bool
@@ -267,7 +268,7 @@ func (sampler *Sampler) readTokenUsageLocked(path string) (tokenMeasure, []strin
 	}
 	if info.Size() == entry.offset {
 		return tokenMeasure{
-			total: entry.claudeTokens + entry.codexTokens,
+			total: entry.claudeTokens + entry.codexTokens + entry.ompTokens,
 			known: entry.known, generation: entry.generation,
 		}, nil
 	}
@@ -333,7 +334,7 @@ func (sampler *Sampler) readTokenUsageLocked(path string) (tokenMeasure, []strin
 		warnings = append(warnings, fmt.Sprintf("close chat token transcript %s: %v", path, closeErr))
 	}
 	return tokenMeasure{
-		total: entry.claudeTokens + entry.codexTokens,
+		total: entry.claudeTokens + entry.codexTokens + entry.ompTokens,
 		known: entry.known, generation: entry.generation,
 	}, warnings
 }
@@ -409,6 +410,9 @@ func applyTokenRecord(entry *tokenCacheEntry, line []byte) error {
 		if total > 0 {
 			entry.known = true
 		}
+	}
+	if record.Type == transcript.OMPMessageEntry || record.Type == transcript.OMPModelUsage {
+		return entry.applyOMPUsage(line)
 	}
 	if record.Payload.Type != "token_count" {
 		return nil

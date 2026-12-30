@@ -12,6 +12,7 @@ func TestNewRowsFollowEngineRosterMatrix(t *testing.T) {
 		claude       []ClaudeSeat
 		codex        []int
 		openCode     []int
+		omp          []int
 		wantKinds    []Kind
 		wantAccounts []int
 	}{
@@ -36,12 +37,19 @@ func TestNewRowsFollowEngineRosterMatrix(t *testing.T) {
 			wantAccounts: []int{4, 9},
 		},
 		{
-			name:         "all three",
+			name:         "every engine",
 			claude:       []ClaudeSeat{{Account: 2, ConfigDir: "/cc/2"}},
 			codex:        []int{7},
 			openCode:     []int{1},
-			wantKinds:    []Kind{NewClaude, NewCodex, NewOpenCode},
-			wantAccounts: []int{2, 7, 1},
+			omp:          []int{3},
+			wantKinds:    []Kind{NewClaude, NewCodex, NewOpenCode, NewOMP},
+			wantAccounts: []int{2, 7, 1, 3},
+		},
+		{
+			name:         "omp only",
+			omp:          []int{3},
+			wantKinds:    []Kind{NewOMP},
+			wantAccounts: []int{3},
 		},
 	}
 	for _, test := range tests {
@@ -54,6 +62,7 @@ func TestNewRowsFollowEngineRosterMatrix(t *testing.T) {
 					CodexAccountIDs:     test.codex,
 					PrimaryCodexAccount: 9,
 					OpenCodeAccountIDs:  test.openCode,
+					OMPAccountIDs:       test.omp,
 				},
 			})
 			if len(output.Rows) != len(test.wantKinds) {

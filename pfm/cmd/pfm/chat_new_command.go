@@ -41,14 +41,14 @@ func runRun(
 	clk = defaultClock(clk)
 	flags := cli.NewFlagSet(
 		"chat new",
-		"usage: pfm chat new [--name NAME] [--engine cc|cx|ox] [--cwd DIR] "+
+		"usage: pfm chat new [--name NAME] [--engine cc|cx|ox|om] [--cwd DIR] "+
 			"[--backend auto|tmux|herdr] [--account N] [--cache 1h|5m] [--model M] [--effort E] [--prompt-file PATH] [--agent-role ROLE] "+
 			"[--harness-prompt PATH] [--await [--timeout SECS] [--settle SECS] [--progress]] [--attach] "+
 			"[--switch] [prompt]",
 		stderr,
 	)
 	name := flags.String("name", "", "chat label (optional in a workbench; seat: is reserved)")
-	engine := flags.String("engine", "", "engine cc|claude, cx|codex, ox|opencode (OpenCode: herdr only)")
+	engine := flags.String("engine", "", "engine cc|claude, cx|codex, ox|opencode (OpenCode: herdr only), om|omp")
 	backend := flags.String("backend", "", "birth backend: auto|tmux|herdr (default: chat.backend)")
 	cwd := flags.String("cwd", "", "project directory (default: the current one)")
 	account := flags.Int("account", 0, "Claude account (default: the primary one)")
@@ -108,7 +108,7 @@ func runRun(
 		return 1
 	}
 	requestedEngine, _ := pfmengine.Parse(*engine)
-	if *role != "" && requestedEngine == pfmengine.OpenCode {
+	if *role != "" && (requestedEngine == pfmengine.OpenCode || requestedEngine == pfmengine.OMP) {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", agentrole.ValidateSeatPromptPolicy(requestedEngine, ""))
 		return 2
 	}
@@ -124,7 +124,7 @@ func runRun(
 			var unplanned pfmengine.ID
 			unplannedAccount := 0
 			picked, ok := workbench.PickEngine(bench, engineName, func(id pfmengine.ID) bool {
-				_, candidate, accountErr := resolveRunEngineIDAccount(id, *account, runtime.Config, fleetPrimary)
+				candidate, accountErr := chatrouter.BirthAccount(runtime.Config, id, *account, fleetPrimary)
 				if accountErr != nil {
 					return false
 				}
@@ -334,56 +334,20 @@ func resolveRunEngineAccount(
 	envs ...paths.Env,
 ) (pfmengine.ID, int, error) {
 	env := firstEnv(envs)
-	engineInput := requestedEngine
-	if strings.TrimSpace(engineInput) == "" {
-		if caller, _ := resolve.CallerEnvironmentFrom(env).EngineSession(); caller != "" {
-			return resolveRunEngineIDAccount(caller, requestedAccount, machine, primaryClaude)
-		}
-		defaultEngine, err := machine.DefaultEngine()
-		if err != nil {
-			return "", 0, err
-		}
-		return resolveRunEngineIDAccount(defaultEngine, requestedAccount, machine, primaryClaude)
+	id, _ := resolve.CallerEnvironmentFrom(env).EngineSession()
+	var err error
+	switch {
+	case strings.TrimSpace(requestedEngine) != "":
+		id, err = pfmengine.Parse(requestedEngine)
+	case id == "":
+		id, err = machine.DefaultEngine()
 	}
-	id, err := pfmengine.Parse(engineInput)
 	if err != nil {
 		return "", 0, err
 	}
-	return resolveRunEngineIDAccount(id, requestedAccount, machine, primaryClaude)
-}
-
-func resolveRunEngineIDAccount(
-	id pfmengine.ID,
-	requestedAccount int,
-	machine pfmconfig.Config,
-	primaryClaude int,
-) (pfmengine.ID, int, error) {
-	account := requestedAccount
-	switch id {
-	case pfmengine.Claude:
-		if account == 0 {
-			account = primaryClaude
-			if _, found := machine.Account(account); !found && len(machine.Accounts) != 0 {
-				account = machine.Accounts[0].ID
-			}
-		}
-		if _, found := machine.Account(account); !found {
-			return "", 0, fmt.Errorf("requested Claude account %d is not in the configured roster", account)
-		}
-	case pfmengine.Codex:
-		if account == 0 && len(machine.CodexAccounts) != 0 {
-			account = machine.CodexAccounts[0].ID
-		}
-		if _, found := machine.CodexAccountByID(account); !found {
-			return "", 0, fmt.Errorf("requested Codex account %d is not in the configured roster", account)
-		}
-	case pfmengine.OpenCode:
-		if account == 0 && len(machine.OpenCodeAccounts) != 0 {
-			account = machine.OpenCodeAccounts[0].ID
-		}
-		if _, found := machine.OpenCodeAccountByID(account); !found {
-			return "", 0, fmt.Errorf("OpenCode account %d is not in the configured roster", account)
-		}
+	account, err := chatrouter.BirthAccount(machine, id, requestedAccount, primaryClaude)
+	if err != nil {
+		return "", 0, err
 	}
 	return id, account, nil
 }

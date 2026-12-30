@@ -1,0 +1,11 @@
+TRANSCRIPT omp · agent BedSurvey of session 0199a111-0000-7000-8000-00000000000a · anthropic/claude-opus-5-6 · scout
+FILE {HOME}/.omp/agent/sessions/-work-garden/2026-10-04T08-00-00-000Z_0199a111-0000-7000-8000-00000000000a/BedSurvey.jsonl · 1862 bytes · 7 records · cwd /work/garden (shown as ./)
+NAME Survey the beds
+SPAN 2026-10-04 08:00:00Z → 08:00:15Z · 15s wall
+CALLS 1, 0 err, 0 without result: glob 1
+FILTER only prompt,reply,call,note,final · results brief · text 500 · shown 3 of 3 events
+L4 08:00:12 PROMPT(agent) Survey the beds
+L5 08:00:13 glob beds/* → ok 4B
+L7 08:00:15 FINAL
+  One rose bed.
+SKIPPED 0 records | HEADER 3: title 1 · session 1 · session_init 1

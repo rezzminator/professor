@@ -21,9 +21,9 @@ import (
 )
 
 // TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt: a cache an
-// older pfm left at schema 9 gains row_seq without its version moving, so that
-// binary still opens it; a write made the way that binary writes (its own
-// connection, its explicit column lists) reaches a held Store's next read.
+// older pfm left at schema 9 gains row_seq and moves to schema 10, its rows
+// kept; a write made the way that binary writes (the connection it still
+// holds, its explicit column lists) reaches a held Store's next read.
 func TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt(t *testing.T) {
 	dbPath := setStoreTestJail(t)
 	ctx := context.Background()
@@ -31,7 +31,7 @@ func TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt(t *testing.
 	older, err := sql.Open("sqlite", dbPath)
 	must(t, err)
 	t.Cleanup(func() { _ = older.Close() })
-	for _, statement := range append(slices.Clone(migrations[:]), "PRAGMA user_version=9",
+	for _, statement := range append(slices.Clone(migrations[:9]), "PRAGMA user_version=9",
 		"INSERT INTO transcripts(uuid,path,cwd) VALUES('old','/p/old.jsonl','/w')") {
 		if _, err := older.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
@@ -40,7 +40,7 @@ func TestSchema9CacheGainsTheWriteCountAndAnOlderBinarysWritesMoveIt(t *testing.
 
 	held := openFileTestStore(t, WithRowCache())
 	t.Cleanup(func() { _ = held.Close() })
-	assertSchemaVersion(t, held, 9)
+	assertSchemaVersion(t, held, 10)
 	states := func(want ...string) {
 		t.Helper()
 		if got := transcriptStates(t, ctx, held); !slices.Equal(got, want) {
@@ -75,6 +75,7 @@ func TestOpenMigratesAndReopensIdempotently(t *testing.T) {
 		"epic_injections",
 		"meta",
 		"oc_sessions",
+		"omp_sessions",
 		"rollouts",
 		"row_seq",
 		"transcripts",
@@ -214,7 +215,7 @@ func TestCacheV9AdoptsBeforeDroppingHiddenAndBacksUp(t *testing.T) {
 	s, err := OpenContext(ctx)
 	must(t, err)
 	defer closeAndReport(t, s)
-	assertSchemaVersion(t, s, 9)
+	assertSchemaVersion(t, s, SchemaVersion)
 	assertTables(
 		t,
 		s,
@@ -224,6 +225,7 @@ func TestCacheV9AdoptsBeforeDroppingHiddenAndBacksUp(t *testing.T) {
 			"epic_injections",
 			"meta",
 			"oc_sessions",
+			"omp_sessions",
 			"rollouts",
 			"row_seq",
 			"transcripts",
@@ -282,7 +284,7 @@ func TestConcurrentOpensUpgradeOnce(t *testing.T) {
 		}
 		s, err := OpenContext(ctx)
 		must(t, err)
-		assertSchemaVersion(t, s, 9)
+		assertSchemaVersion(t, s, SchemaVersion)
 		killed, err := s.state.KilledAt(ctx)
 		if closeErr := s.Close(); closeErr != nil {
 			t.Fatal(closeErr)

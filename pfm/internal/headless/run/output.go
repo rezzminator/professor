@@ -94,6 +94,10 @@ func parseOutput(result *Result, request Request) error {
 		if err := parseOpenCodeJSONL(result, request); err != nil {
 			return err
 		}
+	case pfmengine.OMP:
+		if err := parseOMPJSONL(result); err != nil {
+			return err
+		}
 	default:
 		return fmt.Errorf("engine %s does not support normalized output", request.Engine)
 	}

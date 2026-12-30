@@ -197,6 +197,10 @@ func livePIDs(live Snapshot) []int {
 		add(openCode.PID)
 		add(openCode.PanePID)
 	}
+	for _, omp := range live.OMP {
+		add(omp.PID)
+		add(omp.PanePID)
+	}
 	for _, agent := range live.Agents {
 		add(agent.PID)
 		add(agent.PanePID)

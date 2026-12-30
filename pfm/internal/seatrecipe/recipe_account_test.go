@@ -20,6 +20,7 @@ func TestRecipeAccount(t *testing.T) {
 			{ID: 4, ConfigDir: "/fixture/cc/dup"},
 		},
 		CodexAccounts: []pfmconfig.CodexAccount{{ID: 1, Home: "/fixture/cx/1"}, {ID: 2, Home: "/fixture/cx/2"}},
+		OMPAccounts:   []pfmconfig.OMPAccount{{ID: 1, Home: "/fixture/om"}},
 	}
 	for _, test := range []struct {
 		name   string
@@ -38,6 +39,9 @@ func TestRecipeAccount(t *testing.T) {
 		{"codex home", pfmengine.Codex, []string{"CODEX_HOME=/fixture/cx/2"}, 2, true},
 		{"codex ignores the claude directory", pfmengine.Codex, []string{"CLAUDE_CONFIG_DIR=/fixture/cc/1"}, 0, false},
 		{"claude ignores the codex home", pfmengine.Claude, []string{"CODEX_HOME=/fixture/cx/1"}, 0, false},
+		{"omp's agent directory", pfmengine.OMP, []string{"PI_CODING_AGENT_DIR=/fixture/om/"}, 1, true},
+		{"omp ignores the codex home", pfmengine.OMP, []string{"CODEX_HOME=/fixture/cx/1"}, 0, false},
+		{"an agent directory of no account", pfmengine.OMP, []string{"PI_CODING_AGENT_DIR=/fixture/om/9"}, 0, false},
 		{"no assignment", pfmengine.Claude, []string{"A=b"}, 0, false},
 		{"relative directory", pfmengine.Claude, []string{"CLAUDE_CONFIG_DIR=cc/1"}, 0, false},
 		{"unconfigured directory", pfmengine.Claude, []string{"CLAUDE_CONFIG_DIR=/fixture/cc/9"}, 0, false},

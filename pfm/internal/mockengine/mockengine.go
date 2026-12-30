@@ -1,9 +1,9 @@
-// Package mockengine is the scripted stand-in for the three engines pfm drives
-// — Claude Code, Codex and OpenCode — selected by argv[0]'s basename. It speaks
+// Package mockengine is the scripted stand-in for the four engines pfm drives
+// — Claude Code, Codex, OpenCode and omp — selected by argv[0]'s basename. It speaks
 // only the protocol doors pfm consumes: the TUI pane shapes internal/call
 // matches, the hooks and statusline from settings.json and --settings, the transcript
 // and rollout files internal/transcript and internal/index read, the OpenCode
-// session store, and the MCP-over-HTTP handshake. Behaviour comes from a JSON
+// session store, omp's session files, and the MCP-over-HTTP handshake. Behaviour comes from a JSON
 // scenario (MOCK_ENGINE_SCENARIO); a shape pfm has not pinned is refused by
 // name (ExitUnpinned), never invented.
 //
@@ -52,6 +52,9 @@
 //   - opencode_plugin.go: pfm's Herdr reporter plugin as OpenCode loads it — start, working, title, idle and end.
 //   - opencode_screen.go: the message box, prompts and terminal title OpenCode draws.
 //   - opencode_live.go: crosschat's OpenCode plugin — one watch told what the session does.
+//   - omp.go: omp — its command line, `omp -p` and the pane's start.
+//   - omp_session.go: an omp session's identity and file — begun, found, loaded or forked.
+//   - omp_record.go: the entries an omp session writes, its title slot, and what the pane asks of it.
 //   - cli.go: the engines' non-chat verbs (plugin marketplace and install records).
 //   - control.go: the Scenario.Control FIFO's reader and the commands it applies to the mock's clock (only
 //     its test moves it), its timed waits and its looks.
@@ -80,6 +83,7 @@ var (
 	engineClaude   = pfmengine.MustLookup(pfmengine.Claude).Binary
 	engineCodex    = pfmengine.MustLookup(pfmengine.Codex).Binary
 	engineOpenCode = pfmengine.MustLookup(pfmengine.OpenCode).Binary
+	engineOMP      = pfmengine.MustLookup(pfmengine.OMP).Binary
 )
 
 // Spellings shared by the engines' records and command lines.
@@ -91,12 +95,18 @@ const (
 	sourceClear     = "clear"
 	sourceResume    = "resume"
 	flagModel       = "--model"
+	flagSession     = "--session"
 	blockText       = "text"
 	blockToolResult = "tool_result"
 	blockInputText  = "input_text"
 	blockOutputText = "output_text"
 	keyType         = "type"
 	keyCWD          = "cwd"
+	keyContent      = "content"
+	keyInput        = "input"
+	keyArguments    = "arguments"
+	keySource       = "source"
+	fixtureProvider = "fixture"
 )
 
 // process is one mock engine run: the engine, its argv, its streams, the
@@ -186,13 +196,15 @@ func Main(
 	return code
 }
 
-// serveEngine plays the engine the run is: Claude Code, Codex or OpenCode.
+// serveEngine plays the engine the run is: Claude Code, Codex, omp or OpenCode.
 func serveEngine(proc *process) int {
 	switch proc.engine {
 	case engineClaude:
 		return serveClaude(proc)
 	case engineCodex:
 		return serveCodex(proc)
+	case engineOMP:
+		return serveOMP(proc)
 	default:
 		return serveOpenCode(proc)
 	}

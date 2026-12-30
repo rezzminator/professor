@@ -169,7 +169,7 @@ func (session *codexSession) tool(step Step) (string, error) {
 	}
 	callID := "call_" + uuid.NewV4().String()[:8]
 	if err := session.write(codexRecord{Type: recordResponseItem, Payload: map[string]any{
-		keyType: "function_call", "name": step.Tool, "arguments": string(input), keyCallID: callID,
+		keyType: "function_call", keyName: step.Tool, keyArguments: string(input), keyCallID: callID,
 	}}); err != nil {
 		return "", err
 	}

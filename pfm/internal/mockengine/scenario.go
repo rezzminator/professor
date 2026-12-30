@@ -38,11 +38,13 @@ const (
 	DefaultClaudeModel  = "claude-sonnet-4-5"
 	DefaultCodexModel   = "codex-fixture-model"
 	DefaultOpenCodeMode = "opencode-fixture-model"
+	DefaultOMPModel     = "omp-fixture-model"
 	// DefaultClaudeVersion is the --version line pfm's own fakes pin
 	// (internal/doctor/harness_prompt_capture_test.go writes the same string).
 	DefaultClaudeVersion   = "2.1.270 (Claude Code)"
 	DefaultCodexVersion    = "codex-cli 0.154.0"
 	DefaultOpenCodeVersion = "1.14.30"
+	DefaultOMPVersion      = "omp/19.8.16"
 )
 
 // Tokens is the usage one turn reports, in the engine's own field names when
@@ -57,13 +59,13 @@ type Tokens struct {
 	ContextWindow int64 `json:"context_window"`
 }
 
-// PaneShapes carries the pane strings pfm has not pinned for an engine. Codex
-// and OpenCode refuse to render a TUI without them (ExitUnpinned): the mock
+// PaneShapes carries the pane strings pfm has not pinned for an engine. Codex,
+// OpenCode and omp refuse to render a TUI without them (ExitUnpinned): the mock
 // never invents a spelling a real engine may not print.
 type PaneShapes struct {
 	Busy      string `json:"busy,omitempty"`
 	Compacted string `json:"compacted,omitempty"`
-	// Composer is the OpenCode composer glyph line; Claude's ❯ and Codex's ›
+	// Composer is the OpenCode or omp composer glyph line; Claude's ❯ and Codex's ›
 	// are pinned by internal/call/guards.go and need no value here.
 	Composer string `json:"composer,omitempty"`
 }

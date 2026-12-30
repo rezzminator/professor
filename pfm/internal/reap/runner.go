@@ -14,6 +14,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/agentrole"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -63,6 +64,7 @@ type Dependencies struct {
 	ClaudeBinary   string
 	CodexBinary    string
 	OpenCodeBinary string
+	OMPBinary      string
 	// CodexHomes is every configured Codex account home. The idle-horizon
 	// check resolves a Codex seat to its rollout by finding the live process
 	// that still holds it open, the same in-process path DetectCodex already
@@ -74,16 +76,14 @@ type Dependencies struct {
 
 // Runner performs one sweep.
 type Runner struct {
-	paths          paths.Values
-	tmux           Tmux
-	proc           gather.ProcFS
-	busy           BusyProbe
-	claudeBinary   string
-	codexBinary    string
-	openCodeBinary string
-	codexHomes     []string
-	killServer     KillServerFunc
-	now            func() time.Time
+	paths      paths.Values
+	tmux       Tmux
+	proc       gather.ProcFS
+	busy       BusyProbe
+	binaries   map[pfmengine.ID]string
+	codexHomes []string
+	killServer KillServerFunc
+	now        func() time.Time
 }
 
 // Options are one sweep's knobs.
@@ -165,16 +165,17 @@ func New(dependencies Dependencies) (*Runner, error) {
 		return nil, errors.New("reap needs a kill-server implementation")
 	}
 	return &Runner{
-		paths:          resolved,
-		tmux:           tmux,
-		proc:           proc,
-		busy:           dependencies.Busy,
-		claudeBinary:   dependencies.ClaudeBinary,
-		codexBinary:    dependencies.CodexBinary,
-		openCodeBinary: dependencies.OpenCodeBinary,
-		codexHomes:     dependencies.CodexHomes,
-		killServer:     dependencies.KillServer,
-		now:            now,
+		paths: resolved,
+		tmux:  tmux,
+		proc:  proc,
+		busy:  dependencies.Busy,
+		binaries: map[pfmengine.ID]string{
+			pfmengine.Claude: dependencies.ClaudeBinary, pfmengine.Codex: dependencies.CodexBinary,
+			pfmengine.OpenCode: dependencies.OpenCodeBinary, pfmengine.OMP: dependencies.OMPBinary,
+		},
+		codexHomes: dependencies.CodexHomes,
+		killServer: dependencies.KillServer,
+		now:        now,
 	}, nil
 }
 
@@ -215,7 +216,7 @@ func (runner *Runner) Run(
 	}
 	report.AgentsOK = input.AgentsOK
 
-	tree, err := NewProcessTree(runner.proc, runner.claudeBinary, runner.codexBinary, runner.openCodeBinary)
+	tree, err := NewProcessTree(runner.proc, runner.binaries)
 	if err != nil {
 		return Report{}, err
 	}
@@ -366,7 +367,7 @@ func (runner *Runner) probeSockets(
 			}
 		}
 		socket.RSSKB = tree.SubtreeRSSKB(panePIDs...)
-		socket.Foreign = tree.ForeignProcesses(panePIDs)
+		socket.Foreign = tree.ForeignProcesses(file.name, panePIDs)
 		sockets = append(sockets, socket)
 	}
 
@@ -413,7 +414,7 @@ func (runner *Runner) probeSockets(
 	// as UNKNOWN (never reaped), not as "no Codex chats exist".
 	if len(runner.codexHomes) > 0 {
 		liveCodex, err := gather.DetectCodexThreadsInRoots(
-			runner.proc, runner.codexHomes, allPanes, nil, runner.codexBinary,
+			runner.proc, runner.codexHomes, allPanes, nil, runner.binaries[pfmengine.Codex],
 		)
 		if err == nil {
 			for _, thread := range liveCodex {

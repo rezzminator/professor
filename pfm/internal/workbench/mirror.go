@@ -12,7 +12,7 @@ import (
 )
 
 // mirrorEngines are the engines with a compiled mirror, in engine-sync's
-// spelling; every other engine reads its Claude sources directly.
+// spelling. Claude reads its own sources; omp takes nothing of a workbench.
 var mirrorEngines = map[pfmengine.ID]string{
 	pfmengine.Codex:    enginesync.EngineCodex,
 	pfmengine.OpenCode: enginesync.EngineOpenCode,

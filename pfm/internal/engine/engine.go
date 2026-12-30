@@ -1,7 +1,8 @@
 // Package engine is the one place pfm knows which chat engines exist. Every
 // other package asks this one; none of them spells an engine name.
 // codex_own.go reads the private socket of a Codex screen and app server pair crosschat runs.
-// screen.go tells by its words whether a Codex or an OpenCode opens a screen.
+// omp_files.go names where omp keeps its chats and which session a file's name carries.
+// screen.go tells by its words whether a Codex, an OpenCode or an omp opens a screen.
 package engine
 
 import (
@@ -18,6 +19,7 @@ const (
 	Claude   ID = "cc"
 	Codex    ID = "cx"
 	OpenCode ID = "ox"
+	OMP      ID = "om"
 )
 
 // Descriptor is everything pfm knows about an engine that is DATA. Behaviour
@@ -55,7 +57,7 @@ type Descriptor struct {
 var registry = map[ID]Descriptor{}
 
 // Register adds a descriptor. It is called from this package's init for the
-// three built-in engines and from tests that prove a fourth engine needs
+// built-in engines and from tests that prove one more engine needs
 // nothing else. Registering an ID twice is a programming error and panics:
 // it can only happen at init time, never from user input.
 func Register(d Descriptor) {
@@ -145,7 +147,7 @@ func Parse(value string) (ID, error) {
 	return "", fmt.Errorf("unknown engine %q (want %s)", value, accepted())
 }
 
-// accepted renders "cc/claude, cx/codex, ox/opencode" from the registry, so
+// accepted renders "cc/claude, cx/codex, om/omp, ox/opencode" from the registry, so
 // the error text is never a hand-written list that drifts.
 func accepted() string {
 	parts := make([]string, 0, len(registry))

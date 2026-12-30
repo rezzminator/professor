@@ -42,6 +42,7 @@ func TestKindNumberingIsAppendOnly(t *testing.T) {
 		5: "resume-claude", 6: "resume-codex", 7: "new-claude", 8: "new-codex",
 		9: "booting", 10: "resume-opencode", 11: "new-opencode",
 		12: "professor-update", 13: "professor-update-failed", 14: "live-opencode",
+		15: "workbench-invalid", 16: "live-omp", 17: "resume-omp", 18: "new-omp",
 	} {
 		if got := kind.String(); got != want {
 			t.Fatalf("Kind(%d).String()=%q, want %q", kind, got, want)

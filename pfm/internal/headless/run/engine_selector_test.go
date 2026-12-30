@@ -73,7 +73,8 @@ func TestApplyEngineSelectorReportsAnUnknownSelectorAndAnEmptyRoster(t *testing.
 	empty := Request{}
 	err := ApplyEngineSelector(&empty, "")
 	if err == nil ||
-		err.Error() != "no engines configured: Claude roster empty; Codex roster empty; OpenCode store absent" {
+		err.Error() != "no engines configured: Claude roster empty; Codex roster empty; "+
+			"OpenCode store absent; omp agent directory absent" {
 		t.Fatalf("empty roster default error = %v, want the configured-engines refusal", err)
 	}
 }

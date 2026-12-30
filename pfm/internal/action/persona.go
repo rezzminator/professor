@@ -83,8 +83,8 @@ func (launch *openCodeLaunch) applyWorkbench(mode workbench.Mode) ([]string, err
 // persona on the engine's default effort, any other fault launches without the
 // persona, each named in the returned warnings after the settings file's own
 // (workbench.Persona.Warnings); the settings envs ride every outcome. A
-// workbench that does not enable the engine stays the refusal of a new
-// launch, naming its fix.
+// workbench that does not enable the engine, or an engine that takes no
+// persona, stays the refusal of a new launch, naming its fix.
 func LaunchPersona(cwd, home string, engine pfmengine.ID, mode workbench.Mode) (workbench.Persona, []string, error) {
 	raw, err := workbench.ForLaunch(cwd, home, engine, mode)
 	if err == nil {
@@ -94,6 +94,9 @@ func LaunchPersona(cwd, home string, engine pfmengine.ID, mode workbench.Mode) (
 		}
 		raw.Effort = ""
 		return raw, append(raw.Warnings, effortErr.Error()+"; launching the persona on the default effort"), nil
+	}
+	if errors.Is(err, workbench.ErrNoPersona) {
+		return workbench.Persona{}, nil, err
 	}
 	if bench, found, benchErr := workbench.Nearest(cwd); benchErr == nil && found && bench.Err == nil &&
 		!bench.Enables(engine) {

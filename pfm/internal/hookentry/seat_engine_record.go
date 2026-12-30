@@ -28,6 +28,8 @@ func (birth seatBirth) recordLaunch(ctx context.Context, env paths.Env) {
 		launch.Cache1H = slices.Contains(birth.run.Env, claudelaunch.PromptCacheEnv("1h"))
 	case pfmengine.Codex:
 		launch.Account = machine.CodexAccountOwningHome(env.Get("CODEX_HOME"))
+	case pfmengine.OMP:
+		launch.Account = machine.OMPAccountOwningHome(env.Get(pfmengine.MustLookup(launch.Engine).HomeEnv))
 	}
 	if launch.Account == 0 {
 		return // an engine without a roster, or a home outside it: no account to show

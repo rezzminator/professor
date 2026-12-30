@@ -23,8 +23,8 @@ import (
 // its engine names a conversation: Claude Code writes no transcript before the
 // first turn, and Codex and OpenCode report the real id only then, so a resume
 // of such a chat ends on "No conversation found". Claude restarts under its own
-// session id; Codex and OpenCode have no way to pick one and start a new
-// session. The birth prompt is never resent. A launch that cannot be rendered is
+// session id, and so does omp; Codex and OpenCode have no way to pick one and start a
+// new session. The birth prompt is never resent. A launch that cannot be rendered is
 // an error naming the chat, never the saved recipe.
 func nativeLaunch(
 	ctx context.Context,
@@ -72,6 +72,8 @@ func RetriedLaunch(
 		resumes = slices.Contains(saved.Args, action.CodexResume)
 	case pfmengine.OpenCode:
 		resumes = slices.Contains(saved.Args, "--session")
+	case pfmengine.OMP:
+		resumes = slices.Contains(saved.Args, action.OMPResumeFlag)
 	}
 	if !resumes {
 		return saved, nil

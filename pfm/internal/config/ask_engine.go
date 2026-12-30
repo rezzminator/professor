@@ -37,6 +37,17 @@ func validateAskEngine(result Config, home string) error {
 				filepath.Join(descriptor.DefaultRoots(home)[0], "opencode.db"),
 			)
 		}
+	case pfmengine.OMP:
+		if counts[pfmengine.OMP] == 0 {
+			descriptor := pfmengine.MustLookup(pfmengine.OMP)
+			return fmt.Errorf(
+				"config %s: ask.engine %q has zero %s accounts; run omp once to create %s or choose another engine",
+				result.Path,
+				descriptor.LongName,
+				descriptor.Short,
+				descriptor.DefaultRoots(home)[0],
+			)
+		}
 	}
 	return nil
 }

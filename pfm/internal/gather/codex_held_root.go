@@ -77,13 +77,18 @@ func heldCodexRoot(links []FDLink, roots []string) (string, error) {
 	return selected, nil
 }
 
-func hasCodexAncestor(proc ProcFS, pid, panePID int, cmdlines map[int][]string, binaries []string) (found bool) {
+func hasCodexAncestor(proc ProcFS, pid, panePID int, cmdlines map[int][]string, binaries []string) bool {
+	return hasPaneAncestor(proc, pid, panePID, func(at int) bool { return IsCodexCommand(cmdlines[at], binaries...) })
+}
+
+// hasPaneAncestor reports whether a process between pid and its pane's own, that one included, satisfies is.
+func hasPaneAncestor(proc ProcFS, pid, panePID int, is func(pid int) bool) (found bool) {
 	_, _ = walkLineage(proc, pid, func(depth, at int) bool {
 		if depth > 0 {
 			if at <= 1 {
 				return true
 			}
-			found = IsCodexCommand(cmdlines[at], binaries...)
+			found = is(at)
 		}
 		return found || depth == 4 || at == panePID
 	})

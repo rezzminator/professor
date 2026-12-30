@@ -7,6 +7,8 @@
 //   - codexstate.go: reconciles the index with Codex's own state store.
 //   - cxindex.go: Codex session-name renames and file stamps.
 //   - incremental.go: which files a pass parses, skips or continues.
+//   - omp.go: SyncOMP, omp's session-file pass, and OMPSessionFile, one chat's file.
+//   - omp_read.go: one omp session file into its row, whole or read on.
 //   - opencode.go: ReadOpenCodeSessions, the OpenCode session mirror.
 //   - opencode_rows.go: OpenCode's message and part rows, and the read-only store open.
 //   - opencode_schema.go: which OpenCode schema (1.x, 2.x) a store holds, the door every reader queries through;

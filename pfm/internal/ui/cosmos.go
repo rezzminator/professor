@@ -410,7 +410,7 @@ func (model Model) renderCosmosPanel(width, height int) string {
 	// Legend and mode chip land BEFORE the bodies: they are text the label
 	// nudge must see, so a planet's name steps around them instead of being
 	// paved over by them.
-	drawCosmosLegend(canvas, model.classicSky)
+	drawCosmosLegend(canvas, graph, model.classicSky)
 	if chip := model.cosmosModeChip(); chip != "" {
 		canvas.Text(
 			1,
@@ -446,13 +446,16 @@ func (model Model) renderCosmosPanel(width, height int) string {
 }
 
 // drawCosmosLegend keys the glyphs in the top-right corner of the sky — the
-// three engines, and the sun wherever suns are drawn — when the canvas is
-// wide enough to spare the room. Structure, not decoration: the same in
-// --no-sky. The classic sky has no suns, so its legend names none.
-func drawCosmosLegend(canvas *Canvas, classic bool) {
-	legend := "✳ claude  ▲ codex  ◆ opencode  ✹ project"
-	if classic {
-		legend = "✳ claude  ▲ codex  ◆ opencode"
+// engines (omp only where one of its chats is drawn), and the sun except in the
+// classic sky, which has none — when the canvas is wide enough to spare the
+// room. Structure, not decoration: the same in --no-sky.
+func drawCosmosLegend(canvas *Canvas, graph compose.CosmosGraph, classic bool) {
+	legend := "✳ claude  ▲ codex  ◆ opencode"
+	if graph.ShowsOMP() {
+		legend += "  π omp"
+	}
+	if !classic {
+		legend += "  ✹ project"
 	}
 	width := len([]rune(legend))
 	if canvas.Cols < width+24 {
@@ -1537,6 +1540,8 @@ func cosmosNodeGlyph(node compose.CosmosNode) rune {
 		return '▲'
 	case pfmengine.OpenCode:
 		return '◆'
+	case pfmengine.OMP:
+		return 'π'
 	case pfmengine.Claude:
 		return '✳'
 	default:

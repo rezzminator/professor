@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -37,7 +40,9 @@ func registeredLongNames(t *testing.T) []string {
 	t.Helper()
 	var longs []string
 	for _, id := range pfmengine.All() {
-		longs = append(longs, pfmengine.MustLookup(id).LongName)
+		if id != pfmengine.OMP { // omp keeps its own context: the output directory holds no file for it
+			longs = append(longs, pfmengine.MustLookup(id).LongName)
+		}
 	}
 	if len(longs) == 0 {
 		t.Fatal("no engine is registered")
@@ -49,7 +54,9 @@ func TestRunComposesEveryEngineUnderTheRoot(t *testing.T) {
 	t.Parallel()
 	longs := registeredLongNames(t)
 	clone, root := t.TempDir(), t.TempDir()
-	writeTree(t, clone, longs)
+	// Even a clone that holds a middle for omp yields no file for it: omp's context is its own.
+	omp := pfmengine.MustLookup(pfmengine.OMP).LongName
+	writeTree(t, clone, append(slices.Clone(longs), omp))
 	var stdout, stderr bytes.Buffer
 	if code := composeAll([]string{clone, root}, &stdout, &stderr); code != 0 {
 		t.Fatalf("run exit %d, stderr %q", code, stderr.String())
@@ -73,6 +80,9 @@ func TestRunComposesEveryEngineUnderTheRoot(t *testing.T) {
 	entries, err := os.ReadDir(dir)
 	if err != nil || len(entries) != len(longs) {
 		t.Fatalf("%s holds %d entries (err %v), expected %d", dir, len(entries), err, len(longs))
+	}
+	if _, err := os.Lstat(filepath.Join(dir, omp+".md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("a fleet prompt was composed for omp: %v", err)
 	}
 }
 

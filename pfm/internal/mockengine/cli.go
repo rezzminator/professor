@@ -113,7 +113,6 @@ func readPluginDocument(path string) (map[string]any, error) {
 
 const (
 	claudeUserScope        = "user"
-	claudeSourceKey        = "source"
 	claudeDirectorySource  = "directory"
 	claudeUnknownVersion   = "unknown"
 	claudeMarketplaceFile  = "marketplace.json"
@@ -158,7 +157,7 @@ func recordClaudeMarketplace(configDir, source string) (string, error) {
 		return "", err
 	}
 	known[name] = map[string]any{
-		claudeSourceKey:   map[string]any{claudeSourceKey: claudeDirectorySource, "path": source},
+		keySource:         map[string]any{keySource: claudeDirectorySource, "path": source},
 		"installLocation": source,
 	}
 	return name, writePluginDocument(path, known)
@@ -173,9 +172,9 @@ func claudePluginSource(configDir, marketplace, name string) (dir, version strin
 		return "", "", false, err
 	}
 	entry, _ := known[marketplace].(map[string]any)
-	source, _ := entry[claudeSourceKey].(map[string]any)
+	source, _ := entry[keySource].(map[string]any)
 	root, _ := source["path"].(string)
-	if source[claudeSourceKey] != claudeDirectorySource || root == "" {
+	if source[keySource] != claudeDirectorySource || root == "" {
 		return "", "", false, nil
 	}
 	manifestPath := filepath.Join(root, claudeManifestDir, claudeMarketplaceFile)
@@ -189,7 +188,7 @@ func claudePluginSource(configDir, marketplace, name string) (dir, version strin
 		if plugin["name"] != name {
 			continue
 		}
-		relative, isString := plugin[claudeSourceKey].(string)
+		relative, isString := plugin[keySource].(string)
 		if !isString || filepath.IsAbs(relative) {
 			return "", "", false, fmt.Errorf("%s: plugin %s source is not a relative path", manifestPath, name)
 		}

@@ -38,7 +38,7 @@ type seatChoices struct {
 	// modelFromPersona and effortFromPersona say the workbench named that tier,
 	// not the person asking for this launch.
 	modelFromPersona, effortFromPersona bool
-	// keptArgs are the saved recipe's (claudelaunch.KeptChoices).
+	// keptArgs are the saved recipe's (claudelaunch.KeptChoices, action.OMPKeptChoices).
 	keptArgs []string
 }
 
@@ -90,8 +90,8 @@ func RestoredSeatRun(
 		Engine: engine, SessionID: seat.SessionID, Name: seat.Name, CWD: old.CWD,
 		Home: runtime.Paths.Home, Machine: machine, fresh: fresh,
 	}
-	if fresh && engine != pfmengine.Claude {
-		request.SessionID = "" // neither engine starts a session under a given id
+	if fresh && engine != pfmengine.Claude && engine != pfmengine.OMP {
+		request.SessionID = "" // neither other engine starts a session under a given id
 	}
 	switch {
 	case engine == pfmengine.OpenCode:
@@ -164,10 +164,10 @@ func (request Request) withPersona(persona workbench.Persona) Request {
 
 // keepChoices completes request with what the person chose for the chat, read
 // from its saved recipe and from now, the tier it runs on: the one list every
-// restore keeps. A choice the request makes wins, then a tier
+// restore keeps; the error is a restriction of the chat's that cannot be kept. A choice the request makes wins, then a tier
 // the person switched to in the chat, then the current workbench's, then the
 // saved one; a role's prompt file alone stands before the workbench's.
-func keepChoices(request Request, old fleetdb.SeatRun, now seatTier, stderr io.Writer) Request {
+func keepChoices(request Request, old fleetdb.SeatRun, now seatTier, stderr io.Writer) (Request, error) {
 	var model, effort, prompt string
 	var dropped []string
 	switch request.Engine {
@@ -179,6 +179,11 @@ func keepChoices(request Request, old fleetdb.SeatRun, now seatTier, stderr io.W
 		model, effort, prompt, dropped = action.CodexKeptChoices(old.Args)
 	case pfmengine.OpenCode:
 		model, effort, prompt = action.OpenCodeKeptChoices(old.Env)
+	case pfmengine.OMP:
+		var err error
+		if model, effort, request.keptArgs, dropped, err = action.OMPKeptChoices(old.Args); err != nil {
+			return request, fmt.Errorf("the chat would come back with more permission than it had: %w", err)
+		}
 	}
 	for _, line := range dropped {
 		fmt.Fprintf(stderr, "pfm WARN: chat %q: %s\n", request.Name, line)
@@ -194,7 +199,7 @@ func keepChoices(request Request, old fleetdb.SeatRun, now seatTier, stderr io.W
 		request.PromptChannel = cmp.Or(request.PromptChannel, prompt)
 	}
 	request.PromptChannel = cmp.Or(request.PromptChannel, request.personaPrompt, prompt)
-	return request
+	return request, nil
 }
 
 // renderSeatRun renders a native seat's recipe from request and the choices
@@ -219,7 +224,9 @@ func renderSeatRun(
 			err,
 		)
 	}
-	request = keepChoices(request, old, now, stderr)
+	if request, err = keepChoices(request, old, now, stderr); err != nil {
+		return request, fleetdb.SeatRun{}, err
+	}
 	run, err := planRun(request, seat.SeatID, stderr)
 	if err != nil {
 		return request, run, fmt.Errorf("render native seat recipe: %w", err)
@@ -256,11 +263,16 @@ func planRun(request Request, name string, stderr io.Writer) (fleetdb.SeatRun, e
 		}
 		return spawn.SeatRun(request.CWD)
 	}
-	plan, err := action.PlanSeat(action.HeadlessRequest{
+	headless := action.HeadlessRequest{
 		Engine: request.Engine, Name: name, CWD: request.CWD, Home: request.Home,
 		PrimaryAccount: request.Account, Config: request.Machine, Model: request.Model, Effort: request.Effort,
 		PromptChannel: request.PromptChannel, ResumeSessionID: request.SessionID, Envs: request.Envs,
-	})
+		KeptArgs: request.keptArgs,
+	}
+	if request.fresh { // under its own id, where its engine takes one
+		headless.ResumeSessionID, headless.SessionID = "", request.SessionID
+	}
+	plan, err := action.PlanSeat(headless)
 	if err != nil {
 		return fleetdb.SeatRun{}, err
 	}
@@ -274,7 +286,7 @@ func planRun(request Request, name string, stderr io.Writer) (fleetdb.SeatRun, e
 // launchBinary turns a recipe's command word into an executable,
 // never the managed launcher, which would recurse into pfm. Claude takes the
 // build the launcher picks now, so a relaunch moves the chat onto the newest
-// installed Claude Code; Codex and OpenCode, their config naming no
+// installed Claude Code; Codex, OpenCode and omp, their config naming no
 // executable, keep the seat's.
 func launchBinary(request Request, old fleetdb.SeatRun, binary string) (string, error) {
 	if filepath.IsAbs(binary) {

@@ -12,7 +12,9 @@ import (
 const (
 	orangeColor       = "#ff9e64"
 	defaultGreenColor = "#5eead4"
+	defaultPinkColor  = "#f472b6"
 	tokyoGreenColor   = "#73daca"
+	tokyoPinkColor    = "#ff75c3"
 	tokyoAccentColor  = "#7dcfff"
 	tokyoWarningColor = "#e0af68"
 )
@@ -20,8 +22,8 @@ const (
 // Palette is the color vocabulary shared by the picker and status panels.
 //
 // EngineRow/StatsEngine carry engine IDENTITY rather than a free slot in the
-// ramp: Claude is orange, Codex is light blue, OpenCode is green, in every
-// palette.
+// ramp: Claude is orange, Codex is light blue, OpenCode is green, omp is pink,
+// in every palette.
 // A theme restyles the shade, never the hue — an operator scanning a mixed
 // fleet reads the engine off the colour before reading the row.
 // The extra fields preserve the non-row literals that were already part of
@@ -85,10 +87,12 @@ type Palette struct {
 var defaultPalette = Palette{
 	EngineRow: map[pfmengine.ID]string{
 		pfmengine.Claude: orangeColor, pfmengine.Codex: "#38bdf8", pfmengine.OpenCode: defaultGreenColor,
+		pfmengine.OMP: defaultPinkColor,
 	},
 	AgentRow: "#fb923c",
 	StatsEngine: map[pfmengine.ID]string{
 		pfmengine.Claude: orangeColor, pfmengine.Codex: "#38bdf8", pfmengine.OpenCode: defaultGreenColor,
+		pfmengine.OMP: defaultPinkColor,
 	},
 	StatsCPU:      "#4ade80",
 	StatsRAM:      "#60a5fa",
@@ -123,10 +127,12 @@ var defaultPalette = Palette{
 var tokyoNightPalette = Palette{
 	EngineRow: map[pfmengine.ID]string{
 		pfmengine.Claude: "#ffb38a", pfmengine.Codex: "#89ddff", pfmengine.OpenCode: tokyoGreenColor,
+		pfmengine.OMP: tokyoPinkColor,
 	},
 	AgentRow: "#bb9af7",
 	StatsEngine: map[pfmengine.ID]string{
 		pfmengine.Claude: "#ffb38a", pfmengine.Codex: "#89ddff", pfmengine.OpenCode: tokyoGreenColor,
+		pfmengine.OMP: tokyoPinkColor,
 	},
 	StatsCPU:      "#9ece6a",
 	StatsRAM:      "#7aa2f7",
@@ -181,9 +187,11 @@ func FromVariant(v themesync.Variant) Palette {
 		Background: v.Background, Foreground: v.Foreground, SelectedForeground: v.SelectionForeground,
 		EngineRow: map[pfmengine.ID]string{
 			pfmengine.Claude: v.Orange, pfmengine.Codex: v.State.Working, pfmengine.OpenCode: v.State.Done,
+			pfmengine.OMP: v.ANSI[13],
 		},
 		StatsEngine: map[pfmengine.ID]string{
 			pfmengine.Claude: v.Orange, pfmengine.Codex: v.State.Working, pfmengine.OpenCode: v.State.Done,
+			pfmengine.OMP: v.ANSI[13],
 		},
 		AgentRow: v.ANSI[5], StatsCPU: v.State.Done, StatsRAM: v.State.Working, StatsName: v.Accent,
 		Accent: v.Accent, Muted: v.Muted, Warn: v.State.Blocked,

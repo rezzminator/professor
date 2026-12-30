@@ -23,7 +23,8 @@ type parserGeneration struct {
 	current int
 	// retiredKey is the key pfm up to v0.103 compared for equality with
 	// retiredParserVersion. It is left at that value, so those builds find
-	// their own version and never start a full pass over newer rows.
+	// their own version and never start a full pass over newer rows. An engine
+	// those builds never read has none.
 	retiredKey string
 }
 
@@ -32,6 +33,7 @@ const retiredParserVersion = "5"
 var (
 	claudeParser = parserGeneration{key: "claude_parser_generation", current: 6, retiredKey: "claude_parser_version"}
 	codexParser  = parserGeneration{key: "codex_parser_generation", current: 5, retiredKey: "codex_parser_version"}
+	ompParser    = parserGeneration{key: "omp_parser_generation", current: 1}
 )
 
 // state reports whether rows are older than this parser, and whether the
@@ -42,7 +44,7 @@ func (parser parserGeneration) state(ctx context.Context, database *store.Store)
 		return false, false, err
 	}
 	unstamped = !found
-	if !found {
+	if !found && parser.retiredKey != "" {
 		if stored, _, err = database.Meta(ctx, parser.retiredKey); err != nil {
 			return false, false, err
 		}
@@ -53,7 +55,7 @@ func (parser parserGeneration) state(ctx context.Context, database *store.Store)
 }
 
 func (parser parserGeneration) stamp(ctx context.Context, database *store.Store) error {
-	if err := database.SetMeta(ctx, parser.key, strconv.Itoa(parser.current)); err != nil {
+	if err := database.SetMeta(ctx, parser.key, strconv.Itoa(parser.current)); err != nil || parser.retiredKey == "" {
 		return err
 	}
 	return database.SetMeta(ctx, parser.retiredKey, retiredParserVersion)

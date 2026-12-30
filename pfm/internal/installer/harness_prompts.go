@@ -19,6 +19,9 @@ import (
 // bytes install writes: the fence gate's composer (cmd/harness-prompts-compose)
 // calls it to hold the tracked pfm/harness-prompts/generated equal to them.
 func HarnessPrompt(repo string, id pfmengine.ID) ([]byte, error) {
+	if !paths.CarriesFleetPrompt(id) {
+		return nil, fmt.Errorf("%s harness prompt: %w", pfmengine.MustLookup(id).LongName, paths.ErrNoFleetPrompt)
+	}
 	if id == pfmengine.Codex {
 		prompt, err := codexprompt.FleetPrompt(repo)
 		return []byte(prompt), err
@@ -39,6 +42,9 @@ func (installer *engine) generateHarnessPrompts() error {
 	// One engine's failure costs that engine's prompt and its consumers alone:
 	// a FAIL row names it, and every other engine's prompt still lands.
 	for _, id := range pfmengine.All() {
+		if !paths.CarriesFleetPrompt(id) {
+			continue
+		}
 		if err := installer.generateHarnessPrompt(repo, id); err != nil {
 			if installer.failedPrompts == nil {
 				installer.failedPrompts = map[pfmengine.ID]bool{}

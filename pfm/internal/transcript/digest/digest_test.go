@@ -21,7 +21,7 @@ import (
 )
 
 // goldenCase is one captured run of the Python reader this package replaced,
-// or one OpenCode case written for the port: its argument list, the shared
+// or one OpenCode or omp case written for the port: its argument list, the shared
 // homes (testdata/homes/{name}) copied in order under its own home/, the empty
 // directories its home held, its home's symlinks (path under the home → link
 // text, as readlink prints it), and the OpenCode store seed built into the
@@ -172,6 +172,7 @@ func pythonEnv(home string) Env {
 	}
 	// pfm's OpenCode root is configured whether or not a store exists there
 	env.OpenCodeRoots = []string{filepath.Join(home, openCodeRoot)}
+	env.OMPRoots = []string{filepath.Join(home, ".omp", "agent")}
 	return env
 }
 

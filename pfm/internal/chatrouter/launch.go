@@ -179,7 +179,7 @@ func splitOwnArgs(args []string) (kept []string, model, effort string) {
 		case flag == claudelaunch.FlagSessionID, flag == "--name", flag == "-n":
 		case flag == "--model":
 			model = value
-		case flag == "--effort":
+		case flag == "--effort", flag == action.OMPThinkingFlag:
 			effort = value
 		case flag == "-c" && strings.HasPrefix(value, codexEffortKey):
 			effort = strings.Trim(strings.TrimPrefix(value, codexEffortKey), `"`)

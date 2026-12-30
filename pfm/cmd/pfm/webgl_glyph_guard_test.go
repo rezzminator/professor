@@ -57,6 +57,9 @@ var webglGlyphExemptions = map[string]struct {
 	"internal/mockengine/opencode_screen.go": {
 		fakeReason: "the fake OpenCode draws OpenCode's own composer border, which pfm reads from the pane",
 	},
+	"internal/mockengine/omp_record.go": {
+		fakeReason: "the fake omp draws omp's own braille spinner on its working row, which pfm reads from the pane",
+	},
 }
 
 func webglCustomGlyphRange(r rune) string {

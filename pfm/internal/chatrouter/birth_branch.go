@@ -64,10 +64,15 @@ func (verbs Verbs) LaunchedAs(
 	if account != 0 {
 		return account, cache1H, err
 	}
-	if engine == pfmengine.Codex {
-		return verbs.Runtime.Config.CodexAccountOwningHome(home), cache1H, err
+	switch engine {
+	case pfmengine.Codex:
+		account = verbs.Runtime.Config.CodexAccountOwningHome(home)
+	case pfmengine.OMP:
+		account = verbs.Runtime.Config.OMPAccountOwningHome(home)
+	default:
+		account = verbs.Runtime.Config.AccountOwningConfigDir(home)
 	}
-	return verbs.Runtime.Config.AccountOwningConfigDir(home), cache1H, err
+	return account, cache1H, err
 }
 
 // BranchRequest is a fork of the session Parent, its account and folder already chosen.

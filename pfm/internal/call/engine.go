@@ -108,6 +108,12 @@ func StatedSession(env paths.Env) string {
 	return stated.Session
 }
 
+// StatedLabel is the name a spawning chat stated for this process, "" for none.
+func StatedLabel(env paths.Env) string {
+	stated, _ := statedSender(env)
+	return stated.Label
+}
+
 // statedSender reads the identity a spawning chat handed this process. It is
 // read from our OWN environment only — never from a message or a caller flag,
 // so a chat can state who IT is and never who somebody else is.

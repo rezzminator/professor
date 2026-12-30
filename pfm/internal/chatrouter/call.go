@@ -98,7 +98,7 @@ func (verbs Verbs) signature(ctx context.Context, server *conn, sender chat.Call
 		if session == "" {
 			session = stated
 		}
-		return signer{from: session, id: session, signed: true}, err
+		return signer{from: session, id: session, label: pfmcall.StatedLabel(verbs.Env), signed: true}, err
 	}
 	answer, err := server.ask(ctx, newRequest("whoami", map[string]any{flagJSON: true}))
 	switch {

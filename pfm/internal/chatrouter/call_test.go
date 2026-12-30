@@ -48,6 +48,7 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 		request   chat.CallRequest
 		sender    chat.CallSender
 		stated    string // CHAT_SENDER_SESSION
+		label     string // CHAT_SENDER_LABEL
 		answers   []FakeAnswer
 		want      chat.CallResult
 		wantErr   string
@@ -79,6 +80,14 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 			name: "from a stated session", request: message, stated: "s-1",
 			answers: []FakeAnswer{delivered}, want: sent,
 			wantKept:  []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-1", Target: "w1", Message: "hi"}},
+			wantAsked: []string{`call {"args":["w1","hi"],"from":"s-1","json":true}`},
+		},
+		{
+			name: "from a stated session and label", request: message, stated: "s-1", label: "builder",
+			answers: []FakeAnswer{delivered}, want: sent,
+			wantKept: []fleetdb.CommsEvent{
+				{Kind: "call", SenderUUID: "s-1", SenderLabel: "builder", Target: "w1", Message: "hi"},
+			},
 			wantAsked: []string{`call {"args":["w1","hi"],"from":"s-1","json":true}`},
 		},
 		{
@@ -157,6 +166,7 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			verbs, fake := over(t, nil, test.answers...)
 			verbs.Env.(*paths.MapEnv).Values[pfmcall.SenderSessionEnv] = test.stated
+			verbs.Env.(*paths.MapEnv).Values[pfmcall.SenderLabelEnv] = test.label
 			var kept []fleetdb.CommsEvent
 			verbs.Record = func(_ context.Context, event fleetdb.CommsEvent) error {
 				if event.AtNS == 0 {

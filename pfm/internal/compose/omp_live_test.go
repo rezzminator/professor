@@ -56,13 +56,16 @@ func TestOMPSessionsAreResumableChats(t *testing.T) {
 		t.Fatalf("rows = %v, want the two chats with a prompt", rows)
 	}
 	row := rows["titled"]
+	if got := row.GivenName(); got != "Prune the pears" {
+		t.Errorf("titled given name = %q, want its title", got)
+	}
 	if row.Kind != ResumeOMP || row.Name != "Prune the pears" || row.UserName != row.Name || !row.UserNameKnown ||
 		row.Project != "orchard" || row.CWD != testjail.Place("/work/orchard") || row.Path != "/s/titled.jsonl" ||
 		row.Size != 900 || row.PromptCount != 3 || row.AssistantCount != 2 || row.ActivityNS != 9*int64(time.Second) {
 		t.Errorf("titled = %+v", row)
 	}
-	if row := rows["untitled"]; row.Name != "Which plums?" || row.UserName != "" {
-		t.Errorf("untitled = %+v, want its first prompt as an automatic name", row)
+	if row := rows["untitled"]; row.Name != "Which plums?" || row.UserName != "" || row.GivenName() != "" {
+		t.Errorf("untitled = %+v, want its first prompt shown and no given name", row)
 	}
 	if all := composeOMP(Input{OMPSessions: ompFixture(), Options: Options{View: AllView}}); len(all) != 3 {
 		t.Errorf("the all view lists %d, want the unused chat too", len(all))
@@ -77,7 +80,8 @@ func TestOMPSessionsAreResumableChats(t *testing.T) {
 func TestADamagedOMPSessionIsARowThatSaysSo(t *testing.T) {
 	rows := composeOMP(Input{OMPSessions: []store.OMPSession{{ID: "torn", Path: "/s/torn.jsonl", Fault: "no header"}}})
 	row, listed := rows["torn"]
-	if !listed || row.Name != "torn" || row.BackendError != "OMP ERROR /s/torn.jsonl: no header" {
+	if !listed || row.Name != "torn" || row.GivenName() != "" ||
+		row.BackendError != "OMP ERROR /s/torn.jsonl: no header" {
 		t.Fatalf("rows = %+v, want the damaged chat with its fault", rows)
 	}
 }
@@ -86,10 +90,11 @@ func TestALiveOMPSeatIsOneLiveRow(t *testing.T) {
 	for _, test := range []struct {
 		name, session, id, title string
 		prompts                  int64
+		given                    string
 	}{
-		{"an indexed session", "titled", "titled", "Prune the pears", 3},
-		{"a session with no file yet", "fresh", "fresh", NewOMPName, 0},
-		{"an unknown session", "", ompTestSocket, ompTestSocket, 0},
+		{"an indexed session", "titled", "titled", "Prune the pears", 3, "Prune the pears"},
+		{"a session with no file yet", "fresh", "fresh", NewOMPName, 0, ""},
+		{"an unknown session", "", ompTestSocket, ompTestSocket, 0, ""},
 	} {
 		input := Input{
 			OMPSessions: ompFixture(),
@@ -114,9 +119,18 @@ func TestALiveOMPSeatIsOneLiveRow(t *testing.T) {
 		}
 		rows := composeOMP(input)
 		row, found := rows[test.id]
-		if !found || row.Kind != LiveOMP || row.Name != test.title || row.PromptCount != test.prompts ||
-			row.Socket != ompTestSocket || row.PaneID != "%0" || row.PanePIDs[0] != 100 || !row.Attached || row.Killed ||
-			row.Project != "orchard" || row.ActivityNS == 0 {
+		if !found ||
+			row.Kind != LiveOMP ||
+			row.Name != test.title ||
+			row.GivenName() != test.given ||
+			row.PromptCount != test.prompts ||
+			row.Socket != ompTestSocket ||
+			row.PaneID != "%0" ||
+			row.PanePIDs[0] != 100 ||
+			!row.Attached ||
+			row.Killed ||
+			row.Project != "orchard" ||
+			row.ActivityNS == 0 {
 			t.Errorf("%s: row = %+v, found %t", test.name, row, found)
 		}
 		if resumed := rows["untitled"]; resumed.Kind != ResumeOMP {

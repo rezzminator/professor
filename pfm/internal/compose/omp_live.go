@@ -13,13 +13,15 @@ import (
 )
 
 // ompSessionRow renders one omp session as kind: its title, else its first
-// prompt. A session whose file could not be read is a row that says so.
+// prompt. Only a title is a name (StandInName). A session whose file could not
+// be read is a row that says so.
 func (current *composer) ompSessionRow(session *store.OMPSession, kind Kind) Row {
 	row := Row{
 		Kind:           kind,
 		ID:             session.ID,
 		Path:           session.Path,
 		Name:           naming.DisplayName(session.Title, "", session.FirstPrompt),
+		StandInName:    naming.DisplayName(session.Title, "", "") == "",
 		UserNameKnown:  session.Fault == "",
 		Project:        current.projects.of(session.Directory),
 		CWD:            session.Directory,
@@ -57,7 +59,7 @@ func (current *composer) liveOMPRows() []Row {
 }
 
 func (current *composer) liveOMPRow(seat *gather.LiveOMP, pane *gather.ProbePane) Row {
-	row := Row{Kind: LiveOMP, ID: seat.Socket, Name: seat.Socket}
+	row := Row{Kind: LiveOMP, ID: seat.Socket, Name: seat.Socket, StandInName: true}
 	if seat.SessionID != "" {
 		row.ID, row.Name = seat.SessionID, NewOMPName
 		if session, found := current.ompByID[seat.SessionID]; found {

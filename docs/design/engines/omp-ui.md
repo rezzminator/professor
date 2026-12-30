@@ -45,7 +45,7 @@ Place tells the parts apart, top to bottom:
 
 1. The prompt between two full rules behind `❯`, drawn by the composer shape `professor-prompt` the extension registers. omp's mode docks on the upper rule; its count of running agents and its hint about them, which the list repeats, are left out.
 2. This chat, two columns in: model and effort, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache as `cache 1h/52m 96%` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
-3. An empty row, then `● main` and its agents. Without agents neither is drawn.
+3. A line across the terminal, then `● main` and its agents. Without agents neither is drawn. While an agent runs, a light travels the line from the left end to the right every 2.6 seconds, in colours mixed from the theme's; with none running the line is still. A frame, 15 a second, draws that one row again and no other.
 
 The chat's life is the context after each model call from the first to now, a line of up to 28 cells on the scale of the whole window: a compaction shows as a drop. It is drawn with scan lines (`⎽⎼─⎻⎺`), since VS Code's terminal leaves ghosts of block elements (`webgl_glyph_guard_test.go`). Spend, tokens and tool calls are the chat's and every agent's below it. `$?` is a model with no price; `+?` marks a sum that misses one. A narrow terminal gives up whole parts, least missed first, and never wraps.
 
@@ -55,7 +55,7 @@ The chat's life is the context after each model call from the first to now, a li
 
 ## Opening an agent
 
-With the input box empty, `↓` enters the list, which then also holds the agents that ended long ago. `↑` and `↓` move, `⏎` shows the picked agent's live transcript in place of the chat's, `Esc` or `↑` above the first row goes back to typing. `Esc` in the list never stops the turn. While an agent is on screen, typing goes to it, a `main` row leads the list, and `Esc` returns to the chat.
+With the input box empty, `↓` enters the list, which then also holds the agents that ended long ago. `↑` and `↓` move, `⏎` shows the picked agent's live transcript in place of the chat's and keeps the keys in the list, so the next `↑` or `↓` is on its way to another agent. A letter leaves the list and starts a message to whoever is on screen; `↑` above the first row leaves it without one. While an agent is on screen, a `main` row leads the list. `Esc` returns to the chat and to typing, also while an agent is still opening, and in the list it never stops the turn.
 
 The extension shows an agent through `ctx.ui.agentView` where omp has it (our patch to omp, not in a release as of 19.9.0). Without it the extension calls omp's own `InteractiveMode.focusAgentSession` and `unfocusSession`. It finds that object by registering an input listener, which passes through `InteractiveMode.interceptInput`, and undoing it at once. On an omp without those methods `⏎` says that `Alt+A`, omp's Agent Hub, opens agents; the rest works on. Checked against omp 19.9.0.
 

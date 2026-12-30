@@ -79,6 +79,9 @@ const DONE_LINGER_MS = 60_000;
 const MAIN = ""; // the chat's own row; no agent has an empty id
 const IDLE_AFTER_MS = 60_000;
 const HOUR_MS = 3_600_000;
+const HEATS = 16; // steps of the running light's colour
+const BEAM_MS = 2_600; // one run of the light, end to end
+const BEAM_FRAME_MS = 66;
 const ESCAPE = /^\x1b(\[27(;1(:1)?)?u)?$/; // Esc as a plain terminal and as the kitty protocol send it
 const GIT_EVERY_MS = 5_000;
 const QUOTA_EVERY_MS = 120_000;
@@ -581,6 +584,36 @@ function flags(facts?: { spend: Spend; agents: number }): Part {
 	return out;
 }
 
+/** The light's colours by heat, 0 (the line at rest) to HEATS (its head), mixed from the theme's own. */
+function heatPaint(fg: Paint): (heat: number, text: string) => string {
+	const [rest, light, head] = ["borderMuted", "accent", "text"].map((tone) => /38;2;(\d+);(\d+);(\d+)/.exec(fg(tone, "x"))?.slice(1).map(Number));
+	// A terminal without true colour takes the theme's tones as they are.
+	if (!rest || !light || !head) return (heat, text) => fg(heat > HEATS * 0.8 ? "text" : heat > HEATS * 0.3 ? "accent" : "borderMuted", text);
+	return (heat, text) => {
+		const share = heat / HEATS;
+		const [from, to, part] = share < 0.8 ? [rest, light, share / 0.8] : [light, head, (share - 0.8) / 0.2];
+		return `\x1b[38;2;${from.map((c, i) => Math.round(c + (to[i] - c) * part)).join(";")}m${text}\x1b[39m`;
+	};
+}
+
+/** The line between the chat's figures and its agents. `at`, 0 to 1, is how far a light has run along it from the left end past the right; without it the line rests. */
+export function beam(width: number, at: number | undefined, fg: Paint): string {
+	const tail = Math.max(8, Math.round(width * 0.35));
+	const head = at === undefined ? Number.NEGATIVE_INFINITY : at * (width + tail);
+	const paint = heatPaint(fg);
+	const heat = (cell: number) => {
+		const behind = head - cell;
+		return Math.round(HEATS * (behind < 0 ? Math.max(0, 1 + behind / 3) : Math.max(0, 1 - behind / tail) ** 1.6));
+	};
+	let out = "";
+	for (let cell = 0; cell < width; ) {
+		const [from, level] = [cell, heat(cell)];
+		while (cell < width && heat(cell) === level) cell++;
+		out += paint(level, (level > HEATS / 2 ? "━" : "─").repeat(cell - from));
+	}
+	return out;
+}
+
 // ── the extension ───────────────────────────────────────────────────────────
 
 /** One quota across `width` cells: its bar takes what the label leaves. */
@@ -613,6 +646,11 @@ const promptShape = {
 	bottom: (cx: Chrome): string => cx.border(cx.box.horizontal.repeat(cx.width)),
 };
 
+const painter = (theme: Theme): Paint => (tone, text, bold) => theme.fg(tone, bold ? theme.bold(text) : text);
+
+/** The rows, where the line stands in them (-1 for none), and whether its light runs. */
+type Drawing = { rows: string[]; line: number; runs: boolean };
+
 export default function professorUI(pi: Api): void {
 	pi.registerComposerShape(promptShape);
 	const agents = new Map<string, Agent>();
@@ -627,6 +665,9 @@ export default function professorUI(pi: Api): void {
 	let drawn = "";
 	let failed = "";
 	let timer: NodeJS.Timeout | undefined;
+	let frames: NodeJS.Timeout | undefined;
+	let kept: Drawing | undefined;
+	let stale = true; // the rows changed: the next render makes them all, not the line alone
 	const due = { git: 0, quota: 0, files: 0 };
 	const busy = new Set<string>();
 	let view: AgentView | undefined;
@@ -635,15 +676,25 @@ export default function professorUI(pi: Api): void {
 
 	/** The rows the arrow keys walk: every agent of the chat, and the chat itself while an agent is on screen. */
 	const walk = (now: number) => [...(view?.current() ? [MAIN] : []), ...shownAgents(agents.values(), now, true).map((a) => a.id)];
-	const pick = (id: string | undefined) => {
-		picked = id;
+	const redraw = () => {
+		stale = true;
 		ui?.requestRender();
 	};
+	const pick = (id: string | undefined) => {
+		picked = id;
+		redraw();
+	};
+	const show = (chat: Ctx, target: string) =>
+		(target === MAIN ? view?.close() : view?.open(target))?.catch((error) => chat.ui.notify(`${target || "main"}: ${error}`, "warning"));
 
-	/** The composer's keys while it is empty: ↓ enters the list, ↑ above its first row leaves it, ⏎ opens. */
+	/** The composer's keys while it is empty: ↓ enters the list, ↑ above its first row leaves it, ⏎ opens an agent and stays in the list. */
 	const key = (chat: Ctx, { id, kind }: Key): boolean => {
 		if (kind === "release") return false;
-		if (chat.ui.getEditorText() !== "" || (picked === undefined && id !== "down")) return false;
+		if (chat.ui.getEditorText() !== "") {
+			if (picked !== undefined) pick(undefined); // text came in past the keys, as a paste does
+			return false;
+		}
+		if (picked === undefined && id !== "down") return false;
 		if (id === "down" || id === "up") {
 			const rows = walk(Date.now());
 			if (!rows.length) return false;
@@ -651,13 +702,11 @@ export default function professorUI(pi: Api): void {
 			return true;
 		}
 		const target = picked;
-		pick(undefined); // any other key leaves the list
-		if (id !== "enter" || target === undefined) return false;
-		if (!view) {
-			chat.ui.notify("This omp does not let the list open an agent: Alt+A does", "warning");
-			return true;
-		}
-		(target === MAIN ? view.close() : view.open(target)).catch((error) => chat.ui.notify(`${target}: ${error}`, "warning"));
+		const opens = id === "enter" && target !== undefined;
+		if (!opens || target === MAIN || !view) pick(undefined); // any other key leaves the list, a letter into the message
+		if (!opens) return false;
+		if (!view) chat.ui.notify("This omp does not let the list open an agent: Alt+A does", "warning");
+		else if (target === MAIN || view.current() !== target) void show(chat, target);
 		return true;
 	};
 
@@ -693,10 +742,11 @@ export default function professorUI(pi: Api): void {
 		if (!chat.ui.composer) return;
 		release = [
 			chat.ui.composer.addKeyHandler((pressed) => key(chat, pressed)),
-			// omp takes Esc before any composer hook, to stop the turn: in the list it only leaves the list.
+			// omp takes Esc before any composer hook, to stop the turn: in the list it goes back to the chat, also from an agent still opening.
 			chat.ui.onTerminalInput((data) => {
 				if (picked === undefined || !ESCAPE.test(data)) return undefined;
 				pick(undefined);
+				void show(chat, MAIN);
 				return { consume: true };
 			}),
 		];
@@ -717,8 +767,8 @@ export default function professorUI(pi: Api): void {
 			});
 	};
 
-	const lines = (ctx: Ctx, theme: Theme, columns: number, now: number): string[] => {
-		const fg: Paint = (tone, text, bold) => theme.fg(tone, bold ? theme.bold(text) : text);
+	const lines = (ctx: Ctx, theme: Theme, columns: number, now: number): Drawing => {
+		const fg = painter(theme);
 		const width = Math.max(1, columns - INDENT);
 		const usage = ctx.getContextUsage();
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
@@ -755,19 +805,31 @@ export default function professorUI(pi: Api): void {
 		const out = block.map((parts) => left + joinParts(parts, width, fg));
 		const span = Math.max(24, Math.floor(Math.max(...out.map(cells)) * 0.86));
 		for (const quota of quotas(report, ctx.model?.provider ?? "")) out.push(left + quotaRow(quota, Math.min(width, span), now, fg));
-		if (!shown.length && picked === undefined) return out;
-		// This chat's figures end here: an empty row, then the chat and its agents, one row each.
+		if (!shown.length && picked === undefined) return { rows: out, line: -1, runs: false };
+		// This chat's figures end here: the line, then the chat and its agents, one row each.
 		const row = (text: string, on: boolean) => (on ? theme.bg("selectedBg", text + " ".repeat(Math.max(0, columns - cells(text)))) : text);
 		const running = shown.filter((a) => !a.endedAt).length;
-		const hint = picked !== undefined ? "⏎ open · ↑↓ move · esc back to typing" : viewed ? "esc back to main · ↓ choose" : "↓ choose an agent to open";
-		out.push("", row(fit([
+		const hint = picked === undefined ? (viewed ? "esc back to main · ↓ choose" : "↓ choose an agent to open")
+			: !viewed ? "⏎ open · ↑↓ move · esc back to typing"
+			: picked === viewed ? "↑↓ move · type to write to it · esc back to main" : "⏎ open · ↑↓ move · esc back to main";
+		const line = out.length;
+		out.push(beam(columns, undefined, fg), row(fit([
 			place(!viewed, picked === MAIN), { text: " main", tone: picked === MAIN ? "accent" : "text", bold: true },
 			...(running ? [{ text: `   ${running} running`, tone: "success" }] : []), { text: `   ${hint}`, tone: "dim" },
 		], columns, fg), picked === MAIN));
 		const from = Math.max(0, shown.findIndex((a) => a.id === picked) - MAX_AGENT_ROWS + 1);
 		const at = shown.findIndex((a) => a.id === picked) - from;
 		out.push(...agentRows(shown, tree, columns, now, fg, picked, viewed).map((text, i) => row(text, picked !== undefined && picked !== MAIN && i === at)));
-		return out;
+		return { rows: out, line, runs: running > 0 };
+	};
+
+	/** The light runs while an agent does. A frame draws the line again and keeps every other row. */
+	const light = (runs: boolean) => {
+		if (runs) (frames ??= setInterval(() => ui?.requestRender(), BEAM_FRAME_MS)).unref();
+		else {
+			clearInterval(frames);
+			frames = undefined;
+		}
 	};
 
 	let width = 0;
@@ -790,8 +852,8 @@ export default function professorUI(pi: Api): void {
 				report = await readQuotas(pi.exec);
 			});
 			if (!ui || !theme || !width) return;
-			const next = lines(chat, theme, width, now).join("\n");
-			if (next !== drawn) ui.requestRender(); // an unchanged chat costs no repaint
+			const next = lines(chat, theme, width, now).rows.join("\n");
+			if (next !== drawn) redraw(); // an unchanged chat costs no repaint
 		} catch (error) {
 			const text = `professor-ui: ${error}`;
 			if (text !== failed) pi.logger.warn((failed = text));
@@ -803,6 +865,7 @@ export default function professorUI(pi: Api): void {
 		ctx = chat;
 		agents.clear();
 		tree = undefined;
+		stale = true;
 		due.files = due.git = 0;
 		bindKeys(chat);
 		chat.ui.setWidget("professor-ui", (host, active) => {
@@ -810,13 +873,19 @@ export default function professorUI(pi: Api): void {
 			theme = active;
 			return {
 				render(columns: number): string[] {
-					width = columns;
-					const out = lines(chat, active, columns, Date.now());
-					drawn = out.join("\n");
-					return out;
+					const now = Date.now();
+					if (stale || !kept || width !== columns) {
+						kept = lines(chat, active, columns, now);
+						drawn = kept.rows.join("\n");
+						width = columns;
+						stale = false;
+						light(kept.runs);
+					}
+					return kept.runs ? kept.rows.with(kept.line, beam(columns, (now % BEAM_MS) / BEAM_MS, painter(active))) : kept.rows;
 				},
 				invalidate() {
 					drawn = "";
+					stale = true;
 				},
 			};
 		}, { placement: "belowEditor" });
@@ -830,6 +899,7 @@ export default function professorUI(pi: Api): void {
 	pi.on("session_shutdown", () => {
 		clearInterval(timer);
 		timer = undefined;
+		light(false);
 		ui = undefined;
 		for (const undo of release) undo();
 		release = [];

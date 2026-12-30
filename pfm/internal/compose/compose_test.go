@@ -404,6 +404,28 @@ func TestBootingRowSurfacesFromCrumblessLiveAndResistsHiding(t *testing.T) {
 	want(t, "killed count", output.KilledCount, 0)
 }
 
+// A booting row's given name is its launch window name only.
+func TestBootingRowGivenName(t *testing.T) {
+	for _, test := range []struct{ window, session, shown, given string }{
+		{"Promptless worker", "cc-new-fixture-1", "Promptless worker", "Promptless worker"},
+		{"Codex", "cc-new-fixture-1", "Codex", ""},
+		{"", "work", "work", ""},
+		{"", "cc-new-fixture-1", "booting…", ""},
+	} {
+		output := Compose(Input{
+			Snapshot: gather.Snapshot{CrumblessLive: []gather.CrumblessLive{{
+				Socket: "cc-new-fixture-1", SessionName: test.session, WindowName: test.window, PaneID: "%1", PID: 900,
+			}}},
+			Options: Options{View: DefaultView},
+		})
+		row := mustRow(t, output.Rows, "cc-new-fixture-1")
+		if got := [2]string{row.Name, row.GivenName()}; got != [2]string{test.shown, test.given} {
+			t.Errorf("window %q session %q: name and given name = %q, want %q and %q",
+				test.window, test.session, got, test.shown, test.given)
+		}
+	}
+}
+
 func TestLiveCodexRequiresProcessAndCurrentPane(t *testing.T) {
 	noProcess := fixtureInput(AllView)
 	noProcess.Snapshot.Codex = nil

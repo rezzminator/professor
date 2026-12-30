@@ -1,5 +1,7 @@
 package compose
 
+import "github.com/rezzminator/professor/pfm/internal/naming"
+
 // resumeCounters returns the counters the Claude and Codex resume candidates
 // count their killed and omitted rows into. Default candidates
 // (Input.CachedCounts) hold only the default view's resumable Claude and Codex
@@ -95,4 +97,39 @@ func visibleInView(row Row, view View) bool {
 	default:
 		return defaultEligible(row)
 	}
+}
+
+// nameless marks a chat no source names, which a listing shows as a live tmux
+// row is (ShownName), and gives it the folder its pane stands in.
+func (current *composer) nameless(row *Row) {
+	if row.CWD == "" {
+		if pane, found := current.paneByTarget[targetKey(row.Socket, row.PaneID)]; found {
+			row.CWD = pane.CurrentPath
+			row.Project = current.projects.of(pane.CurrentPath)
+		}
+	}
+	row.Nameless = true
+}
+
+// GivenName is the chat's name as a program reads it: empty for a chat with none.
+func (row *Row) GivenName() string {
+	if row.StandInName || row.Name == naming.Unnamed {
+		return ""
+	}
+	return row.Name
+}
+
+// ListedName is the name a chat listing shows: the row's own, else its last
+// prompt, else naming.Unnamed. Name itself stays empty for a nameless native
+// seat, since callers sign with it and a restart names the seat by it.
+func (row *Row) ListedName() string {
+	return naming.LiveFallback(row.Name, "", "", "", row.LastPrompt, false)
+}
+
+// ShownName is what the picker shows: Name, or a Nameless row's ListedName.
+func (row *Row) ShownName() string {
+	if row.Nameless {
+		return row.ListedName()
+	}
+	return row.Name
 }

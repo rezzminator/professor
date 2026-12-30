@@ -556,7 +556,7 @@ func (current *composer) liveClaudeRow(
 	)
 	// Only a title or the window name the seat was launched under is a name; a prompt or a pane title is not.
 	row.StandInName = naming.DisplayName(transcript.CustomTitle, transcript.AITitle, "") == "" &&
-		row.Name != pane.WindowName
+		(row.Name != pane.WindowName || !naming.LaunchWindowName(pane.WindowName, pane.SessionName))
 	if row.ActivityNS == 0 {
 		row.ActivityNS = socketEpochNS(socket)
 	}
@@ -722,8 +722,9 @@ func (current *composer) bootingRows() []Row {
 		if name == "" && entry.SessionName != entry.Socket {
 			name = strings.TrimSpace(entry.SessionName)
 		}
-		standIn := name == ""
-		if standIn {
+		// The tmux session's name and an engine's word on the window name no chat.
+		standIn := !naming.LaunchWindowName(entry.WindowName, entry.SessionName)
+		if name == "" {
 			name = "booting…"
 		}
 		row := Row{
@@ -813,41 +814,6 @@ func (current *composer) agentRows() []Row {
 		rows = append(rows, row)
 	}
 	return rows
-}
-
-// nameless marks a chat no source names, which a listing shows as a live tmux
-// row is (ShownName), and gives it the folder its pane stands in.
-func (current *composer) nameless(row *Row) {
-	if row.CWD == "" {
-		if pane, found := current.paneByTarget[targetKey(row.Socket, row.PaneID)]; found {
-			row.CWD = pane.CurrentPath
-			row.Project = current.projects.of(pane.CurrentPath)
-		}
-	}
-	row.Nameless = true
-}
-
-// GivenName is the chat's name as a program reads it: empty for a chat with none.
-func (row *Row) GivenName() string {
-	if row.StandInName || row.Name == naming.Unnamed {
-		return ""
-	}
-	return row.Name
-}
-
-// ListedName is the name a chat listing shows: the row's own, else its last
-// prompt, else naming.Unnamed. Name itself stays empty for a nameless native
-// seat, since callers sign with it and a restart names the seat by it.
-func (row *Row) ListedName() string {
-	return naming.LiveFallback(row.Name, "", "", "", row.LastPrompt, false)
-}
-
-// ShownName is what the picker shows: Name, or a Nameless row's ListedName.
-func (row *Row) ShownName() string {
-	if row.Nameless {
-		return row.ListedName()
-	}
-	return row.Name
 }
 
 func (current *composer) transcriptRow(

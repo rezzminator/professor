@@ -60,6 +60,22 @@ func TestCallIsSignedOrRefused(t *testing.T) {
 			wantKept: []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-9", Target: "w1", Message: "hi"}},
 		},
 		{
+			name: "from a named chat", request: message,
+			answers: []FakeAnswer{
+				{JSON: map[string]any{"session_id": "s-9", "name": "builder"}}, delivered,
+			}, want: sent, wantAsked: []string{whoami, plain},
+			wantKept: []fleetdb.CommsEvent{
+				{Kind: "call", SenderUUID: "s-9", SenderLabel: "builder", Target: "w1", Message: "hi"},
+			},
+		},
+		{
+			name: "from a chat whose name is made up", request: message,
+			answers: []FakeAnswer{
+				{JSON: map[string]any{"session_id": "s-9", "name": "app-1a2b", "unnamed": true}}, delivered,
+			}, want: sent, wantAsked: []string{whoami, plain},
+			wantKept: []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-9", Target: "w1", Message: "hi"}},
+		},
+		{
 			name: "from a stated session", request: message, stated: "s-1",
 			answers: []FakeAnswer{delivered}, want: sent,
 			wantKept:  []fleetdb.CommsEvent{{Kind: "call", SenderUUID: "s-1", Target: "w1", Message: "hi"}},

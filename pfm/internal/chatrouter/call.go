@@ -110,5 +110,9 @@ func (verbs Verbs) signature(ctx context.Context, server *conn, sender chat.Call
 		return signer{}, fmt.Errorf("find the sending chat: %s", failureLine(answer.Text))
 	}
 	self, err := readRow(answer.JSON)
-	return signer{id: self.SessionID, signed: true}, err
+	from := signer{id: self.SessionID, signed: true}
+	if !self.Unnamed {
+		from.label = self.Name // what `pfm chat comms` lists the sender as
+	}
+	return from, err
 }

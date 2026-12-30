@@ -152,7 +152,7 @@ func LiveFallback(
 		return indexed
 	}
 	if isCCSock {
-		if launchWindowName(windowName, sessionName) {
+		if LaunchWindowName(windowName, sessionName) {
 			return windowName
 		}
 		if paneTitle != "" && paneTitle != "Claude Code" {
@@ -181,9 +181,9 @@ func StandIn(label string) bool {
 	return false
 }
 
-// launchWindowName reports whether a window name is one a seat was launched
+// LaunchWindowName reports whether a window name is one a seat was launched
 // under: no StandIn and not the generated session name.
-func launchWindowName(windowName, sessionName string) bool {
+func LaunchWindowName(windowName, sessionName string) bool {
 	return !StandIn(windowName) && windowName != sessionName
 }
 

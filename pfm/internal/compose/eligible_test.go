@@ -3,6 +3,8 @@ package compose
 import (
 	"reflect"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/naming"
 )
 
 func TestDefaultEligibleSuppressesOnlyAnUnusedResumableClaudeRow(t *testing.T) {
@@ -89,4 +91,19 @@ func idNumbers(prefix string, count int) []string {
 		ids = append(ids, idNumber(prefix, index))
 	}
 	return ids
+}
+
+func TestGivenName(t *testing.T) {
+	for _, test := range []struct {
+		row  Row
+		want string
+	}{
+		{Row{Name: "builder"}, "builder"},
+		{Row{Name: "fix the login page", StandInName: true}, ""},
+		{Row{Name: naming.Unnamed}, ""},
+	} {
+		if got := test.row.GivenName(); got != test.want {
+			t.Errorf("GivenName of %q (stand-in %v) = %q, want %q", test.row.Name, test.row.StandInName, got, test.want)
+		}
+	}
 }

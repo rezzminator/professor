@@ -131,3 +131,17 @@ func ScheduleOutput(sub string, asJSON bool, answer Answer) (string, error) {
 	}
 	return answer.Text, nil
 }
+
+// chatListing is what `crosschat ls --json` answers.
+type chatListing struct {
+	Chats       []listedFacts `json:"chats"`
+	KilledCount int           `json:"killed_count"`
+}
+
+type listedFacts struct {
+	chatFacts
+	// Unnamed says crosschat made Name up from the folder and the chat id.
+	Unnamed  bool   `json:"unnamed"`
+	Home     string `json:"home"`
+	KilledAt int64  `json:"killed_at"`
+}

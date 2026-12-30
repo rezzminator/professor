@@ -162,3 +162,16 @@ func (current *composer) herdrRows() []Row {
 	}
 	return rows
 }
+
+// NativeHerdr reports that row is a native Herdr seat's, whose Socket is its
+// Herdr server's and whose PaneID is its pane there.
+func NativeHerdr(row Row) bool { return row.Backend == herdrBackend }
+
+// LiveSeatKey names one live seat: a tmux socket is one chat's server, while
+// every Herdr pane shares its server's socket, so a native seat adds its pane.
+func LiveSeatKey(row Row) string {
+	if NativeHerdr(row) {
+		return row.Socket + "\x00" + row.PaneID
+	}
+	return row.Socket
+}

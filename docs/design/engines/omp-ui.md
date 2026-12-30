@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch and commands
+# omp's status lines, sub-agent list, effort switch, harvester tools and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -12,12 +12,13 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
 - [The effort switch](#the-effort-switch)
+- [Harvester's tools](#harvesters-tools)
 - [The commands](#the-commands)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, which he asked for, puts only the words of its `TEXT` before a model; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch and harvester's tools, which he asked for, put only the words of their `TEXT` and harvester's results before a model; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -27,6 +28,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
+| harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
 | sub-agents on the 5-minute prompt cache | `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
@@ -87,6 +89,22 @@ On `auto` the main chat's model holds the switch: a turn the user starts runs at
 - A new level leaves the prompt cache whole on models that take effort per message; omp decides that by model.
 - omp lets an agent write its own `agent://{id}/effort`; the switch blocks that `write`.
 - Checked against omp 19.9.0.
+
+## Harvester's tools
+
+omp's `read` and `web_search` cover ordinary pages, local files, scans (as images) and web search, so only what they lack is added:
+
+| Tool | Gives | In Claude Code |
+| --- | --- | --- |
+| `harvest` | the full text of papers, books, blocked pages and whole threads | `read` |
+| `find_works` | papers and books by title or topic, each with the id `harvest` takes | `search_literature` |
+
+- Left out: `search_web` (omp's `web_search`), `download_file` (`curl`), and `read`'s `files`, `offset`, `include_content`, `refresh`, `headers`, `ocr_language`, `ask`, `engine` and `model`. A text is saved to a file, so the model pages it with omp's own `read`.
+- `harvest` calls the `read` of `harvester mcp`, one process per call: the daemon behind it converts papers side by side, where the CLI takes one after another. `find_works` runs `harvester search --json`. The extension shapes the answers: at most 24,000 characters of text an answer, harvester's per-page PDF notes as one count, and its errors without the sentences that name its Claude Code tools.
+- `ask` is out because it was slower than the model searching the saved files itself: 190 s against 18 s for one fact in each of five papers, same answers.
+- The binary is `${HARVESTER_HOME:-~/.local/share/harvester}/bin/harvester`; without it omp gets neither tool.
+- Every agent has both, except one whose definition or caller limits its tools.
+- Checked against omp 19.9.0 and harvester 0.8.0.
 
 ## The commands
 

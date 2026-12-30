@@ -12,7 +12,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 )
 
-const ompEffortAsset = "omp/professor-effort.ts"
+const (
+	ompEffortAsset    = "omp/professor-effort.ts"
+	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
+)
 
 // ompEffortCap lets a parent grant a sub-agent more effort than its own, which
 // omp otherwise lowers to the parent's level.
@@ -26,7 +29,12 @@ func (installer *engine) wireOMPEffort(ctx context.Context, home string) error {
 	if err := installer.wireOMPDefault(ctx, home, ompEffortCap); err != nil {
 		return err
 	}
-	path := filepath.Join(home, "extensions", filepath.Base(ompEffortAsset))
+	return installer.wireOMPExtension(home, ompEffortAsset)
+}
+
+// wireOMPExtension stages one embedded extension, or removes it on uninstall.
+func (installer *engine) wireOMPExtension(home, asset string) error {
+	path := filepath.Join(home, "extensions", filepath.Base(asset))
 	current, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read omp extension %s: %w", path, err)
@@ -38,9 +46,9 @@ func (installer *engine) wireOMPEffort(ctx context.Context, home string) error {
 		}
 		return installer.change("remove "+path, func() error { return os.Remove(path) })
 	}
-	want, err := readAsset(ompEffortAsset)
+	want, err := readAsset(asset)
 	if err != nil {
-		return fmt.Errorf("read embedded asset %s: %w", ompEffortAsset, err)
+		return fmt.Errorf("read embedded asset %s: %w", asset, err)
 	}
 	if exists && bytes.Equal(current, want) {
 		installer.ok(path)

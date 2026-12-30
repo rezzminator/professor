@@ -54,17 +54,19 @@ var ompAgentCache = ompDefault{
 	`{"init":"short","reviewer":"short","scout":"short","security-reviewer":"short","sonic":"short","task":"short"}`,
 }
 
-// wireOMPUI puts Professor's status lines, effort switch, commands and the
-// sub-agents' cache lifetime into every omp home in use, or takes them back on
-// uninstall. Only the effort switch reaches the model on its own, with the text
-// its TEXT holds: the status lines only draw and open an agent the user picked,
-// and a command's text is sent when the user types it.
+// wireOMPUI puts Professor's status lines, effort switch, harvester's
+// tools, commands and the sub-agents' cache lifetime into every omp home in
+// use, or takes them back on uninstall. Only the switch and the tools reach the
+// model on their own, with the text their TEXT holds: the status lines only draw
+// and open an agent the user picked, and a command's text is sent when the user
+// types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	var failed error
 	for _, home := range installer.ompHomesPresent() {
 		failed = errors.Join(
 			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPDefault(ctx, home, ompAgentCache),
-			installer.wireOMPEffort(ctx, home), installer.wireOMPCommands(home),
+			installer.wireOMPEffort(ctx, home), installer.wireOMPExtension(home, ompHarvesterAsset),
+			installer.wireOMPCommands(home),
 		)
 	}
 	return failed

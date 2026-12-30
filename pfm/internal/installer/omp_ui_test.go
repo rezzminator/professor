@@ -90,6 +90,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		"ultimate.md",
 	)
 	effort := filepath.Join(home, "extensions", "professor-effort.ts")
+	harvester := filepath.Join(home, "extensions", "professor-harvester.ts")
 
 	if err := e.wireOMPUI(t.Context()); err == nil || !strings.Contains(err.Error(), "config is locked") {
 		t.Fatalf("a refused setting returned %v, want omp's own words", err)
@@ -130,6 +131,9 @@ func TestOMPUIRoundTrip(t *testing.T) {
 
 	if want, err := readAsset(ompEffortAsset); err != nil || readFixture(t, effort) != string(want) {
 		t.Fatalf("staged effort switch differs from the asset (%v)", err)
+	}
+	if want, err := readAsset(ompHarvesterAsset); err != nil || readFixture(t, harvester) != string(want) {
+		t.Fatalf("staged harvester tools differ from the asset (%v)", err)
 	}
 	if runner.values[ompEffortCap.key] != false {
 		t.Fatalf("a grant above the parent's effort stays capped: %v", runner.values[ompEffortCap.key])
@@ -173,7 +177,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	if err := e.wireOMPUI(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{extension, effort, command, closeout} {
+	for _, path := range []string{extension, effort, harvester, command, closeout} {
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("uninstall left %s: %v", path, err)
 		}

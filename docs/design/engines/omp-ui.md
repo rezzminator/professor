@@ -7,6 +7,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The rule](#the-rule)
 - [What is installed](#what-is-installed)
 - [The lines](#the-lines)
+- [The stash](#the-stash)
 - [The sub-agent list](#the-sub-agent-list)
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
@@ -46,10 +47,16 @@ The theme is another surface: [theme-sync.md](theme-sync.md). Every colour of th
 Place tells the parts apart, top to bottom:
 
 1. The prompt between two full rules behind `❯`, drawn by the composer shape `professor-prompt` the extension registers. omp's mode docks on the upper rule; its count of running agents and its hint about them, which the list repeats, are left out.
-2. This chat, two columns in: model and effort, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache as `cache 1h/52m 96%` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
+2. This chat, two columns in: model and effort, the account its tokens are spent from, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache as `cache 1h/52m 96%` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
 3. A line across the terminal, then `● main` and its agents. Without agents neither is drawn. While an agent runs, a light travels the line from the left end to the right every 2.6 seconds, in colours mixed from the theme's; with none running the line is still. A frame, 15 a second, draws that one row again and no other.
 
 The chat's life is the context after each model call from the first to now, a line of up to 28 cells on the scale of the whole window: a compaction shows as a drop. It is drawn with scan lines (`⎽⎼─⎻⎺`), since VS Code's terminal leaves ghosts of block elements (`webgl_glyph_guard_test.go`). Spend, tokens and tool calls are the chat's and every agent's below it. `$?` is a model with no price; `+?` marks a sum that misses one. A narrow terminal gives up whole parts, least missed first, and never wraps.
+
+The account is pfm's mark of the omp account (`accountMark`, for omp's own directory and its profiles 2 to 4) and the login omp uses for this chat and the model's provider, so a home with several logins shows the one in use. It is the chat's own: an agent on another provider spends from another login.
+
+## The stash
+
+`Ctrl+S` sets the draft aside, images and collapsed pastes included, and the first line says so; the draft returns once the next message is sent, or on `Ctrl+S` in an empty prompt. With a draft in the prompt and one aside, they change places. With neither, `Ctrl+S` is omp's own. A set-aside draft lives as long as the omp process. omp takes the key for its Agent Hub before the composer sees it, so the extension reads it as terminal input, and only while the prompt has the keys. Without omp's screen object, found as below, `Ctrl+S` stays omp's; `Alt+A` opens the hub either way.
 
 ## The sub-agent list
 

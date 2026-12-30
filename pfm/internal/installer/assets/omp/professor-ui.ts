@@ -13,10 +13,13 @@ import { basename, dirname, join } from "node:path";
 
 // The parts of omp's extension API these lines read. omp ships no types an installed file can import.
 type Ctx = {
-	mode: string; hasUI: boolean; cwd: string;
+	mode: string; hasUI: boolean;
 	model?: { id: string; provider: string; contextWindow?: number };
 	getContextUsage(): { tokens?: number | null; contextWindow: number } | undefined;
-	sessionManager: { getSessionFile(): string | undefined };
+	/** `getCwd` rather than the context's own `cwd`, which stays at the folder the chat was in when omp made the context. */
+	sessionManager: { getSessionFile(): string | undefined; getSessionId(): string; getCwd(): string };
+	/** omp's own record of which login a chat is on; absent parts leave the account out. */
+	modelRegistry?: { authStorage?: { oauth?: { identity?(provider: string, session: string): { email?: string; accountId?: string } | undefined } } };
 	ui: {
 		setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void;
 		getEditorText(): string;
@@ -29,7 +32,12 @@ type Ctx = {
 };
 type AgentView = { current(): string | undefined; open(id: string): Promise<void>; close(): Promise<void> };
 /** omp's own screen, which shows an agent where the extension API has no call for it. */
-type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void> };
+type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void>; composer?: Composer; shell?: { focused?(): unknown } };
+/** The draft with its images and collapsed pastes, which the extension API reads and writes as bare text. */
+type Composer = {
+	field: unknown; richText(): readonly unknown[]; pendingImages: readonly unknown[]; pendingImageLinks: readonly unknown[];
+	setRichText(parts: readonly unknown[], images: readonly unknown[], links: readonly unknown[]): void;
+};
 type Key = { id: string; kind: string };
 type Host = { requestRender(): void };
 type Theme = { fg(tone: string, text: string): string; bg(tone: string, text: string): string; bold(text: string): string };
@@ -37,11 +45,11 @@ type Chrome = { width: number; gutter: string; text: string; pad: string; box: {
 type Rows = { render(columns: number): string[]; invalidate(): void };
 type Run = (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; code: number }>;
 type Api = {
-	on(event: "session_start" | "session_switch" | "session_shutdown", handler: (event: unknown, ctx: Ctx) => void): void;
+	on(event: "session_start" | "session_switch" | "session_shutdown" | "input", handler: (event: unknown, ctx: Ctx) => void): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	exec: Run;
 	registerComposerShape(shape: object): void;
-	pi: { InteractiveMode?: { prototype: { interceptInput?: (this: Mode, handler: unknown) => () => void } } };
+	pi: { getAgentDir?(): string; InteractiveMode?: { prototype: { interceptInput?: (this: Mode, handler: unknown) => () => void } } };
 	getSessionName(): string | undefined;
 	getThinkingLevel(): string | undefined;
 	logger: { warn(text: string): void };
@@ -73,6 +81,8 @@ const LIFE_CELLS_AGENT = 10;
 const LIFE_KEPT = 4_096; // steps kept per session file; past it, neighbours merge
 const LIFE_LINE = "⎽⎼─⎻⎺"; // low to high; VS Code's terminal leaves ghosts of block elements when it repaints them
 const INDENT = 2;
+const RESTORE_WITHIN_MS = 3_000; // how long a sent message may take to leave the prompt before a stashed draft stops waiting
+const MEDALS = ["🥇", "🥈", "🥉", "🍀"]; // pfm's marks for account 1 to 4 (config.DefaultEmoji)
 const PROMPT_SHAPE = "professor-prompt"; // the value of omp's composer.shape that pfm install sets
 const MAX_AGENT_ROWS = 8;
 const DONE_LINGER_MS = 60_000;
@@ -83,6 +93,7 @@ const HEATS = 16; // steps of the running light's colour
 const BEAM_MS = 2_600; // one run of the light, end to end
 const BEAM_FRAME_MS = 66;
 const ESCAPE = /^\x1b(\[27(;1(:1)?)?u)?$/; // Esc as a plain terminal and as the kitty protocol send it
+const CTRL_S = /^(\x13|\x1b\[115;5(:[12])?u|\x1b\[27;5;115~)$/; // Ctrl+S in the same two, and in xterm's own form
 const GIT_EVERY_MS = 5_000;
 const QUOTA_EVERY_MS = 120_000;
 const FILES_EVERY_MS = 2_000;
@@ -135,6 +146,12 @@ export function modelName(id: string): { glyph: string; label: string } {
 	if (!claude) return { glyph, label: bare };
 	const version = claude[2].replace(/^-|-$/g, "").replaceAll("-", ".");
 	return { glyph, label: `${claude[1][0].toUpperCase()}${claude[1].slice(1)}${version ? ` ${version}` : ""}` };
+}
+
+/** The mark pfm gives the omp account whose agent directory this is: omp's own is 1, its profile N is N. */
+export function accountMark(home: string): string {
+	const profile = /\/profiles\/(\d+)\/agent\/?$/.exec(home)?.[1];
+	return MEDALS[Number(profile ?? (/\/\.omp\/agent\/?$/.test(home) ? 1 : 0)) - 1] ?? "";
 }
 
 const EFFORT: Record<string, [bars: number, tone: string]> = {
@@ -673,6 +690,9 @@ export default function professorUI(pi: Api): void {
 	let view: AgentView | undefined;
 	let picked: string | undefined; // the row the arrow keys are on: an agent's id, or MAIN
 	let release: (() => void)[] = [];
+	let screen: Mode | undefined;
+	let stashed: (() => void) | undefined; // puts the draft that was set aside back
+	let restoring: ReturnType<typeof setInterval> | undefined;
 
 	/** The rows the arrow keys walk: every agent of the chat, and the chat itself while an agent is on screen. */
 	const walk = (now: number) => [...(view?.current() ? [MAIN] : []), ...shownAgents(agents.values(), now, true).map((a) => a.id)];
@@ -710,8 +730,8 @@ export default function professorUI(pi: Api): void {
 		return true;
 	};
 
-	/** The view of an omp without `agentView`: registering an input listener passes through its screen object, so one registration, undone at once, finds it. */
-	const screenView = (chat: Ctx): AgentView | undefined => {
+	/** omp's screen object, for what the extension API has no call for: registering an input listener passes through it, so one registration, undone at once, finds it. */
+	const findScreen = (chat: Ctx): Mode | undefined => {
 		const prototype = pi.pi.InteractiveMode?.prototype;
 		const intercept = prototype?.interceptInput;
 		if (!prototype || !intercept) return undefined;
@@ -725,25 +745,65 @@ export default function professorUI(pi: Api): void {
 		} finally {
 			prototype.interceptInput = intercept;
 		}
-		const screen = found;
-		if (typeof screen?.focusAgentSession !== "function" || typeof screen.unfocusSession !== "function") return undefined;
-		return {
+		return found;
+	};
+	const screenView = (screen: Mode | undefined): AgentView | undefined =>
+		typeof screen?.focusAgentSession !== "function" || typeof screen.unfocusSession !== "function" ? undefined : {
 			current: () => screen.focusedAgentId,
 			open: (id) => screen.focusAgentSession(id),
 			close: () => screen.unfocusSession(),
 		};
+
+	/** Takes the draft out of the prompt; the returned call puts it back. */
+	const lift = (composer: Composer): (() => void) => {
+		const [parts, images, links] = [composer.richText(), [...composer.pendingImages], [...composer.pendingImageLinks]];
+		composer.setRichText([], [], []);
+		return () => composer.setRichText(parts, images, links);
+	};
+	/** Ctrl+S sets the draft aside and, on an empty prompt, brings it back; with one of each they change places. */
+	const stash = (chat: Ctx, composer: Composer): boolean => {
+		const back = stashed;
+		const empty = chat.ui.getEditorText() === "";
+		if (empty && !back) return false; // omp's own Ctrl+S
+		stashed = empty ? undefined : lift(composer);
+		back?.();
+		redraw();
+		return true;
+	};
+	/** After a message is sent, the stashed draft returns once the prompt is empty. */
+	const unstash = (chat: Ctx) => {
+		clearInterval(restoring);
+		if (!stashed) return;
+		const until = Date.now() + RESTORE_WITHIN_MS;
+		restoring = setInterval(() => {
+			const empty = chat.ui.getEditorText() === "";
+			if (!empty && Date.now() < until) return;
+			clearInterval(restoring);
+			if (!empty || !stashed) return;
+			stashed();
+			stashed = undefined;
+			redraw();
+		}, 50);
+		restoring.unref();
 	};
 
 	const bindKeys = (chat: Ctx) => {
 		for (const undo of release) undo();
 		release = [];
 		picked = undefined;
-		view = chat.ui.agentView ?? screenView(chat);
+		screen = findScreen(chat);
+		view = chat.ui.agentView ?? screenView(screen);
 		if (!chat.ui.composer) return;
 		release = [
 			chat.ui.composer.addKeyHandler((pressed) => key(chat, pressed)),
 			// omp takes Esc before any composer hook, to stop the turn: in the list it goes back to the chat, also from an agent still opening.
 			chat.ui.onTerminalInput((data) => {
+				// Ctrl+S too: omp opens its agent hub on it. With the hub or a dialog in front, the key is theirs.
+				const composer = screen?.composer;
+				if (CTRL_S.test(data) && composer?.richText && screen?.shell?.focused?.() === composer.field) {
+					pick(undefined);
+					return stash(chat, composer) ? { consume: true } : undefined;
+				}
 				if (picked === undefined || !ESCAPE.test(data)) return undefined;
 				pick(undefined);
 				void show(chat, MAIN);
@@ -777,6 +837,9 @@ export default function professorUI(pi: Api): void {
 		const shown = shownAgents(agents.values(), now, picked !== undefined);
 		const viewed = view?.current();
 		const name = oneLine(pi.getSessionName() ?? "");
+		const cwd = ctx.sessionManager.getCwd();
+		const login = ctx.model && ctx.modelRegistry?.authStorage?.oauth?.identity?.(ctx.model.provider, ctx.sessionManager.getSessionId());
+		const account = [accountMark(pi.pi.getAgentDir?.() ?? ""), cut(oneLine(login?.email ?? login?.accountId ?? ""), 32)].filter(Boolean).join(" ");
 		const root = tree?.file(tree.root);
 		const spend = tree?.total(tree.root).spend;
 		const dirty: Part = git ? [
@@ -788,9 +851,11 @@ export default function professorUI(pi: Api): void {
 		const block = [
 			[
 				{ rank: 0, part: ctx.model ? modelPart(ctx.model.id, pi.getThinkingLevel() ?? "") : [{ text: "no model", tone: "warning" }] },
-				{ rank: 1, part: [{ text: cut(oneLine(basename(ctx.cwd) || ctx.cwd), 32), tone: "statusLinePath", bold: true }] },
+				{ rank: 3, part: account ? [{ text: account, tone: "muted" }] : [] },
+				{ rank: 1, part: [{ text: cut(oneLine(basename(cwd) || cwd), 32), tone: "statusLinePath", bold: true }] },
 				{ rank: 2, part: branch },
-				{ rank: 3, part: name ? [{ text: cut(name, 48), tone: "text" }] : [] },
+				{ rank: 4, part: name ? [{ text: cut(name, 48), tone: "text" }] : [] },
+				{ rank: 0, part: stashed ? [{ text: "draft set aside · ctrl+s", tone: "warning" }] : [] },
 			],
 			[
 				{ rank: 0, part: [...gauge(percent), { text: ` ${percent}%  `, tone: levelTone(percent), bold: true }, ...windowPart(context, window)] },
@@ -837,7 +902,7 @@ export default function professorUI(pi: Api): void {
 		if (!ctx) return;
 		const [now, chat] = [Date.now(), ctx];
 		try {
-			const cwd = chat.cwd;
+			const cwd = chat.sessionManager.getCwd();
 			read("git", GIT_EVERY_MS, now, async () => {
 				if (gitFor !== cwd) [gitTop, gitFor] = [await checkoutTop(cwd), cwd];
 				git = gitTop ? await askGit(gitTop) : undefined;
@@ -896,7 +961,11 @@ export default function professorUI(pi: Api): void {
 
 	pi.on("session_start", start);
 	pi.on("session_switch", start); // /new and /resume take the widgets away
+	pi.on("input", (_event, chat) => {
+		if (chat.mode === "tui") unstash(chat);
+	});
 	pi.on("session_shutdown", () => {
+		clearInterval(restoring);
 		clearInterval(timer);
 		timer = undefined;
 		light(false);

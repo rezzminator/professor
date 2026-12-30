@@ -2,9 +2,9 @@
 // Installed by `pfm install` as {omp home}/extensions/professor-ui.ts; edit the
 // source in the Professor clone (pfm/internal/installer/assets/omp/), never the copy.
 //
-// It only draws. It registers no tool, command or prompt and sends no message, so
-// nothing here ever reaches the model. Every colour is a theme token, so the lines
-// follow the theme `pfm` syncs.
+// It draws, and opens an agent the arrow keys picked. It registers no tool, command
+// or prompt and sends no message, so nothing here ever reaches the model. Every
+// colour is a theme token, so the lines follow the theme `pfm` syncs.
 import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -16,8 +16,20 @@ type Ctx = {
 	model?: { id: string; provider: string; contextWindow?: number };
 	getContextUsage(): { tokens?: number | null; contextWindow: number } | undefined;
 	sessionManager: { getSessionFile(): string | undefined };
-	ui: { setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void };
+	ui: {
+		setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void;
+		getEditorText(): string;
+		notify(text: string, type: "warning"): void;
+		onTerminalInput(handler: (data: string) => { consume: true } | undefined): () => void;
+		composer?: { addKeyHandler(handler: (key: Key) => boolean): () => void };
+		/** Shows an agent in the main view; absent in an omp without this call (19.9.0 has none). */
+		agentView?: AgentView;
+	};
 };
+type AgentView = { current(): string | undefined; open(id: string): Promise<void>; close(): Promise<void> };
+/** omp's own screen, which shows an agent where the extension API has no call for it. */
+type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void> };
+type Key = { id: string; kind: string };
 type Host = { requestRender(): void };
 type Theme = { fg(tone: string, text: string): string };
 type Rows = { render(columns: number): string[]; invalidate(): void };
@@ -26,6 +38,7 @@ type Api = {
 	on(event: "session_start" | "session_switch" | "session_shutdown", handler: (event: unknown, ctx: Ctx) => void): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	exec: Run;
+	pi: { InteractiveMode?: { prototype: { interceptInput?: (this: Mode, handler: unknown) => () => void } } };
 	getSessionName(): string | undefined;
 	getThinkingLevel(): string | undefined;
 	logger: { warn(text: string): void };
@@ -37,7 +50,10 @@ type Progress = {
 };
 /** `task:subagent:progress` carries `progress`; `task:subagent:lifecycle` carries the same names on the event itself. */
 export type AgentEvent = Progress & { progress?: Progress; sessionFile?: string };
-type Usage = { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
+type Usage = {
+	input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number };
+	cttl?: { ephemeral1h?: number; ephemeral5m?: number };
+};
 type Entry = { type?: string; timestamp?: string; message?: { role?: string; isError?: boolean; usage?: Usage } };
 export type UsageReport = {
 	reports?: { provider: string; limits?: { label?: string; scope?: { tier?: string }; window?: { id?: string; resetsAt?: number }; amount?: { usedFraction?: number } }[] }[];
@@ -55,7 +71,10 @@ const PULSE_BIG_FROM = 5_000; // tokens one step must add to draw the large dot 
 const PULSE_DROP_FROM = 1_000;
 const MAX_AGENT_ROWS = 8;
 const DONE_LINGER_MS = 60_000;
+const MAIN = ""; // the chat's own row; no agent has an empty id
 const IDLE_AFTER_MS = 60_000;
+const HOUR_MS = 3_600_000;
+const ESCAPE = /^\x1b(\[27(;1(:1)?)?u)?$/; // Esc as a plain terminal and as the kitty protocol send it
 const GIT_EVERY_MS = 5_000;
 const QUOTA_EVERY_MS = 120_000;
 const FILES_EVERY_MS = 2_000;
@@ -194,6 +213,8 @@ export class SessionFile {
 	startedAt = 0;
 	lastAt = 0;
 	cacheHit = -1;
+	cacheTtl = 0; // ms the last written cache entry lives, 0 where the provider reports none
+	cachedAt = 0;
 	#offset = 0;
 	#rest = Buffer.alloc(0);
 	constructor(readonly path: string) {}
@@ -224,6 +245,7 @@ export class SessionFile {
 
 	#restart(): void {
 		[this.spend, this.startedAt, this.lastAt, this.cacheHit, this.#offset, this.#rest] = [noSpend(), 0, 0, -1, 0, Buffer.alloc(0)];
+		this.cacheTtl = this.cachedAt = 0;
 	}
 
 	#take(chunk: Buffer): void {
@@ -266,6 +288,9 @@ export class SessionFile {
 		if (typeof usd === "number") this.spend.usd += usd;
 		if (prompt > 0 && !usd) this.spend.unpriced = true;
 		if (prompt > 0) this.cacheHit = Math.round(((usage.cacheRead ?? 0) * 100) / prompt);
+		if (usage.cttl?.ephemeral1h) this.cacheTtl = HOUR_MS;
+		else if (usage.cttl?.ephemeral5m) this.cacheTtl = HOUR_MS / 12;
+		if (usage.cacheRead || usage.cacheWrite) this.cachedAt = at; // a read renews the entry
 	}
 }
 
@@ -419,22 +444,30 @@ export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: nu
 	if (progress.retryState) agent.doing = "waiting to retry the model";
 }
 
-/** The rows' order: what runs, oldest first, then what just ended. */
-export function shownAgents(agents: Iterable<Agent>, now: number): Agent[] {
+/** The rows' order: what runs, oldest first, then what just ended; `all` keeps what ended long ago, last. */
+export function shownAgents(agents: Iterable<Agent>, now: number, all = false): Agent[] {
+	const group = (a: Agent) => (!a.endedAt ? 0 : now - a.endedAt < DONE_LINGER_MS ? 1 : 2);
 	return [...agents]
-		.filter((a) => !a.endedAt || now - a.endedAt < DONE_LINGER_MS)
-		.sort((a, b) => Number(a.endedAt > 0) - Number(b.endedAt > 0) || a.startedAt - b.startedAt);
+		.filter((a) => all || group(a) < 2)
+		.sort((a, b) => group(a) - group(b) || (group(a) === 2 ? b.endedAt - a.endedAt : a.startedAt - b.startedAt));
+}
+
+/** Where an arrow key leads from row `from` of `rows`: a row id, or undefined to leave the list upwards. */
+export function step(rows: string[], from: string | undefined, by: 1 | -1): string | undefined {
+	const at = from === undefined ? -1 : rows.indexOf(from);
+	return rows[Math.min(at + by, rows.length - 1)];
 }
 
 type Column = { rank: number; right?: boolean; of: (agent: Agent) => Part };
 
-export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: number, now: number, fg: Paint): string[] {
-	const rows = shown.slice(0, MAX_AGENT_ROWS);
+export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: number, now: number, fg: Paint, picked?: string, viewed?: string): string[] {
+	const first = Math.max(0, shown.findIndex((a) => a.id === picked) - MAX_AGENT_ROWS + 1); // the picked row stays in sight
+	const rows = shown.slice(first, first + MAX_AGENT_ROWS);
 	if (!rows.length) return [];
 	const facts = new Map(rows.map((a) => [a.id, a.sessionFile && tree ? tree.total(a.sessionFile) : undefined]));
 	const percent = (a: Agent) => (a.window ? Math.round((a.context * 100) / a.window) : 0);
 	const columns: Column[] = [
-		{ rank: 0, of: (a) => [mark(a), { text: ` ${cut(a.id, 24)}`, tone: a.endedAt ? "muted" : "text" }] },
+		{ rank: 0, of: (a) => [a.id === picked ? { text: "❯", tone: "accent" } : mark(a), { text: ` ${cut(a.id, 24)}`, tone: a.id === picked || a.id === viewed ? "accent" : a.endedAt ? "muted" : "text" }] },
 		{ rank: 4, of: (a) => [...gauge(percent(a)), { text: " " }, ...a.pulse.draw()] },
 		{ rank: 1, right: true, of: (a) => (a.window ? [{ text: `${percent(a)}%`, tone: levelTone(percent(a)) }] : []) },
 		{ rank: 6, right: true, of: (a) => (a.window ? [{ text: tokens(a.context), tone: "text" }, { text: `/${tokens(a.window)}`, tone: "muted" }] : []) },
@@ -444,7 +477,7 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 		{ rank: 3, right: true, of: (a) => usdPart(facts.get(a.id)?.spend) },
 		{ rank: 9, right: true, of: (a) => flowPart(facts.get(a.id)?.spend) },
 		{ rank: 8, right: true, of: (a) => [{ text: String(a.tools), tone: "accent" }, { text: a.tools === 1 ? " tool " : " tools", tone: "muted" }] },
-		{ rank: 10, right: true, of: (a) => cachePart(tree?.file(a.sessionFile)?.cacheHit ?? -1) },
+		{ rank: 10, right: true, of: (a) => cachePart(tree?.file(a.sessionFile), a.endedAt ? 0 : now) },
 		{ rank: 3, of: (a) => flags(facts.get(a.id)) },
 	];
 	const drawn = columns.map((column) => {
@@ -467,8 +500,9 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 		const doing = agent.endedAt ? agent.title : agent.doing || agent.title || "starting";
 		return line + (width > used ? fg(agent.endedAt ? "dim" : "muted", cut(doing, width - used)) : "");
 	});
-	const hidden = shown.length - rows.length;
-	if (hidden > 0) lines.push(fg("dim", cut(`↓ ${hidden} more · Alt+A opens every agent`, width)));
+	const [above, under] = [first, shown.length - first - rows.length];
+	const more = [above ? `↑ ${above} more` : "", under ? `↓ ${under} more` : ""].filter(Boolean).join(" · ");
+	if (more) lines.push(fg("dim", cut(more, width)));
 	return lines;
 }
 
@@ -499,7 +533,21 @@ const usdPart = (spend?: Spend): Part =>
 		: [{ text: `$${spend.usd.toFixed(2)}`, tone: spendTone(spend.usd) }, ...(spend.unpriced ? [{ text: "+?", tone: "warning" }] : [])];
 const flowPart = (spend?: Spend): Part =>
 	spend ? [{ text: tokens(spend.input), tone: "text" }, { text: " in ", tone: "muted" }, { text: tokens(spend.output), tone: "text" }, { text: " out", tone: "muted" }] : [];
-const cachePart = (hit: number): Part => (hit < 0 ? [] : [{ text: "cache ", tone: "muted" }, { text: `${hit}%`, tone: hitTone(hit) }]);
+
+/** `cache 1h/52m 96%`: the entry's lifetime, what is left of it, and the last prompt's share read from it. `now` 0 leaves the countdown out. */
+export function cachePart(file: Pick<SessionFile, "cacheHit" | "cacheTtl" | "cachedAt"> | undefined, now: number): Part {
+	if (!file || file.cacheHit < 0) return [];
+	const hit: Part = [{ text: `${file.cacheHit}%`, tone: hitTone(file.cacheHit) }];
+	if (!file.cacheTtl) return [{ text: "cache ", tone: "muted" }, ...hit];
+	const left = file.cachedAt + file.cacheTtl - now;
+	// Whole minutes, then steps of ten seconds: an idle chat is not redrawn every second.
+	const clock = left <= 0 ? "cold" : left >= 60_000 ? `${Math.floor(left / 60_000)}m` : `${Math.ceil(left / 10_000) * 10}s`;
+	const tone = left <= 0 ? "error" : left < 60_000 ? "warning" : "text";
+	return [
+		{ text: `cache ${file.cacheTtl === HOUR_MS ? "1h" : "5m"}`, tone: "muted" },
+		...(now ? [{ text: "/", tone: "muted" }, { text: clock, tone }] : []), { text: " " }, ...hit,
+	];
+}
 
 function flags(facts?: { spend: Spend; agents: number }): Part {
 	if (!facts) return [];
@@ -529,6 +577,78 @@ export default function professorUI(pi: Api): void {
 	let timer: NodeJS.Timeout | undefined;
 	const due = { git: 0, quota: 0, files: 0 };
 	const busy = new Set<string>();
+	let view: AgentView | undefined;
+	let picked: string | undefined; // the row the arrow keys are on: an agent's id, or MAIN
+	let release: (() => void)[] = [];
+
+	/** The rows the arrow keys walk: every agent of the chat, and the chat itself while an agent is on screen. */
+	const walk = (now: number) => [...(view?.current() ? [MAIN] : []), ...shownAgents(agents.values(), now, true).map((a) => a.id)];
+	const pick = (id: string | undefined) => {
+		picked = id;
+		ui?.requestRender();
+	};
+
+	/** The composer's keys while it is empty: ↓ enters the list, ↑ above its first row leaves it, ⏎ opens. */
+	const key = (chat: Ctx, { id, kind }: Key): boolean => {
+		if (kind === "release") return false;
+		if (chat.ui.getEditorText() !== "" || (picked === undefined && id !== "down")) return false;
+		if (id === "down" || id === "up") {
+			const rows = walk(Date.now());
+			if (!rows.length) return false;
+			pick(step(rows, picked, id === "down" ? 1 : -1));
+			return true;
+		}
+		const target = picked;
+		pick(undefined); // any other key leaves the list
+		if (id !== "enter" || target === undefined) return false;
+		if (!view) {
+			chat.ui.notify("This omp does not let the list open an agent: Alt+A does", "warning");
+			return true;
+		}
+		(target === MAIN ? view.close() : view.open(target)).catch((error) => chat.ui.notify(`${target}: ${error}`, "warning"));
+		return true;
+	};
+
+	/** The view of an omp without `agentView`: registering an input listener passes through its screen object, so one registration, undone at once, finds it. */
+	const screenView = (chat: Ctx): AgentView | undefined => {
+		const prototype = pi.pi.InteractiveMode?.prototype;
+		const intercept = prototype?.interceptInput;
+		if (!prototype || !intercept) return undefined;
+		let found: Mode | undefined;
+		prototype.interceptInput = function (handler) {
+			found = this;
+			return intercept.call(this, handler);
+		};
+		try {
+			chat.ui.onTerminalInput(() => undefined)();
+		} finally {
+			prototype.interceptInput = intercept;
+		}
+		const screen = found;
+		if (typeof screen?.focusAgentSession !== "function" || typeof screen.unfocusSession !== "function") return undefined;
+		return {
+			current: () => screen.focusedAgentId,
+			open: (id) => screen.focusAgentSession(id),
+			close: () => screen.unfocusSession(),
+		};
+	};
+
+	const bindKeys = (chat: Ctx) => {
+		for (const undo of release) undo();
+		release = [];
+		picked = undefined;
+		view = chat.ui.agentView ?? screenView(chat);
+		if (!chat.ui.composer) return;
+		release = [
+			chat.ui.composer.addKeyHandler((pressed) => key(chat, pressed)),
+			// omp takes Esc before any composer hook, to stop the turn: in the list it only leaves the list.
+			chat.ui.onTerminalInput((data) => {
+				if (picked === undefined || !ESCAPE.test(data)) return undefined;
+				pick(undefined);
+				return { consume: true };
+			}),
+		];
+	};
 
 	/** Runs one background read at a time per source; a failure is logged once and leaves the last value drawn. */
 	const read = (name: "git" | "quota" | "files", every: number, now: number, work: () => Promise<void>) => {
@@ -551,7 +671,8 @@ export default function professorUI(pi: Api): void {
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
 		const context = usage?.tokens ?? 0;
 		const percent = window ? Math.round((context * 100) / window) : 0;
-		const shown = shownAgents(agents.values(), now);
+		const shown = shownAgents(agents.values(), now, picked !== undefined);
+		const viewed = view?.current();
 		const running = shown.filter((a) => !a.endedAt).length;
 		const name = oneLine(pi.getSessionName() ?? "");
 		const root = tree?.file(tree.root);
@@ -576,14 +697,20 @@ export default function professorUI(pi: Api): void {
 				{ rank: 4, part: root?.startedAt ? [{ text: calmSpan(now - root.startedAt), tone: "muted" }] : [] },
 				{ rank: 1, part: usdPart(spend) },
 				{ rank: 3, part: spend ? [...flowPart(spend), { text: " · ", tone: "dim" }, { text: String(spend.tools), tone: "accent" }, { text: spend.tools === 1 ? " tool" : " tools", tone: "muted" }] : [] },
-				{ rank: 2, part: cachePart(root?.cacheHit ?? -1) },
+				{ rank: 2, part: cachePart(root, now) },
 				...quotas(report, ctx.model?.provider ?? "").map((q, i) => ({
 					rank: 5 + i,
 					part: [{ text: `${q.label} `, tone: "muted" }, ...gauge(q.percent, 6), { text: ` ${q.percent}%`, tone: levelTone(q.percent) }, ...(q.resetsAt > now ? [{ text: ` resets ${calmSpan(q.resetsAt - now)}`, tone: "dim" }] : [])] as Part,
 				})),
 			], width, fg),
 		];
-		return [...out, ...agentRows(shown, tree, width, now, fg)];
+		if (viewed && (picked !== undefined || shown.length)) {
+			out.push(fg(picked === MAIN ? "accent" : "text", cut(`${picked === MAIN ? "❯" : "○"} main`, width)));
+		}
+		out.push(...agentRows(shown, tree, width, now, fg, picked, viewed));
+		if (picked !== undefined) out.push(fg("dim", cut("⏎ open · ↑↓ move · esc back to typing", width)));
+		else if (shown.length) out.push(fg("dim", cut(viewed ? `viewing ${viewed} · esc back to main · ↓ agents` : "↓ agents", width)));
+		return out;
 	};
 
 	let width = 0;
@@ -594,10 +721,7 @@ export default function professorUI(pi: Api): void {
 			const cwd = chat.cwd;
 			const context = chat.getContextUsage()?.tokens;
 			if (context && (tree?.file(tree.root)?.cacheHit ?? -1) >= 0) pulse.feed(now, context); // omp's figure is an estimate until a reply lands
-			for (const [id, agent] of agents) {
-				if (agent.endedAt && now - agent.endedAt >= DONE_LINGER_MS) agents.delete(id);
-				else agent.pulse.feed(now, agent.context);
-			}
+			for (const agent of agents.values()) if (!agent.endedAt) agent.pulse.feed(now, agent.context);
 			read("git", GIT_EVERY_MS, now, async () => {
 				if (gitFor !== cwd) [gitTop, gitFor] = [await checkoutTop(cwd), cwd];
 				git = gitTop ? await askGit(gitTop) : undefined;
@@ -626,6 +750,7 @@ export default function professorUI(pi: Api): void {
 		agents.clear();
 		tree = undefined;
 		due.files = due.git = 0;
+		bindKeys(chat);
 		chat.ui.setWidget("professor-ui", (host, active) => {
 			ui = host;
 			theme = active;
@@ -652,6 +777,8 @@ export default function professorUI(pi: Api): void {
 		clearInterval(timer);
 		timer = undefined;
 		ui = undefined;
+		for (const undo of release) undo();
+		release = [];
 	});
 	for (const channel of ["task:subagent:progress", "task:subagent:lifecycle"]) {
 		pi.events.on(channel, (event) => {

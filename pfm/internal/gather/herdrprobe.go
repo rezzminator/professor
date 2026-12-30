@@ -121,7 +121,7 @@ func proveHerdrSeatSnapshot(
 		ctx,
 		seat.HerdrSocket,
 		"pane.process_info",
-		map[string]string{"pane_id": candidate.PaneID},
+		map[string]string{herdrPaneParam: candidate.PaneID},
 	)
 	if err != nil {
 		return seat, false, fmt.Errorf("prove seat %s shell: %w", seat.SeatID, err)

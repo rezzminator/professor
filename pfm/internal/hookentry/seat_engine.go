@@ -124,7 +124,11 @@ func launchSeatEngine(
 		recipe, args, assigned, env = plan.Recipe, plan.Args, plan.Env, plan.Over(env)
 		birth.recipe = recipe
 	}
-	for _, name := range append(slices.Clone(recipe.Env), paths.EnvCrosschatChat) {
+	names := []string{paths.EnvCrosschatChat}
+	if !planned { // a plan assigned its own
+		names = append(recipe.EnvNames(env), names...)
+	}
+	for _, name := range names {
 		if value := env.Get(name); value != "" {
 			assigned = append(assigned, name+"="+value)
 		}

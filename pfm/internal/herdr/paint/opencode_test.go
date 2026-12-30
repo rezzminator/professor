@@ -249,26 +249,27 @@ func TestOpenCodeWindowAfterASeatQuit(t *testing.T) {
 	}
 }
 
-func TestProveOpenCodePaneAdmitsOnlyARunningOpenCode(t *testing.T) {
+func TestProveHandStartedPaneAdmitsOnlyARunningEngine(t *testing.T) {
 	unproved, noFleet := errors.New("unproved"), errors.Join(herdr.ErrNotFleetPane, errors.New("no owner"))
 	for _, tc := range []struct {
 		does        string
 		proof, read error
-		runs        bool
+		runs        string
 		want        error
 	}{
-		{"a proved chat", nil, nil, false, nil},
-		{"a read that failed", unproved, nil, true, unproved},
-		{"OpenCode typed by hand", noFleet, nil, true, nil},
-		{"a shell", noFleet, nil, false, noFleet},
-		{"an unreadable foreground", noFleet, errors.New("stalled"), true, noFleet},
+		{"a proved chat", nil, nil, "", nil},
+		{"a read that failed", unproved, nil, "ox", unproved},
+		{"OpenCode typed by hand", noFleet, nil, "ox", nil},
+		{"omp typed by hand", noFleet, nil, "om", nil},
+		{"a shell", noFleet, nil, "", noFleet},
+		{"an unreadable foreground", noFleet, errors.New("stalled"), "ox", noFleet},
 	} {
-		got := proveOpenCodePane(context.Background(), tc.proof, "endpoint", "w1:p1",
+		got := proveHandStartedPane(context.Background(), tc.proof, "endpoint", "w1:p1",
 			func(_ context.Context, seat fleetdb.Seat) (bool, error) {
-				if seat != (fleetdb.Seat{HerdrSocket: "endpoint", HerdrPane: "w1:p1", Engine: "ox"}) {
+				if seat.HerdrSocket != "endpoint" || seat.HerdrPane != "w1:p1" {
 					t.Errorf("%s: asked for %+v", tc.does, seat)
 				}
-				return tc.runs, tc.read
+				return seat.Engine == tc.runs, tc.read
 			})
 		if got != tc.want {
 			t.Errorf("%s: proof = %v, want %v", tc.does, got, tc.want)

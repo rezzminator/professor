@@ -163,11 +163,14 @@ func TestOMPKeptChoices(t *testing.T) {
 
 // omp ends every process that still carries its shell's tag, so no chat born there may.
 func TestWithoutOMPToolShell(t *testing.T) {
-	shell := []string{"HOME=/h", "OMPCODE=1", "OMP_BASH_SESSION=a@1", "PI_SESSION_ID=a", "CI=true", "GIT_EDITOR=true"}
+	shell := []string{
+		"HOME=/h", "OMPCODE=1", "OMP_BASH_SESSION=a@1", "PI_SESSION_ID=a", "CI=true", "GIT_EDITOR=true",
+		"PI_CACHE_RETENTION=short",
+	}
 	if got := WithoutOMPToolShell(shell); !slices.Equal(got, []string{"HOME=/h"}) {
 		t.Errorf("an omp shell's environment leaves %q", got)
 	}
-	runner := []string{"HOME=/h", "CI=true"}
+	runner := []string{"HOME=/h", "CI=true", "PI_CACHE_RETENTION=short"}
 	if got := WithoutOMPToolShell(runner); !slices.Equal(got, runner) {
 		t.Errorf("a CI runner's own environment became %q", got)
 	}

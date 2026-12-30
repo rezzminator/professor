@@ -13,6 +13,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -44,13 +45,16 @@ func painterScreen(runtime *pfmconfig.Runtime) (func(context.Context, headless.C
 	}, nil
 }
 
-// painterScan is scanFleetRows without the windows no seat owns: those are the
-// painter's own to read and paint.
+// painterScan is scanFleetRows without the OpenCode windows no seat owns: those
+// are the painter's own to read and paint.
 func painterScan(
 	ctx context.Context, database *store.Store, warn io.Writer, runtime *pfmconfig.Runtime,
 ) (paint.FleetScan, error) {
 	scan, err := scanFleetRows(ctx, database, warn, runtime)
-	scan.Rows = slices.DeleteFunc(scan.Rows, func(row compose.Row) bool { return HandStarted(headless.FromRow(row)) })
+	scan.Rows = slices.DeleteFunc(scan.Rows, func(row compose.Row) bool {
+		chat := headless.FromRow(row)
+		return HandStarted(chat) && chat.Engine == pfmengine.OpenCode
+	})
 	return paint.FleetScan{Rows: scan.Rows, Unreadable: scan.Unreadable}, err
 }
 

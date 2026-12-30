@@ -22,7 +22,8 @@
 //   - continued_session.go finds the session a continued conversation now runs under.
 //   - schedule_seen.go clears a chat's unseen-schedule flag, for an open and for the picker's dismiss.
 //   - restored_resume.go rebinds a dead native seat to the Herdr pane whose `claude --resume` resumes it,
-//     and resumes a restored pane's own seat when Herdr's saved line names an older conversation.
+//     and resumes a restored pane's own seat when Herdr's saved line names an older conversation;
+//     restored_omp.go does so for the `omp --resume` Herdr types.
 //   - native_launch.go renders the run a dead native seat relaunches with from the current config: its
 //     resume, or a fresh start for a chat never prompted.
 //   - native_never_prompted.go answers whether a native chat has a conversation its engine can resume.

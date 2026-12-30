@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -41,6 +42,17 @@ type SeatRecipe struct {
 	Tied bool `json:"tied,omitempty"`
 	// Waiter is the launcher waiting for a tmux chat typed with no terminal, nil for none.
 	Waiter *SeatWaiter `json:"waiter,omitempty"`
+}
+
+// EnvNames are the variables of env the engine is started with: the recipe's, and an omp chat's cache choice
+// crosschat was given since by a reload, which the recipe of a chat started without one does not name.
+func (recipe SeatRecipe) EnvNames(env paths.Env) []string {
+	names := slices.Clone(recipe.Env)
+	if recipe.Engine == pfmengine.OMP && !slices.Contains(names, action.EnvOMPCache) &&
+		slices.Contains(crosschatGiven(env), action.EnvOMPCache) {
+		names = append(names, action.EnvOMPCache)
+	}
+	return names
 }
 
 // SeatWaiter is how a chat's launcher and its engine meet: the engine starts at tmux's Start channel, writes its

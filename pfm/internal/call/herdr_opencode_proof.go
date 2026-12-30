@@ -9,6 +9,7 @@ import (
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
+	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -28,10 +29,33 @@ func (window *UnprovedOpenCodeWindow) Error() string {
 	)
 }
 
-// openCodeWindowTarget reports a target naming an OpenCode window pfm did not
+// handStartedTarget reports a target naming an OpenCode or omp window pfm did not
 // start: no seat owns its pane, so the chat it shows is its one identity.
-func openCodeWindowTarget(target Target) bool {
-	return target.SeatID == "" && target.ID != "" && target.Engine == string(pfmengine.OpenCode)
+func handStartedTarget(target Target) bool {
+	return target.SeatID == "" && target.ID != "" &&
+		(target.Engine == string(pfmengine.OpenCode) || target.Engine == string(pfmengine.OMP))
+}
+
+// proveHandStarted proves target's pane still runs its engine and, for omp, whose
+// session Herdr's integration names, target's own chat.
+func proveHandStarted(ctx context.Context, values paths.Values, target Target) error {
+	if target.Engine != string(pfmengine.OMP) {
+		return proveOpenCodeWindow(ctx, target)
+	}
+	shown, err := gather.ReadHerdrOMPChat(ctx, target.SocketPath, target.Pane, values.Roots[pfmengine.OMP])
+	if err != nil {
+		return fmt.Errorf("prove omp window: %w", err)
+	}
+	if shown != target.ID {
+		return fmt.Errorf("prove omp window %s: it shows chat %q, not %s", target.Pane, shown, target.ID)
+	}
+	runs, err := HerdrEngine(ctx, fleetdb.Seat{
+		HerdrSocket: target.SocketPath, HerdrPane: target.Pane, Engine: target.Engine,
+	})
+	if err == nil && !runs {
+		err = fmt.Errorf("prove omp window %s: omp is not in its foreground", target.Pane)
+	}
+	return err
 }
 
 // proveOpenCodeWindow proves target's pane still runs OpenCode.

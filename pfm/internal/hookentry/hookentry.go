@@ -15,6 +15,7 @@
 // herdr_activity_record.go keeps each Claude session's Herdr activity record and hands the
 // native Claude panes an older build reported under herdr:claude back to Herdr (pfm install's cutover).
 // herdr_shell_resume.go answers the shim's auto-open whether Herdr resumes the pane's agent itself.
+// herdr_shell_omp.go gives the omp chat Herdr's restore line names its seat back, or runs omp as that line says.
 // herdr_seat_bind.go writes a native seat's new binding, a new session keeping the space its seat's chat wore.
 // herdr_hand_opened.go reports the state of an OpenCode its user typed into a Herdr pane, which no seat records.
 // herdr_seat_nested.go judges a hook whose engine is not its native seat's: one nested in the seat's engine reports nothing.

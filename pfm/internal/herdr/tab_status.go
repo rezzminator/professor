@@ -103,11 +103,11 @@ func tabFrame(state, mode string, tick int64, glyphs TabGlyphs) int {
 	return int(((tick % count) + count) % count)
 }
 
-// DecoratedTabLabel prefixes the clean base with state's marker at frame
-// (taken modulo the state's frame count). The base is truncated against the
-// state's widest marker, so it never shifts between frames.
+// DecoratedTabLabel prefixes the clean base (TabBase) with state's marker at
+// frame (taken modulo the state's frame count). The base is truncated against
+// the state's widest marker, so it never shifts between frames.
 func DecoratedTabLabel(base, state, mode string, frame int, glyphs TabGlyphs) string {
-	base = strings.Join(strings.Fields(TabLabel(base)), " ")
+	base = strings.Join(strings.Fields(TabBase(base)), " ")
 	if mode == TabStatusOff || state == "" {
 		return TabLabel(base)
 	}
@@ -219,7 +219,7 @@ func reconcileTab(
 				record = tabLabelRecord{Base: d.Name, Seen: d.Name}
 			case record.Base == "":
 				record.Base, record.Seen = d.Name, d.Name
-			case !record.owns(tab.Label) && tab.Label != record.Base && tab.Label != "":
+			case !record.owns(tab.Label) && TabBase(tab.Label) != TabBase(record.Base) && tab.Label != "":
 				// Treat an external label as literal text, never strip prefixes;
 				// it is the user's, and stands until an explicit pfm rename. A
 				// tab with no label holds none of the user's: pfm's name stays.

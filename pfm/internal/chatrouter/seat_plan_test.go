@@ -137,6 +137,22 @@ func TestPlanSeat(t *testing.T) {
 			recipe:  SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Name: "w1", Terminal: "tmux"},
 		},
 		{
+			name: "an omp chat given a cache length", engine: pfmengine.OMP, args: []string{"--session-id", session},
+			given: map[string]string{"PI_CACHE_RETENTION": "short"},
+			want:  []string{"--session-id", session},
+			wantEnv: []string{
+				"PI_CODING_AGENT_DIR={home}/.omp/agent", "PI_CACHE_RETENTION=short",
+			},
+			recipe: SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Terminal: "tmux"},
+		},
+		{
+			name: "an omp chat whose terminal inherited one", engine: pfmengine.OMP, args: []string{"--session-id", session},
+			env:     map[string]string{"PI_CACHE_RETENTION": "short"},
+			want:    []string{"--session-id", session},
+			wantEnv: []string{"PI_CODING_AGENT_DIR={home}/.omp/agent"},
+			recipe:  SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Terminal: "tmux"},
+		},
+		{
 			name: "one turn of an omp chat", engine: pfmengine.OMP,
 			args:    []string{"-p", "--mode", "json", "--resume", session, "--thinking", "low", "--", "hi"},
 			want:    []string{"-p", "--thinking", "low", "--mode", "json", "--resume", session, "--", "hi"},

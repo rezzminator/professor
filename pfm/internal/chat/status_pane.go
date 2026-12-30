@@ -236,6 +236,11 @@ func statusFromHerdr(
 	result.Agent.TranscriptRest = status.State == headless.StateIdle || status.State == headless.StateError
 	switch result.Agent.State {
 	case "idle", "done":
+		if chat.Engine == pfmengine.OMP && result.Agent.AgentSession == nil && status.Last != "" {
+			// No integration speaks for this omp: Herdr reads every such pane idle, a working one too.
+			status.StateSource = "transcript (Herdr reads no omp screen)"
+			break
+		}
 		if status.State != headless.StateIdle && status.State != headless.StateError {
 			status.State = headless.StateIdle
 			status.IdleSeconds = 0

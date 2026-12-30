@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -49,6 +50,31 @@ func TestKeepChoicesRanksWhoNamedTheTier(t *testing.T) {
 		got, err := keepChoices(request, saved, tc.now, io.Discard)
 		if err != nil || got.Model != tc.want.model || got.Effort != tc.want.effort {
 			t.Errorf("%s: %s/%s, %v, want %+v", tc.name, got.Model, got.Effort, err, tc.want)
+		}
+	}
+}
+
+// A restored omp chat starts with the cache it was last started with, and with none where it had none.
+func TestARestoredOMPChatKeepsItsCacheChoice(t *testing.T) {
+	home := t.TempDir()
+	agent := filepath.Join(home, ".omp", "agent")
+	machine := pfmconfig.Defaults(home, nil)
+	machine.OMPAccounts = []pfmconfig.OMPAccount{{ID: 1, Home: agent}}
+	runtime := pfmconfig.Runtime{Paths: paths.Values{Home: home}, Config: machine}
+	seat := fleetdb.Seat{SeatID: "seat", Name: "desk", Engine: string(pfmengine.OMP), SessionID: "session"}
+	for _, kept := range [][]string{{"PI_CACHE_RETENTION=short"}, {"PI_CACHE_RETENTION=long"}, nil} {
+		saved := fleetdb.SeatRun{
+			Binary: "/opt/omp", CWD: t.TempDir(), Env: append([]string{"PI_CODING_AGENT_DIR=" + agent}, kept...),
+		}
+		run, err := RestoredSeatRun(t.Context(), runtime, seat, saved, false, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := slices.DeleteFunc(slices.Clone(run.Env), func(entry string) bool {
+			return !strings.HasPrefix(entry, "PI_CACHE_RETENTION=")
+		})
+		if !slices.Equal(got, kept) {
+			t.Errorf("saved with %q, restored with %q", kept, got)
 		}
 	}
 }

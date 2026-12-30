@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
@@ -18,10 +19,9 @@ import (
 )
 
 const (
-	ompUIAsset          = "omp/professor-ui.ts"
-	ompSettingTimeout   = 20 * time.Second
-	ompUltimateSkill    = "templates/global/skills/ultimate/SKILL.md"
-	ompCommandOwnedMark = "# professor: generated from " + ompUltimateSkill
+	ompConfig         = "config" // omp's settings command
+	ompUIAsset        = "omp/professor-ui.ts"
+	ompSettingTimeout = 20 * time.Second
 )
 
 // ompUISettings are omp's own settings that would draw what professor-ui.ts
@@ -35,15 +35,57 @@ var ompUISettings = []struct{ key, value string }{
 	{"display.pinnedAgents", "off"},
 }
 
-// wireOMPUI puts Professor's status lines and /ultimate into every omp home in
-// use, or takes them back on uninstall. Neither reaches the model on its own:
-// the extension only draws, and a command's text is sent when the user types it.
+// ompAgentCache keeps sub-agents on the 5-minute prompt cache, as Claude's are:
+// they rarely outlive it, and an hour's entry costs more to write. omp takes no
+// wildcard, so every agent it ships is named; an entry outranks the lifetime
+// the chat itself was started with.
+var ompAgentCache = struct{ key, value string }{
+	"task.agentCacheRetentionOverrides",
+	`{"init":"short","reviewer":"short","scout":"short","security-reviewer":"short","sonic":"short","task":"short"}`,
+}
+
+// wireOMPUI puts Professor's status lines, /ultimate and the sub-agents' cache
+// lifetime into every omp home in use, or takes them back on uninstall. None
+// reaches the model on its own: the extension only draws and opens an agent the
+// user picked, and a command's text is sent when the user types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	var failed error
 	for _, home := range installer.options.OMPHomes {
-		failed = errors.Join(failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPUltimate(home))
+		failed = errors.Join(
+			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPAgentCache(ctx, home),
+			installer.wireOMPUltimate(home),
+		)
 	}
 	return failed
+}
+
+// wireOMPAgentCache sets ompAgentCache where the user set no value of their own,
+// an empty map included; uninstall resets it while it still holds install's.
+func (installer *engine) wireOMPAgentCache(ctx context.Context, home string) error {
+	set, err := installer.ompSettings(ctx, home)
+	if err != nil {
+		return err
+	}
+	current, chosen := set[ompAgentCache.key]
+	ours := chosen && sameOMPValue(current, ompAgentCache.value)
+	verb, args := "set", []string{ompConfig, "set", ompAgentCache.key, ompAgentCache.value}
+	if installer.options.Mode == ModeUninstall {
+		if !ours {
+			return nil
+		}
+		verb, args = "reset", []string{ompConfig, "reset", ompAgentCache.key}
+	} else if chosen {
+		if ours {
+			installer.ok(fmt.Sprintf("omp %s in %s", ompAgentCache.key, home))
+		} else {
+			installer.skip(fmt.Sprintf("omp %s in %s: keeping your own value", ompAgentCache.key, home))
+		}
+		return nil
+	}
+	return installer.change(fmt.Sprintf("%s omp %s in %s", verb, ompAgentCache.key, home), func() error {
+		_, err := installer.omp(ctx, home, args...)
+		return err
+	})
 }
 
 // wireOMPStatusLines stages the extension. omp's settings are changed only in
@@ -97,7 +139,7 @@ func (installer *engine) setOMPUISettings(ctx context.Context, home string) erro
 		if err := installer.change(
 			fmt.Sprintf("set omp %s = %s in %s", setting.key, setting.value, home),
 			func() error {
-				_, err := installer.omp(ctx, home, "config", "set", setting.key, setting.value)
+				_, err := installer.omp(ctx, home, ompConfig, "set", setting.key, setting.value)
 				return err
 			},
 		); err != nil {
@@ -119,7 +161,7 @@ func (installer *engine) resetOMPUISettings(ctx context.Context, home string) er
 			continue
 		}
 		if err := installer.change(fmt.Sprintf("reset omp %s in %s", setting.key, home), func() error {
-			_, err := installer.omp(ctx, home, "config", "reset", setting.key)
+			_, err := installer.omp(ctx, home, ompConfig, "reset", setting.key)
 			return err
 		}); err != nil {
 			return err
@@ -128,20 +170,22 @@ func (installer *engine) resetOMPUISettings(ctx context.Context, home string) er
 	return nil
 }
 
-// sameOMPValue compares a value omp printed as JSON with one of ompUISettings,
-// a bare word or a JSON list.
+// sameOMPValue compares a value omp printed as JSON with one install sets: a
+// bare word, a JSON list, or a map whatever the order of its keys.
 func sameOMPValue(printed json.RawMessage, value string) bool {
-	var word string
-	if json.Unmarshal(printed, &word) == nil {
-		return word == value
+	var held, want any
+	if json.Unmarshal(printed, &held) != nil {
+		return false
 	}
-	var compact bytes.Buffer
-	return json.Compact(&compact, printed) == nil && compact.String() == value
+	if json.Unmarshal([]byte(value), &want) != nil {
+		want = value
+	}
+	return reflect.DeepEqual(held, want)
 }
 
 // ompSettings is every setting the home's own config.yml sets, by key.
 func (installer *engine) ompSettings(ctx context.Context, home string) (map[string]json.RawMessage, error) {
-	out, err := installer.omp(ctx, home, "config", "list", "--scope=global", "--json")
+	out, err := installer.omp(ctx, home, ompConfig, "list", "--scope=global", "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -177,63 +221,4 @@ func (installer *engine) omp(ctx context.Context, home string, args ...string) (
 		return nil, fmt.Errorf("%v in %s: exit %d: %s", argv, home, result.ExitCode, bytes.TrimSpace(result.Stderr))
 	}
 	return result.Stdout, nil
-}
-
-// wireOMPUltimate writes /ultimate, the ultimate skill's body word for word. It
-// is a command, not a skill: omp describes every skill to the model in every
-// chat, a command only when it is typed. A file the user wrote is kept.
-func (installer *engine) wireOMPUltimate(home string) error {
-	path := filepath.Join(home, "commands", "ultimate.md")
-	current, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("read omp command %s: %w", path, err)
-	}
-	exists := err == nil
-	if exists && !bytes.Contains(current, []byte(ompCommandOwnedMark)) {
-		installer.warn(fmt.Sprintf("keep %s as it is: pfm did not write it", path), nil)
-		return nil
-	}
-	if installer.options.Mode == ModeUninstall {
-		if !exists {
-			return nil
-		}
-		return installer.change("remove "+path, func() error { return os.Remove(path) })
-	}
-	repo, err := installer.globalSourceRepoRoot()
-	if err != nil {
-		return fmt.Errorf("resolve the source of omp's /ultimate: %w", err)
-	}
-	skill, err := os.ReadFile(filepath.Join(repo, filepath.FromSlash(ompUltimateSkill)))
-	if errors.Is(err, fs.ErrNotExist) {
-		installer.skip(fmt.Sprintf("omp /ultimate: no %s in %s", ompUltimateSkill, repo))
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read the source of omp's /ultimate: %w", err)
-	}
-	want, err := ompUltimateCommand(skill)
-	if err != nil {
-		return err
-	}
-	if exists && bytes.Equal(current, want) {
-		installer.ok(path)
-		return nil
-	}
-	return installer.change(changeDescription(path, exists), func() error {
-		return atomicfile.Write(path, want, 0o644)
-	})
-}
-
-// ompUltimateCommand is the skill as an omp command: its body unchanged under
-// omp's frontmatter. omp adds what follows /ultimate after the body.
-func ompUltimateCommand(skill []byte) ([]byte, error) {
-	_, rest, opened := bytes.Cut(skill, []byte("---\n"))
-	_, body, closed := bytes.Cut(rest, []byte("\n---\n"))
-	if !opened || !closed || len(bytes.TrimSpace(body)) == 0 {
-		return nil, fmt.Errorf("%s has no frontmatter and body", ompUltimateSkill)
-	}
-	head := "---\n" + ompCommandOwnedMark + " by pfm install; edit it there\n" +
-		"description: Take the named work, or the work in hand, past the model's own standard\n" +
-		"argument-hint: \"[work]\"\n---\n"
-	return append([]byte(head), body...), nil
 }

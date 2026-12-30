@@ -123,7 +123,7 @@ func ReserveHerdrSeat(ctx context.Context, request HerdrRequest) (result HerdrRe
 func BirthTabLabel(name, cwd string) string {
 	folder := filepath.Base(cwd)
 	for _, label := range []string{name, folder} {
-		if cleaned := herdr.TabLabel(label); cleaned != "" {
+		if cleaned := herdr.TabBase(label); cleaned != "" {
 			return cleaned
 		}
 	}

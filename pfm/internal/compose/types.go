@@ -148,6 +148,7 @@ type Row struct {
 	NameKilled  bool
 	BG          bool
 	C1H         bool
+	C5M         bool // an omp chat started with a 5m choice (fleetdb.Launch.Cache5M)
 	Attached    bool
 	Here        bool
 	ServerCount int

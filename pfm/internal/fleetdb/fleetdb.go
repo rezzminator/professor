@@ -5,7 +5,7 @@
 // (paths.Values.CacheDB) remains a derived cache that a rescan can rebuild.
 //
 // open.go: OpenSharedState and OpenSharedStateMemory, the shared database opened, created or in memory, and brought to schema; Store.UserVersion, its stamp.
-// seatrun.go: SeatRun and its recipe file beside the shared database.
+// seatrun.go: SeatRun and its recipe file beside the shared database. launch_cache.go: Launch.CacheChoice, an omp chat's 5m told from no choice.
 // space.go: SetSpace, CarrySpace and Spaces, the space each chat was moved into, keyed by its session id.
 // primary.go: ClaudePrimaryAccount and SetClaudePrimaryAccount, the primary Claude account row and its mirror file.
 // snapshot.go: SnapshotSharedState and RestoreSharedState, the copy an update takes and returns to.

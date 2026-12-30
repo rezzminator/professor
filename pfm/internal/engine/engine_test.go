@@ -111,3 +111,11 @@ func TestHerdrNativePromptOnlyClaude(t *testing.T) {
 		}
 	}
 }
+
+func TestOffersCacheOnlyClaudeAndOMP(t *testing.T) {
+	for _, id := range All() {
+		if got, want := OffersCache(id), id == Claude || id == OMP; got != want {
+			t.Errorf("OffersCache(%s) = %v, want %v", id, got, want)
+		}
+	}
+}

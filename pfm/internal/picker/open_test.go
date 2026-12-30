@@ -20,6 +20,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
+	ompengine "github.com/rezzminator/professor/pfm/internal/engine/omp"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -28,6 +29,7 @@ import (
 // The planners a reload onto an account renders with, as cmd/pfm registers them.
 func init() {
 	action.RegisterPlanner(pfmengine.Claude, claudeengine.HeadlessPlanner{})
+	action.RegisterPlanner(pfmengine.OMP, ompengine.HeadlessPlanner{})
 }
 
 const liveID = "55555555-5555-4555-8555-555555555555"
@@ -204,7 +206,8 @@ func launchCut(t *testing.T, args string) string {
 	}
 	env, _ := flags["env"].([]any)
 	flags["env"] = slices.DeleteFunc(env, func(entry any) bool {
-		return !strings.HasPrefix(fmt.Sprint(entry), "CACHE_LIVE_CONTROL_MAIN_TTL=")
+		return !strings.HasPrefix(fmt.Sprint(entry), "CACHE_LIVE_CONTROL_MAIN_TTL=") &&
+			!strings.HasPrefix(fmt.Sprint(entry), action.EnvOMPCache+"=")
 	})
 	delete(flags, "args")
 	cut, err := json.Marshal(flags)
@@ -212,4 +215,47 @@ func launchCut(t *testing.T, args string) string {
 		t.Fatal(err)
 	}
 	return string(cut) + " +launch"
+}
+
+// The cache chosen for an omp chat in the picker reaches crosschat, for a new chat and a stored one.
+func TestAPickedOMPChatCarriesItsCache(t *testing.T) {
+	for _, test := range []struct {
+		kind    compose.Kind
+		cache1H bool
+		verb    string // crosschat's, which starts the chat
+		want    []string
+	}{
+		{compose.NewOMP, true, "new", []string{"PI_CACHE_RETENTION=long"}},
+		{compose.NewOMP, false, "new", []string{"PI_CACHE_RETENTION=short"}},
+		{compose.ResumeOMP, true, "reload", []string{"PI_CACHE_RETENTION=long"}},
+		{compose.ResumeOMP, false, "reload", []string{"PI_CACHE_RETENTION=short"}},
+	} {
+		t.Run(fmt.Sprintf("%s %t", test.kind, test.cache1H), func(t *testing.T) {
+			refused := chatrouter.FakeAnswer{Exit: 1, Text: "no", Failed: true} // told is all this test reads
+			answers := map[string]chatrouter.FakeAnswer{test.verb: refused}
+			runtime, told := crosschatFake(t, answers)
+			runtime.Config.OMP.Binary = "claude" // the one engine the fake machine has
+			runtime.Config.OMPAccounts = []pfmconfig.OMPAccount{
+				{ID: 1, Home: filepath.Join(runtime.Paths.Home, "agent")},
+			}
+			answers["status"] = chatrouter.FakeAnswer{JSON: map[string]any{
+				"chat_id": "c1", "session_id": liveID, "name": "w1", "engine": "omp", "state": "ended",
+				"directory": runtime.Paths.Home,
+			}}
+			var stdout, stderr strings.Builder
+			openPickedRow(context.Background(), compose.Row{Kind: test.kind, ID: liveID, CWD: runtime.Paths.Home},
+				1, test.cache1H, "", &stdout, &stderr, &runtime)
+			calls := told()
+			verb, args, _ := strings.Cut(strings.TrimSuffix(calls[len(calls)-1], " +launch"), " ")
+			var launched struct {
+				Env []string `json:"env"`
+			}
+			if err := json.Unmarshal([]byte(args), &launched); err != nil {
+				t.Fatal(err)
+			}
+			if verb != test.verb || !slices.Equal(launched.Env, test.want) {
+				t.Errorf("crosschat told %q\nstderr %s\nwant %s given %q", calls, stderr.String(), test.verb, test.want)
+			}
+		})
+	}
 }

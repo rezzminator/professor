@@ -10,7 +10,6 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
-	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -57,22 +56,6 @@ func openCodeWindowTitle(pane *herdr.TabPane) string {
 		return ""
 	}
 	return pane.Title
-}
-
-// proveOpenCodePane is a pane's proof with a hand-started OpenCode counted in:
-// no seat owns that pane, so OpenCode in its foreground is what lets the status
-// marks be painted on it. A foreground that cannot be read leaves proof as it is.
-func proveOpenCodePane(
-	ctx context.Context, proof error, socket, pane string, engine func(context.Context, fleetdb.Seat) (bool, error),
-) error {
-	if !errors.Is(proof, herdr.ErrNotFleetPane) {
-		return proof
-	}
-	window := fleetdb.Seat{HerdrSocket: socket, HerdrPane: pane, Engine: string(pfmengine.OpenCode)}
-	if runs, err := engine(ctx, window); err == nil && runs {
-		return nil
-	}
-	return proof
 }
 
 // decorate returns decorations with every OpenCode window of the endpoint named.

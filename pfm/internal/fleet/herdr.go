@@ -25,8 +25,8 @@ const liveSeat = "live"
 // own; a positively dead seat arrives non-live from the probe and is such a row.
 // A live omp seat names the chat it shows now (gather.FollowOMPSeats).
 // Live probe failures, unknown ownership included, remain rows and scan errors.
-// An OpenCode chat in a window the user opened by hand is a live row beside
-// them, with no seat id.
+// An OpenCode or omp chat in a window the user opened by hand is a live row
+// beside them, with no seat id.
 func NativeSeats(
 	ctx context.Context,
 	values paths.Values,
@@ -47,6 +47,10 @@ func NativeSeats(
 		failures = append(failures, err.Error())
 	}
 	seats, err = withOpenCodeWindows(ctx, values, seats)
+	if err != nil {
+		failures = append(failures, err.Error())
+	}
+	seats, err = withOMPWindows(ctx, values, seats)
 	if err != nil {
 		failures = append(failures, err.Error())
 	}

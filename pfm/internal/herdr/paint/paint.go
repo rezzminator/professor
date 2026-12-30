@@ -3,6 +3,7 @@
 // statuses and the fleet's rows, its caller passes in (Host). Files:
 //   - paint.go: the painter's entry point (Indicators) and what it takes from its caller;
 //   - indicators.go, probe.go and config.go paint the tab indicators;
+//     claim.go reads the session Herdr says a pane runs, and views the tab of a hand-started omp chat by it;
 //     probe_inputs.go renders and diffs the probe's input lines;
 //     probe_titles.go reads the titles a tabbed chat's transcript or OpenCode store names;
 //     opencode.go names the tab of an OpenCode window by the session its terminal title shows;
@@ -46,8 +47,8 @@ type Host struct {
 	Inspector func(runtime *pfmconfig.Runtime) Inspector
 	// Screen builds the reader of a chat's visible screen.
 	Screen func(runtime *pfmconfig.Runtime) (func(context.Context, headless.Chat) (string, error), error)
-	// Scan reads the fleet's rows from database, without the windows no seat
-	// owns: openCodeWindows paints those from its own read.
+	// Scan reads the fleet's rows from database, without the OpenCode windows
+	// no seat owns: openCodeWindows paints those from its own read.
 	Scan func(
 		ctx context.Context, database *store.Store, warn io.Writer, runtime *pfmconfig.Runtime,
 	) (FleetScan, error)

@@ -17,7 +17,8 @@ import (
 )
 
 // rebootToMatch reboots a live chat born under another account or cache once the person says so; a reboot that
-// fails leaves the chat to be attached as it is.
+// fails leaves the chat to be attached as it is. An omp chat is never asked about: its cache is chosen chat by
+// chat, so the picker holds no other one to match it to.
 func rebootToMatch(
 	ctx context.Context, verbs chatrouter.Verbs, row compose.Row, primary int, cache1H bool, stderr io.Writer,
 ) error {

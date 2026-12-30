@@ -18,6 +18,7 @@ type Launch struct {
 	Engine     pfmengine.ID
 	Account    int
 	Cache1H    bool
+	Cache5M    bool // an omp chat started with a 5m choice, for no other engine (CacheChoice)
 	LaunchedAt int64
 	UpdatedAt  int64
 }
@@ -42,7 +43,8 @@ func RecordLaunch(ctx context.Context, values paths.Values, launch Launch, at in
 	if launch.Cache1H {
 		cache1h = 1
 	}
-	_, err := state.exec(ctx, `
+	err := state.launchTx(ctx, func(tx sqlitedb.Logged) error {
+		if _, err := tx.ExecContext(ctx, `
 INSERT INTO launch(session_id,engine,account,cache1h,launched_at,updated_at)
 VALUES(?,?,?,?,?,?)
 ON CONFLICT(session_id) DO UPDATE SET
@@ -50,7 +52,11 @@ ON CONFLICT(session_id) DO UPDATE SET
   account=excluded.account,
   cache1h=excluded.cache1h,
   updated_at=excluded.updated_at`,
-		launch.SessionID, string(launch.Engine), launch.Account, cache1h, at, at)
+			launch.SessionID, string(launch.Engine), launch.Account, cache1h, at, at); err != nil {
+			return err
+		}
+		return writeOMPCache(ctx, tx, launch, at)
+	})
 	if err != nil {
 		return fmt.Errorf("record launch %s: %w", launch.SessionID, err)
 	}
@@ -77,14 +83,24 @@ func MoveLaunch(
 	if err := state.Degraded(); err != nil {
 		return fmt.Errorf("move launch %s to %s: %w", from, to, err)
 	}
-	if _, err := state.exec(
-		ctx,
-		`UPDATE OR REPLACE launch SET session_id=?, updated_at=? WHERE session_id=? AND engine=?`,
-		to,
-		at,
-		from,
-		string(engine),
-	); err != nil {
+	err := state.launchTx(ctx, func(tx sqlitedb.Logged) error {
+		result, err := tx.ExecContext(
+			ctx,
+			`UPDATE OR REPLACE launch SET session_id=?, updated_at=? WHERE session_id=? AND engine=?`,
+			to,
+			at,
+			from,
+			string(engine),
+		)
+		if err != nil {
+			return err
+		}
+		if moved, err := result.RowsAffected(); err != nil || moved == 0 || engine != pfmengine.OMP {
+			return err
+		}
+		return moveOMPCache(ctx, tx, from, to)
+	})
+	if err != nil {
 		return fmt.Errorf("move launch %s to %s: %w", from, to, err)
 	}
 	return nil
@@ -148,7 +164,8 @@ func (l *Launches) All(ctx context.Context) (map[string]Launch, error) {
 	return launches, nil
 }
 
-const launchSelect = `SELECT session_id,engine,account,cache1h,launched_at,updated_at FROM launch`
+const launchSelect = `SELECT session_id,engine,account,cache1h,launched_at,updated_at,
+ EXISTS(SELECT 1 FROM meta WHERE key='` + ompCache5MPrefix + `'||session_id) FROM launch`
 
 func launchTableMissing(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "no such table: launch")
@@ -158,7 +175,9 @@ func scanLaunch(row interface{ Scan(...any) error }) (Launch, error) {
 	var launch Launch
 	var engine string
 	var cache1h int
-	err := row.Scan(&launch.SessionID, &engine, &launch.Account, &cache1h, &launch.LaunchedAt, &launch.UpdatedAt)
+	err := row.Scan(
+		&launch.SessionID, &engine, &launch.Account, &cache1h, &launch.LaunchedAt, &launch.UpdatedAt, &launch.Cache5M,
+	)
 	launch.Engine = pfmengine.ID(engine)
 	launch.Cache1H = cache1h == 1
 	return launch, err

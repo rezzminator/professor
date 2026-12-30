@@ -1,9 +1,11 @@
 package compose
 
 import (
+	"errors"
 	"testing"
 	"time"
 
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/store"
@@ -136,6 +138,50 @@ func TestALiveOMPSeatIsOneLiveRow(t *testing.T) {
 		if resumed := rows["untitled"]; resumed.Kind != ResumeOMP {
 			t.Errorf("%s: a session whose pane is gone is %s, want resumable", test.name, resumed.Kind)
 		}
+	}
+}
+
+// The cache an omp chat was started with is on its row, live and stored; one started with no choice shows none.
+func TestOMPRowsCarryTheirCacheChoice(t *testing.T) {
+	launch := func(id string, long, short bool) fleetdb.Launch {
+		return fleetdb.Launch{SessionID: id, Engine: pfmengine.OMP, Account: 1, Cache1H: long, Cache5M: short}
+	}
+	pane := func(socket, id string) (gather.ProbePane, gather.LiveOMP) {
+		return gather.ProbePane{Socket: socket, PaneID: "%0", PID: 1},
+			gather.LiveOMP{Socket: socket, PaneID: "%0", PID: 2, PanePID: 1, SessionID: id}
+	}
+	titled, titledSeat := pane("om-1-1-1", "titled")
+	fresh, freshSeat := pane("om-1-1-2", "fresh")
+	rows := composeOMP(Input{
+		OMPSessions: ompFixture(), Options: Options{View: AllView},
+		Launches: composeLaunches(
+			t, launch("titled", true, false), launch("fresh", false, true), launch("untitled", false, true),
+			launch("unused", false, false), launch("native", true, false),
+		),
+		Snapshot: gather.Snapshot{
+			Panes: []gather.ProbePane{titled, fresh}, OMP: []gather.LiveOMP{titledSeat, freshSeat},
+		},
+		HerdrSeats: []gather.HerdrSeat{{Seat: fleetdb.Seat{
+			SeatID: "seat", Backend: herdrBackend, Engine: "om", State: seatLive, SessionID: "native",
+			HerdrSocket: "/h.sock", HerdrPane: "p",
+		}}},
+	})
+	for id, want := range map[string]struct {
+		kind        Kind
+		long, short bool
+	}{
+		"titled": {LiveOMP, true, false}, "fresh": {LiveOMP, false, true}, "native": {LiveOMP, true, false},
+		"untitled": {ResumeOMP, false, true}, "unused": {ResumeOMP, false, false},
+	} {
+		row := rows[id]
+		if row.Kind != want.kind || row.C1H != want.long || row.C5M != want.short || row.Account != 0 {
+			t.Errorf("%s = %s, 1h %t, 5m %t, account %d; want %+v and no account",
+				id, row.Kind, row.C1H, row.C5M, row.Account, want)
+		}
+	}
+	unread := composeOMP(Input{OMPSessions: ompFixture(), LaunchError: errors.New("unreadable pfm.db")})
+	if row := unread["titled"]; !row.LaunchUnread || row.C1H || row.C5M {
+		t.Errorf("with no launch readable: %+v, want the warning and no choice", row)
 	}
 }
 

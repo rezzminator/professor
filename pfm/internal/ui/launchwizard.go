@@ -22,7 +22,7 @@ import (
 //
 //	engine   when the row can launch more than one
 //	account  when the chosen engine has more than one configured
-//	cache    when the chosen engine has a cache choice (Claude: 1h or 5m)
+//	cache    when the chosen engine has a cache choice (Claude and omp: 1h or 5m)
 //
 // ←→ moves within a step, ⏎ confirms it, esc goes back one step (and out of
 // the wizard from the first). Every step opens on the choice the last launch
@@ -100,9 +100,6 @@ func (model Model) wizardOn(row compose.Row) bool {
 		model.wizard.rowKey == wizardRowKey(row)
 }
 
-// hasCacheChoice reports whether engine offers a prompt-cache choice.
-func hasCacheChoice(engine pfmengine.ID) bool { return engine == pfmengine.Claude }
-
 func (model Model) accountsOf(engine pfmengine.ID) []int {
 	switch engine {
 	case pfmengine.Codex:
@@ -136,15 +133,6 @@ func (model Model) idleEngine(row compose.Row) pfmengine.ID {
 // (a Claude launch persists as the primary account), else the roster's first.
 func (model Model) defaultAccount(engine pfmengine.ID) int {
 	return validAccount(model.accountForEngine(engine), model.accountsOf(engine))
-}
-
-// defaultCache is the prompt cache a Claude account opens on: its last
-// launch's, else its configured value.
-func (model Model) defaultCache(account int) bool {
-	if choice, ok := model.cache1HByAccount[account]; ok {
-		return choice
-	}
-	return model.cache1H
 }
 
 // applyLaunchMemory folds the remembered launch into the Model's defaults:
@@ -187,7 +175,7 @@ func (model Model) wizardApplies(row compose.Row, step wizardStep, engine pfmeng
 	case wizardAccount:
 		return len(model.accountsOf(engine)) > 1
 	case wizardCache:
-		return hasCacheChoice(engine)
+		return pfmengine.OffersCache(engine)
 	}
 	return false
 }
@@ -331,7 +319,7 @@ func (model Model) beginResumeWizard(row compose.Row, engine pfmengine.ID) (tea.
 // and that account's cache — the account a plain resume launches under
 // (action.deadClaudeAccount), so ⏎ through every step resumes as one would.
 func (model Model) stepDefaults(row compose.Row, wizard launchWizard) (account int, cache bool) {
-	account, cache = model.defaultAccount(wizard.engine), model.defaultCache(wizard.account)
+	account, cache = model.defaultAccount(wizard.engine), model.openingCache(row, wizard.engine, wizard.account)
 	if !wizard.resume || row.Account == 0 || validAccount(row.Account, model.accountsOf(wizard.engine)) != row.Account {
 		return account, cache
 	}
@@ -363,14 +351,14 @@ func (model Model) wizardEnter(row compose.Row, after wizardStep) (tea.Model, te
 }
 
 // finishWizard turns the walk into the launch outcome: the chosen engine's
-// New* row, its account and, for Claude, its cache.
+// New* row, its account and, where the engine offers one, its cache.
 func (model Model) finishWizard(row compose.Row) (tea.Model, tea.Cmd) {
 	wizard := model.wizard
 	model.wizard = launchWizard{}
 	if wizard.resume {
 		// The choice is this resume's alone: the primary account stays.
 		choice := ResumeChoice{Account: wizard.account, Cache1H: model.cache1H}
-		if hasCacheChoice(wizard.engine) {
+		if pfmengine.OffersCache(wizard.engine) {
 			choice.Cache1H = wizard.cache
 		}
 		model.resumeChoice = &choice
@@ -381,9 +369,7 @@ func (model Model) finishWizard(row compose.Row) (tea.Model, tea.Cmd) {
 	if wizard.account > 0 {
 		*model.primaryOf(wizard.engine) = wizard.account
 	}
-	if hasCacheChoice(wizard.engine) {
-		model.cache1H = wizard.cache
-	}
+	model.chooseCache(wizard.engine, wizard.account, wizard.cache)
 	selected, ok := model.newChatRowFor(row, wizard.engine)
 	if !ok {
 		model.killStatus = "new chat is not available for " + string(wizard.engine)
@@ -571,8 +557,8 @@ func (model Model) rememberedLabels(engine pfmengine.ID) []string {
 	if account > 0 {
 		parts = append(parts, accountEmoji(engine, account))
 	}
-	if hasCacheChoice(engine) {
-		parts = append(parts, modelglyph.CacheName(model.defaultCache(account)))
+	if pfmengine.OffersCache(engine) {
+		parts = append(parts, modelglyph.CacheName(model.defaultCache(engine, account)))
 	}
 	return []string{strings.Join(parts, " · "), short}
 }

@@ -1443,7 +1443,7 @@ func (model Model) Result() Outcome {
 		Engine:               model.outcomeEngine,
 		PrimaryAccount:       primary,
 		ClaudePrimaryAccount: model.primary,
-		Cache1H:              model.cache1H,
+		Cache1H:              model.outcomeCache(),
 		Resume:               model.resumeChoice,
 		Query:                model.query.Value(),
 		KillChanges:          model.appliedChanges(),

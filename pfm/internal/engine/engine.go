@@ -54,6 +54,9 @@ type Descriptor struct {
 	LongName string
 }
 
+// OffersCache reports whether a chat of engine id starts with a prompt-cache choice, 1h or 5m.
+func OffersCache(id ID) bool { return id == Claude || id == OMP }
+
 var registry = map[ID]Descriptor{}
 
 // Register adds a descriptor. It is called from this package's init for the

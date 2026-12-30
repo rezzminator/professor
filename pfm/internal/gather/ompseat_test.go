@@ -35,7 +35,7 @@ func TestOMPSeatFollowsItsChatAfterNew(t *testing.T) {
 				noteOMPTerminal(t, root, moved, test.noted)
 			}
 			seat := chatSeat("seat", "/run/herdr.sock", "w1:p1", "term", 50)
-			seat.Engine, seat.SessionID = "om", ompOne
+			seat.Engine, seat.SessionID, seat.Name = "om", ompOne, "the first"
 			db, _ := openState(t, seat)
 			must(t, db.SetSpace(ctx, ompOne, "glass", 1))
 			proc := &fakeProcFS{processes: map[int]fakeProcess{
@@ -57,6 +57,14 @@ func TestOMPSeatFollowsItsChatAfterNew(t *testing.T) {
 			}
 			if stored := storedSeat(t, db, "seat"); row.Seat.SessionID != test.want || stored.SessionID != test.want {
 				t.Errorf("listed %s, recorded %s; want %s", row.Seat.SessionID, stored.SessionID, test.want)
+			}
+			if stored, kept := storedSeat(
+				t,
+				db,
+				"seat",
+			), test.want == ompOne; (stored.Name != "") != kept ||
+				row.Seat.Name != stored.Name {
+				t.Errorf("the seat of %s is named %q, listed %q", test.want, stored.Name, row.Seat.Name)
 			}
 			spaces, err := db.Spaces(ctx)
 			must(t, err)

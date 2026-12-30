@@ -20,7 +20,7 @@ type LaunchInput struct {
 	Directory string
 	Name      string // "" is a chat without a name
 	Automatic bool   // pfm picked Name, no person did
-	Cache1H   *bool  // nil is the account's own
+	Cache1H   *bool  // nil is the account's own, for omp omp's default
 	Model     string
 	Effort    string
 	// PromptChannel is the system prompt in place of the fleet's and the workbench's: a file for Claude, the

@@ -63,7 +63,7 @@ func (env planEnv) Lookup(name string) (string, bool) {
 
 // PlanSeat plans start as `pfm chat new` plans its chats: on the account whose home crosschat names, with that
 // account's launch line. What the caller asked for in crosschat's words stands: its model, effort and name, the
-// variables it gave, a cache length in Claude Code's own variables, and `--agent NAME`, which starts the chat as
+// variables it gave, a cache length in the engine's own variables, and `--agent NAME`, which starts the chat as
 // that registered role. A home outside the roster runs the engine as crosschat asks for it, on no account of pfm's.
 func (verbs Verbs) PlanSeat(start SeatStart) (SeatPlan, error) {
 	descriptor, err := pfmengine.Lookup(start.Engine)
@@ -71,14 +71,12 @@ func (verbs Verbs) PlanSeat(start SeatStart) (SeatPlan, error) {
 		return SeatPlan{}, err
 	}
 	var given []string // but for the home, which the account's plan sets
-	for name := range strings.SplitSeq(verbs.Env.Get(envCrosschatGiven), ",") {
-		switch name {
-		case "":
-		case descriptor.HomeEnv:
+	for _, name := range crosschatGiven(verbs.Env) {
+		if name == descriptor.HomeEnv {
 			start.home = verbs.Env.Get(name)
-		default:
-			given = append(given, name)
+			continue
 		}
+		given = append(given, name)
 	}
 	input := LaunchInput{
 		Engine:    start.Engine,
@@ -116,7 +114,11 @@ func (verbs Verbs) PlanSeat(start SeatStart) (SeatPlan, error) {
 		plan.Env = envEntries(verbs.Env, append(given, descriptor.HomeEnv))
 		return plan, nil
 	}
-	input.Cache1H = claudelaunch.PromptCacheAsked(func(name string) string {
+	cacheAsked := claudelaunch.PromptCacheAsked
+	if start.Engine == pfmengine.OMP {
+		cacheAsked = action.OMPCacheAsked
+	}
+	input.Cache1H = cacheAsked(func(name string) string {
 		if !slices.Contains(given, name) {
 			return ""
 		}
@@ -204,6 +206,11 @@ func (verbs Verbs) seatRole(start SeatStart, account int, args []string) (rest [
 		return nil, "", err
 	}
 	return rest, path, agentrole.WriteSeatPrompt(values.SIDDir, start.Session, "", body)
+}
+
+// crosschatGiven is the names in envCrosschatGiven.
+func crosschatGiven(env paths.Env) []string {
+	return strings.FieldsFunc(env.Get(envCrosschatGiven), func(r rune) bool { return r == ',' })
 }
 
 // envEntries is each variable of names that env sets, as K=V.

@@ -130,7 +130,7 @@ func startPickedChat(
 		Engine: engine, Account: account, Directory: directory,
 		Name: claim.Name, Automatic: claim.Name != "", Space: row.Space,
 	}
-	if engine == pfmengine.Claude {
+	if pfmengine.OffersCache(engine) {
 		input.Cache1H = &cache1H
 	}
 	born, err := verbs.New(ctx, chatrouter.NewRequest{

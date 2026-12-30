@@ -489,7 +489,8 @@ func (reporter *herdrReporter) attach(ctx context.Context, session string, state
 // is invisible in Herdr until prompted and is stored idle. Claude reports at
 // SessionStart, so a Claude chat with nothing stored is one launched without
 // the Herdr hooks (D4): stored unknown, never a guessed idle, which carries the
-// presence reload hint. The seq stays untouched, so any engine event still
+// presence reload hint; and an omp chat, for which nothing ever reports there,
+// is unknown too. The seq stays untouched, so any engine event still
 // wins; a session no engine owns reports nothing.
 func (reporter *herdrReporter) launchFallback(session string, state *herdrStored) {
 	id, owned := pfmengine.FromSocket(session)
@@ -497,7 +498,7 @@ func (reporter *herdrReporter) launchFallback(session string, state *herdrStored
 		return
 	}
 	fallback := string(herdr.StateIdle)
-	if id == pfmengine.Claude {
+	if id == pfmengine.Claude || id == pfmengine.OMP {
 		fallback = herdrStateUnknown
 	}
 	state.Engine, state.State = herdr.Label(id), fallback

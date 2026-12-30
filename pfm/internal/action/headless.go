@@ -40,7 +40,7 @@ type HeadlessRequest struct {
 	PromptChannel  string
 	Home           string
 	PrimaryAccount int
-	Cache1H        *bool // nil uses the selected account's configured cache
+	Cache1H        *bool // nil uses the selected account's configured cache, for omp omp's own default
 	Config         pfmconfig.Config
 	// Model and Effort pin the seat's tier at birth. A seat that inherits
 	// whatever the account config holds that day is a seat whose cost and

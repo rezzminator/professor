@@ -24,17 +24,13 @@ import (
 // under its own source and pfm's reporter is locked out of it
 // (docs/design/hooks/hooks.md § Herdr reporter). Claude is the other way round:
 // Herdr's own Claude integration must be present, exactly once per Claude settings
-// store (herdr.ClaudeStores). Herdr's own omp integration is its user's to install or not: pfm reports no omp
-// state, so nothing is locked out, and no row judges it. Herdr is optional: a host without it passes.
+// store (herdr.ClaudeStores), and so must its omp one, current, in every omp home (printHerdrOMPHomes): pfm reports
+// no omp state of its own. Herdr is optional: a host without it passes.
 const (
 	herdrIntegrationRow = "doctor: herdr-integration:"
 	// herdrStatusBound caps the one subprocess the check starts.
 	herdrStatusBound = 20 * time.Second
-	// herdrNotInstalled opens the state `herdr integration status` prints for
-	// an engine whose bundled integration is absent; every other state
-	// (current, outdated, …) is an installed integration.
-	herdrNotInstalled = "not installed"
-	herdrFixStatus    = "run herdr integration status by hand and repair what it reports, then rerun pfm doctor"
+	herdrFixStatus   = "run herdr integration status by hand and repair what it reports, then rerun pfm doctor"
 )
 
 // herdrJudgedEngines are the engines whose bundled Herdr integration must not
@@ -123,6 +119,9 @@ func printHerdrDoctor(
 	w, f := printHerdrClaudeStores(stdout, dependencies, home, claudeDirs)
 	warnings += w
 	failures += f
+	w, f = printHerdrOMPHomes(ctx, stdout, dependencies, herdrBinary.path, machines)
+	warnings += w
+	failures += f
 	for _, report := range homes {
 		w, f := report()
 		warnings += w
@@ -181,14 +180,14 @@ func printHerdrIntegrationHome(
 		return warnings, failures
 	}
 
-	states := herdrIntegrationStates(result.Stdout)
+	states := herdr.IntegrationStates(result.Stdout)
 	var unread []string
 	for _, engine := range engines {
 		state, found := states[engine]
 		switch {
 		case !found:
 			unread = append(unread, engine)
-		case !strings.HasPrefix(state, herdrNotInstalled):
+		case !strings.HasPrefix(state, herdr.IntegrationMissing):
 			failures += printRow(
 				stdout,
 				"%s FAIL need=no bundled %s integration checked=%s state=%q — fix: %sherdr integration uninstall %s\n",
@@ -221,24 +220,6 @@ func printHerdrIntegrationHome(
 		)
 	}
 	return warnings, failures
-}
-
-// herdrIntegrationStates maps each engine word of a `{engine}: {state}` status
-// line to its state text. Lines without a colon are skipped; an installed
-// state wins over a "not installed" line of the same engine, whatever the order.
-func herdrIntegrationStates(output []byte) map[string]string {
-	states := map[string]string{}
-	for _, line := range strings.Split(string(output), "\n") {
-		engine, state, found := strings.Cut(line, ":")
-		engine, state = strings.TrimSpace(engine), strings.TrimSpace(state)
-		if !found || engine == "" || state == "" {
-			continue
-		}
-		if previous, seen := states[engine]; !seen || strings.HasPrefix(previous, herdrNotInstalled) {
-			states[engine] = state
-		}
-	}
-	return states
 }
 
 // resolveHerdrBinary finds the herdr executable: $HERDR_BIN_PATH when set,

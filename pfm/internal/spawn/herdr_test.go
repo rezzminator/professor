@@ -399,7 +399,9 @@ func birthPingSocket(t *testing.T) string {
 // A chat's tab is never unlabelled: its name, else the project folder the chat runs in; a name Herdr would show
 // as empty falls through.
 func TestBirthTabLabelIsNeverEmpty(t *testing.T) {
-	for _, row := range [][2]string{{"SEAT", "SEAT"}, {"", "professor"}, {" \t\n", "professor"}} {
+	for _, row := range [][2]string{
+		{"SEAT", "SEAT"}, {"", "professor"}, {" \t\n", "professor"}, {"🕵️ AGENT: x", "AGENT: x"}, {"🕵️", "🕵️"},
+	} {
 		if got := BirthTabLabel(row[0], "/fixture/professor"); got != row[1] {
 			t.Errorf("BirthTabLabel(%q) = %q, want %q", row[0], got, row[1])
 		}

@@ -12,6 +12,7 @@
 // service_stamp.go: what a running service was started from, so it restarts when the pfm binary changed.
 // systemd_units.go: the systemd user units install links, enables and retires.
 // herdr_claude.go: Herdr's own Claude integration, once per Claude settings store.
+// herdr_omp.go: Herdr's own omp integration, installed or refreshed in every omp home.
 // claude_plugins_command.go: one `claude plugin` command: its environment, its process group and its deadline; the per-scope plugin update.
 // claude_plugins_gobinary.go: a plugin's Go binary built from its checkout before its copy is refreshed.
 // claude_plugins_gobinary_place.go: that binary put in place under its wrapper's lock, and its stable link.
@@ -41,7 +42,7 @@
 // claude_plugins_submodule.go: whether a plugin's checkout is a submodule the source clone never initialised.
 // prepush_plugins.go: the pfm-owned pre-push leak gate in each plugin checkout of the clone, install's step and doctor's read.
 // claude_plugins_marketplace_entry.go: the professor marketplace's settings entry pointed at the configured source before an add.
-// omp_ui.go: the status lines, sub-agent list and /ultimate of every omp home, and omp's own copies of them off.
+// omp_ui.go: the status lines and sub-agent list of every omp home, omp's own copies of them off; omp_ultimate.go: /ultimate.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.
 // herdr_keymap.go: pfm's Herdr keymap, herdr.keys merged over it, and its one TOML render.
@@ -380,6 +381,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireHerdrKeys(false))
 	installer.deferFailure(installer.wireHerdrSettings())
 	installer.deferFailure(installer.wireHerdrClaudeIntegration(ctx))
+	installer.deferFailure(installer.wireHerdrOMPIntegration(ctx))
 	installer.wireHerdrReloadRule(ctx)
 	installer.deferFailure(installer.retireHerdrShieldPlugin(ctx))
 	installer.deferFailure(installer.convergeHerdrIndicators(ctx))

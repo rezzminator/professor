@@ -2,6 +2,7 @@ package chatrouter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -57,6 +59,14 @@ func TestReloadMapsPfmsValuesToCrosschats(t *testing.T) {
 		{
 			name: "a cache word means nothing to Codex", answers: []FakeAnswer{me("codex"), done},
 			reload: ReloadRequest{Cache: "1h", Effort: "ultra"}, wantAsked: []string{whoami, `reload {"chat":"c1","effort":"ultra"}`},
+		},
+		{
+			name: "omp's short cache", answers: []FakeAnswer{me("omp"), done}, reload: ReloadRequest{Cache: "5m"},
+			wantAsked: []string{whoami, `reload {"chat":"c1","env":["PI_CACHE_RETENTION=short"]}`},
+		},
+		{
+			name: "omp's long cache", answers: []FakeAnswer{me("omp"), done}, reload: ReloadRequest{Cache: "1h"},
+			wantAsked: []string{whoami, `reload {"chat":"c1","env":["PI_CACHE_RETENTION=long"]}`},
 		},
 		{
 			name: "omp's level", answers: []FakeAnswer{me("omp"), done},
@@ -167,6 +177,58 @@ func TestReloadOntoAnAccountCarriesItsLaunchLine(t *testing.T) {
 			env := rig.fake.Calls()[1].Args
 			if test.cache != "" && !strings.Contains(env, `"CACHE_LIVE_CONTROL_MAIN_TTL=`+test.cache+`"`) {
 				t.Fatalf("the launch carries no %s cache: %s", test.cache, env)
+			}
+		})
+	}
+}
+
+// An omp chat reloaded onto an account keeps the cache it was last started with, and one never given a choice
+// gets none.
+func TestReloadOfAnOMPChatKeepsItsCacheChoice(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		launch fleetdb.Launch
+		cache  string // asked for
+		want   string
+	}{
+		{name: "1h", launch: fleetdb.Launch{Cache1H: true}, want: "PI_CACHE_RETENTION=long"},
+		{name: "5m", launch: fleetdb.Launch{Cache5M: true}, want: "PI_CACHE_RETENTION=short"},
+		{name: "none", launch: fleetdb.Launch{}},
+		{name: "asked over it", launch: fleetdb.Launch{Cache5M: true}, cache: "1h", want: "PI_CACHE_RETENTION=long"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			rig := bearing(t)
+			rig.fake.Answer = func(call FakeCall) FakeAnswer {
+				if call.Tool == "whoami" {
+					return FakeAnswer{JSON: map[string]any{
+						"chat_id": "c1", "session_id": "s1", "engine": "omp", "name": "w1",
+						"directory": rig.dir, "terminal": "tmux:/t/om-1:%1",
+					}}
+				}
+				return FakeAnswer{Text: "reloading"}
+			}
+			test.launch.SessionID, test.launch.Engine, test.launch.Account = "s1", pfmengine.OMP, 1
+			ctx := context.Background()
+			if err := fleetdb.RecordLaunch(ctx, rig.verbs.Runtime.Paths, test.launch, 1); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := rig.verbs.Reload(ctx, ReloadRequest{Account: 1, Cache: test.cache}); err != nil {
+				t.Fatal(err)
+			}
+			var asked struct {
+				Env []string `json:"env"`
+			}
+			if err := json.Unmarshal([]byte(rig.fake.Calls()[1].Args), &asked); err != nil {
+				t.Fatal(err)
+			}
+			got := ""
+			for _, entry := range asked.Env {
+				if strings.HasPrefix(entry, "PI_CACHE_RETENTION=") {
+					got += entry
+				}
+			}
+			if got != test.want {
+				t.Errorf("the reload hands crosschat %q, want %q", got, test.want)
 			}
 		})
 	}

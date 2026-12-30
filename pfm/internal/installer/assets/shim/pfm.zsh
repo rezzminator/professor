@@ -102,6 +102,18 @@ codex() {
   return "$exit_status"
 }
 
+# omp — omp's own, but for one line: Herdr brings a restored pane's omp chat back by typing
+# `omp --resume={session file}` into the pane's shell. pfm runs that one: a chat pfm started returns to its
+# own seat and launch, any other is resumed by omp as typed.
+function omp() {
+  if [[ -o interactive ]] && (( $# == 1 )) && [[ "$1" == --resume=/*.jsonl ]] && _pfm_in_herdr_pane; then
+    "$HOME/.local/bin/pfm" internal herdr-shell resume-omp "$1"
+    _pfm_own_terminal $?
+    return
+  fi
+  command omp "$@"
+}
+
 # pfm — the picker typed into a terminal the harness owns (a Herdr pane, a bunker pane) hands
 # that terminal to the chat it opens. With stdout captured, pfm draws the picker on /dev/tty and
 # prints the chosen action as one line (action.Dispatch); this shell runs it, gets its prompt

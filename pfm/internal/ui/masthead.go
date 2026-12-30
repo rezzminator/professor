@@ -361,7 +361,7 @@ func (model Model) chatsHeaderLine(width int) string {
 			headerMedal = accountEmoji(pfmengine.OMP, headerAccount)
 		}
 	}
-	cache := modelglyph.CacheLabel(model.cache1H)
+	cache := modelglyph.CacheLabel(model.headerCache())
 	dim := tone{fg: palette.Dim}
 	value := tone{fg: palette.Header, bold: true}
 	sep := span{text: " · ", paint: dim}

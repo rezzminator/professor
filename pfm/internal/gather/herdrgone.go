@@ -122,7 +122,7 @@ func herdrPaneRetired(ctx context.Context, proc ProcFS, seat fleetdb.Seat, panes
 			return false, nil
 		}
 	}
-	_, err := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.get", map[string]string{"pane_id": seat.HerdrPane})
+	_, err := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.get", map[string]string{herdrPaneParam: seat.HerdrPane})
 	if !herdr.PaneGone(err) {
 		return false, herdrAbsenceUnproved(
 			seat,

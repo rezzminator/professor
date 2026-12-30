@@ -9,11 +9,11 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-// HandStarted reports an OpenCode chat in a Herdr window the user opened by
-// hand: no seat stands behind it, so its pane is all pfm knows of it.
+// HandStarted reports an OpenCode or omp chat in a Herdr window the user opened
+// by hand: no seat stands behind it, so its pane is all pfm knows of it.
 func HandStarted(chat headless.Chat) bool {
-	return chat.Backend == spawn.BackendHerdr && chat.Engine == pfmengine.OpenCode && chat.SeatID == "" &&
-		chat.Pane != ""
+	return chat.Backend == spawn.BackendHerdr && chat.SeatID == "" && chat.Pane != "" &&
+		(chat.Engine == pfmengine.OpenCode || chat.Engine == pfmengine.OMP)
 }
 
 // refuseHandStarted refuses to do verb to a chat in the user's own window: with
@@ -22,7 +22,11 @@ func refuseHandStarted(chat headless.Chat, verb string) error {
 	if !HandStarted(chat) {
 		return nil
 	}
-	return fmt.Errorf("OpenCode chat %s runs in Herdr pane %s, a window pfm did not start: %s it there",
+	what := "OpenCode chat"
+	if chat.Engine == pfmengine.OMP {
+		what = pfmengine.MustLookup(chat.Engine).LongName + " chat"
+	}
+	return fmt.Errorf("%s %s runs in Herdr pane %s, a window pfm did not start: %s it there", what,
 		cmp.Or(chat.Name, chat.ID), chat.Pane, verb)
 }
 

@@ -43,12 +43,11 @@ func (runner *ompSettingsRunner) Run(
 		out, err := json.Marshal(listed)
 		return deps.RunResult{Stdout: out}, err
 	case "set":
-		var list []string
-		if json.Unmarshal([]byte(argv[4]), &list) == nil {
-			runner.values[argv[3]] = list
-		} else {
-			runner.values[argv[3]] = argv[4]
+		var value any
+		if json.Unmarshal([]byte(argv[4]), &value) != nil {
+			value = argv[4]
 		}
+		runner.values[argv[3]] = value
 	case "reset":
 		delete(runner.values, argv[3])
 	}
@@ -117,14 +116,23 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		t.Fatalf("settings after install: %v", runner.values)
 	}
 
+	agents, ok := runner.values[ompAgentCache.key].(map[string]any)
+	if !ok || agents["task"] != "short" || agents["scout"] != "short" {
+		t.Fatalf("sub-agent cache after install: %v", runner.values[ompAgentCache.key])
+	}
+
 	runner.values["statusLine.preset"] = "nerd"
 	delete(runner.values, "statusLine.contextLine")
+	delete(runner.values, ompAgentCache.key) // an install from before the setting gets it on update
 	writeFixture(t, extension, "// an older release\n")
 	if err := e.wireOMPUI(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, set := runner.values["statusLine.contextLine"]; set || runner.values["statusLine.preset"] != "nerd" {
 		t.Fatalf("an update changed settings the user turned back: %v", runner.values)
+	}
+	if _, set := runner.values[ompAgentCache.key]; !set {
+		t.Fatal("an update left sub-agents on the chat's own cache lifetime")
 	}
 
 	e.options.Mode = ModeUninstall
@@ -142,24 +150,24 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	}
 }
 
-// TestOMPUltimateKeepsTheUsersOwnCommand: a file of that name pfm did not write
-// survives install and uninstall.
-func TestOMPUltimateKeepsTheUsersOwnCommand(t *testing.T) {
+// TestOMPAgentCacheKeepsTheUsersOwnChoice: a value the user set, an empty map
+// included, survives install and uninstall.
+func TestOMPAgentCacheKeepsTheUsersOwnChoice(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	command := filepath.Join(home, "commands", "ultimate.md")
-	writeFixture(t, command, "mine\n")
-	for _, mode := range []Mode{ModeApply, ModeUninstall} {
-		var output bytes.Buffer
-		e := &engine{apply: true, options: Options{Mode: mode, Home: home, SourceRepo: home, Stdout: &output}}
-		if err := e.wireOMPUltimate(home); err != nil {
-			t.Fatal(err)
-		}
-		if got := readFixture(t, command); got != "mine\n" {
-			t.Fatalf("mode %v rewrote the user's command: %q", mode, got)
-		}
-		if want := "  warn    keep " + command + " as it is: pfm did not write it\n"; output.String() != want {
-			t.Fatalf("mode %v: output %q, want %q", mode, output.String(), want)
+	for name, own := range map[string]map[string]any{"none": {}, "one": {"scout": "long"}} {
+		for _, mode := range []Mode{ModeApply, ModeUninstall} {
+			runner := &ompSettingsRunner{home: home, values: map[string]any{ompAgentCache.key: own}}
+			e := &engine{
+				apply:   true,
+				options: Options{Mode: mode, Home: home, ProcessRunner: runner, Stdout: &bytes.Buffer{}},
+			}
+			if err := e.wireOMPAgentCache(t.Context(), home); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := runner.values[ompAgentCache.key].(map[string]any); !ok || len(got) != len(own) {
+				t.Fatalf("%s, mode %v: %v, want the user's %v", name, mode, runner.values[ompAgentCache.key], own)
+			}
 		}
 	}
 }

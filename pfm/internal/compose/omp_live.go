@@ -66,6 +66,7 @@ func (current *composer) liveOMPRow(seat *gather.LiveOMP, pane *gather.ProbePane
 			row = current.ompSessionRow(session, LiveOMP)
 			row.Name = cmp.Or(row.Name, NewOMPName)
 		}
+		current.applyCache(&row, seat.SessionID)
 		current.liveOMP[seat.SessionID] = struct{}{}
 	}
 	row.Socket = seat.Socket
@@ -107,6 +108,7 @@ func (current *composer) addOMPResumeRows(output *Output) {
 			continue
 		}
 		row := current.applyKill(current.ompSessionRow(session, ResumeOMP), pfmengine.OMP)
+		current.applyCache(&row, session.ID)
 		countOmitted(row, &output.KilledCount, &output.SuppressedCount)
 		if visibleInView(row, current.input.Options.View) {
 			output.Rows = append(output.Rows, current.finalize(row))

@@ -40,6 +40,8 @@ type seatChoices struct {
 	modelFromPersona, effortFromPersona bool
 	// keptArgs are the saved recipe's (claudelaunch.KeptChoices, action.OMPKeptChoices).
 	keptArgs []string
+	// ompCache1H is the cache choice of an omp chat's saved recipe, nil for none.
+	ompCache1H *bool
 }
 
 // Request is one native seat's relaunch as the recipe is rendered from it.
@@ -184,6 +186,7 @@ func keepChoices(request Request, old fleetdb.SeatRun, now seatTier, stderr io.W
 		if model, effort, request.keptArgs, dropped, err = action.OMPKeptChoices(old.Args); err != nil {
 			return request, fmt.Errorf("the chat would come back with more permission than it had: %w", err)
 		}
+		request.ompCache1H = action.OMPCacheIn(old.Env)
 	}
 	for _, line := range dropped {
 		fmt.Fprintf(stderr, "pfm WARN: chat %q: %s\n", request.Name, line)
@@ -267,7 +270,7 @@ func planRun(request Request, name string, stderr io.Writer) (fleetdb.SeatRun, e
 		Engine: request.Engine, Name: name, CWD: request.CWD, Home: request.Home,
 		PrimaryAccount: request.Account, Config: request.Machine, Model: request.Model, Effort: request.Effort,
 		PromptChannel: request.PromptChannel, ResumeSessionID: request.SessionID, Envs: request.Envs,
-		KeptArgs: request.keptArgs,
+		KeptArgs: request.keptArgs, Cache1H: request.ompCache1H,
 	}
 	if request.fresh { // under its own id, where its engine takes one
 		headless.ResumeSessionID, headless.SessionID = "", request.SessionID

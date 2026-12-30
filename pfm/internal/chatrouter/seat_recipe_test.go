@@ -1,10 +1,12 @@
 package chatrouter
 
 import (
+	"slices"
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 func TestDecodeSeatRecipeRefusesWhatNamesNoEngine(t *testing.T) {
@@ -38,6 +40,29 @@ func TestEngineLauncher(t *testing.T) {
 	} {
 		if got := string(EngineLauncher("/b/pfm", pfmconfig.Config{Path: test.config}, test.engine)); got != test.want {
 			t.Errorf("EngineLauncher(%s) = %q, want %q", test.engine, got, test.want)
+		}
+	}
+}
+
+// A chat started without a cache choice has none in its recipe: the one a later reload gives crosschat still
+// reaches the engine, and one the terminal merely inherited does not.
+func TestEnvNamesTakesAnOMPCacheGivenSince(t *testing.T) {
+	const home, cache = "PI_CODING_AGENT_DIR", "PI_CACHE_RETENTION"
+	for _, test := range []struct {
+		name   string
+		engine pfmengine.ID
+		env    []string
+		given  string
+		want   []string
+	}{
+		{"given since", pfmengine.OMP, []string{home}, home + "," + cache, []string{home, cache}},
+		{"named already", pfmengine.OMP, []string{home, cache}, home + "," + cache, []string{home, cache}},
+		{"inherited", pfmengine.OMP, []string{home}, home, []string{home}},
+		{"another engine's chat", pfmengine.Codex, []string{home}, cache, []string{home}},
+	} {
+		env := &paths.MapEnv{Values: map[string]string{envCrosschatGiven: test.given, cache: "short"}}
+		if got := (SeatRecipe{Engine: test.engine, Env: test.env}).EnvNames(env); !slices.Equal(got, test.want) {
+			t.Errorf("%s: EnvNames = %q, want %q", test.name, got, test.want)
 		}
 	}
 }

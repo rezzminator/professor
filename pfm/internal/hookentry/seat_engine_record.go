@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -30,6 +31,9 @@ func (birth seatBirth) recordLaunch(ctx context.Context, env paths.Env) {
 		launch.Account = machine.CodexAccountOwningHome(env.Get("CODEX_HOME"))
 	case pfmengine.OMP:
 		launch.Account = machine.OMPAccountOwningHome(env.Get(pfmengine.MustLookup(launch.Engine).HomeEnv))
+		if choice := action.OMPCacheIn(birth.run.Env); choice != nil {
+			launch.Cache1H, launch.Cache5M = *choice, !*choice
+		}
 	}
 	if launch.Account == 0 {
 		return // an engine without a roster, or a home outside it: no account to show

@@ -133,7 +133,7 @@ func (run *herdrIndicatorRun) provePane(ctx context.Context, socket, pane string
 	if err != nil {
 		return fmt.Errorf("herdr pane %s ownership unproved: %w", pane, err)
 	}
-	return proveOpenCodePane(ctx, call.ProveHerdrPaneIn(ctx, state, socket, pane), socket, pane, call.HerdrEngine)
+	return proveHandStartedPane(ctx, call.ProveHerdrPaneIn(ctx, state, socket, pane), socket, pane, call.HerdrEngine)
 }
 
 // seat reads a native seat through the reader's state, else by opening the

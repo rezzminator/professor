@@ -110,9 +110,13 @@ func PlanOMP(request HeadlessRequest) (HeadlessPlan, error) {
 	if request.Prompt != "" {
 		args = append(args, "--", request.Prompt) // a prompt spelled like a flag, a file or a subcommand stays one
 	}
-	assignments := claudelaunch.WithEnvs(request.Envs, append(
+	own := append(
 		LaunchPluginLogEnv(machine, request.Envs), pfmengine.MustLookup(pfmengine.OMP).HomeEnv+"="+account.Home,
-	))
+	)
+	if request.Cache1H != nil {
+		own = append(own, OMPCacheEnv(*request.Cache1H))
+	}
+	assignments := claudelaunch.WithEnvs(request.Envs, own)
 	strip := ompLaunchStrip(machine)
 	fallback := pfmengine.MustLookup(pfmengine.OMP).Binary
 	binary := binaryWord(machine.OMP.Binary, fallback, false)
@@ -181,11 +185,12 @@ func OMPKeptChoices(args []string) (model, effort string, kept, dropped []string
 // ompShellMarker is set in every shell an omp tool runs.
 const ompShellMarker = "OMPCODE"
 
-// ompToolShell is what an omp tool shell adds to its environment. omp kills every process that still carries
-// OMP_BASH_SESSION when its session ends, so a chat born from such a shell must not inherit it.
+// ompToolShell is what an omp tool shell holds of its chat. omp kills every process that still carries
+// OMP_BASH_SESSION when its session ends, so a chat born from such a shell must not inherit it; nor does it
+// take that chat's cache choice for its own.
 var ompToolShell = []string{
 	ompShellMarker, "OMP_BASH_SESSION", "PI_SESSION_ID", "PI_SESSION_FILE", "PI_TOOL_CALL_ID",
-	"CI", "GIT_EDITOR", "GPG_TTY",
+	"CI", "GIT_EDITOR", "GPG_TTY", EnvOMPCache,
 }
 
 // WithoutOMPToolShell is environ without ompToolShell when environ is an omp tool shell, else environ unchanged.

@@ -36,6 +36,20 @@ func TestLaunchMemoryRoundTrip(t *testing.T) {
 				Cache1H: map[int]bool{1: false, 2: true},
 			},
 		},
+		{
+			"an omp account's cache is not the Claude account's of the same number", "om", 2, &off,
+			LaunchMemory{
+				Engine: "om", Accounts: map[string]int{"cc": 1, "cx": 3, "om": 2},
+				Cache1H: map[int]bool{1: false, 2: true}, OMPCache1H: map[int]bool{2: false},
+			},
+		},
+		{
+			"nor the other way round", "cc", 2, &on,
+			LaunchMemory{
+				Engine: "cc", Accounts: map[string]int{"cc": 2, "cx": 3, "om": 2},
+				Cache1H: map[int]bool{1: false, 2: true}, OMPCache1H: map[int]bool{2: false},
+			},
+		},
 	}
 	for index, step := range steps {
 		if err := state.RememberLaunch(ctx, step.engine, step.account, step.cache, int64(100+index)); err != nil {

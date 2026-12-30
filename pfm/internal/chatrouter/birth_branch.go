@@ -45,8 +45,8 @@ func (verbs Verbs) stored(ctx context.Context, server *conn, target string) (sto
 }
 
 // LaunchedAs is the account a chat runs under: its launch record's, else the one whose home crosschat holds the
-// chat in, 0 when neither names one; and the record's cache mode, nil without a record. An error is a record
-// that could not be read, beside what its home says.
+// chat in, 0 when neither names one; and the record's cache choice (fleetdb.Launch.CacheChoice), nil without a
+// record. An error is a record that could not be read, beside what its home says.
 func (verbs Verbs) LaunchedAs(
 	ctx context.Context, engine pfmengine.ID, session, home string,
 ) (account int, cache1H *bool, err error) {
@@ -55,7 +55,7 @@ func (verbs Verbs) LaunchedAs(
 		var launch fleetdb.Launch
 		launch, err = launches.LaunchFor(ctx, session)
 		if err == nil {
-			account, cache1H = launch.Account, &launch.Cache1H
+			account, cache1H = launch.Account, launch.CacheChoice()
 		} else if errors.Is(err, fleetdb.ErrNoLaunch) {
 			err = nil
 		}

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 // LaunchMemoryKey is the meta row holding the choices of the last new-chat
@@ -13,12 +15,14 @@ const LaunchMemoryKey = "ls_launch_memory"
 
 // LaunchMemory is what the picker's new-chat steps default to: the engine the
 // last launch started, the account each engine last ran on, and the prompt
-// cache each Claude account last launched with. A key absent from a map was
-// never launched; the caller falls back to the configured value.
+// cache each Claude account, and each omp account, last launched with. A key
+// absent from a map was never launched; the caller falls back to the
+// configured value.
 type LaunchMemory struct {
-	Engine   string         `json:"engine,omitempty"`
-	Accounts map[string]int `json:"accounts,omitempty"`
-	Cache1H  map[int]bool   `json:"cache1h,omitempty"`
+	Engine     string         `json:"engine,omitempty"`
+	Accounts   map[string]int `json:"accounts,omitempty"`
+	Cache1H    map[int]bool   `json:"cache1h,omitempty"`
+	OMPCache1H map[int]bool   `json:"omp_cache1h,omitempty"`
 }
 
 // LaunchMemory reads the remembered launch choices; a store with no row yet
@@ -73,10 +77,14 @@ func (s *Store) RememberLaunch(
 		}
 		memory.Accounts[engine] = account
 		if cache != nil {
-			if memory.Cache1H == nil {
-				memory.Cache1H = make(map[int]bool)
+			remembered := &memory.Cache1H
+			if engine == string(pfmengine.OMP) {
+				remembered = &memory.OMPCache1H
 			}
-			memory.Cache1H[account] = *cache
+			if *remembered == nil {
+				*remembered = make(map[int]bool)
+			}
+			(*remembered)[account] = *cache
 		}
 	}
 	encoded, err := json.Marshal(memory)

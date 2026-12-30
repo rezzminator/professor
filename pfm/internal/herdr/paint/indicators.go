@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/clock"
+	"github.com/rezzminator/professor/pfm/internal/compose"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
@@ -239,6 +241,9 @@ func (provider *herdrTabProvider) tabs(ctx context.Context, socket string, fresh
 		for i := range views {
 			view := views[i]
 			view.Name, view.UserName, view.UserKnown = target.Name, row.UserName, row.UserNameKnown
+			if target.Engine == pfmengine.OMP {
+				view.Name = cmp.Or(view.Name, compose.NewOMPName) // /new left the old chat's name behind
+			}
 			view.State = state
 			view.Mode = mode
 			view.Glyphs = glyphs
@@ -406,12 +411,8 @@ func (reader *tabViewReader) liveness(
 	if !owned {
 		return headless.StateDead, true, nil
 	}
-	engine := reader.engine
-	if engine == nil {
-		engine = call.HerdrEngine
-	}
 	// The supervisor outlives an abruptly dead engine until it retires the seat.
-	alive, err := engine(ctx, canonical)
+	alive, err := reader.engineRuns(ctx, canonical)
 	if err != nil {
 		if _, writeErr := fmt.Fprintf(
 			tabDiagnostic(reader.warn, reader.lifecycle, err),
@@ -427,6 +428,14 @@ func (reader *tabViewReader) liveness(
 		return headless.StateDead, true, nil
 	}
 	return "", true, nil
+}
+
+// engineRuns reports whether seat's engine is in its pane's foreground.
+func (reader *tabViewReader) engineRuns(ctx context.Context, seat fleetdb.Seat) (bool, error) {
+	if reader.engine != nil {
+		return reader.engine(ctx, seat)
+	}
+	return call.HerdrEngine(ctx, seat)
 }
 
 // unproved records, through the painter's diagnostic writer (the Herdr plugin
@@ -469,6 +478,9 @@ func (reader *tabViewReader) views(
 			if pane.Pane != target.Pane {
 				continue
 			}
+			if target.SeatID == "" && target.Engine == pfmengine.OMP {
+				return reader.handStartedView(target, socket, pane)
+			}
 			return reader.nativeView(ctx, target, socket, pane)
 		}
 		return nil, nil
@@ -479,7 +491,9 @@ func (reader *tabViewReader) views(
 			old := reader.previous[target.ID][i]
 			for _, pane := range panes {
 				if pane.Terminal == old.Terminal {
-					matches, err := tabPaneSession(pane, target)
+					matches, err := tabPaneSession(pane, target, reader.ompRoots())
+					// Herdr drops the claim of a hand-started chat as its engine exits.
+					matches = matches || old.SoleNamer && pane.Agent == ""
 					if errors.Is(err, errUnusableTabClaim) {
 						// The terminal is the one this chat's tab proved: an unreadable claim vetoes nothing.
 						if err := reader.warnUnusableClaim(target, pane, err); err != nil {
@@ -653,67 +667,6 @@ func tabView(pane herdr.TabPane, identity string) herdr.TabDecoration {
 	}
 }
 
-// staleTabClaim says the pane's agent_session names a chat whose own native
-// seat was born in another terminal: Herdr kept a replaced chat's claim, so
-// the claim never vetoes the seat that proves the pane's terminal. A claim
-// pfm cannot place (a path, an unknown chat) stands.
-func (reader *tabViewReader) staleTabClaim(ctx context.Context, pane herdr.TabPane) (bool, error) {
-	var session struct{ Kind, Value string }
-	if err := json.Unmarshal(pane.Session, &session); err != nil {
-		return false, fmt.Errorf("decode tab agent_session: %w", err)
-	}
-	if session.Kind != "id" {
-		return false, nil
-	}
-	claimed, found, err := reader.seat(ctx, session.Value, "")
-	if err != nil {
-		return false, fmt.Errorf("read the native seat Herdr names in tab %s: %w", pane.Tab, err)
-	}
-	return found && claimed.HerdrTerminalID != "" && claimed.HerdrTerminalID != pane.Terminal, nil
-}
-
-// errUnusableTabClaim marks an agent_session pfm cannot read (undecodable,
-// valueless or of an unknown kind): it proves nothing and vetoes nothing.
-var errUnusableTabClaim = errors.New("unusable tab agent_session")
-
-// warnUnusableClaim names a pane's unusable claim, which never stops its tab.
-func (reader *tabViewReader) warnUnusableClaim(target headless.Chat, pane herdr.TabPane, claimErr error) error {
-	if _, err := fmt.Fprintf(
-		reader.warn,
-		"Herdr tab %s of %s: %v; the pane's terminal proves it\n",
-		pane.Tab,
-		target.ID,
-		claimErr,
-	); err != nil {
-		return fmt.Errorf("persist tab claim failure: %w", errors.Join(claimErr, err))
-	}
-	return nil
-}
-
-func tabPaneSession(pane herdr.TabPane, target headless.Chat) (bool, error) {
-	if len(pane.Session) == 0 || string(pane.Session) == "null" {
-		return false, nil
-	}
-	var session struct{ Kind, Value string }
-	if err := json.Unmarshal(pane.Session, &session); err != nil {
-		return false, fmt.Errorf("%w: decode: %w", errUnusableTabClaim, err)
-	}
-	if session.Value == "" {
-		return false, fmt.Errorf("%w: incomplete: %s", errUnusableTabClaim, pane.Session)
-	}
-	switch session.Kind {
-	case "id":
-		return session.Value == target.ID, nil
-	case "path":
-		if target.Path == "" {
-			return false, fmt.Errorf("cannot verify tab session path %q without transcript path", session.Value)
-		}
-		return filepath.Clean(session.Value) == filepath.Clean(target.Path), nil
-	default:
-		return false, fmt.Errorf("%w: unsupported kind %q", errUnusableTabClaim, session.Kind)
-	}
-}
-
 func (reader *tabViewReader) nativeView(
 	ctx context.Context,
 	target headless.Chat,
@@ -725,7 +678,7 @@ func (reader *tabViewReader) nativeView(
 	// proof; present, it must name the chat, unless it is a replaced chat's
 	// claim Herdr kept (reader.staleTabClaim).
 	sessionNamed := len(pane.Session) != 0 && string(pane.Session) != "null"
-	matches, claimErr := tabPaneSession(pane, target)
+	matches, claimErr := tabPaneSession(pane, target, reader.ompRoots())
 	if claimErr != nil && !errors.Is(claimErr, errUnusableTabClaim) {
 		return nil, claimErr
 	}
@@ -758,12 +711,15 @@ func (reader *tabViewReader) nativeView(
 	}
 	d := tabView(pane, target.SeatID+":"+target.ID)
 	d.State = state
+	// After omp's /new the painter's own read-only scan names the new chat before a writing one records it.
+	recorded := seat.SessionID
 	d.Validate = func(ctx context.Context) (bool, error) {
 		seat, found, err := reader.seat(ctx, target.ID, target.SeatID)
 		if err != nil {
 			return false, fmt.Errorf("read native tab owner: %w", err)
 		}
-		if !found || seat.SessionID != target.ID || seat.HerdrSocket != socket || seat.HerdrPane != target.Pane ||
+		if !found || seat.SessionID != target.ID && (target.Engine != pfmengine.OMP || seat.SessionID != recorded) ||
+			seat.HerdrSocket != socket || seat.HerdrPane != target.Pane ||
 			seat.HerdrTerminalID != pane.Terminal && (seat.HerdrTerminalID != "" || !sessionNamed) {
 			return false, nil
 		}

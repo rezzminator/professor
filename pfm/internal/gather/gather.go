@@ -10,6 +10,7 @@
 // What an OpenCode terminal title says of its chat is read in opencodetitle.go.
 // A live omp chat is found on its pane in ompproc.go, and the session it shows named in ompsession.go.
 // An omp chat's Herdr seat follows it to the session it moved to in ompseat.go.
+// The session Herdr says a pane runs is read, an omp's as the chat its file holds, in herdrclaim.go.
 // A polling loop's hint that a process ended is GoneWake, in gonewake.go.
 // Many options of a tmux server are read at once in tmuxoptions.go.
 // A Claude server's panes and its chat's screen are read in one tmux process in panescreens.go.

@@ -7,7 +7,7 @@
 // project_open_roots.go: the open-project ledger's roots, each chat cwd mapped to the baselined project owning it.
 // remote_control_settings.go: the Claude settings files the remote_control rows read, env values as their text.
 // crosschat.go: crosschat's own doctor rows, or one failure when the chat engine is missing or broken.
-// herdr_claude.go: the herdr-integration row of each Claude settings store.
+// herdr_claude.go: the herdr-integration row of each Claude settings store; herdr_omp.go: of each omp home.
 // host_overlay.go: the host_overlay rows, one per contracted overlay symlink.
 // claude_plugin_source.go: the claude_plugins source row, where Professor's plugins install from and what set it.
 // plugin_doctors.go: which enabled, installed Professor plugins' own doctors run, folded into the tally.

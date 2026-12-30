@@ -392,7 +392,7 @@ func openAndRemember(
 }
 
 // rememberLaunch records what a new-chat launch chose — its engine, account
-// and, for Claude, its cache — so the next picker's steps open on it. Any other
+// and, where it offers one, its cache — so the next picker's steps open on it. Any other
 // outcome (a resume, a cancel) records nothing.
 func rememberLaunch(ctx context.Context, state *fleetdb.Store, outcome ui.Outcome) error {
 	if !isNewChatLaunch(outcome) {
@@ -400,7 +400,7 @@ func rememberLaunch(ctx context.Context, state *fleetdb.Store, outcome ui.Outcom
 	}
 	engine := compose.EngineForKind(outcome.Row.Kind)
 	var cache *bool
-	if engine == pfmengine.Claude {
+	if pfmengine.OffersCache(engine) {
 		choice := outcome.Cache1H
 		cache = &choice
 	}

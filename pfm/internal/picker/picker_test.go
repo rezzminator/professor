@@ -158,6 +158,14 @@ func TestRememberLaunchRecordsOnlyANewChatLaunch(t *testing.T) {
 			fleetdb.LaunchMemory{Engine: string(pfmengine.Codex), Accounts: map[string]int{string(pfmengine.Codex): 3}},
 		},
 		{
+			"a new omp chat keeps its cache apart from Claude's",
+			ui.Outcome{Kind: ui.OutcomeSelected, Row: compose.Row{Kind: compose.NewOMP}, PrimaryAccount: 1, Cache1H: false},
+			fleetdb.LaunchMemory{
+				Engine: string(pfmengine.OMP), Accounts: map[string]int{string(pfmengine.OMP): 1},
+				OMPCache1H: map[int]bool{1: false},
+			},
+		},
+		{
 			"resuming a chat records nothing",
 			ui.Outcome{Kind: ui.OutcomeSelected, Row: compose.Row{Kind: compose.ResumeCodex}, PrimaryAccount: 3},
 			fleetdb.LaunchMemory{},

@@ -97,6 +97,37 @@ func TestCxHandsArgumentsToPfm(t *testing.T) {
 	}
 }
 
+// The one omp line Herdr's restore types goes to pfm, in a Herdr pane's own shell alone; every other omp is omp's.
+func TestOMPHandsOnlyHerdrsRestoreLineToPfm(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh is not installed")
+	}
+	home := t.TempDir()
+	binDir, fakeBin := filepath.Join(home, ".local", "bin"), filepath.Join(home, "fakebin")
+	for _, directory := range []string{binDir, fakeBin} {
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeShimFile(t, filepath.Join(binDir, "pfm"), "#!/bin/sh\n[ \"$2\" = exit-close ] && exit 1\necho \"pfm $*\"\n")
+	writeShimFile(t, filepath.Join(fakeBin, "omp"), "#!/bin/sh\necho \"omp $*\"\n")
+	const restore = "omp --resume=/a/b.jsonl"
+	for _, test := range []struct{ environ, line, want string }{
+		{"HERDR_ENV=1", restore, "pfm internal herdr-shell resume-omp --resume=/a/b.jsonl\n"},
+		{"HERDR_ENV=1", restore + " more", "omp --resume=/a/b.jsonl more\n"},
+		{"HERDR_ENV=1", "omp --resume=abc", "omp --resume=abc\n"},
+		{"HERDR_ENV=", restore, "omp --resume=/a/b.jsonl\n"},
+	} {
+		command := jailedZshCommand(zsh, "source "+quoteZsh(embeddedShimPath(t))+"\n"+test.line+"\n", home)
+		command.Args = append([]string{command.Args[0], "-i"}, command.Args[1:]...)
+		command.Env = append(command.Env, test.environ, "TMUX=", "PATH="+fakeBin+":/usr/bin:/bin")
+		if output, err := command.CombinedOutput(); err != nil || string(output) != test.want {
+			t.Errorf("%s with %s: %v, %q; want %q", test.line, test.environ, err, output, test.want)
+		}
+	}
+}
+
 // TestClaudeCodexCxSkipTerminalOwnershipWithoutHelpers pins F11: an agent tool
 // shell replays a snapshot of the shim that keeps claude()/codex()/cx() but
 // drops every `_`-prefixed helper, and is never interactive. All three must

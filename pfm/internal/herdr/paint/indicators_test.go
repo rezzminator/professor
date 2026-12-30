@@ -346,7 +346,7 @@ func TestHerdrTabSessionProducerForms(t *testing.T) {
 	} {
 		t.Run(tc.kind+tc.value, func(t *testing.T) {
 			body := fmt.Sprintf(`{"source":"pfm","agent":"claude","kind":%q,"value":%q}`, tc.kind, tc.value)
-			matches, err := tabPaneSession(herdr.TabPane{Session: []byte(body)}, target)
+			matches, err := tabPaneSession(herdr.TabPane{Session: []byte(body)}, target, nil)
 			if matches != tc.matches || (err != nil) != tc.fail {
 				t.Fatalf("session=%s matches=%t err=%v", body, matches, err)
 			}
@@ -354,7 +354,7 @@ func TestHerdrTabSessionProducerForms(t *testing.T) {
 	}
 	// Source and agent are labels: a session naming the chat matches without them.
 	body := `{"kind":"id","value":"s1"}`
-	if matches, err := tabPaneSession(herdr.TabPane{Session: []byte(body)}, target); !matches || err != nil {
+	if matches, err := tabPaneSession(herdr.TabPane{Session: []byte(body)}, target, nil); !matches || err != nil {
 		t.Fatalf("unlabelled session=%s matches=%t err=%v, want a match", body, matches, err)
 	}
 }

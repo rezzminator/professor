@@ -28,8 +28,7 @@ func FollowOMPSeats(ctx context.Context, values paths.Values, seats []HerdrSeat,
 	return moveOMPSeats(ctx, NewProcFS(values.ProcRoot), values.Roots[pfmengine.OMP], hosts,
 		func(seat fleetdb.Seat, session string) (moved fleetdb.Seat, err error) {
 			if readOnly {
-				seat.SessionID = session
-				return seat, nil
+				return seatOfSession(seat, session), nil
 			}
 			db := fleetdb.OpenSharedState(ctx, values)
 			defer func() { err = errors.Join(err, db.Close()) }()
@@ -90,13 +89,22 @@ func EndedOMPSession(roots []string, tty string, birth int64) (string, error) {
 	return newOMPNames(roots, nil).terminalNote(tty, birth)
 }
 
+// seatOfSession is seat showing session. The name it had was the chat's it left, whose own session file keeps it.
+func seatOfSession(seat fleetdb.Seat, session string) fleetdb.Seat {
+	if seat.SessionID != "" {
+		seat.Name = ""
+	}
+	seat.SessionID = session
+	return seat
+}
+
 // MoveSeatSession records session, the chat seat's engine moved to, and hands it the space the seat's chat wore.
 // The seat it returns names session even when that could not be recorded.
 func MoveSeatSession(
 	ctx context.Context, db *fleetdb.Store, seat fleetdb.Seat, session string,
 ) (fleetdb.Seat, error) {
-	moved := seat
-	moved.SessionID, moved.UpdatedAt = session, clock.Real.Now().Unix()
+	moved := seatOfSession(seat, session)
+	moved.UpdatedAt = clock.Real.Now().Unix()
 	if err := db.UpdateSeat(ctx, seat, moved); err != nil {
 		return moved, err
 	}

@@ -111,6 +111,12 @@ func TestLaunch(t *testing.T) {
 			recipe: SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Name: "w1", Terminal: "tmux"},
 		},
 		{
+			name: "omp on a five-minute cache", home: "{home}/.omp/agent",
+			input:  LaunchInput{Engine: pfmengine.OMP, Name: "w1", Cache1H: &fiveMinutes},
+			env:    []string{"PI_CODING_AGENT_DIR={home}/.omp/agent", "PI_CACHE_RETENTION=short"},
+			recipe: SeatRecipe{Engine: pfmengine.OMP, Binary: "omp", Name: "w1", Terminal: "tmux"},
+		},
+		{
 			name: "a prompt channel for omp", usage: true,
 			input:   LaunchInput{Engine: pfmengine.OMP, Name: "w1", PromptChannel: "{home}/role.md"},
 			wantErr: "omp keeps its own context: it takes no role, workbench persona or system prompt from Professor",

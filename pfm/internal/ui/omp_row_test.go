@@ -33,7 +33,7 @@ func TestOMPRowsWearTheirOwnColourAndBadge(t *testing.T) {
 	}
 }
 
-// The launch wizard offers omp beside Claude and starts it on omp's account, with no cache step.
+// The launch wizard offers omp beside Claude and starts it on omp's account, asking its cache.
 func TestTheWizardStartsAnOMPChat(t *testing.T) {
 	snapshot := wizardSnapshot([]int{1}, nil, nil)
 	snapshot.OMPPrimaryAccount, snapshot.OMPAccountIDs = 4, []int{4}
@@ -48,10 +48,10 @@ func TestTheWizardStartsAnOMPChat(t *testing.T) {
 		}
 		model = walk(t, model, "right")
 	}
-	model = walk(t, model, "enter")
+	model = walk(t, model, "enter", "enter")
 	outcome := model.Result()
 	if outcome.Kind != OutcomeSelected || outcome.Row.Kind != compose.NewOMP || outcome.Row.Account != 4 ||
-		outcome.PrimaryAccount != 4 || outcome.ClaudePrimaryAccount != 1 {
+		outcome.PrimaryAccount != 4 || outcome.ClaudePrimaryAccount != 1 || !outcome.Cache1H {
 		t.Fatalf("outcome = %+v, want a new omp chat on account 4 and Claude's primary kept", outcome)
 	}
 }

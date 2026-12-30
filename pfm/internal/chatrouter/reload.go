@@ -142,7 +142,7 @@ func (verbs Verbs) onAccount(
 	return launchRequest("reload", flags, nil, launch.Args), nil
 }
 
-// launchedCache is the 1h-cache setting of the conversation's launch record, nil without one.
+// launchedCache is the cache choice of the conversation's launch record, nil without one.
 func (verbs Verbs) launchedCache(ctx context.Context, session string) (cache1H *bool, returnErr error) {
 	if session == "" {
 		return nil, nil
@@ -159,7 +159,7 @@ func (verbs Verbs) launchedCache(ctx context.Context, session string) (cache1H *
 	if err != nil {
 		return nil, err
 	}
-	return &launch.Cache1H, nil
+	return launch.CacheChoice(), nil
 }
 
 // launchFlags are a request's launch values in crosschat's general terms: an account is its engine home,
@@ -205,10 +205,13 @@ func (verbs Verbs) launchFlags(engineName string, reload ReloadRequest) (map[str
 	return flags, nil
 }
 
-// cacheEnv is a cache mode as crosschat's --env takes it. Only Claude has one.
+// cacheEnv is a cache mode as crosschat's --env takes it, for an engine that offers one.
 func cacheEnv(engine pfmengine.ID, ttl string) []string {
-	if ttl == "" || engine != pfmengine.Claude {
+	switch {
+	case ttl == "" || !pfmengine.OffersCache(engine):
 		return nil
+	case engine == pfmengine.OMP:
+		return []string{action.OMPCacheEnv(ttl == "1h")}
 	}
 	return []string{claudelaunch.PromptCacheEnv(ttl)}
 }

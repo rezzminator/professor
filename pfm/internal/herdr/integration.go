@@ -150,3 +150,58 @@ func claudeIntegrationDir(command string) string {
 	}
 	return ""
 }
+
+// Herdr's own bundled omp integration: `herdr integration install omp` writes one extension into the omp agent
+// directory's extensions/, which reports the pane's state and session under OMPSource. Herdr finds that directory
+// by ompConfigDirEnv, else ~/.omp; it refuses to install under omp's own variable, which its Pi integration
+// reads too (Herdr 0.9.5).
+const (
+	ompConfigDirEnv = "PI_CONFIG_DIR"
+	// IntegrationMissing, IntegrationOutdated and IntegrationCurrent open the state `herdr integration status`
+	// prints for an integration.
+	IntegrationMissing  = "not installed"
+	IntegrationOutdated = "outdated"
+	IntegrationCurrent  = "current"
+)
+
+// OMPSource is the source Herdr's omp integration reports a pane's state and session under.
+func OMPSource() string { return "herdr:" + Label(pfmengine.OMP) }
+
+// OMPIntegrationEnv is environ with Herdr's integration commands aimed at agent, an omp agent directory
+// ({config dir}/agent, as every omp account's home is).
+func OMPIntegrationEnv(environ []string, agent string) []string {
+	kept := without(environ, []string{pfmengine.MustLookup(pfmengine.OMP).HomeEnv, ompConfigDirEnv})
+	return append(kept, ompConfigDirEnv+"="+filepath.Dir(agent))
+}
+
+// OMPIntegrationArgv is the install of Herdr's omp integration through binary, an outdated one's update too.
+func OMPIntegrationArgv(binary string) []string {
+	return []string{binary, "integration", "install", Label(pfmengine.OMP)}
+}
+
+// OMPIntegrationCommand is ClaudeIntegrationCommand's omp twin: the install for agent as one shell line.
+func OMPIntegrationCommand(binary, agent string) string {
+	if binary != Binary {
+		binary = cmdparse.Quote(binary)
+	}
+	return "env -u " + pfmengine.MustLookup(pfmengine.OMP).HomeEnv + " " + ompConfigDirEnv + "=" +
+		cmdparse.Quote(filepath.Dir(agent)) + " " + strings.Join(OMPIntegrationArgv(binary), " ")
+}
+
+// IntegrationStates maps each engine word of a `{engine}: {state}` line of
+// `herdr integration status` to its state text. Lines without a colon are skipped; an installed
+// state wins over a "not installed" line of the same engine, whatever the order.
+func IntegrationStates(output []byte) map[string]string {
+	states := map[string]string{}
+	for line := range strings.SplitSeq(string(output), "\n") {
+		engine, state, found := strings.Cut(line, ":")
+		engine, state = strings.TrimSpace(engine), strings.TrimSpace(state)
+		if !found || engine == "" || state == "" {
+			continue
+		}
+		if previous, seen := states[engine]; !seen || strings.HasPrefix(previous, IntegrationMissing) {
+			states[engine] = state
+		}
+	}
+	return states
+}

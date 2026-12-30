@@ -115,7 +115,8 @@ type tabLabelRecord struct {
 // owns says label is one pfm rendered for this record: the label it last
 // wrote, or the record's base under any frame of its state, so a tab caught
 // mid-animation (a rename applied whose record was not yet stored, a frame a
-// concurrent writer drew) never reads as a label the user set.
+// concurrent writer drew) never reads as a label the user set. The base may
+// still hold what TabBase drops: crosschat titles a tab with the chat's name.
 func (record *tabLabelRecord) owns(label string) bool {
 	if label == record.Rendered {
 		return true
@@ -123,8 +124,10 @@ func (record *tabLabelRecord) owns(label string) bool {
 	if record.Rendered == "" {
 		return false
 	}
+	base := TabBase(label)
 	for frame := range tabMarkers(record.State, record.Mode, record.Glyphs) {
-		if label == DecoratedTabLabel(record.Base, record.State, record.Mode, frame, record.Glyphs) {
+		own := DecoratedTabLabel(record.Base, record.State, record.Mode, frame, record.Glyphs)
+		if own == label || own == base {
 			return true
 		}
 	}
@@ -268,10 +271,10 @@ func writeSoleTabLabel(
 			}
 			return nil
 		}
-		base := TabLabel(label)
+		base := TabBase(label)
 		// The bare new name is crosschat's: it titles the tab before this rename reaches pfm, and the state pfm
 		// marks the tab with still holds. The painter that would mark it again may not be running.
-		if !record.owns(info.Label) && info.Label != base {
+		if !record.owns(info.Label) && TabBase(info.Label) != base {
 			record = tabLabelRecord{}
 		}
 		// An explicit rename: the name is pfm's again, whoever set the label before.

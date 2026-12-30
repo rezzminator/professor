@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/headless"
+	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/naming"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -75,6 +77,16 @@ func ConvergeHerdrNames(ctx context.Context, db *store.Store, values paths.Value
 				if session := &ompSessions[at]; session.ID == seat.SessionID && (session.UserTitle || seat.Name == "") {
 					name = session.Title
 				}
+			}
+			if err := labelNamedOMPPane(ctx, values, *seat, name); err != nil {
+				fmt.Fprintf(
+					stderr,
+					"pfm name-sync: native seat %s pane NOT labelled %q: %v\n",
+					seat.SeatID,
+					seat.Name,
+					err,
+				)
+				ok = false
 			}
 		}
 		if err := convergeSeatName(ctx, values, *seat, name); err != nil {
@@ -165,4 +177,30 @@ func convergeSeatName(ctx context.Context, values paths.Values, seat fleetdb.Sea
 	}
 	target := headless.Chat{SeatID: seat.SeatID, ID: seat.SessionID, Socket: seat.HerdrSocket, Pane: seat.HerdrPane}
 	return renameHerdr(ctx, target, name, values)
+}
+
+// labelNamedOMPPane gives the pane of an omp chat born with a name that name as its label: omp fires no hook that
+// would, and convergeSeatName leaves a seat already holding its name alone. A pane with any label keeps it.
+func labelNamedOMPPane(ctx context.Context, values paths.Values, seat fleetdb.Seat, title string) error {
+	if seat.Name == "" || (title != "" && title != seat.Name) { // unnamed, or convergeSeatName renames it
+		return nil
+	}
+	body, err := herdr.SeatRequest(ctx, seat.HerdrSocket, "pane.get", map[string]string{"pane_id": seat.HerdrPane})
+	if err != nil {
+		return fmt.Errorf("read the pane's label: %w", err)
+	}
+	var info struct {
+		Pane struct {
+			ID    string `json:"pane_id"`
+			Label string `json:"label"`
+		} `json:"pane"`
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
+		return fmt.Errorf("decode the pane's label: %w", err)
+	}
+	if info.Pane.ID != seat.HerdrPane || info.Pane.Label != "" {
+		return nil
+	}
+	target := headless.Chat{SeatID: seat.SeatID, ID: seat.SessionID, Socket: seat.HerdrSocket, Pane: seat.HerdrPane}
+	return renameHerdr(ctx, target, seat.Name, values)
 }

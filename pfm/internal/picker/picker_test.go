@@ -49,9 +49,9 @@ func TestLimitAccountsKeepCodexIndependentFromClaudeRoster(t *testing.T) {
 		},
 	}
 	accounts := limitAccounts(runtime)
-	if len(accounts) != 6 {
+	if len(accounts) != 7 {
 		t.Fatalf(
-			"limitAccounts()=%#v, want two Claude rows, one skip, two Codex rows, and named OpenCode absence",
+			"limitAccounts()=%#v, want two Claude rows, one skip, two Codex rows, and named OpenCode and omp absences",
 			accounts,
 		)
 	}
@@ -84,14 +84,19 @@ func TestLimitAccountsKeepCodexIndependentFromClaudeRoster(t *testing.T) {
 		account.Label != "no OpenCode accounts configured" {
 		t.Fatalf("OpenCode absence=%#v, want named absent row", account)
 	}
+	if account := accounts[6]; account.Engine != pfmengine.OMP || !account.Absent ||
+		account.Label != "no omp accounts configured" {
+		t.Fatalf("omp absence=%#v, want named absent row", account)
+	}
 }
 
 func TestLimitAccountsNameBothEmptyRosters(t *testing.T) {
 	accounts := limitAccounts(pfmconfig.Runtime{Config: pfmconfig.Config{}})
-	if len(accounts) != 3 || !accounts[0].Absent || !accounts[1].Absent || !accounts[2].Absent ||
+	if len(accounts) != 4 || !accounts[0].Absent || !accounts[1].Absent || !accounts[2].Absent || !accounts[3].Absent ||
 		accounts[0].Label != "no Claude accounts configured" ||
 		accounts[1].Label != "no Codex accounts configured" ||
-		accounts[2].Label != "no OpenCode accounts configured" {
+		accounts[2].Label != "no OpenCode accounts configured" ||
+		accounts[3].Label != "no omp accounts configured" {
 		t.Fatalf("limitAccounts()=%#v, want one named absence row per engine", accounts)
 	}
 }

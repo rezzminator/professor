@@ -41,6 +41,8 @@ func newScript(scenario Scenario, engine string) *script {
 			resolved.Model = DefaultClaudeModel
 		case engineCodex:
 			resolved.Model = DefaultCodexModel
+		case engineOMP:
+			resolved.Model = DefaultOMPModel
 		default:
 			resolved.Model = DefaultOpenCodeMode
 		}
@@ -51,6 +53,8 @@ func newScript(scenario Scenario, engine string) *script {
 			resolved.Version = DefaultClaudeVersion
 		case engineCodex:
 			resolved.Version = DefaultCodexVersion
+		case engineOMP:
+			resolved.Version = DefaultOMPVersion
 		default:
 			resolved.Version = DefaultOpenCodeVersion
 		}

@@ -8,6 +8,8 @@
 //
 // Nothing here ever deletes. Every move is recorded, and every recorded move
 // reverses.
+//
+// find.go: the transcript of a killed chat, in whichever engine's tree holds it.
 package archive
 
 import (
@@ -25,12 +27,10 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/codexmeta"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/obs"
 	"github.com/rezzminator/professor/pfm/internal/paths"
-	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
 // sidechainMarker is the first-record field that tells a subagent's transcript
@@ -142,6 +142,7 @@ type Dependencies struct {
 	Proc        gather.ProcFS
 	Now         func() time.Time
 	CodexBinary string
+	OMPBinary   string
 }
 
 // Runner performs one archive pass.
@@ -151,6 +152,7 @@ type Runner struct {
 	proc        gather.ProcFS
 	now         func() time.Time
 	codexBinary string
+	ompBinary   string
 }
 
 // New fills real implementations for anything omitted.
@@ -180,6 +182,7 @@ func New(dependencies Dependencies) (*Runner, error) {
 		proc:        proc,
 		now:         now,
 		codexBinary: dependencies.CodexBinary,
+		ompBinary:   dependencies.OMPBinary,
 	}, nil
 }
 
@@ -202,7 +205,7 @@ func (runner *Runner) Run(
 		return Report{}, fmt.Errorf("determine which chats are live: %w", err)
 	}
 	if options.Subagents {
-		report, err = runner.runSubagents(options, live)
+		report, err = runner.runSubagents(options, live.IDs)
 	} else {
 		report, err = runner.runKilled(ctx, options, live)
 	}
@@ -231,7 +234,7 @@ func (runner *Runner) Run(
 func (runner *Runner) runKilled(
 	ctx context.Context,
 	options Options,
-	live map[string]struct{},
+	live Live,
 ) (Report, error) {
 	var report Report
 	killed, err := runner.kills.Killed(ctx)
@@ -248,7 +251,7 @@ func (runner *Runner) runKilled(
 			report.Unsupported = append(report.Unsupported, chat.ID)
 			continue
 		}
-		if _, running := live[strings.ToLower(chat.ID)]; running {
+		if _, running := live.IDs[strings.ToLower(chat.ID)]; running {
 			report.Live = append(report.Live, chat.ID)
 			// A live chat with pending cleanup keeps its kill and is reported; the
 			// rest of the killed set is still decided by this run.
@@ -273,6 +276,10 @@ func (runner *Runner) runKilled(
 			// and leave the kill standing: retiring it here is how a killed
 			// chat whose transcript exists gets reported an orphan.
 			report.unresolve(chat.ID, err.Error())
+			continue
+		}
+		if engine == pfmengine.OMP && live.OMPUnknown != nil {
+			report.unresolve(chat.ID, ompUnknownCause(live.OMPUnknown))
 			continue
 		}
 		var info fs.FileInfo
@@ -455,101 +462,6 @@ func (runner *Runner) runSubagents(
 	return report, nil
 }
 
-// findTranscript resolves a killed chat to the file that holds it. The store's
-// engine is the hint, never the authority: a kill written before the lineage
-// was indexed carries no engine at all.
-//
-// A non-nil error means the lookup could not run — a directory it needed to
-// read or scan failed for a reason other than the ordinary "it isn't there" —
-// and is distinct from an empty path, which means the lookup ran to
-// completion and genuinely found nothing.
-func (runner *Runner) findTranscript(chat KilledChat) (string, pfmengine.ID, error) {
-	if chat.Engine != pfmengine.Codex {
-		path, err := runner.findClaudeTranscript(chat.ID)
-		if err != nil {
-			return "", "", err
-		}
-		if path != "" {
-			return path, pfmengine.Claude, nil
-		}
-	}
-	path, err := runner.findCodexRollout(chat.ID)
-	if err != nil {
-		return "", "", err
-	}
-	if path != "" {
-		return path, pfmengine.Codex, nil
-	}
-	if chat.Engine == pfmengine.Codex {
-		path, err := runner.findClaudeTranscript(chat.ID)
-		if err != nil {
-			return "", "", err
-		}
-		if path != "" {
-			return path, pfmengine.Claude, nil
-		}
-	}
-	return "", "", nil
-}
-
-// findClaudeTranscript is the session transcript {id}.jsonl one project
-// below a Claude root (transcript.FindSessions); "" when no root holds it. A
-// place the search could not read is an error when nothing was found, so an
-// unreadable root never reads as no transcript.
-func (runner *Runner) findClaudeTranscript(id string) (string, error) {
-	found, errs := transcript.FindSessions(runner.claudeRoots(), id)
-	for _, path := range found {
-		if filepath.Base(path) == id+".jsonl" {
-			return path, nil
-		}
-	}
-	if len(errs) != 0 {
-		return "", fmt.Errorf("search for claude transcript %s: %w", id, errors.Join(errs...))
-	}
-	return "", nil
-}
-
-// findCodexRollout is the rollout under the first Codex root's sessions tree
-// whose name carries id, plain or compressed, the plain twin winning
-// (codexmeta.PreferPlain); "" when none does.
-func (runner *Runner) findCodexRollout(id string) (string, error) {
-	var found []string
-	root := filepath.Join(firstEngineRoot(runner.paths.Roots[pfmengine.Codex]), "sessions")
-	err := filepath.WalkDir(root, func(
-		path string,
-		entry fs.DirEntry,
-		err error,
-	) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		if _, transcriptName := codexmeta.RolloutStem(entry.Name()); entry.IsDir() || !transcriptName ||
-			!strings.Contains(entry.Name(), id) {
-			return nil
-		}
-		found = append(found, path)
-		return nil
-	})
-	if err != nil {
-		return "", fmt.Errorf("scan %s for a codex rollout: %w", root, err)
-	}
-	if found = codexmeta.PreferPlain(found); len(found) != 0 {
-		return found[0], nil
-	}
-	return "", nil
-}
-
-// claudeRoots is the runtime's Claude transcript roots.
-func (runner *Runner) claudeRoots() []string {
-	return append(
-		[]string(nil),
-		runner.paths.Roots[pfmengine.Claude]...,
-	)
-}
-
 // targetFor mirrors the source layout under the archive, so a restore is an
 // exact reverse rather than a guess about where a file came from.
 func (runner *Runner) targetFor(engine pfmengine.ID, source string) string {
@@ -560,9 +472,12 @@ func (runner *Runner) targetFor(engine pfmengine.ID, source string) string {
 			filepath.Base(source),
 		)
 	}
+	if engine != pfmengine.OMP { // Claude and omp both keep a chat one folder down, by its project
+		engine = pfmengine.Claude
+	}
 	return filepath.Join(
 		runner.paths.ArchiveDir,
-		pfmengine.MustLookup(pfmengine.Claude).LongName,
+		pfmengine.MustLookup(engine).LongName,
 		filepath.Base(filepath.Dir(source)),
 		filepath.Base(source),
 	)

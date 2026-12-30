@@ -4,6 +4,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
 	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
+	ompengine "github.com/rezzminator/professor/pfm/internal/engine/omp"
 	opencodeengine "github.com/rezzminator/professor/pfm/internal/engine/opencode"
 	"github.com/rezzminator/professor/pfm/internal/index"
 )
@@ -15,4 +16,5 @@ func init() {
 	index.RegisterSource(pfmengine.Claude, claudeengine.Source{})
 	index.RegisterSource(pfmengine.Codex, codexengine.Source{})
 	index.RegisterSource(pfmengine.OpenCode, opencodeengine.Source{})
+	index.RegisterSource(pfmengine.OMP, ompengine.Source{})
 }

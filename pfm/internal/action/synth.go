@@ -202,7 +202,8 @@ func codexCommandWithAccount(
 
 func normalizedMachineConfig(machine pfmconfig.Config, home string) pfmconfig.Config {
 	if machine.Version == pfmconfig.Version &&
-		(len(machine.Accounts) != 0 || len(machine.CodexAccounts) != 0 || len(machine.OpenCodeAccounts) != 0) {
+		(len(machine.Accounts) != 0 || len(machine.CodexAccounts) != 0 || len(machine.OpenCodeAccounts) != 0 ||
+			len(machine.OMPAccounts) != 0) {
 		return machine
 	}
 	return pfmconfig.Defaults(home, nil)

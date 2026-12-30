@@ -18,7 +18,7 @@ func foregroundOf(body, pane string, engine pfmengine.ID) (bool, error) {
 
 func TestEngineForegroundRejectsInvalidEnvelope(t *testing.T) {
 	for _, tc := range []struct{ name, body, engine, want string }{
-		{"engine", `{"type":"pane_process_info","process_info":{"pane_id":"w1:p2","foreground_processes":[]}}`, "invalid", "herdr foreground engine: unknown engine \"invalid\" (want cc/claude, cx/codex, ox/opencode)"},
+		{"engine", `{"type":"pane_process_info","process_info":{"pane_id":"w1:p2","foreground_processes":[]}}`, "invalid", "herdr foreground engine: unknown engine \"invalid\" (want cc/claude, cx/codex, om/omp, ox/opencode)"},
 		{"json", `{"type":`, "cc", "herdr pane.process_info: decode result \"{\\\"type\\\":\": unexpected end of JSON input"},
 		{"type", `{"type":"future","process_info":{"pane_id":"w1:p2"}}`, "cc", "herdr pane.process_info: result type \"future\", want pane_process_info"},
 		{"identity", `{"type":"pane_process_info","process_info":{"pane_id":"w1:p9","foreground_processes":[]}}`, "cc", "read Herdr processes in w1:p2: malformed process_info result for pane \"w1:p9\""},

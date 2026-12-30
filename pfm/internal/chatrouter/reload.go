@@ -190,6 +190,8 @@ func (verbs Verbs) launchFlags(engineName string, reload ReloadRequest) (map[str
 			home := verbs.Runtime.Paths.Home
 			model, err = pfmengine.CodexModel(model, home, paths.CodexHome(home))
 		}
+	case pfmengine.OMP:
+		effort, err = action.OMPEffort(effort)
 	}
 	if err != nil {
 		return nil, err

@@ -68,7 +68,7 @@ An omitted engine in `chat new` keeps the current engine when enabled with an ac
 | `pfm chat open`, `switch`, `branch` | `Resume` | `pfm/internal/chatrouter/launch.go`, handed to crosschat with the chat. |
 | `pfm chat reload` | none; `Resume` with `--account` | crosschat's reload keeps the arguments the chat was launched with, a given effort or model replacing its flag; the prompt is not recomposed and no Codex mirror is rebuilt. `--account` composes today's launch line in `pfm/internal/chatrouter/launch.go`, so the prompt is recomposed and a Codex mirror refreshed. |
 
-Attaching to an already live seat does not relaunch it. Bare non-session administrative commands pass through. `pfm headless exec`, `PurposeQuery` probes (agent-open queries) are outside this rule. OpenCode `chat new` supports native Herdr seats only; `--agent-role`, reload and branch remain refused.
+omp takes no persona: a launch that would carry one is refused, because pfm puts nothing of Professor's into an omp chat's context. Attaching to an already live seat does not relaunch it. Bare non-session administrative commands pass through. `pfm headless exec`, `PurposeQuery` probes (agent-open queries) are outside this rule. OpenCode `chat new` supports native Herdr seats only; `--agent-role`, reload and branch remain refused.
 
 ## Project pfm.config.json
 

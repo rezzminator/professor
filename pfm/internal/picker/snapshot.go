@@ -100,6 +100,8 @@ func buildSnapshot(
 		CodexAccountEmojis:     machine.CodexAccountEmojis(),
 		OpenCodePrimaryAccount: machine.PrimaryOpenCodeAccount(),
 		OpenCodeAccountIDs:     machine.OpenCodeAccountIDs(),
+		OMPPrimaryAccount:      machine.PrimaryOMPAccount(),
+		OMPAccountIDs:          machine.OMPAccountIDs(),
 		Theme:                  machine.Theme,
 		ThemePalette:           palette,
 		Home:                   environment.Paths.Home,

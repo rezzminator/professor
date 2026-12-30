@@ -46,8 +46,11 @@ func StartLook(
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := database.OpenCodeSessions(ctx)
-	if err != nil {
+	var sessions Data
+	if sessions.OpenCodeSessions, err = database.OpenCodeSessions(ctx); err != nil {
+		return nil, err
+	}
+	if sessions.OMPSessions, err = database.OMPSessions(ctx); err != nil {
 		return nil, err
 	}
 	type read struct {
@@ -56,7 +59,7 @@ func StartLook(
 	}
 	done := make(chan read, 1)
 	go func() {
-		live, err := Gather(ctx, database, env, Data{OpenCodeSessions: sessions}, true, PrintWarn(stderr), stderr)
+		live, err := Gather(ctx, database, env, sessions, true, PrintWarn(stderr), stderr)
 		done <- read{live, err}
 	}()
 	live := sync.OnceValues(func() (gather.Snapshot, error) {

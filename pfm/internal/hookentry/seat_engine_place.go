@@ -26,9 +26,15 @@ func (birth seatBirth) inHerdr(ctx context.Context, choice spawn.BackendChoice) 
 		last, found, err = state.SeatBySession(ctx, birth.session)
 		return err
 	})
+	if found && last.State == seatStateLost {
+		var err error
+		if birth.run.Args, err = birth.restricted(ctx, last.SeatID); err != nil {
+			return err
+		}
+	}
 	// A restored open left the seat rebound to this pane with no host: it keeps its identity, loss note and
 	// branch, and only takes this launch's recipe.
-	if found && last.State == "lost" && last.SeatHostPID == 0 &&
+	if found && last.State == seatStateLost && last.SeatHostPID == 0 &&
 		last.HerdrSocket == choice.HerdrSocket && last.HerdrPane == choice.HerdrPane {
 		run := birth.run
 		binary, err := spawn.HerdrRequest{
@@ -89,7 +95,8 @@ func (birth seatBirth) inTmux(ctx context.Context, socketPath, pane string, tmux
 	}, pane); err != nil {
 		birth.warn("%v", err)
 	}
-	if birth.recipe.Engine == pfmengine.Claude { // the others name their session at the first turn
+	// Codex and OpenCode name their session at the first turn, and no hook of pfm's would follow an omp chat's /new.
+	if birth.recipe.Engine == pfmengine.Claude {
 		if err := spawn.RecordTmuxSeat(ctx, birth.runtime.Paths, fleetdb.Seat{
 			SessionID: birth.session, Engine: string(birth.recipe.Engine), Name: birth.recipe.Name,
 			TmuxSocket: socket, TmuxPane: pane,

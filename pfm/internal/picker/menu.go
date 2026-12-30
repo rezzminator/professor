@@ -93,6 +93,11 @@ func menuHidden(env fleet.Env, data fleet.Data) []ui.MenuHidden {
 			window.OpenCodeSessions = append(window.OpenCodeSessions, data.OpenCodeSessions[index])
 		}
 	}
+	for index := range data.OMPSessions {
+		if hiddenAt[data.OMPSessions[index].ID] != 0 {
+			window.OMPSessions = append(window.OMPSessions, data.OMPSessions[index])
+		}
+	}
 	output := fleet.ComposeFleet(env, compose.KilledView, window, gather.Snapshot{})
 	hidden := make([]ui.MenuHidden, 0, len(output.Rows))
 	for index := range output.Rows {

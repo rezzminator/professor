@@ -66,7 +66,7 @@ func newBirthMachine(t *testing.T) birthMachine {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"claude", "codex"} {
+	for _, name := range []string{"claude", "codex", "omp"} {
 		machine.host.ScriptLookPath(name, "/opt/"+name, nil)
 	}
 	previous := commandRunner
@@ -111,6 +111,14 @@ func birthTold(t *testing.T, call chatrouter.FakeCall) string {
 		t.Fatal(err)
 	}
 	return call.Tool + " " + string(line) + extra
+}
+
+// installOMP gives machine an omp account, which pfm knows by its agent directory.
+func installOMP(t *testing.T, machine birthMachine) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(machine.root, "home", ".omp", "agent", "sessions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // `pfm chat new` hands crosschat the account, cache, prompt channel and waits its flags ask for, prints the summary
@@ -199,6 +207,26 @@ func TestChatNewStartsAChatThroughCrosschat(t *testing.T) {
 			told: `new {"directory":"{root}/project","engine":"codex","home":"{root}/codex","json":true,"name":"w1",` +
 				`"terminal":"tmux"}`,
 			wantStdout: strings.Replace(summary, "cc\t", "cx\t", 1),
+		},
+		{
+			name: "omp", breaks: installOMP,
+			args: []string{"--name", "w1", "--engine", "omp", "--model", "lab/large", "--effort", "Max", "do it"},
+			told: `new {"args":["do it"],"directory":"{root}/project","effort":"max","engine":"omp",` +
+				`"home":"{root}/home/.omp/agent","json":true,"model":"lab/large","name":"w1","settle":"1",` +
+				`"terminal":"tmux","wait":"10"}`,
+			wantStdout: strings.Replace(summary, "cc\t", "om\t", 1),
+		},
+		{
+			name: "a role for omp", breaks: installOMP, wantCode: 2,
+			args: []string{"--name", "w1", "--engine", "om", "--agent-role", "reviewer"},
+			wantStderr: "pfm chat new: --agent-role is not supported for omp: omp keeps its own context: " +
+				"it takes no role, workbench persona or system prompt from Professor\n",
+		},
+		{
+			name: "an effort omp has not", breaks: installOMP, wantCode: 2,
+			args: []string{"--name", "w1", "--engine", "om", "--effort", "ultra"},
+			wantStderr: "pfm chat new: unknown omp effort \"ultra\" (want off, minimal, low, medium, high, xhigh, max, " +
+				"persistent, auto)\n",
 		},
 		{
 			name: "a system prompt of its own", args: []string{"--name", "w1", "--harness-prompt", "{root}/alt.md"},

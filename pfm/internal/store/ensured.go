@@ -22,7 +22,7 @@ const transcriptsTable = "transcripts"
 const countColumn = "INTEGER NOT NULL DEFAULT 0"
 
 // ensuredColumns are ensured on open rather than given a migration of their
-// own, so the schema stays at 9 and an older binary, whose explicit column
+// own, so the schema version stays and an older binary, whose explicit column
 // lists never name them, keeps opening the cache and leaves them alone.
 // assistant_count outlived the v9 bump, which retired the cache's hidden table;
 // the claude parser version bump that shipped with continued_in fills the rows

@@ -21,7 +21,7 @@ usage:
   crosschat hook ENGINE
   crosschat mcp [--engine ENGINE]
   crosschat tool NAME --engine ENGINE --caller SESSION_ID | tool --list
-  crosschat new [--engine claude|codex|opencode] [--name N] [--directory D] [--model M] [--effort E] [--home H] [--terminal auto|tmux|herdr|none] [--here] [--space S] [--prompt-file F] [--attach] [--wait S [--settle S] [--progress]] [--env K[=V]]... [--bin PATH] [--first ENGINE_ARG]... [--json] [PROMPT] [-- ENGINE_ARGS...]
+  crosschat new [--engine claude|codex|opencode|omp] [--name N] [--directory D] [--model M] [--effort E] [--home H] [--terminal auto|tmux|herdr|none] [--here] [--space S] [--prompt-file F] [--attach] [--wait S [--settle S] [--progress]] [--env K[=V]]... [--bin PATH] [--first ENGINE_ARG]... [--json] [PROMPT] [-- ENGINE_ARGS...]
   crosschat open CHAT [--here] [--terminal auto|tmux|herdr] [--detached] [--json]
   crosschat switch CHAT [--terminal auto|tmux|herdr] [--json]
   crosschat capture CHAT [--tail N] [--json]

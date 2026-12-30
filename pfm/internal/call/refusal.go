@@ -96,7 +96,7 @@ func refuseSteers(then []string) (Result, bool) {
 		if isCompactCommand(steer) {
 			return refused(
 				CodeUndelivered,
-				"ERROR: a then steer must not itself start with /compact — compact-steering-into-compact recurses and loses the thread. pfm never types a compaction: Claude compacts through the handoff-compaction plugin, Codex and OpenCode through their own auto-compaction. Nothing was typed.",
+				"ERROR: a then steer must not itself start with /compact — compact-steering-into-compact recurses and loses the thread. pfm never types a compaction: Claude compacts through the handoff-compaction plugin, Codex, OpenCode and omp through their own auto-compaction. Nothing was typed.",
 			), true
 		}
 	}
@@ -111,7 +111,7 @@ func refuseCompact(message string) (Result, bool) {
 	return refused(
 		CodeUndelivered,
 		"ABORT: /compact is never called — pfm never types a compaction: "+
-			"Claude compacts through the handoff-compaction plugin, Codex and OpenCode "+
+			"Claude compacts through the handoff-compaction plugin, Codex, OpenCode and omp "+
 			"through their own auto-compaction. Nothing was typed.",
 	), true
 }

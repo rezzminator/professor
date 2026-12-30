@@ -59,6 +59,8 @@ func TestResolveOverrides(t *testing.T) {
 	t.Setenv(EnvCodexHome, codexHome)
 	opencodeRoot := filepath.Join(testRoot, "opencode")
 	t.Setenv(EnvOpenCodeRoot, opencodeRoot)
+	ompRoot := filepath.Join(testRoot, "omp")
+	t.Setenv(EnvOMPRoot, ompRoot)
 	t.Setenv(EnvTmuxDir, tmuxDir)
 	t.Setenv(EnvProcRoot, procRoot)
 	t.Setenv(EnvCgroupRoot, cgroupRoot)
@@ -76,6 +78,7 @@ func TestResolveOverrides(t *testing.T) {
 			pfmengine.Claude:   claudeRoots,
 			pfmengine.Codex:    {codexHome},
 			pfmengine.OpenCode: {opencodeRoot},
+			pfmengine.OMP:      {ompRoot},
 		},
 		TmuxDir: tmuxDir,
 		Home:    home,

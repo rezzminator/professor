@@ -125,8 +125,11 @@ const (
 	// EnvOpenCodeRoot jails OpenCode's data home (~/.local/share/opencode),
 	// the directory holding its SQLite session store opencode.db.
 	EnvOpenCodeRoot = "PFM_OPENCODE_ROOT"
-	EnvTmuxDir      = "PFM_TMUX_DIR"
-	EnvHome         = "PFM_HOME"
+	// EnvOMPRoot jails omp's agent directory (~/.omp/agent), whose sessions
+	// directory holds its chats.
+	EnvOMPRoot = "PFM_OMP_ROOT"
+	EnvTmuxDir = "PFM_TMUX_DIR"
+	EnvHome    = "PFM_HOME"
 	// EnvDevFence=1 marks a process the fence (infra/fence) started; with
 	// /.dockerenv it is how testjail admits a test run.
 	EnvDevFence = "PFM_DEV_FENCE"

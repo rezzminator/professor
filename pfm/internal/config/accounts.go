@@ -59,8 +59,8 @@ func (config Config) PrimaryCodexAccount() int {
 	return config.CodexAccounts[0].ID
 }
 
-// PrimaryAccountFor is the account a row of engine opens on: Codex and
-// OpenCode rows take their own roster's primary, and only a Claude row takes
+// PrimaryAccountFor is the account a row of engine opens on: Codex, OpenCode
+// and omp rows take their own roster's primary, and only a Claude row takes
 // claudePrimary — the account pfm's primary-set picked, which names a Claude
 // account and means nothing to another engine's roster.
 func (config Config) PrimaryAccountFor(engine pfmengine.ID, claudePrimary int) int {
@@ -69,6 +69,8 @@ func (config Config) PrimaryAccountFor(engine pfmengine.ID, claudePrimary int) i
 		return config.PrimaryCodexAccount()
 	case pfmengine.OpenCode:
 		return config.PrimaryOpenCodeAccount()
+	case pfmengine.OMP:
+		return config.PrimaryOMPAccount()
 	default:
 		return claudePrimary
 	}
@@ -82,6 +84,8 @@ func (config Config) AccountChoices(engine pfmengine.ID) int {
 		return len(config.CodexAccounts)
 	case pfmengine.OpenCode:
 		return len(config.OpenCodeAccounts)
+	case pfmengine.OMP:
+		return len(config.OMPAccounts)
 	default:
 		return len(config.Accounts)
 	}

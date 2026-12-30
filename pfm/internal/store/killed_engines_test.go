@@ -23,10 +23,11 @@ func TestKilledChatsDeriveTheirEngineFromTheIndex(t *testing.T) {
 			}
 			must(t, database.UpsertCxName(ctx, CxName{ID: "codex-named", ThreadName: "named"}))
 			must(t, database.ReplaceOpenCodeSessions(ctx, []OpenCodeSession{{ID: "ses-opencode"}}))
+			must(t, database.UpsertOMPSessions(ctx, []OMPSession{{ID: "omp-chat", Path: "/s/omp"}}))
 			want := map[string]pfmengine.ID{
 				"claude": pfmengine.Claude, "both": pfmengine.Claude,
 				"codex": pfmengine.Codex, "codex-root": pfmengine.Codex, "codex-named": pfmengine.Codex,
-				"ses-opencode": pfmengine.OpenCode, "gone": "",
+				"ses-opencode": pfmengine.OpenCode, "omp-chat": pfmengine.OMP, "gone": "",
 			}
 			for id := range want {
 				must(t, database.Kill(ctx, Killed{ID: id, KilledAt: 1}))

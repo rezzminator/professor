@@ -28,7 +28,7 @@ func TestFinisherSettlesTheKillRowByWhatThePostExitIndexHolds(t *testing.T) {
 	const id = "66666666-6666-4666-8666-666666666666"
 	const partialWarning = "kill: post-exit index refreshed partially"
 	dropped := "pfm internal kill-exit " + id +
-		": no transcript, rollout or OpenCode session holds this chat, so its kill row hides nothing; dropped it"
+		": no transcript, rollout, OpenCode or omp session holds this chat, so its kill row hides nothing; dropped it"
 	transcript := func(ctx context.Context, database *store.Store) error {
 		return database.UpsertTranscript(ctx, store.Transcript{UUID: id, Path: "/jail/" + id + ".jsonl"})
 	}

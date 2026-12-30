@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ var (
 	engineClaude   = pfmengine.MustLookup(pfmengine.Claude).LongName
 	engineCodex    = pfmengine.MustLookup(pfmengine.Codex).LongName
 	engineOpenCode = pfmengine.MustLookup(pfmengine.OpenCode).LongName
+	engineOMP      = pfmengine.MustLookup(pfmengine.OMP).LongName
 )
 
 // Event kinds and dispositions.
@@ -47,6 +47,16 @@ const (
 	codexEventMsg     = "event_msg"
 	noneWord          = "none"
 	claudeSystem      = "system"
+
+	// The spellings OpenCode's and omp's tools share.
+	toolBash      = "bash"
+	toolRead      = "read"
+	toolGrep      = "grep"
+	toolGlob      = "glob"
+	memberPattern = "pattern"
+	memberPath    = "path"
+	memberURL     = "url"
+	memberQuery   = "query"
 )
 
 var (
@@ -123,6 +133,10 @@ type parsed struct {
 	calls           map[string]*event
 	wrappers        []*event
 	warnings        []string
+	// An omp session's held records and tree, then its other branches and their records (omp.go).
+	ompLines            []ompLine
+	ompNodes            []transcript.OMPNode
+	branches, offBranch int
 }
 
 func (p *parsed) mark(line int, state, label string) {
@@ -231,6 +245,8 @@ func parseTranscript(ctx context.Context, path string) (*parsed, error) {
 			p.mark(line, dispSkipped, "unparseable line")
 		case p.engine == engineCodex:
 			p.codexRecord(line, raw)
+		case p.engine == engineOMP:
+			p.ompRecord(line, raw)
 		default:
 			p.claudeRecord(line, raw)
 		}
@@ -288,6 +304,9 @@ func parseTranscript(ctx context.Context, path string) (*parsed, error) {
 		p.warnings = append(p.warnings, fmt.Sprintf("%sno record of %s names its engine: digested as %s, the default",
 			warningPrefix, path, engineClaude))
 	}
+	if p.engine == engineOMP {
+		p.ompFinish()
+	}
 	for _, line := range unacc {
 		p.mark(line, dispSkipped, "unaccounted")
 	}
@@ -314,6 +333,9 @@ func detectEngine(raw []byte) string {
 	claude, _ := transcript.DecodeClaudeRecord(raw)
 	if kind, ok := pyvalue.String(claude.Type); (ok && slices.Contains(claudeTypes, kind)) || claude.SessionID != nil {
 		return engineClaude
+	}
+	if transcript.IsOMPLine(raw) {
+		return engineOMP
 	}
 	return ""
 }
@@ -654,38 +676,4 @@ func firstTruthy(values ...json.RawMessage) json.RawMessage {
 		}
 	}
 	return nil
-}
-
-// tally counts labels in the order first seen, Python's Counter.
-type tally struct {
-	keys   []string
-	counts map[string]int
-}
-
-func newTally() *tally { return &tally{counts: map[string]int{}} }
-
-func (counter *tally) add(key string) {
-	if _, seen := counter.counts[key]; !seen {
-		counter.keys = append(counter.keys, key)
-	}
-	counter.counts[key]++
-}
-
-func (counter *tally) total() int {
-	sum := 0
-	for _, key := range counter.keys {
-		sum += counter.counts[key]
-	}
-	return sum
-}
-
-// mostCommon is the tally's keys, the largest count first, ties in the order
-// first seen.
-func (counter *tally) mostCommon() []string {
-	keys := append([]string(nil), counter.keys...)
-	sort.SliceStable(
-		keys,
-		func(left, right int) bool { return counter.counts[keys[left]] > counter.counts[keys[right]] },
-	)
-	return keys
 }

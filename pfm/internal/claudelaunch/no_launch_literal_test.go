@@ -25,13 +25,22 @@ type launchLiteralAllowance struct {
 	literals []string
 }
 
+// ompValueFlagWords is internal/engine/screen.go's ompValueFlags literal, word for word.
+const ompValueFlagWords = `--cwd --fork --provider --model --smol --slow --preset --prewalk-into
+		--plan-yolo-into --api-key --system-prompt --system-prompt-template --append-system-prompt --agent-name
+		--provider-session-id --prompt-cache-key --session-dir --session-id --resume-prefix --output-schema
+		--config --add-dir --hook --skill --extension -e --trusted-extension --plugin-dir --goal --max-time
+		--warn-cost --max-cost --service-tier --spinner-interval --max-fps --motion --prepaint --models --tools
+		--thinking --skills --only-mcp --approval-mode --output-schema-mode`
+
 var launchLiteralReaders = map[string]launchLiteralAllowance{
 	"cmd/pfm/chat_satellite_command.go": {"parses branch input", []string{
 		"usage: pfm chat branch [--engine claude|codex] [--session-id ID] [--cwd DIR] ",
 		"pfm chat branch: no ambient session id; pass --engine and --session-id",
 		"pfm chat branch: --session-id is required and must be one safe line",
 	}},
-	"internal/action/codex_args.go": {"strips the OpenCode port", []string{"CLAUDE_CODE_SSE_PORT"}},
+	"internal/action/codex_args.go":   {"strips the OpenCode port", []string{"CLAUDE_CODE_SSE_PORT"}},
+	"internal/action/headless_omp.go": {"omp's own session flags", []string{"--resume", "--session-id"}},
 	"internal/action/synth.go": {"parses launcher argv", []string{
 		"--session-id", "--session-id=", "--fork-session", "--resume",
 	}},
@@ -64,9 +73,11 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 		"lean prompt missing from the --settings payload", "missing --settings ",
 	}},
 	"internal/engine/builtin.go": {"descriptor reads session identity", []string{"CLAUDE_CODE_SESSION_ID"}},
+	"internal/engine/screen.go":  {"parses omp argv for the flags that take a value", []string{ompValueFlagWords}},
 	"internal/gather/agents.go": {
 		"reads process argv", []string{"--resume", "--session-id", "--session-id=", "--resume="},
 	},
+	"internal/gather/ompsession.go": {"reads omp process argv", []string{"--resume", "--session-id"}},
 	"internal/headless/run/opencode_config.go": {
 		"parses OpenCode argv", []string{"--dangerously-skip-permissions"},
 	},
@@ -87,6 +98,7 @@ var launchLiteralReaders = map[string]launchLiteralAllowance{
 	"internal/mockengine/claude_live.go": {
 		"mock sets the env the real CLI sets", []string{"CLAUDE_CODE_MESSAGING_SOCKET"},
 	},
+	"internal/mockengine/omp.go": {"mock argv of omp", []string{"--resume", "--session-id"}},
 	"internal/resolve/whoami.go": {"reads caller session identity", []string{"CLAUDE_CODE_SESSION_ID"}},
 	"internal/statusline/render.go": {"reads engine telemetry", []string{
 		"ANTHROPIC_MODEL",

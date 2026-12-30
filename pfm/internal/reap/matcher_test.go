@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	ompengine "github.com/rezzminator/professor/pfm/internal/engine/omp"
 	opencodeengine "github.com/rezzminator/professor/pfm/internal/engine/opencode"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 )
@@ -16,6 +17,8 @@ func (matcher reapTestMatcher) IsCommand(argv []string, binaries ...string) bool
 		return gather.IsCodexCommand(argv, binaries...)
 	case pfmengine.OpenCode:
 		return opencodeengine.Matcher{}.IsCommand(argv, binaries...)
+	case pfmengine.OMP:
+		return ompengine.Matcher{}.IsCommand(argv, binaries...)
 	default:
 		return gather.IsClaudeCommand(argv, binaries...)
 	}
@@ -25,10 +28,11 @@ func init() {
 	gather.RegisterMatcher(pfmengine.Claude, reapTestMatcher{id: pfmengine.Claude})
 	gather.RegisterMatcher(pfmengine.Codex, reapTestMatcher{id: pfmengine.Codex})
 	gather.RegisterMatcher(pfmengine.OpenCode, reapTestMatcher{id: pfmengine.OpenCode})
+	gather.RegisterMatcher(pfmengine.OMP, reapTestMatcher{id: pfmengine.OMP})
 }
 
 func TestProcessTreeLoadsEveryRegisteredEngineMatcher(t *testing.T) {
-	tree, err := NewProcessTree(reapTestProc{})
+	tree, err := NewProcessTree(reapTestProc{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

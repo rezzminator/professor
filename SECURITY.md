@@ -16,4 +16,4 @@ Include the affected version (`pfm version`), the component, reproduction steps,
 
 In scope: the `pfm` binary (installer, hooks, fleet engine, and MCP registration), the Harvester plugin at `plugins/harvester/`, the shipped templates under `templates/`, and the repository's GitHub Actions workflows.
 
-Out of scope: vulnerabilities in Claude Code, Codex, OpenCode, or other third-party tools the framework drives — report those to their maintainers.
+Out of scope: vulnerabilities in Claude Code, Codex, OpenCode, omp, or other third-party tools the framework drives — report those to their maintainers.

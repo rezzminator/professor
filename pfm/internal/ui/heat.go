@@ -50,7 +50,7 @@ func rowAgeNS(row compose.Row, nowNS int64) int64 {
 // new-chat and update rows carry none and sit outside the timeline.
 func hasRecency(row compose.Row) bool {
 	switch row.Kind {
-	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode,
+	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode, compose.NewOMP,
 		compose.ProfessorUpdate, compose.ProfessorUpdateFailed, compose.WorkbenchInvalid:
 		return false
 	default:

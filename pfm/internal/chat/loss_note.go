@@ -23,13 +23,19 @@ const (
 	lostUnknown    = "restart loss unknown"
 )
 
+// lossLines reads one line of each engine's transcript file into what a restart there would lose.
+var lossLines = map[pfmengine.ID]func(line []byte, pending map[string]bool, unanswered *bool) error{
+	pfmengine.Claude: lossClaude, pfmengine.Codex: lossCodex, pfmengine.OMP: lossOMP,
+}
+
 // lossNote streams the producer history, retaining raw tool IDs across all
 // blocks. Normalized entries deliberately omit results and cannot pair tools.
 func lossNote(ctx context.Context, path string, engine pfmengine.ID) (note string, returnErr error) {
 	if engine == pfmengine.OpenCode {
 		return "", errors.New("OpenCode restart loss is unknown: its SQLite messages are not a transcript file")
 	}
-	if engine != pfmengine.Claude && engine != pfmengine.Codex {
+	lossLine, ok := lossLines[engine]
+	if !ok {
 		return "", fmt.Errorf("restart loss unsupported for engine %q", engine)
 	}
 	if path == "" {
@@ -63,20 +69,13 @@ func lossNote(ctx context.Context, path string, engine pfmengine.ID) (note strin
 		}
 		line, readErr := reader.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
-			switch {
-			case !json.Valid(line):
+			if !json.Valid(line) {
 				damage = errors.Join(
 					damage,
 					fmt.Errorf("restart transcript line %d is malformed or incomplete", lineNo),
 				)
-			case engine == pfmengine.Claude:
-				if err := lossClaude(line, pending, &unanswered); err != nil {
-					damage = errors.Join(damage, fmt.Errorf("restart transcript line %d: %w", lineNo, err))
-				}
-			default:
-				if err := lossCodex(line, &unanswered); err != nil {
-					damage = errors.Join(damage, fmt.Errorf("restart transcript line %d: %w", lineNo, err))
-				}
+			} else if err := lossLine(line, pending, &unanswered); err != nil {
+				damage = errors.Join(damage, fmt.Errorf("restart transcript line %d: %w", lineNo, err))
 			}
 		}
 		if readErr != nil {
@@ -89,7 +88,7 @@ func lossNote(ctx context.Context, path string, engine pfmengine.ID) (note strin
 	return "", damage
 }
 
-func lossCodex(line []byte, unanswered *bool) error {
+func lossCodex(line []byte, _ map[string]bool, unanswered *bool) error {
 	record, ok := transcript.DecodeCodexRecord(line)
 	if !ok {
 		return errors.New("record is not an object")

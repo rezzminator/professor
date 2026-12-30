@@ -23,13 +23,15 @@ func (source gatherIndexSource) Sync(
 		return index.SyncCodex(ctx, database, roots, counters)
 	case pfmengine.OpenCode:
 		return index.SyncOpenCode(ctx, database, roots, counters)
+	case pfmengine.OMP:
+		return index.SyncOMP(ctx, database, roots, counters)
 	default:
 		return nil
 	}
 }
 
 func init() {
-	for _, id := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.OpenCode} {
+	for _, id := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.OpenCode, pfmengine.OMP} {
 		index.RegisterSource(id, gatherIndexSource{id: id})
 	}
 }

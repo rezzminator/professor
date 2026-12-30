@@ -1,0 +1,38 @@
+package doctor
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+)
+
+func TestDoctorReadsTheOMPStore(t *testing.T) {
+	home := t.TempDir()
+	machine := pfmconfig.Config{OMPAccounts: []pfmconfig.OMPAccount{{ID: 1, Home: home}}}
+	row := func(machine pfmconfig.Config) (string, int) {
+		var stdout bytes.Buffer
+		warnings := printOMPStoreDoctor(&stdout, machine)
+		return stdout.String(), warnings
+	}
+	if got, warnings := row(pfmconfig.Config{}); got != "doctor: omp store=absent\n" || warnings != 0 {
+		t.Errorf("no account: %q, %d", got, warnings)
+	}
+	if got, warnings := row(machine); got != "doctor: omp store=healthy account=1\n" || warnings != 0 {
+		t.Errorf("an account with no session: %q, %d", got, warnings)
+	}
+	path := filepath.Join(home, "sessions", "-fixture", "2030-01-02T03-04-05-006Z_a.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("no session\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, warnings := row(machine); warnings != 1 ||
+		!strings.HasPrefix(got, "doctor: omp store=unhealthy account=1 unreadable=1 error=") {
+		t.Errorf("a file with no header: %q, %d", got, warnings)
+	}
+}

@@ -32,6 +32,15 @@ func (config Config) RosterHome(engine pfmengine.ID, account int) (string, error
 			return "", fmt.Errorf("requested Claude account %d is not in the configured roster", account)
 		}
 		return selected.ConfigDir, nil
+	case pfmengine.OMP:
+		if len(config.OMPAccounts) == 0 {
+			return "", errors.New("no omp accounts configured")
+		}
+		selected, found := config.OMPAccountByID(account)
+		if !found {
+			return "", fmt.Errorf("requested omp account %d is not in the configured roster", account)
+		}
+		return selected.Home, nil
 	}
 	return "", fmt.Errorf("%s has no account roster", engine)
 }

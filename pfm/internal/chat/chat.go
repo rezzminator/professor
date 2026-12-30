@@ -30,7 +30,7 @@
 //   - killoutcome.go words a kill's outcome; keys.go types the keys-send failures.
 //   - birth.go and birth_caller.go carry the caller's identity; state.go records a verb's outcome.
 //   - call_engine.go builds the call engine and the comms recorder.
-//   - loss_note.go reads a seat's durable loss note from its transcript.
+//   - loss_note.go reads a seat's durable loss note from its transcript, loss_note_omp.go an omp session's lines.
 //   - painter.go hands herdr/paint the chat reads its indicator painter takes.
 //   - opencode_window.go reaches an OpenCode chat in the Herdr window its user opened by hand, for every door.
 //   - herdr_name.go and herdr_name_sync.go name Herdr tabs.

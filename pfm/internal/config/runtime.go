@@ -74,6 +74,7 @@ func (runtime Runtime) DepsOptions() deps.Options {
 		ClaudeBinary:   runtime.Config.Claude.Binary,
 		CodexBinary:    runtime.Config.Codex.Binary,
 		OpenCodeBinary: runtime.Config.OpenCode.Binary,
+		OMPBinary:      runtime.Config.OMP.Binary,
 		OmitChatMemory: runtime.Config.Chat.MemoryLimitGB == 0,
 	}
 }

@@ -84,6 +84,7 @@ func NewFinisher(
 			claudeRoots:   append([]string(nil), claudeRoots...),
 			codexHomes:    append([]string(nil), codexHomes...),
 			openCodeRoots: append([]string(nil), resolved.Roots[pfmengine.OpenCode]...),
+			ompRoots:      append([]string(nil), resolved.Roots[pfmengine.OMP]...),
 		}
 	}
 	delay := dependencies.Delay
@@ -138,11 +139,12 @@ func NewFinisher(
 // closes by the fallback kill alone — an intended outcome, since Enter on a
 // draft sends it as a prompt and the chat is ending hidden either way. Codex
 // draws its › row with no box beneath (a draft that wraps or starts with a
-// newline has no known end); pfm reads no OpenCode composer at all.
+// newline has no known end); pfm reads no OpenCode or omp composer at all.
 var exitCommands = map[pfmengine.ID]string{
 	pfmengine.Claude:   "/exit",
 	pfmengine.Codex:    "",
 	pfmengine.OpenCode: "",
+	pfmengine.OMP:      "",
 }
 
 // Run performs the delayed graceful close, fallback kill, cleanup, refresh,

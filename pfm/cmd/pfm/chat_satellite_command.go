@@ -273,7 +273,7 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 	if primaryErr != nil {
 		fmt.Fprintf(stderr, "pfm chat branch: %v; account %d stands in\n", primaryErr, primary)
 	}
-	engine, selectedAccount, err := resolveRunEngineIDAccount(engine, requestedAccount, runtime.Config, primary)
+	selectedAccount, err := chatrouter.BirthAccount(runtime.Config, engine, requestedAccount, primary)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat branch: %v\n", err)
 		return 1

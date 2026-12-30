@@ -227,7 +227,7 @@ func TestLoadRefusesAnUnusableConfig(t *testing.T) {
 		{"unknown codex key", `{"version":1,"codex":{"mystery":true}}`, "parse config {path}: json: unknown field \"mystery\""},
 		{"unknown account key", `{"version":1,"accounts":[{"id":1,"configDir":"/opt/fixture/cc","projectDir":"/opt/fixture/projects"}]}`, "parse config {path}: json: unknown field \"projectDir\""},
 		{"unknown mcp key", `{"version":1,"mcp":{"mystery":true}}`, "parse config {path}: json: unknown field \"mystery\""},
-		{"unknown ask engine", `{"version":1,"ask":{"bogus":{"model":"m"}}}`, "parse config {path}: ask.bogus: unknown engine \"bogus\" (want cc/claude, cx/codex, ox/opencode)"},
+		{"unknown ask engine", `{"version":1,"ask":{"bogus":{"model":"m"}}}`, "parse config {path}: ask.bogus: unknown engine \"bogus\" (want cc/claude, cx/codex, om/omp, ox/opencode)"},
 		{"unknown ask engine prefs key", `{"version":1,"ask":{"claude":{"mystery":true}}}`, "parse config {path}: ask.claude: json: unknown field \"mystery\""},
 		{"syntax", `{"version":1`, "parse config {path} at byte 12: unexpected EOF"},
 		{"wrong type", `{"version":"one"}`, "parse config {path} at byte 16: json: cannot unmarshal string into Go struct field rawConfig.version of type int"},

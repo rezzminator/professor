@@ -11,6 +11,7 @@ func TestResumeKindForDemotesToTheSeatsOwnEngine(t *testing.T) {
 		LiveClaude:   ResumeClaude,
 		LiveCodex:    ResumeCodex,
 		LiveOpenCode: ResumeOpenCode,
+		LiveOMP:      ResumeOMP,
 		LiveSplit:    ResumeClaude,
 		// Nothing to demote: returned unchanged rather than silently
 		// rewritten into a Claude resume.

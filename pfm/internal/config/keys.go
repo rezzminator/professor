@@ -114,6 +114,7 @@ func Keys() []KeyDefault {
 		{"codex.yolo", true},
 		{"codex.binary", pfmengine.MustLookup(pfmengine.Codex).Binary},
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},
+		{"omp.binary", pfmengine.MustLookup(pfmengine.OMP).Binary},
 		{"tmux.titles.enabled", true},
 		{"nameSync.interval", DefaultNameSyncInterval.String()},
 		{"mcp.thirdParty", map[string]any{}},
@@ -124,6 +125,9 @@ func Keys() []KeyDefault {
 		{"ask.codex.effort", defaultAskEffort},
 		{"ask.opencode.model", defaultAskLunaModel},
 		{"ask.opencode.effort", defaultAskEffort},
+		// Unset, omp asks on the model and thinking level of its own settings.
+		{"ask.omp.model", nil},
+		{"ask.omp.effort", nil},
 		{"log.level", nil},
 		{"log.components", map[string]string{}},
 		{"log.keepFiles", DefaultLog().KeepFiles},

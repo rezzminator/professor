@@ -19,6 +19,7 @@ type Data struct {
 	// them, and compose does.
 	Conversations    *store.CodexConversations
 	OpenCodeSessions []store.OpenCodeSession
+	OMPSessions      []store.OMPSession
 	CxNames          map[string]string
 	Killed           []store.Killed
 	// Spaces is each indexed chat's recorded space by every id its rows carry
@@ -46,6 +47,10 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 	if err != nil {
 		return Data{}, err
 	}
+	ompSessions, err := database.OMPSessions(ctx)
+	if err != nil {
+		return Data{}, err
+	}
 	cxNames, err := database.CxNames(ctx)
 	if err != nil {
 		return Data{}, err
@@ -63,6 +68,7 @@ func LoadData(ctx context.Context, database *store.Store) (Data, error) {
 		Rollouts:         rollouts,
 		Conversations:    conversations,
 		OpenCodeSessions: openCodeSessions,
+		OMPSessions:      ompSessions,
 		CxNames:          cxNames,
 		Killed:           killed,
 		Spaces:           spaces,
@@ -77,9 +83,13 @@ func LoadDefaultData(ctx context.Context, database *store.Store) (Data, error) {
 		return Data{}, err
 	}
 	counts := view.Hidden.Counts(store.LiveClaims{})
-	// The OpenCode mirror is a full read (it has no per-file delta machinery),
-	// so it bypasses DefaultCandidates by design and compose filters it itself.
+	// DefaultCandidates covers Claude and Codex alone: the OpenCode mirror and the
+	// omp sessions are read whole, and compose filters them itself.
 	openCodeSessions, err := database.OpenCodeSessions(ctx)
+	if err != nil {
+		return Data{}, err
+	}
+	ompSessions, err := database.OMPSessions(ctx)
 	if err != nil {
 		return Data{}, err
 	}
@@ -95,6 +105,7 @@ func LoadDefaultData(ctx context.Context, database *store.Store) (Data, error) {
 		Transcripts:      view.Transcripts,
 		Rollouts:         view.Rollouts,
 		OpenCodeSessions: openCodeSessions,
+		OMPSessions:      ompSessions,
 		CxNames:          cxNames,
 		Killed:           view.Killed,
 		Spaces:           spaces,

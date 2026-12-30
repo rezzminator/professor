@@ -32,13 +32,13 @@ type openCodeInvocation struct {
 
 const (
 	openCodeRunSubcommand = "run"
-	openCodeRoleKey       = "role"
+	keyRole               = "role"
 )
 
 var openCodeValueFlags = map[string]bool{
 	flagModel:    true,
 	"-m":         true,
-	"--session":  true,
+	flagSession:  true,
 	"-s":         true,
 	"--agent":    true,
 	"--prompt":   true,
@@ -75,7 +75,7 @@ func parseOpenCodeArgs(args []string) openCodeInvocation {
 		switch name {
 		case flagModel, "-m":
 			call.model = value
-		case "--session", "-s":
+		case flagSession, "-s":
 			call.sessionID = value
 		case "--prompt":
 			call.prompt = value
@@ -224,7 +224,7 @@ func newOpenCodeSession(proc *process, call openCodeInvocation) *openCodeSession
 		proc:     proc,
 		call:     call,
 		id:       call.sessionID,
-		provider: "fixture",
+		provider: fixtureProvider,
 		modelID:  proc.script.Model,
 	}
 	if session.id == "" {
@@ -337,9 +337,9 @@ func (session *openCodeSession) recordUser(text string) error {
 	ctx, database := session.proc.ctx, session.database
 	now := session.nextMessageTime()
 	userData, err := json.Marshal(map[string]any{
-		openCodeRoleKey: roleUser,
-		"agent":         "build",
-		"model":         map[string]string{"providerID": session.provider, "modelID": session.modelID},
+		keyRole:  roleUser,
+		"agent":  "build",
+		keyModel: map[string]string{"providerID": session.provider, "modelID": session.modelID},
 	})
 	if err != nil {
 		return fmt.Errorf("encode user message: %w", err)
@@ -385,8 +385,8 @@ func (session *openCodeSession) recordAssistant(reply string, usage Tokens) erro
 	ctx, database := session.proc.ctx, session.database
 	now := session.nextMessageTime()
 	assistantData, err := json.Marshal(map[string]any{
-		"role": roleAssistant, "agent": "build", "providerID": session.provider, "modelID": session.modelID,
-		"tokens": map[string]int64{"input": usage.Input, "output": usage.Output}, "cost": usageCost(usage),
+		keyRole: roleAssistant, "agent": "build", "providerID": session.provider, "modelID": session.modelID,
+		"tokens": map[string]int64{keyInput: usage.Input, keyOutput: usage.Output}, "cost": usageCost(usage),
 	})
 	if err != nil {
 		return fmt.Errorf("encode assistant message: %w", err)

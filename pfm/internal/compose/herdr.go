@@ -38,7 +38,7 @@ const (
 )
 
 // seatResumable reports whether native's seat leaves a chat to list: a live seat always does; a lost or failed
-// one only while its transcript or rollout is indexed, or while the read of that record failed
+// one only while its transcript, rollout or omp session is indexed, or while the read of that record failed
 // (gather.HerdrSeat.TranscriptUnread), since a lookup that could not run never reads as absence. An engine with
 // no indexed record here (OpenCode, an unknown one) keeps its row.
 func (current *composer) seatResumable(native *gather.HerdrSeat) bool {
@@ -52,6 +52,9 @@ func (current *composer) seatResumable(native *gather.HerdrSeat) bool {
 		return found
 	case pfmengine.Codex:
 		_, found := current.rolloutByID[seat.SessionID]
+		return found
+	case pfmengine.OMP:
+		_, found := current.ompByID[seat.SessionID]
 		return found
 	}
 	return true
@@ -116,6 +119,12 @@ func (current *composer) herdrRows() []Row {
 				}
 			}
 			current.liveOpenCode[seat.SessionID] = struct{}{}
+		case pfmengine.OMP:
+			row.Kind = LiveOMP
+			if session, found := current.ompByID[seat.SessionID]; found {
+				row = current.ompSessionRow(session, LiveOMP)
+			}
+			current.liveOMP[seat.SessionID] = struct{}{}
 		default:
 			row.Kind = Booting
 			row.BackendError = fmt.Sprintf("HERDR ERROR %s: unknown engine %q", seat.HerdrSocket, seat.Engine)

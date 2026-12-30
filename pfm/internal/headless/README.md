@@ -7,7 +7,7 @@
 - [Context and engine capabilities](#context-and-engine-capabilities)
 - [Internal entry point](#internal-entry-point)
 
-`pfm headless exec` runs Claude or OpenCode without a terminal. `--engine codex` is an alias for OpenCode in this command; both `codex` and `opencode` use the OpenCode binary and account. Interactive Codex, account probes, and the internal Codex runner retain their native engine. Both execution backends accept the common PFM options. `pfm headless --engine …` is equivalent. Existing `pfm headless run`, `ask`, and other chat aliases still address managed chats; `pfm chat` is their direct interface.
+`pfm headless exec` runs Claude, OpenCode or omp without a terminal. `--engine codex` is an alias for OpenCode in this command; both `codex` and `opencode` use the OpenCode binary and account. Interactive Codex, account probes, and the internal Codex runner retain their native engine. Both execution backends accept the common PFM options. `pfm headless --engine …` is equivalent. Existing `pfm headless run`, `ask`, and other chat aliases still address managed chats; `pfm chat` is their direct interface.
 
 ```sh
 pfm headless exec --engine claude --prompt 'Explain this result.'
@@ -21,7 +21,7 @@ pfm headless exec --engine claude --system-file judge.md --schema answer.schema.
 
 | Option | Meaning |
 | --------------------------- | ---------------------------------------------------- |
-| `--engine` | `claude`, `codex`, or `opencode`; `codex` routes to OpenCode; default from PFM config |
+| `--engine` | `claude`, `codex`, `opencode`, or `omp`; `codex` routes to OpenCode; default from PFM config |
 | `--model`, `--effort` | Override configured model and reasoning effort |
 | `--account` | Configured account ID; default first account |
 | `--config-dir` | Select a configured account by its directory |
@@ -107,6 +107,12 @@ pfm headless exec --engine codex --sealed \
   --system-file judge.md --schema verdict.schema.json --task-file task.md \
   --out verdict.json --output-format json
 ```
+
+### omp
+
+`--engine omp` runs `omp -p --mode json` with the prompt on stdin, on the account's agent directory. Without `--model` or `--effort` omp's own settings choose both; `--effort` becomes `--thinking`, and `--no-session-persistence` becomes `--no-session`. The envelope also names the run's `session_id`, and its `model` is the one that answered.
+
+omp keeps its own context, so `--system`, `--schema`, `--tools`, `--setting-sources`, `--strict-mcp-config` and `--sealed` are refused, `--allow-unsupported` or not. After `--`, exactly these of omp's own flags are refused: `--system-prompt`, `--system-prompt-template`, `--append-system-prompt`, `--skill`, `--skills`, `--tools` and `--output-schema`. pfm itself adds none of them. Any other omp flag passes as typed, those that load something more into the run too (`--plugin-dir`, `-e`, `--hook`, `--config`): that is the caller's own choice.
 
 ## Internal entry point
 

@@ -15,6 +15,7 @@ func TestRosterHomeIsTheAccountsOwn(t *testing.T) {
 	roster := Config{
 		Accounts:      []Account{{ID: 2, ConfigDir: "/cc/2"}},
 		CodexAccounts: []CodexAccount{{ID: 1, Home: loggedIn}, {ID: 2, Home: loggedOut}},
+		OMPAccounts:   []OMPAccount{{ID: 1, Home: "/omp/agent"}},
 	}
 	for _, row := range []struct {
 		name    string
@@ -31,6 +32,9 @@ func TestRosterHomeIsTheAccountsOwn(t *testing.T) {
 		{"codex logged out", roster, pfmengine.Codex, 2, "", "Codex account 2: " + fmt.Sprint(CodexLoginError(loggedOut))},
 		{"codex outside the roster", roster, pfmengine.Codex, 9, "", "requested Codex account 9 is not in the configured roster"},
 		{"codex with no roster", Config{}, pfmengine.Codex, 1, "", "no Codex accounts configured"},
+		{"omp", roster, pfmengine.OMP, 1, "/omp/agent", ""},
+		{"omp outside the roster", roster, pfmengine.OMP, 2, "", "requested omp account 2 is not in the configured roster"},
+		{"omp with no roster", Config{}, pfmengine.OMP, 1, "", "no omp accounts configured"},
 		{"opencode", roster, pfmengine.OpenCode, 1, "", "ox has no account roster"},
 	} {
 		got, err := row.config.RosterHome(row.engine, row.account)

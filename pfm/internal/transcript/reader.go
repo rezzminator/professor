@@ -76,6 +76,7 @@ type cursor struct {
 	state   metaScanState
 	last    Entry
 	hasLast bool
+	omp     ompNewest // an omp file's, in place of last
 	anchor  []byte
 	reading Reading
 	read    bool
@@ -165,7 +166,7 @@ func advance(
 	next = &cursor{file: info, size: info.Size(), modNS: info.ModTime().UnixNano()}
 	if resume {
 		next.offset, next.meta, next.state = known.offset, known.meta, known.state
-		next.last, next.hasLast, next.anchor = known.last, known.hasLast, known.anchor
+		next.last, next.hasLast, next.omp, next.anchor = known.last, known.hasLast, known.omp, known.anchor
 	}
 	if _, err := file.Seek(next.offset, io.SeekStart); err != nil {
 		return nil, false, fmt.Errorf("seek transcript %s: %w", path, err)
@@ -189,7 +190,10 @@ func advance(
 		next.modNS = modNS
 	}
 	next.reading = next.answer(fragment, engine, maxBytes)
-	return next, false, nil
+	if isOMP(engine) {
+		whole, err = next.answerOMP(file, fragment, maxBytes)
+	}
+	return next, whole, err
 }
 
 // resumable says known's fold still describes file's head: the same file, no
@@ -231,7 +235,10 @@ func (next *cursor) fold(
 			return nil, false, readErr
 		}
 		applyMeta(&next.meta, &next.state, scannedLine(line), engine)
-		if entry, ok := parseCapped(line, engine, maxBytes); ok {
+		if isOMP(engine) {
+			next.omp = next.omp.with(line, next.offset, maxBytes)
+			next.omp.keep()
+		} else if entry, ok := parseCapped(line, engine, maxBytes); ok {
 			next.last, next.hasLast = entry, true
 		}
 		next.offset += int64(len(line))
@@ -263,11 +270,4 @@ func (next *cursor) answer(fragment []byte, engine string, maxBytes int) Reading
 func scannedLine(line []byte) []byte {
 	line = bytes.TrimSuffix(line, []byte("\n"))
 	return bytes.TrimSuffix(line, []byte("\r"))
-}
-
-// parseCapped is Tail's reading of one line: Parse, then the text and input
-// capped at maxBytes when it is positive.
-func parseCapped(line []byte, engine string, maxBytes int) (Entry, bool) {
-	entry, ok := Parse(line, engine)
-	return capEntry(entry, maxBytes), ok
 }

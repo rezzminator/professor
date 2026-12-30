@@ -67,7 +67,9 @@ func defaultEligible(row Row) bool {
 	// (liveOpenCodeRows), so every emptiness test below reads a running TUI
 	// the user is typing into as an abandoned spawn. The whole point of this
 	// Kind is that such a chat stops being reported as absent.
-	if row.Kind == LiveOpenCode {
+	// A live omp seat may be known by its socket alone too, and its session's file
+	// is not there before the first answer.
+	if row.Kind == LiveOpenCode || row.Kind == LiveOMP {
 		return !row.BG
 	}
 	// An OpenCode session has no file size at all — it lives entirely inside
@@ -80,7 +82,7 @@ func defaultEligible(row Row) bool {
 	if row.Kind == ResumeOpenCode {
 		return !row.BG && row.PromptCount > 0 && row.AssistantCount > 0
 	}
-	// A resumable Claude transcript with a file but no parsed prompts is a
+	// A resumable Claude transcript or omp session with a file but no parsed prompts is a
 	// spawn that was never used, so the default view suppresses it on purpose.
 	// The all view remains the way to reach that row.
 	return !row.BG && row.Size > 0 && row.PromptCount > 0

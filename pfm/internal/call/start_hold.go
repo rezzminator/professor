@@ -64,7 +64,7 @@ func StartHoldShown(engine pfmengine.ID, screen string) (StartHold, bool) {
 		if lastNonEmptyLines(screen, 1) != openCodeMenuRow {
 			return StartHold{}, false
 		}
-	default:
+	default: // Claude's dialogs are read by their own rule; no omp dialog has been read off a live pane
 		return StartHold{}, false
 	}
 	for _, known := range startHolds[engine] {

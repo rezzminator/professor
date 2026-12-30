@@ -1,0 +1,4 @@
+{"type":"title","v":1,"title":"Weed the path","source":"auto","updatedAt":"2026-10-04T08:00:00.000Z","pad":"                                                                                                                                                 "}
+{"type":"session","version":3,"id":"0199a333-1111-7000-8000-00000000000e","timestamp":"2026-10-07T08:00:00.000Z","cwd":"/work/garden"}
+{"type":"message","id":"070e0001","parentId":null,"timestamp":"2026-10-07T08:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"Weed"}],"attribution":"user"}}
+{"type":"message","id":"070e0002","parentId":"070e0001","timestamp":"2026-10-07T08:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"Weeded."}],"api":"fixture","provider":"anthropic","model":"claude-opus-5-6","usage":{"input":100,"output":20,"cacheRead":0,"cacheWrite":0,"totalTokens":120,"cost":{"total":0.5}},"stopReason":"stop"}}

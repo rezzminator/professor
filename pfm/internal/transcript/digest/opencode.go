@@ -347,7 +347,7 @@ func (p *parsed) openCodeText(n int, ts, label string, part *openCodePart, role 
 // none; its duration is the state's own span.
 func openCodeCall(n int, ts string, part *openCodePart) *event {
 	name := typeOr(part.Tool)
-	ev := &event{line: n, ts: ts, kind: kindCall, name: name, cmd: name == "bash"}
+	ev := &event{line: n, ts: ts, kind: kindCall, name: name, cmd: name == toolBash}
 	state := part.State
 	if state == nil {
 		ev.text = "None"
@@ -377,12 +377,12 @@ func openCodeCall(n int, ts string, part *openCodePart) *event {
 
 var openCodeTargets = toolTargets{
 	shapes: map[string]targetShape{
-		"bash": commandTarget, "read": readTarget, "write": pathTarget, "edit": editTarget, "multiedit": pathTarget,
-		"grep": searchTarget, "glob": searchTarget, "list": searchTarget, "task": agentTarget,
+		toolBash: commandTarget, toolRead: readTarget, "write": pathTarget, "edit": editTarget, "multiedit": pathTarget,
+		toolGrep: searchTarget, toolGlob: searchTarget, "list": searchTarget, "task": agentTarget,
 	},
 	path: func(input json.RawMessage) json.RawMessage { return member(input, "filePath") },
 	old:  "oldString", updated: "newString",
-	search: []string{"pattern", "path", "include"}, other: []string{"url", "query", "name"},
+	search: []string{memberPattern, memberPath, "include"}, other: []string{memberURL, memberQuery, "name"},
 }
 
 // openCodeTarget is what an OpenCode tool call acts on: a patch by its files.

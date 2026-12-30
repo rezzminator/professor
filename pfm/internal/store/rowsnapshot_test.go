@@ -147,7 +147,7 @@ func TestSavedRowsStartTheNextProcess(t *testing.T) {
 		{
 			name: "rows of another schema",
 			change: edit(func(content []byte) []byte {
-				return bytes.Replace(content, []byte(`"Format":"9 `), []byte(`"Format":"8 `), 1)
+				return bytes.Replace(content, fmt.Appendf(nil, `"Format":"%d `, SchemaVersion), []byte(`"Format":"8 `), 1)
 			}),
 			reads: whole,
 		},

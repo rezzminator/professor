@@ -301,3 +301,59 @@ func TestHerdrTabProbeSeesATabbedOpenCodeChatRetitled(t *testing.T) {
 	must(t, last2(provider.tabs(ctx, "endpoint", true)))
 	assertChanged("after the enumeration that painted it", false)
 }
+
+// omp rewrites a title in place at the head of its session file: a tabbed chat's new title is a change though the
+// file kept its size and time, and one the enumeration took is none.
+func TestHerdrTabProbeSeesATabbedOMPChatRetitled(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "2030-01-02T03-04-05-006Z_s1.jsonl")
+	stamp := time.Unix(1_700_000_000, 0)
+	retitle := func(title string) {
+		t.Helper()
+		must(t, os.WriteFile(path, []byte(`{"type":"title","v":1,"title":"`+title+`"}`+"\n"+
+			`{"type":"session","id":"s1","cwd":"/fixture"}`+"\n"), 0o600))
+		must(t, os.Chtimes(path, stamp, stamp))
+	}
+	retitle("First")
+	focused := true
+	provider := herdrTabProvider{
+		scan: func(context.Context) (FleetScan, error) {
+			return FleetScan{Rows: []compose.Row{{
+				Backend: "herdr", SeatID: "seat1", ID: "s1", Socket: "endpoint", PaneID: "w1:p1",
+				Path: path, Name: "First", Kind: compose.LiveOMP,
+			}}}, nil
+		},
+		inspect: func(context.Context, headless.Chat, time.Time) (headless.Status, error) {
+			return headless.Status{State: "idle"}, nil
+		},
+		views: func(_ context.Context, c headless.Chat, _ string) ([]herdr.TabDecoration, error) {
+			return []herdr.TabDecoration{{Pane: c.Pane, Identity: c.SeatID + ":" + c.ID}}, nil
+		},
+		mode: func() (string, error) { return "emoji", nil },
+		warn: &bytes.Buffer{},
+		probe: &tabProbe{
+			panes: func(context.Context, string) ([]herdr.TabPane, error) {
+				return []herdr.TabPane{{
+					Pane: "w1:p1", Terminal: "term1", Workspace: "w1", Tab: "w1:t1",
+					Focused: &focused, Revision: 1, State: "idle",
+				}}, nil
+			},
+			foreground: func(context.Context, fleetdb.Seat) (bool, error) { return true, nil },
+		},
+	}
+	ctx := context.Background()
+	assertChanged := func(step string, want bool) {
+		t.Helper()
+		got, err := provider.changed(ctx, "endpoint")
+		if err != nil || got != want {
+			t.Fatalf("%s: changed = %t, %v; want %t", step, got, err, want)
+		}
+	}
+	must(t, last2(provider.tabs(ctx, "endpoint", true)))
+	assertChanged("after the enumeration", false)
+	retitle("First")
+	assertChanged("the same title written again", false)
+	retitle("Other")
+	assertChanged("the title rewritten in place", true)
+	must(t, last2(provider.tabs(ctx, "endpoint", true)))
+	assertChanged("after the enumeration that painted it", false)
+}

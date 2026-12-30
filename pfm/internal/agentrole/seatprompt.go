@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
@@ -21,6 +22,8 @@ func ValidateSeatPromptPolicy(engineID pfmengine.ID, claudePolicy string) error 
 		return errors.New(
 			"--agent-role is not supported for opencode: native launch policy does not compose registered agent roles",
 		)
+	case pfmengine.OMP:
+		return fmt.Errorf("--agent-role is not supported for omp: %w", action.ErrOMPOwnContext)
 	case pfmengine.Claude:
 		if claudePolicy == "" {
 			claudePolicy = pfmconfig.SystemPromptProduction
@@ -98,6 +101,8 @@ func ComposeSeatPrompt(engineID pfmengine.ID, role, constitution, stagedFleetPro
 		return marker + constitution, nil
 	case pfmengine.OpenCode:
 		return "", errors.New("agent role: opencode has no role prompt channel")
+	case pfmengine.OMP:
+		return "", fmt.Errorf("agent role: %w", action.ErrOMPOwnContext)
 	default:
 		return "", fmt.Errorf("agent role: engine %q has no role prompt channel", engineID)
 	}

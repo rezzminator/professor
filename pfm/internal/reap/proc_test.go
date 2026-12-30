@@ -2,9 +2,16 @@ package reap
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
+)
+
+const (
+	claudeSocket = "cc-1700000000-42-7"
+	ompSocket    = "om-1700000000-42-7"
 )
 
 // fakeProc is a process table with parents, argv and resident memory — the
@@ -84,11 +91,11 @@ func newFleetProc() fakeProc {
 }
 
 func TestForeignProcessesExemptsAChatsOwnSubtree(t *testing.T) {
-	tree, err := NewProcessTree(newFleetProc())
+	tree, err := NewProcessTree(newFleetProc(), nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	if foreign := tree.ForeignProcesses([]int{100}); len(foreign) != 0 {
+	if foreign := tree.ForeignProcesses(claudeSocket, []int{100}); len(foreign) != 0 {
 		t.Fatalf(
 			"a chat's own MCP server and statusline read as foreign: %v",
 			foreign,
@@ -103,37 +110,62 @@ func TestForeignProcessesExemptsOpenCodeOwnSubtree(t *testing.T) {
 			500: {"opencode", "--session", "fixture"},
 			501: {"node", "mcp-server"},
 		},
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	if foreign := tree.ForeignProcesses([]int{500}); len(foreign) != 0 {
+	if foreign := tree.ForeignProcesses(claudeSocket, []int{500}); len(foreign) != 0 {
 		t.Fatalf("an OpenCode chat's own child processes read as foreign: %v", foreign)
 	}
 }
 
-func TestForeignProcessesUsesConfiguredOpenCodeBinary(t *testing.T) {
+// Each configured binary is its own engine's: a chat under one is no foreign process, whatever the others are.
+func TestForeignProcessesUsesTheConfiguredBinaries(t *testing.T) {
 	tree, err := NewProcessTree(fakeProc{
-		parents: map[int]int{600: 1, 601: 600},
+		parents: map[int]int{600: 1, 601: 600, 700: 1, 701: 700},
 		cmdline: map[int][]string{
 			600: {"ocx", "--session", "fixture"},
 			601: {"node", "mcp-server"},
+			700: {"ompx", "--session-id", "fixture"},
+			701: {"node", "mcp-server"},
 		},
-	}, "claude", "codex", "/custom/ocx")
+	}, map[pfmengine.ID]string{pfmengine.OpenCode: "/custom/ocx", pfmengine.OMP: "/custom/ompx"})
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	if foreign := tree.ForeignProcesses([]int{600}); len(foreign) != 0 {
-		t.Fatalf("configured OpenCode binary was treated as foreign: %v", foreign)
+	if foreign := tree.ForeignProcesses(ompSocket, []int{600, 700}); len(foreign) != 0 {
+		t.Fatalf("a configured binary was treated as foreign: %v", foreign)
+	}
+	if tree.matchers[pfmengine.OMP].IsCommand([]string{"ocx"}, tree.binaries[pfmengine.OMP]) {
+		t.Fatal("OpenCode's configured binary was read as omp's")
+	}
+}
+
+// An omp typed into another engine's pane is no chat the sweep knows of, so it keeps that server; on an om- socket
+// it is the chat itself.
+func TestForeignProcessesKeepsAServerThatHostsAStrayOMP(t *testing.T) {
+	tree, err := NewProcessTree(fakeProc{
+		parents: map[int]int{800: 1, 801: 800, 802: 801},
+		cmdline: map[int][]string{800: {"-zsh"}, 801: {"omp"}, 802: {"node", "mcp-server"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("NewProcessTree() error = %v", err)
+	}
+	for socket, want := range map[string][]string{
+		claudeSocket: {"omp"}, "cx-1700000000-42-7": {"omp"}, "ox-1700000000-42-7": {"omp"}, ompSocket: {},
+	} {
+		if foreign := tree.ForeignProcesses(socket, []int{800}); !slices.Equal(foreign, want) {
+			t.Errorf("ForeignProcesses(%s) = %q, want %q", socket, foreign, want)
+		}
 	}
 }
 
 func TestForeignProcessesFindsDevServersUnderAShell(t *testing.T) {
-	tree, err := NewProcessTree(newFleetProc())
+	tree, err := NewProcessTree(newFleetProc(), nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	foreign := tree.ForeignProcesses([]int{200})
+	foreign := tree.ForeignProcesses(claudeSocket, []int{200})
 	if len(foreign) != 1 || foreign[0] != "pnpm" {
 		t.Fatalf("ForeignProcesses() = %v, want [pnpm]", foreign)
 	}
@@ -143,22 +175,22 @@ func TestForeignProcessesFindsDevServersUnderAShell(t *testing.T) {
 // backend, cortex and frontend as the pane commands themselves; judging only
 // descendants would have declared it reapable.
 func TestForeignProcessesJudgesThePaneLeader(t *testing.T) {
-	tree, err := NewProcessTree(newFleetProc())
+	tree, err := NewProcessTree(newFleetProc(), nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	foreign := tree.ForeignProcesses([]int{400})
+	foreign := tree.ForeignProcesses(claudeSocket, []int{400})
 	if len(foreign) != 1 || foreign[0] != "node" {
 		t.Fatalf("ForeignProcesses() = %v, want [node]", foreign)
 	}
 }
 
 func TestForeignProcessesLeavesAnEmptyShellReapable(t *testing.T) {
-	tree, err := NewProcessTree(newFleetProc())
+	tree, err := NewProcessTree(newFleetProc(), nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	if foreign := tree.ForeignProcesses([]int{300}); len(foreign) != 0 {
+	if foreign := tree.ForeignProcesses(claudeSocket, []int{300}); len(foreign) != 0 {
 		t.Fatalf("an idle shell pane reads as hosting %v", foreign)
 	}
 }
@@ -171,23 +203,23 @@ func TestDeadPaneHostsNothing(t *testing.T) {
 	proc.parents[1] = 0
 	proc.cmdline[1] = []string{"init"}
 	proc.rss[1] = 9_000
-	tree, err := NewProcessTree(proc)
+	tree, err := NewProcessTree(proc, nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
-	if foreign := tree.ForeignProcesses([]int{0}); len(foreign) != 0 {
+	if foreign := tree.ForeignProcesses(claudeSocket, []int{0}); len(foreign) != 0 {
 		t.Fatalf("ForeignProcesses(dead pane) = %v, want none", foreign)
 	}
 	if got := tree.SubtreeRSSKB(0); got != 0 {
 		t.Fatalf("SubtreeRSSKB(dead pane) = %d, want 0", got)
 	}
-	if foreign := tree.ForeignProcesses([]int{200}); len(foreign) != 1 || foreign[0] != "pnpm" {
+	if foreign := tree.ForeignProcesses(claudeSocket, []int{200}); len(foreign) != 1 || foreign[0] != "pnpm" {
 		t.Fatalf("ForeignProcesses(dev shell) = %v, want [pnpm]", foreign)
 	}
 }
 
 func TestSubtreeRSSSumsTheWholeTree(t *testing.T) {
-	tree, err := NewProcessTree(newFleetProc())
+	tree, err := NewProcessTree(newFleetProc(), nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
@@ -202,14 +234,14 @@ func TestSubtreeRSSSumsTheWholeTree(t *testing.T) {
 // A ProcFS with no memory extension leaves the RAM column at zero rather than
 // failing the sweep: the classification never depends on it.
 func TestSubtreeRSSWithoutAMemorySourceReportsZero(t *testing.T) {
-	tree, err := NewProcessTree(memorylessProc{inner: newFleetProc()})
+	tree, err := NewProcessTree(memorylessProc{inner: newFleetProc()}, nil)
 	if err != nil {
 		t.Fatalf("NewProcessTree() error = %v", err)
 	}
 	if got := tree.SubtreeRSSKB(100); got != 0 {
 		t.Fatalf("SubtreeRSSKB() = %d, want 0", got)
 	}
-	if foreign := tree.ForeignProcesses([]int{200}); len(foreign) != 1 {
+	if foreign := tree.ForeignProcesses(claudeSocket, []int{200}); len(foreign) != 1 {
 		t.Fatalf("classification degraded with no memory source: %v", foreign)
 	}
 }

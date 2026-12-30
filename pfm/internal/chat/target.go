@@ -255,6 +255,7 @@ func rawResolver(runtime *pfmconfig.Runtime) (*resolve.Resolver, error) {
 		binaries.Values[pfmengine.Claude] = runtime.Config.Claude.Binary
 		binaries.Values[pfmengine.Codex] = runtime.Config.Codex.Binary
 		binaries.Values[pfmengine.OpenCode] = runtime.Config.OpenCode.Binary
+		binaries.Values[pfmengine.OMP] = runtime.Config.OMP.Binary
 		for _, account := range runtime.Config.Accounts {
 			if emoji := runtime.Config.EmojiFor(account.ID); emoji != "" && emoji != "·" {
 				binaries.AccountEmojis = append(binaries.AccountEmojis, emoji)

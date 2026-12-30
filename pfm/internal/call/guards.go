@@ -109,6 +109,9 @@ func IsBusyFor(engine pfmengine.ID, capture string) bool {
 	if engine == pfmengine.Claude {
 		return claudeBusyPattern.MatchString(capture)
 	}
+	if engine == pfmengine.OMP {
+		return ompBusy(capture)
+	}
 	if engine != pfmengine.OpenCode {
 		return IsBusy(capture)
 	}

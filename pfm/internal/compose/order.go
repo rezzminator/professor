@@ -28,7 +28,8 @@ func withNewRows(output Output) Output {
 		IsNewChatKind(chatRows[0].Kind) && chatRows[0].Workbench == "" {
 		chatRows = chatRows[1:]
 	}
-	newCount := boolInt(output.includeNewClaude) + boolInt(output.includeNewCodex) + boolInt(output.includeNewOpenCode)
+	newCount := boolInt(output.includeNewClaude) + boolInt(output.includeNewCodex) +
+		boolInt(output.includeNewOpenCode) + boolInt(output.includeNewOMP)
 	rows := make([]Row, 0, newCount+len(chatRows))
 	project, directory := newTarget(output)
 	if output.includeNewClaude {
@@ -58,6 +59,15 @@ func withNewRows(output Output) Output {
 			Account: output.primaryOpenCode,
 		})
 	}
+	if output.includeNewOMP {
+		rows = append(rows, Row{
+			Kind:    NewOMP,
+			Name:    NewOMPName,
+			Project: project,
+			CWD:     directory,
+			Account: output.primaryOMP,
+		})
+	}
 	rows = append(rows, chatRows...)
 	output.Rows = rows
 	return output
@@ -65,6 +75,9 @@ func withNewRows(output Output) Output {
 
 // NewOpenCodeName names an OpenCode chat that has no title yet.
 const NewOpenCodeName = "New OpenCode chat"
+
+// NewOMPName names an omp chat that has no title yet.
+const NewOMPName = "New omp chat"
 
 func newTarget(output Output) (string, string) {
 	project := ""
@@ -89,7 +102,7 @@ func newTarget(output Output) (string, string) {
 // ahead of activity order, and keeps every other project ranked by activity
 // behind it.
 //
-// Without it the busiest project leads, and since the two generated new-chat
+// Without it the busiest project leads, and since the generated new-chat
 // rows target ProjectOrder[0], opening the list inside one project offered a
 // "New chat" that would launch in ANOTHER — the picker answering a question
 // nobody asked. The current project leads even with no chats of its own: it is
@@ -140,7 +153,7 @@ func leadWithCurrentProject(output Output, currentDir string) Output {
 // IsNewChatKind reports whether a row of kind starts a new chat rather than
 // resuming or reaching one.
 func IsNewChatKind(kind Kind) bool {
-	return kind == NewClaude || kind == NewCodex || kind == NewOpenCode
+	return kind == NewClaude || kind == NewCodex || kind == NewOpenCode || kind == NewOMP
 }
 
 // NewKindFor is the new-chat row kind of engine id; false for an engine no
@@ -153,6 +166,8 @@ func NewKindFor(id pfmengine.ID) (Kind, bool) {
 		return NewCodex, true
 	case pfmengine.OpenCode:
 		return NewOpenCode, true
+	case pfmengine.OMP:
+		return NewOMP, true
 	default:
 		return 0, false
 	}

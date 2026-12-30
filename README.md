@@ -75,7 +75,7 @@ Every recording below is real output from this repository, redacted only of name
   <img src="docs/img/cards/pkx.webp" alt="pfm ls: every chat on this machine on one screen — api, webapp and ops projects; live, resumable, agent-run and new rows across Claude, Codex and OpenCode. The picker opens a Claude chat, takes a message, detaches back to the picker, then opens a Codex chat — same screen, different engine" width="900">
 </p>
 
-`pfm` lists every Claude Code, Codex and OpenCode chat on the machine, across accounts, grouped by project: live, resumable or run by an agent. Pick one and you are in it; a chat whose tab you closed is still there. [More on the picker](docs/guide/fleet-cli.md#see-the-fleet).
+`pfm` lists every Claude Code, Codex, OpenCode and [omp](https://omp.sh) chat on the machine, across accounts, grouped by project: live, resumable or run by an agent. Pick one and you are in it; a chat whose tab you closed is still there. [More on the picker](docs/guide/fleet-cli.md#see-the-fleet).
 
 ### Chats that call each other
 

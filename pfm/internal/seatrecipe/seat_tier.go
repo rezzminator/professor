@@ -20,7 +20,8 @@ type seatTier struct{ model, effort string }
 
 // currentTier is the tier seat's chat runs on now: what Claude Code last told
 // the statusline, the newest turn of a Codex rollout, the newest prompt of an
-// OpenCode session. A chat none of them knows is the zero tier.
+// OpenCode session, what an omp session restores. A chat none of them knows is
+// the zero tier.
 func currentTier(
 	ctx context.Context,
 	runtime pfmconfig.Runtime,
@@ -43,6 +44,13 @@ func currentTier(
 		return seatTier{model: model, effort: effort}, err
 	case pfmengine.OpenCode:
 		return openCodeTier(ctx, runtime.Paths.Roots[pfmengine.OpenCode], seat.SessionID)
+	case pfmengine.OMP:
+		path, err := transcript.FindOMPSession(OMPSeatHomes(runtime, env), seat.SessionID)
+		if err != nil || path == "" {
+			return seatTier{}, err
+		}
+		model, effort, err := transcript.OMPTier(path)
+		return seatTier{model: model, effort: effort}, err
 	}
 	return seatTier{}, nil
 }
@@ -67,6 +75,21 @@ func openCodeTier(ctx context.Context, roots []string, session string) (seatTier
 		}
 	}
 	return seatTier{}, nil
+}
+
+// OMPSeatHomes is CodexSeatHomes for omp's agent directories.
+func OMPSeatHomes(runtime pfmconfig.Runtime, env []string) []string {
+	homes := slices.Clone(runtime.Paths.Roots[pfmengine.OMP])
+	add := func(home string) {
+		if home != "" && !slices.Contains(homes, home) {
+			homes = append(homes, home)
+		}
+	}
+	for _, account := range runtime.Config.OMPAccounts {
+		add(account.Home)
+	}
+	add(recipeDirectory(pfmengine.OMP, env))
+	return homes
 }
 
 // CodexSeatHomes is every Codex home a seat's rollout can be under: pfm's
@@ -103,6 +126,8 @@ func launchableEffort(engine pfmengine.ID, effort string) bool {
 		_, err = action.ClaudeEffort(effort)
 	case pfmengine.Codex:
 		_, err = action.CodexEffort(effort)
+	case pfmengine.OMP:
+		_, err = action.OMPEffort(effort)
 	default:
 		_, err = action.OpenCodeEffort(effort)
 	}

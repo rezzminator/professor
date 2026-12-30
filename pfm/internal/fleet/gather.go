@@ -67,6 +67,15 @@ func openCodeProbeSessions(sessions []store.OpenCodeSession) []gather.OpenCodeSe
 	return probe
 }
 
+// ompProbeSessions is openCodeProbeSessions for the indexed omp sessions.
+func ompProbeSessions(sessions []store.OMPSession) []gather.OMPSession {
+	probe := make([]gather.OMPSession, 0, len(sessions))
+	for index := range sessions {
+		probe = append(probe, gather.OMPSession{ID: sessions[index].ID, Path: sessions[index].Path})
+	}
+	return probe
+}
+
 // Gather probes every live tmux pane and engine process against the loaded
 // data. Unless readOnly, it also applies the window renames the probe asks
 // for; a rename failure is reported on stderr and never fails the pass. A
@@ -132,6 +141,8 @@ func gatherLive(
 		CodexBinary:      env.Config.Codex.Binary,
 		OpenCodeBinary:   env.Config.OpenCode.Binary,
 		OpenCodeSessions: openCodeProbeSessions(data.OpenCodeSessions),
+		OMPBinary:        env.Config.OMP.Binary,
+		OMPSessions:      ompProbeSessions(data.OMPSessions),
 		LabelEmojis:      env.Config.LabelEmojis(),
 		ReadOnly:         readOnly,
 		NoRenames:        !renames,

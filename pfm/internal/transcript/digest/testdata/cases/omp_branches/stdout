@@ -1,0 +1,15 @@
+TRANSCRIPT omp · 0199a222-0000-7000-8000-00000000000b · anthropic/claude-opus-5-6
+FILE {HOME}/.omp/agent/sessions/-work-garden/2026-10-05T08-00-00-000Z_0199a222-0000-7000-8000-00000000000b.jsonl · 2783 bytes · 10 records · cwd /work/garden (shown as ./)
+NAME Plan the pond
+SPAN 2026-10-05 08:00:00Z → 08:00:08Z · 8s wall
+BRANCHES 1 other in this file, not shown: 4 records, SKIPPED below as (other branch)
+CALLS 0, 0 err, 0 without result: none
+FILTER only prompt,reply,call,note,final · results brief · text 500 · shown 5 of 5 events
+L2 08:00:00 NOTE FORKED from 0199a111-0000-7000-8000-00000000000a (fork)
+L3 08:00:01 PROMPT Plan a pond
+L4 08:00:02 FINAL
+  A round pond.
+L9 08:00:07 PROMPT Make it deeper
+L10 08:00:08 FINAL
+  Deeper round pond.
+SKIPPED 4 records: message.assistant (other branch) 2 · message.user (other branch) 1 · message.toolResult (other branch) 1 | HEADER 1: title 1

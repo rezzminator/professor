@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -120,6 +121,7 @@ func TestEngineDoctorPassesPfmsDependencyProbe(t *testing.T) {
 		ClaudeBinary:   filepath.Join(fix.bin, "claude"),
 		CodexBinary:    filepath.Join(fix.bin, "codex"),
 		OpenCodeBinary: filepath.Join(fix.bin, "opencode"),
+		OMPBinary:      filepath.Join(fix.bin, "omp"),
 	})
 	for index := range entries {
 		if entries[index].Engine != "" {
@@ -127,18 +129,26 @@ func TestEngineDoctorPassesPfmsDependencyProbe(t *testing.T) {
 		}
 	}
 	results := deps.Probe(context.Background(), engines, deps.ProbeOptions{Runner: deps.RealRunner{}})
-	// OpenCode's registry row carries no self-doctor command, so its probe
-	// leaves SelfDoctor empty.
-	wantSelfDoctor := map[pfmengine.ID]string{pfmengine.Claude: "ok", pfmengine.Codex: "ok", pfmengine.OpenCode: ""}
-	if len(results) != len(wantSelfDoctor) {
-		t.Fatalf("engine probes=%+v, want the three registered engines %v", results, wantSelfDoctor)
+	type probe struct {
+		engine     pfmengine.ID
+		state      deps.State
+		selfDoctor string
 	}
+	got := make([]probe, len(results))
 	for index := range results {
 		result := &results[index]
-		want, registered := wantSelfDoctor[result.Entry.Engine]
-		if !registered || result.State != deps.StateOK || result.SelfDoctor != want {
-			t.Fatalf("%s probe=%+v, want state ok and self-doctor %q", result.Entry.Engine, result, want)
-		}
+		got[index] = probe{result.Entry.Engine, result.State, result.SelfDoctor}
+	}
+	// OpenCode's and omp's registry rows carry no self-doctor command, so
+	// their probes leave SelfDoctor empty.
+	want := []probe{
+		{pfmengine.Claude, deps.StateOK, "ok"},
+		{pfmengine.Codex, deps.StateOK, "ok"},
+		{pfmengine.OpenCode, deps.StateOK, ""},
+		{pfmengine.OMP, deps.StateOK, ""},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("engine probes = %+v, want %+v; results %+v", got, want, results)
 	}
 	assertCLIOpensNoSession(t, fix)
 }

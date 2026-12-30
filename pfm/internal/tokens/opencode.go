@@ -195,16 +195,21 @@ func (a *auditor) openCodeCost(provider, model string, tokens index.OpenCodeToke
 			}
 		}
 	}
+	a.unpriced(provider, model)
+	return nil
+}
+
+// unpriced counts one call no row prices, under its provider and model.
+func (a *auditor) unpriced(provider, model string) {
 	a.scan.unpricedCalls++
 	name := strings.Trim(provider+"/"+model, "/")
 	if name == "" {
 		name = noModel
 	}
 	a.scan.unpricedModels.bump(name, 1)
-	return nil
 }
 
-// openCodePriceRow is the row that prices an OpenCode model: an anthropic or
+// openCodePriceRow is the row that prices an OpenCode or omp model: an anthropic or
 // openai id as the table reads it with its provider prefix, any other
 // provider's (a gateway or a local model) by its bare model id.
 func openCodePriceRow(table pricing.Table, provider, model string) (pricing.Row, bool) {

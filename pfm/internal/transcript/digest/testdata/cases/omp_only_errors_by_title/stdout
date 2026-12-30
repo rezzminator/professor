@@ -1,0 +1,12 @@
+TRANSCRIPT omp · 0199a111-0000-7000-8000-00000000000a · anthropic/claude-opus-5-6 high
+FILE {HOME}/.omp/agent/sessions/-work-garden/2026-10-04T08-00-00-000Z_0199a111-0000-7000-8000-00000000000a.jsonl · 5276 bytes · 22 records · cwd /work/garden (shown as ./)
+NAME Prune the roses
+SPAN 2026-10-04 08:00:00Z → 08:00:24Z · 24s wall
+CALLS 4, 2 err, 1 without result: bash 1 · read 1 (1 err) · !bash 1 (1 err) · edit 1
+FILTER only error · results full · text 500 · shown 2 of 13 events
+L6 08:00:04 read ./missing.txt → ERR 27B · 8s
+    | File not found: missing.txt
+L19 08:00:22 !bash tap --open → ERR 4B
+    | dry
+UNFINISHED — the last turn has no final reply: the run was cut off or is still running
+SKIPPED 6 records: custom.tool_execution_start 1 · model_usage.recap 1 · model_usage.title 1 · custom_message.eval-state-context (hidden) 1 · moon_phase 1 · unparseable line 1 | HEADER 3: title 1 · session 1 · thinking_level_change 1

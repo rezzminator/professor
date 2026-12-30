@@ -43,12 +43,19 @@ func TestAccountProjectionsFollowTheRoster(t *testing.T) {
 		Accounts:         []Account{{ID: 1, Emoji: "🥇"}, {ID: 2, Emoji: "·"}},
 		CodexAccounts:    []CodexAccount{{ID: 3, Home: "/c/codex-3", Emoji: "🟢"}, {ID: 4, Home: "/c/codex-4"}},
 		OpenCodeAccounts: []OpenCodeAccount{{ID: 5}},
+		OMPAccounts:      []OMPAccount{{ID: 6, Home: "/c/omp"}},
 	}
 	wantEqual(t, "CodexHomes()", machine.CodexHomes(), []string{"/c/codex-3", "/c/codex-4"})
 	wantEqual(t, "PrimaryCodexAccount()", machine.PrimaryCodexAccount(), 3)
 	wantEqual(t, "OpenCodeAccountIDs()", machine.OpenCodeAccountIDs(), []int{5})
 	wantEqual(t, "PrimaryOpenCodeAccount()", machine.PrimaryOpenCodeAccount(), 5)
-	for engine, want := range map[pfmengine.ID]int{pfmengine.Claude: 2, pfmengine.Codex: 2, pfmengine.OpenCode: 1} {
+	wantEqual(t, "OMPAccountIDs()", machine.OMPAccountIDs(), []int{6})
+	wantEqual(t, "PrimaryOMPAccount()", machine.PrimaryOMPAccount(), 6)
+	wantEqual(t, "OMPAccountOwningHome()", machine.OMPAccountOwningHome("/c/omp/"), 6)
+	wantEqual(t, "OMPAccountOwningHome(other)", machine.OMPAccountOwningHome("/c/other"), 0)
+	for engine, want := range map[pfmengine.ID]int{
+		pfmengine.Claude: 2, pfmengine.Codex: 2, pfmengine.OpenCode: 1, pfmengine.OMP: 1,
+	} {
 		wantEqual(t, "AccountChoices("+string(engine)+")", machine.AccountChoices(engine), want)
 	}
 	emojis := machine.AccountEmojis()
@@ -64,7 +71,8 @@ func TestAccountProjectionsFollowTheRoster(t *testing.T) {
 		}
 	}
 	var empty Config
-	if empty.PrimaryCodexAccount() != 0 || empty.PrimaryOpenCodeAccount() != 0 || len(empty.CodexHomes()) != 0 ||
+	if empty.PrimaryCodexAccount() != 0 || empty.PrimaryOpenCodeAccount() != 0 || empty.PrimaryOMPAccount() != 0 ||
+		empty.AccountChoices(pfmengine.OMP) != 0 || len(empty.CodexHomes()) != 0 ||
 		empty.AccountChoices(pfmengine.Claude) != 0 {
 		t.Error("an engine with no accounts must project to zero values")
 	}
@@ -83,11 +91,13 @@ func TestPrimaryAccountForPicksTheRowsOwnEngine(t *testing.T) {
 		Accounts:         []Account{{ID: 1}, {ID: 2}},
 		CodexAccounts:    []CodexAccount{{ID: 1, Home: "/c/codex"}},
 		OpenCodeAccounts: []OpenCodeAccount{{ID: 7}},
+		OMPAccounts:      []OMPAccount{{ID: 9}},
 	}
 	for engine, want := range map[pfmengine.ID]int{
 		pfmengine.Claude:   2,
 		pfmengine.Codex:    1,
 		pfmengine.OpenCode: 7,
+		pfmengine.OMP:      9,
 	} {
 		wantEqual(t, "PrimaryAccountFor("+string(engine)+", 2)", machine.PrimaryAccountFor(engine, 2), want)
 	}

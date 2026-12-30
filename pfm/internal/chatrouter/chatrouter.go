@@ -15,6 +15,7 @@
 //   - Verbs.Reload (reload.go): the account, cache, model and effort of a reload in crosschat's terms.
 //   - Verbs.BusySessions (busy.go): the sessions with a turn running, the busy probe of `pfm reap`.
 //   - Verbs.New (birth.go; birth_prompt.go: what its prompt came to), Branch (birth_branch.go): a chat started.
+//   - BirthAccount (birth_account.go): the account a new chat runs on, or the refusal of one outside the roster.
 //   - Verbs.Typed (birth_typed.go): a chat a person starts by typing its engine, in the terminal it is typed in.
 //   - Verbs.PlanSeat (seat_plan.go): the launch line of a chat crosschat starts by its own settings.
 //   - Verbs.Open, Switch (birth_open.go), Space (birth_space.go): a chat put before a person, or filed.

@@ -59,7 +59,7 @@ func TestRowAgeNSPrefersTheActivityClockAndNeverGoesNegative(t *testing.T) {
 
 func TestHasRecencyExcludesActionRows(t *testing.T) {
 	for _, kind := range []compose.Kind{
-		compose.NewClaude, compose.NewCodex, compose.NewOpenCode,
+		compose.NewClaude, compose.NewCodex, compose.NewOpenCode, compose.NewOMP,
 		compose.ProfessorUpdate, compose.ProfessorUpdateFailed,
 	} {
 		if hasRecency(compose.Row{Kind: kind, ActivityNS: 5}) {

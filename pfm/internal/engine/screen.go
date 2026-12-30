@@ -91,3 +91,66 @@ func subcommandOf(args []string, valueFlags map[string]bool, helpFlags ...string
 	}
 	return "", false
 }
+
+// The flags of omp 19.8.16 that decide where its first word is: ompBareFlags take no value, ompValueFlags always
+// take the next argument, and any other flag spelled with two dashes takes the next argument unless that is a flag.
+var (
+	ompBareFlags = wordSet(`--allow-home --untrusted-project --continue --from-claude --from-codex
+		--from-agy --no-session --no-tools --no-lsp --no-pty --no-judge --no-spotlight --offline --hide-thinking
+		--advisor --wait-async --external-thinking --prewalk --no-prewalk --plan-yolo --print-thoughts
+		--no-extensions --no-skills --no-rules --no-context-files --no-title --no-ui --auto-approve --yolo`)
+	ompValueFlags = wordSet(`--cwd --fork --provider --model --smol --slow --preset --prewalk-into
+		--plan-yolo-into --api-key --system-prompt --system-prompt-template --append-system-prompt --agent-name
+		--provider-session-id --prompt-cache-key --session-dir --session-id --resume-prefix --output-schema
+		--config --add-dir --hook --skill --extension -e --trusted-extension --plugin-dir --goal --max-time
+		--warn-cost --max-cost --service-tier --spinner-interval --max-fps --motion --prepaint --models --tools
+		--thinking --skills --only-mcp --approval-mode --output-schema-mode`)
+	// ompNoScreenFlags end a launch with no chat on screen: help, the version, an export, one turn or a protocol.
+	ompNoScreenFlags = wordSet(`--help -h --version -v --print -p --mode --export --alias --license --smoke-test`)
+	// ompNoScreen are omp's subcommands and their aliases that open no chat; `launch` and `join` open one.
+	ompNoScreen = wordSet(`help acp auth auth-broker auth-gateway agents anonymize bench browser-relay
+		cleanse collab commit completions __complete compress config debug dry-balance find gc grep gallery git
+		grievances images img if-bench wm-bench size-bench install login models mv plugin plugins predict ps say
+		clip play share secrets session setup shell zsh bash sh read render render-system skill skills spot
+		spotlight ssh stats stream update usage tiny-models token toks ttsr worktree wt search q web-search`)
+)
+
+// ompWorkerWord opens the first word of a process omp starts for itself.
+const ompWorkerWord = "__omp_worker_"
+
+// OMPOpensScreen reports an omp launch that opens the chat screen: no subcommand, and a prompt or none.
+func OMPOpensScreen(args []string) bool {
+	worded := false // past the first word, a word is prompt text and only a flag still decides
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		name, _, joined := strings.Cut(arg, "=")
+		switch {
+		case arg == "--":
+			return true
+		case !strings.HasPrefix(arg, "-"):
+			if !worded && (ompNoScreen[arg] || strings.HasPrefix(arg, ompWorkerWord)) {
+				return false
+			}
+			worded = true
+		case ompNoScreenFlags[name]:
+			return false
+		case joined || ompBareFlags[arg]:
+		case ompValueFlags[arg]:
+			index++
+		case strings.HasPrefix(arg, "--") || arg == "-r":
+			if index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+				index++
+			}
+		}
+	}
+	return true
+}
+
+// wordSet is the set of the words in list, which white space parts.
+func wordSet(list string) map[string]bool {
+	set := make(map[string]bool)
+	for word := range strings.FieldsSeq(list) {
+		set[word] = true
+	}
+	return set
+}

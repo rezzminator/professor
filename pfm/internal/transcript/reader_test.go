@@ -60,8 +60,11 @@ type readerWriter struct {
 }
 
 func (writer *readerWriter) record() []byte {
-	kinds := readerRecords[writer.engine]
 	writer.serial++
+	if writer.engine == pfmengine.OMP {
+		return writer.ompRecord()
+	}
+	kinds := readerRecords[writer.engine]
 	format := kinds[writer.random.Intn(len(kinds))]
 	if !strings.Contains(format, "%d") {
 		return []byte(format + "\n")
@@ -145,7 +148,7 @@ func (writer *readerWriter) rewrite() {
 // what ReadMeta and Tail answer for the file as it stands.
 func TestReaderReadsWhatTheWholeReadsRead(t *testing.T) {
 	t.Parallel()
-	for _, engine := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex} {
+	for _, engine := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.OMP} {
 		for seed := int64(1); seed <= 6; seed++ {
 			t.Run(fmt.Sprintf("%s/seed %d", engine, seed), func(t *testing.T) {
 				t.Parallel()

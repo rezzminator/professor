@@ -6,15 +6,19 @@ import (
 
 // Account roster helpers: pure functions over the id lists a snapshot carries.
 
-func defaultNewChatEngine(claude, codex, openCode []int) pfmengine.ID {
-	if len(normalizedAccountIDs(claude)) != 0 ||
-		(len(normalizedAccountIDs(codex)) == 0 && len(normalizedAccountIDs(openCode)) == 0) {
+// defaultNewChatEngine is the first engine with an account, Claude when none has one.
+func defaultNewChatEngine(claude, codex, openCode, omp []int) pfmengine.ID {
+	switch {
+	case len(normalizedAccountIDs(claude)) != 0:
 		return pfmengine.Claude
-	}
-	if len(normalizedAccountIDs(codex)) != 0 {
+	case len(normalizedAccountIDs(codex)) != 0:
 		return pfmengine.Codex
+	case len(normalizedAccountIDs(openCode)) != 0:
+		return pfmengine.OpenCode
+	case len(normalizedAccountIDs(omp)) != 0:
+		return pfmengine.OMP
 	}
-	return pfmengine.OpenCode
+	return pfmengine.Claude
 }
 
 func copyEmojis(values map[int]string) map[int]string {

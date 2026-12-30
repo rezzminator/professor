@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -22,7 +23,9 @@ func ReadHerdrSeat(
 
 // FindHerdrSeat is the native seat recorded for seatID when it is given, else
 // for the session or seat id, over a shared state its caller holds open. A
-// seat of another backend or another chat is not found.
+// seat of another backend or another chat is not found; an omp seat given by
+// its seat id is found whatever session it records, since a read-only listing
+// names the one omp moved to before any writes it (FollowOMPSeats).
 func FindHerdrSeat(
 	ctx context.Context,
 	db *fleetdb.Store,
@@ -36,8 +39,9 @@ func FindHerdrSeat(
 			seat, found, returnErr = db.Seat(ctx, id)
 		}
 	}
-	if returnErr == nil && found &&
-		(seat.Backend != nativeHerdrBackend || (seat.SessionID != id && seat.SeatID != id)) {
+	named := seat.SessionID == id || seat.SeatID == id ||
+		seatID != "" && pfmengine.ID(seat.Engine) == pfmengine.OMP
+	if returnErr == nil && found && (seat.Backend != nativeHerdrBackend || !named) {
 		found = false
 	}
 	return seat, found, returnErr

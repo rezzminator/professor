@@ -15,6 +15,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/professor"
 )
 
+// ErrNoPersona is a persona asked for on omp, which keeps its own context.
+var ErrNoPersona = errors.New("omp keeps its own context and takes no workbench persona")
+
 // Mode distinguishes a new launch from returning to an existing chat.
 type Mode int
 
@@ -38,7 +41,8 @@ type Persona struct {
 // ForLaunch refuses invalid manifests and disabled new engines before launch.
 // pfm.config.json, the machine file and the managed root's (settingsPersona), supplies the prompt where no
 // workbench owns cwd, and its envs and Claude settings everywhere, outside a managed root too; a faulty file
-// is a warning, never a refusal. A refusal still returns the envs, Claude settings and warnings.
+// is a warning, never a refusal. A refusal still returns the envs, Claude settings and warnings. omp takes no
+// persona at all: a new omp chat in a workbench is refused, and a configured harnessPrompt is left out with a warning.
 func ForLaunch(cwd, home string, engine pfmengine.ID, mode Mode) (Persona, error) {
 	start, root, found, err := launchRoot(cwd)
 	if err != nil {
@@ -57,6 +61,12 @@ func ForLaunch(cwd, home string, engine pfmengine.ID, mode Mode) (Persona, error
 	}
 	if !found {
 		return settings, nil
+	}
+	if engine == pfmengine.OMP {
+		if mode == Resume {
+			return base, nil
+		}
+		return base, fmt.Errorf("workbench %s: %w; start omp outside it", bench.Dir, ErrNoPersona)
 	}
 	if bench.Err != nil {
 		return base, bench.Err
@@ -154,6 +164,11 @@ func settingsPersona(root, home string, engine pfmengine.ID, withPrompt bool) Pe
 			continue
 		}
 		prompt := *scope.HarnessPrompt
+		if engine == pfmengine.OMP {
+			persona.Warnings = append(persona.Warnings, fmt.Sprintf(
+				"config %s: harnessPrompt.%s is not applied: %v", scope.Path, prompt.Key, ErrNoPersona))
+			continue
+		}
 		path, body, err := settingsPromptFile(prompt.Dir, prompt.Relative)
 		if err == nil && prompt.Key == "extend" {
 			path, body, err = composeExtend(prompt.Dir, home, engine, body)

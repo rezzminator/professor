@@ -1,5 +1,5 @@
 // Package main is harness-prompts-compose, the fence gate's fleet-prompt
-// composer: for every registered engine it composes the fleet prompt from a
+// composer: for every engine that carries one (paths.CarriesFleetPrompt) it composes the fleet prompt from a
 // clone's harness-prompt tree through the installer's door
 // (installer.HarnessPrompt), writes it under an output root at the path
 // install writes it in a clone (paths.GeneratedHarnessPromptIn) and prints one
@@ -36,6 +36,9 @@ func composeAll(args []string, stdout, stderr io.Writer) int {
 	}
 	clone, root := args[0], args[1]
 	for _, id := range pfmengine.All() {
+		if !paths.CarriesFleetPrompt(id) {
+			continue
+		}
 		content, err := installer.HarnessPrompt(clone, id)
 		if err != nil {
 			fmt.Fprintf(stderr, "harness-prompts-compose: compose %s: %v\n", id, err)

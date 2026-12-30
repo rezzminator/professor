@@ -34,6 +34,8 @@ func TestSwitchedFromTellsAChoiceFromTheLaunchWord(t *testing.T) {
 		{pfmengine.Codex, seatTier{"gpt-a", "low"}, seatTier{"gpt-a", "high"}, seatTier{effort: "high"}},
 		{pfmengine.Codex, seatTier{"gpt-a", "low"}, seatTier{"gpt-a-b", "low"}, seatTier{model: "gpt-a-b"}},
 		{pfmengine.OpenCode, seatTier{"lab/one", ""}, seatTier{"lab/two", ""}, seatTier{model: "lab/two"}},
+		{pfmengine.OMP, seatTier{"lab/one", "high"}, seatTier{"lab/one", "auto"}, seatTier{effort: "auto"}},
+		{pfmengine.OMP, seatTier{"lab/one", "high"}, seatTier{"lab/one", "no such level"}, seatTier{}},
 	} {
 		if got := tc.now.switchedFrom(tc.engine, tc.launched); got != tc.want {
 			t.Errorf("%s launched on %+v, now on %+v: switched to %+v, want %+v",
@@ -48,12 +50,12 @@ func TestCurrentTierReadsEachEnginesOwnRecord(t *testing.T) {
 	runtime := pfmconfig.Runtime{Paths: paths.Values{
 		SIDDir: filepath.Join(root, "sid"), Roots: map[pfmengine.ID][]string{pfmengine.OpenCode: {root}},
 	}}
-	codexHome := filepath.Join(root, "codex")
+	codexHome, ompHome := filepath.Join(root, "codex"), filepath.Join(root, "omp")
 	read := func(engine pfmengine.ID) (seatTier, error) {
-		return currentTier(t.Context(), runtime,
-			fleetdb.Seat{Engine: string(engine), SessionID: session}, []string{"CODEX_HOME=" + codexHome})
+		return currentTier(t.Context(), runtime, fleetdb.Seat{Engine: string(engine), SessionID: session},
+			[]string{"CODEX_HOME=" + codexHome, "PI_CODING_AGENT_DIR=" + ompHome})
 	}
-	engines := []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.OpenCode}
+	engines := []pfmengine.ID{pfmengine.Claude, pfmengine.Codex, pfmengine.OpenCode, pfmengine.OMP}
 	for _, engine := range engines {
 		if got, err := read(engine); err != nil || got != (seatTier{}) {
 			t.Fatalf("%s chat nobody recorded: %+v, %v; want the zero tier", engine, got, err)
@@ -72,6 +74,16 @@ func TestCurrentTierReadsEachEnginesOwnRecord(t *testing.T) {
 	}
 	turn := `{"type":"turn_context","payload":{"model":"gpt-now","effort":"high"}}` + "\n"
 	if err := os.WriteFile(rollout, []byte(turn), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(ompHome, "sessions", "-fixture", "2030-01-02T03-04-05-006Z_"+session+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(saved), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	entries := `{"type":"session","id":"` + session + `","cwd":"/fixture"}` + "\n" +
+		`{"type":"model_change","id":"1","parentId":null,"model":"lab/chosen"}` + "\n" +
+		`{"type":"thinking_level_change","id":"2","parentId":"1","thinkingLevel":"high","configured":"auto"}` + "\n"
+	if err := os.WriteFile(saved, []byte(entries), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	db, err := sqlitedb.OpenStore(t.Context(), index.OpenCodeStorePath(root))
@@ -94,7 +106,7 @@ INSERT INTO message VALUES('m3','` + session + `',3,3,'{"role":"assistant","mode
 	); err != nil {
 		t.Fatal(err)
 	}
-	for at, want := range []seatTier{{"claude-now", "low"}, {"gpt-now", "high"}, {"lab/now", "max"}} {
+	for at, want := range []seatTier{{"claude-now", "low"}, {"gpt-now", "high"}, {"lab/now", "max"}, {"lab/chosen", "auto"}} {
 		if got, err := read(engines[at]); err != nil || got != want {
 			t.Errorf("%s chat runs on %+v, %v; want %+v", engines[at], got, err, want)
 		}

@@ -30,6 +30,8 @@ func TestMatchCommandLiteralVerdicts(t *testing.T) {
 		{id: Codex, argv: []string{"codex"}, want: true},
 		{id: Codex, argv: []string{"claude"}, want: false},
 		{id: OpenCode, argv: []string{"/opt/opencode/bin/opencode"}, want: true},
+		{id: OMP, argv: []string{"/opt/bin/omp", "--resume", "x"}, want: true},
+		{id: OMP, argv: []string{"omp: idle interpreter"}, want: false},
 	}
 	for _, tc := range tests {
 		if got := MatchCommand(tc.id, tc.argv, tc.versionNamed, tc.binaries...); got != tc.want {

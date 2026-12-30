@@ -57,13 +57,13 @@ func TestHerdrStateFollowsTheClientThatAttachedOnARealTmuxServer(t *testing.T) {
 	})
 	// The pfm binary the client-attached hook runs is a stub recording its
 	// arguments one per line, so the hook's quoting is proven as tmux and the
-	// shell actually split it.
+	// shell actually split it. One write per call: tmux runs hooks side by side.
 	hookLog := filepath.Join(root, "hook.log")
 	stub := filepath.Join(root, "pf m")
 	if err := testjail.WriteExecutable(
 		stub,
 		[]byte(
-			"#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done >> '"+hookLog+"'\necho END >> '"+hookLog+"'\n",
+			"#!/bin/sh\nprintf '%s\\n' \"$@\" END >> '"+hookLog+"'\n",
 		),
 		0o755,
 	); err != nil {

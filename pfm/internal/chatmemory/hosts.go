@@ -29,6 +29,8 @@ func engineMatcher(machine config.Config) func(argv []string) pfmengine.ID {
 			return pfmengine.Codex
 		case gather.IsOpenCodeCommand(argv, machine.OpenCode.Binary):
 			return pfmengine.OpenCode
+		case gather.IsOMPCommand(argv, machine.OMP.Binary):
+			return pfmengine.OMP
 		}
 		return ""
 	}
@@ -44,6 +46,8 @@ func opensChat(engine pfmengine.ID, args []string) bool {
 		return pfmengine.CodexOpensScreen(args)
 	case pfmengine.OpenCode:
 		return pfmengine.OpenCodeOpensScreen(args)
+	case pfmengine.OMP:
+		return pfmengine.OMPOpensScreen(args)
 	}
 	return false
 }

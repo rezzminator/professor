@@ -48,6 +48,8 @@ func takeEffort(engine pfmengine.ID, args []string) (rest []string, effort strin
 			rest = append(rest, args[index])
 		}
 		return rest, effort
+	case pfmengine.OMP:
+		return takeFlag(args, action.OMPThinkingFlag)
 	}
 	return args, "" // OpenCode's run takes crosschat's --variant itself
 }
@@ -67,10 +69,13 @@ func codexSeatArgs(own, args []string) []string {
 }
 
 // leadingWords counts crosschat's words before the first flag: the engine's verb and the session it is for, which
-// come before every flag of pfm's.
+// come before every flag of pfm's. omp's turn is told by its first word, -p.
 func leadingWords(engine pfmengine.ID, args []string) int {
-	if engine == pfmengine.Claude {
+	switch {
+	case engine == pfmengine.Claude:
 		return 0
+	case engine == pfmengine.OMP && len(args) > 0 && args[0] == "-p":
+		return 1
 	}
 	if at := slices.IndexFunc(args, func(word string) bool { return strings.HasPrefix(word, "-") }); at >= 0 {
 		return at

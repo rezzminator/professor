@@ -1,6 +1,6 @@
 // Package stats samples host, live-chat process-tree, and Docker cgroup
 // pressure for the picker's lazy Stats tab. Resource counters never call a
-// daemon; Docker names and images are resolved once per newly observed ID.
+// daemon; Docker names and images are resolved once per newly observed ID. omp.go counts an omp chat's tokens.
 package stats
 
 import (
@@ -514,7 +514,7 @@ func chatTrees(
 
 func liveKind(kind compose.Kind) bool {
 	return kind == compose.LiveClaude || kind == compose.LiveCodex ||
-		kind == compose.LiveOpenCode || kind == compose.LiveSplit ||
+		kind == compose.LiveOpenCode || kind == compose.LiveOMP || kind == compose.LiveSplit ||
 		kind == compose.Agent || kind == compose.Booting
 }
 
@@ -528,6 +528,8 @@ func statsEngineName(kind compose.Kind) string {
 		return pfmengine.MustLookup(pfmengine.Codex).LongName
 	case compose.LiveOpenCode:
 		return pfmengine.MustLookup(pfmengine.OpenCode).LongName
+	case compose.LiveOMP:
+		return pfmengine.MustLookup(pfmengine.OMP).LongName
 	case compose.LiveSplit:
 		return "mixed"
 	default:
@@ -538,7 +540,9 @@ func statsEngineName(kind compose.Kind) string {
 func engineCommand(command string) bool {
 	name := strings.ToLower(filepath.Base(command))
 	for _, id := range pfmengine.All() {
-		if strings.Contains(name, pfmengine.MustLookup(id).Binary) {
+		binary := pfmengine.MustLookup(id).Binary
+		// omp's name is part of other programs' (docker-compose): only the whole word is omp.
+		if name == binary || id != pfmengine.OMP && strings.Contains(name, binary) {
 			return true
 		}
 	}

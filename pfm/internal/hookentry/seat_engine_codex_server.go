@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rezzminator/professor/pfm/internal/action"
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -29,7 +30,8 @@ func (birth seatBirth) becomeCodexServer(runner deps.Runner, args []string, plan
 		return fmt.Errorf("find %s: %w", birth.recipe.Binary, err)
 	}
 	argv := slices.Concat([]string{birth.recipe.Binary}, codexServerFlags(plan.Args), args)
-	environ := append(birth.run.Environ(claudelaunch.WithoutCodexToolShell(os.Environ())), plan.Env...)
+	host := action.WithoutOMPToolShell(claudelaunch.WithoutCodexToolShell(os.Environ()))
+	environ := append(birth.run.Environ(host), plan.Env...)
 	if err := LaunchExec(path, argv, environ); err != nil {
 		return fmt.Errorf("start %s %s: %w", birth.recipe.Binary, codexServerVerb, err)
 	}

@@ -56,7 +56,7 @@ func TestCLIEngineEdgeRejectsUnknownWithAcceptedSet(t *testing.T) {
 	testjail.Fleet(t)
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"chat", "new", "--name", "x", "--engine", "bogus"}, &stdout, &stderr)
-	if want := "pfm chat new: unknown engine \"bogus\" (want cc/claude, cx/codex, ox/opencode)\n"; code != 2 ||
+	if want := "pfm chat new: unknown engine \"bogus\" (want cc/claude, cx/codex, om/omp, ox/opencode)\n"; code != 2 ||
 		stderr.String() != want {
 		t.Fatalf("chat new bogus exit=%d stdout=%q stderr = %q, want %q", code, stdout.String(), stderr.String(), want)
 	}

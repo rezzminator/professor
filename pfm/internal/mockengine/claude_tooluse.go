@@ -200,7 +200,7 @@ func (session *claudeSession) toolResponse(tool string, input json.RawMessage) (
 		if exists {
 			kind = "update"
 		}
-		response["type"], response["content"] = kind, fields.Content
+		response["type"], response[keyContent] = kind, fields.Content
 	}
 	encoded, err := json.Marshal(response)
 	if err != nil {

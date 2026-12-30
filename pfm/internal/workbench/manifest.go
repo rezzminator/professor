@@ -108,6 +108,9 @@ func LoadBench(dir, root string) Bench {
 				break
 			}
 		}
+		if word == pfmengine.MustLookup(pfmengine.OMP).LongName {
+			return fault(fmt.Errorf(`"engines" names %q: %w`, word, ErrNoPersona))
+		}
 		if id == "" {
 			return fault(fmt.Errorf(`"engines" names unknown engine %q; allowed: claude, codex, opencode`, word))
 		}

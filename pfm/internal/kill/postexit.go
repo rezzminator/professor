@@ -13,13 +13,14 @@ import (
 )
 
 // indexRefresher is the finisher's post-exit index pass over every engine's
-// roots. OpenCode's roots are passed too: a pass with none would mirror an
-// empty OpenCode store and read every OpenCode chat as gone.
+// roots. OpenCode's and omp's roots are passed too: a pass with none would mirror an
+// empty store and read every chat of that engine as gone.
 type indexRefresher struct {
 	database      *store.Store
 	claudeRoots   []string
 	codexHomes    []string
 	openCodeRoots []string
+	ompRoots      []string
 }
 
 // Refresh runs the index pass. A *index.PartialError comes back as it is: the
@@ -30,6 +31,7 @@ func (refresher indexRefresher) Refresh(ctx context.Context) error {
 		pfmengine.Claude:   refresher.claudeRoots,
 		pfmengine.Codex:    refresher.codexHomes,
 		pfmengine.OpenCode: refresher.openCodeRoots,
+		pfmengine.OMP:      refresher.ompRoots,
 	})
 	if err != nil {
 		return err
@@ -40,8 +42,8 @@ func (refresher indexRefresher) Refresh(ctx context.Context) error {
 
 // settlePostExitKill refreshes the index once the finisher is done with the
 // pane, makes the standing kill permanent when the pane was seen gone, and
-// then drops that kill when the refreshed index holds no transcript, rollout
-// or OpenCode session for the chat (store.DeleteOrphanedKill): a chat with
+// then drops that kill when the refreshed index holds no transcript, rollout,
+// OpenCode or omp session for the chat (store.DeleteOrphanedKill): a chat with
 // nothing on disk lists nowhere, so its kill row hides nothing and would only
 // stand in doctor as an orphan. A refresh that failed, whole or in part, or a
 // native seat row still standing for the chat keeps the kill: absence is never
@@ -87,7 +89,7 @@ func (finisher *Finisher) settlePostExitKill(ctx context.Context, args ExitArgs,
 	}
 	if dropped {
 		fmt.Fprintf(finisher.log,
-			"pfm internal kill-exit %s: no transcript, rollout or OpenCode session holds this chat, "+
+			"pfm internal kill-exit %s: no transcript, rollout, OpenCode or omp session holds this chat, "+
 				"so its kill row hides nothing; dropped it\n", args.ID)
 	}
 	return nil

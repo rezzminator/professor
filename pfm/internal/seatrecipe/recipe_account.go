@@ -10,7 +10,7 @@ import (
 
 // RecipeAccount names the configured account a seat's launch recipe runs on:
 // the one account whose directory the recipe environment's CLAUDE_CONFIG_DIR
-// (Codex: CODEX_HOME) names. false when the environment names no absolute
+// (Codex: CODEX_HOME, omp: PI_CODING_AGENT_DIR) names. false when the environment names no absolute
 // directory, none or several configured accounts own it, or the engine has no
 // account roster to match, because a guessed account is a launch nobody asked
 // for. The one matcher of a restore's account.
@@ -24,6 +24,10 @@ func RecipeAccount(machine pfmconfig.Config, engine pfmengine.ID, env []string) 
 		}
 	case pfmengine.Codex:
 		for _, account := range machine.CodexAccounts {
+			homes[account.ID] = account.Home
+		}
+	case pfmengine.OMP:
+		for _, account := range machine.OMPAccounts {
 			homes[account.ID] = account.Home
 		}
 	}
@@ -51,6 +55,8 @@ func recipeDirectory(engine pfmengine.ID, env []string) string {
 		return claudelaunch.ConfigDirFromEnv(env)
 	case pfmengine.Codex:
 		return lastEnvValue(env, "CODEX_HOME")
+	case pfmengine.OMP:
+		return lastEnvValue(env, pfmengine.MustLookup(engine).HomeEnv)
 	}
 	return ""
 }

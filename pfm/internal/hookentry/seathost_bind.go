@@ -65,7 +65,7 @@ func bindNativeHost(
 			return seat, err
 		}
 		if seat.SeatHostPID != os.Getpid() || dead {
-			if seat.State != "lost" || !dead {
+			if seat.State != seatStateLost || !dead {
 				return seat, errors.New("previous supervisor is not explicitly lost and dead")
 			}
 			cold = true

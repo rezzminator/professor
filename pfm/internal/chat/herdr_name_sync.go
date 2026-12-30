@@ -20,7 +20,8 @@ import (
 
 // ConvergeHerdrNames carries in-engine /rename (which fires no title hook)
 // from the index to proved native seats: a Claude seat follows its
-// transcript's custom title, an unnamed Codex seat its thread's indexed name. name-sync
+// transcript's custom title, an unnamed Codex seat its thread's indexed name, an omp seat the
+// title its user gave, an unnamed one omp's own. name-sync
 // calls this only on --apply, through RenameHerdrOwned's naming path.
 func ConvergeHerdrNames(ctx context.Context, db *store.Store, values paths.Values, stderr io.Writer) (ok bool) {
 	ok = true
@@ -39,6 +40,11 @@ func ConvergeHerdrNames(ctx context.Context, db *store.Store, values paths.Value
 	cxNames, err := db.CxNames(ctx)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm name-sync: read Codex thread names: %v\n", err)
+		return false
+	}
+	ompSessions, err := db.OMPSessions(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "pfm name-sync: read omp session titles: %v\n", err)
 		return false
 	}
 	for index := range seats {
@@ -63,6 +69,12 @@ func ConvergeHerdrNames(ctx context.Context, db *store.Store, values paths.Value
 			// from a /rename: it names only an unnamed seat (compose/herdr.go's rule).
 			if seat.Name == "" {
 				name = naming.CxName(seat.SessionID, "", "", cxNames, "")
+			}
+		case string(engine.OMP):
+			for at := range ompSessions {
+				if session := &ompSessions[at]; session.ID == seat.SessionID && (session.UserTitle || seat.Name == "") {
+					name = session.Title
+				}
 			}
 		}
 		if err := convergeSeatName(ctx, values, *seat, name); err != nil {

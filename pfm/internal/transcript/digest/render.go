@@ -174,6 +174,9 @@ func header(p *parsed, req *request, shown int) []string {
 			int(p.t1.Sub(*p.t0).Seconds()))
 	}
 	lines = append(lines, "SPAN "+span)
+	if branches := branchesLine(p); branches != "" {
+		lines = append(lines, branches)
+	}
 	per, errs := newTally(), newTally()
 	calls, unanswered := 0, 0
 	for _, ev := range p.events {

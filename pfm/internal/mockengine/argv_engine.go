@@ -16,17 +16,17 @@ import (
 func argvEngine(argv0, override string) (string, error) {
 	engine := filepath.Base(argv0)
 	switch engine {
-	case engineClaude, engineCodex, engineOpenCode:
+	case engineClaude, engineCodex, engineOpenCode, engineOMP:
 		return engine, nil
 	}
 	switch override {
-	case engineClaude, engineCodex, engineOpenCode:
+	case engineClaude, engineCodex, engineOpenCode, engineOMP:
 		return override, nil
 	}
 	if strings.HasSuffix(filepath.Dir(argv0), string(filepath.Separator)+gather.ClaudeVersionsDir("")) &&
 		pfmengine.MatchCommand(pfmengine.Claude, []string{engine}, true) {
 		return engineClaude, nil
 	}
-	return "", fmt.Errorf("argv[0] %q names no engine (claude|codex|opencode) and %s=%q selects none",
+	return "", fmt.Errorf("argv[0] %q names no engine (claude|codex|opencode|omp) and %s=%q selects none",
 		engine, EnvEngine, override)
 }

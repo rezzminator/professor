@@ -166,6 +166,13 @@ func capEntry(entry Entry, maxBytes int) Entry {
 	return entry
 }
 
+// parseCapped is Tail's reading of one line: Parse, then the text and input
+// capped at maxBytes when it is positive.
+func parseCapped(line []byte, engine string, maxBytes int) (Entry, bool) {
+	entry, ok := Parse(line, engine)
+	return capEntry(entry, maxBytes), ok
+}
+
 // readRange reads path's bytes from start to end.
 func readRange(file *os.File, path string, start, end int64) ([]byte, error) {
 	data := make([]byte, end-start)

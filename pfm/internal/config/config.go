@@ -15,6 +15,7 @@
 // doctor_agent_tools.go: doctor.agentTools, the tools agent chats run that pfm doctor checks on a chat's PATH.
 // links.go: links and self, the SSH links to other machines' pfm and this machine's name on its own rows.
 // plugin_defaults.go: a default plugin added once to an explicit claude.plugins in the machine file by install.
+// omp.go: the omp block, omp's binary and its implicit account.
 // statusline.go: statusline.sources, the commands the status-line source daemon runs, and its built-in sources' names.
 package config
 
@@ -220,9 +221,11 @@ type Config struct {
 	AccountSkips     []AccountSkip
 	CodexAccounts    []CodexAccount
 	OpenCodeAccounts []OpenCodeAccount
+	OMPAccounts      []OMPAccount
 	Claude           Claude
 	Codex            Codex
 	OpenCode         OpenCode
+	OMP              OMP
 	Tmux             Tmux
 	NameSync         NameSync
 	Statusline       Statusline
@@ -266,6 +269,7 @@ type rawConfig struct {
 	Claude   *rawClaude    `json:"claude,omitempty"`
 	Codex    *rawCodex     `json:"codex,omitempty"`
 	OpenCode *rawOpenCode  `json:"opencode,omitempty"`
+	OMP      *rawOMP       `json:"omp,omitempty"`
 	Tmux     *rawTmux      `json:"tmux,omitempty"`
 	NameSync *rawNameSync  `json:"nameSync,omitempty"`
 	// Statusline is the statusline block (statusline.go).
@@ -446,7 +450,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 		codexAccounts = []CodexAccount{{ID: 1, Home: codexHome, Emoji: DefaultEmoji(1)}}
 	}
 	var openCodeAccounts []OpenCodeAccount
-	openCodeHome := openCodeAccountHome(home)
+	openCodeHome := implicitAccountHome(pfmengine.OpenCode, home)
 	if exists, openCodeErr := openCodeStoreExists(openCodeHome); openCodeErr != nil {
 		accountSkips = append(accountSkips, AccountSkip{
 			ConfigDir: openCodeHome,
@@ -455,6 +459,8 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 	} else if exists {
 		openCodeAccounts = []OpenCodeAccount{{ID: 1, Home: openCodeHome}}
 	}
+	ompAccounts, ompSkips := discoverOMP(home)
+	accountSkips = append(accountSkips, ompSkips...)
 	sources := map[string]Source{
 		keyVersion:      SourceDefault,
 		keyTheme:        SourceDefault,
@@ -481,6 +487,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 		engineConfigKey(pfmengine.Codex, engineKeyBinary):    SourceDefault,
 		engineConfigKey(pfmengine.Codex, "homes"):            SourceDefault,
 		engineConfigKey(pfmengine.OpenCode, engineKeyBinary): SourceDefault,
+		engineConfigKey(pfmengine.OMP, engineKeyBinary):      SourceDefault,
 		"ask.engine":                                         SourceDefault,
 		"chat.backend":                                       SourceDefault,
 		"chat.herdrTabStatus":                                SourceDefault,
@@ -509,6 +516,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 		AccountSkips:     accountSkips,
 		CodexAccounts:    codexAccounts,
 		OpenCodeAccounts: openCodeAccounts,
+		OMPAccounts:      ompAccounts,
 		Claude: Claude{
 			PermissionMode:        PermissionBypass,
 			Binary:                pfmengine.MustLookup(pfmengine.Claude).Binary,
@@ -523,6 +531,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 		},
 		Codex:    Codex{Yolo: true, Binary: pfmengine.MustLookup(pfmengine.Codex).Binary},
 		OpenCode: OpenCode{Binary: pfmengine.MustLookup(pfmengine.OpenCode).Binary},
+		OMP:      OMP{Binary: pfmengine.MustLookup(pfmengine.OMP).Binary},
 		Tmux:     Tmux{Titles: DefaultTmuxTitles()},
 		NameSync: DefaultNameSync(),
 		Log:      DefaultLog(),
@@ -829,6 +838,9 @@ func Load(path, home string, projectRoots []string, codexHomes ...string) (Confi
 			result.OpenCode.Binary = binary
 			result.Sources[engineConfigKey(pfmengine.OpenCode, engineKeyBinary)] = SourceFile
 		}
+	}
+	if err := applyOMP(&result, raw.OMP); err != nil {
+		return Config{}, err
 	}
 
 	if raw.Tmux != nil && raw.Tmux.Titles != nil {
@@ -1183,6 +1195,9 @@ func (config Config) Engines() EngineCounts {
 	if count := len(config.OpenCodeAccounts); count != 0 {
 		counts[pfmengine.OpenCode] = count
 	}
+	if count := len(config.OMPAccounts); count != 0 {
+		counts[pfmengine.OMP] = count
+	}
 	return counts
 }
 
@@ -1192,31 +1207,15 @@ func (config Config) DefaultEngine() (pfmengine.ID, error) {
 	if preferred == "" {
 		preferred = defaultAskEngine
 	}
-	id := preferred
-	switch id {
-	case pfmengine.Claude:
-		if counts[pfmengine.Claude] > 0 {
-			return pfmengine.Claude, nil
-		}
-	case pfmengine.Codex:
-		if counts[pfmengine.Codex] > 0 {
-			return pfmengine.Codex, nil
-		}
-	case pfmengine.OpenCode:
-		if counts[pfmengine.OpenCode] > 0 {
-			return pfmengine.OpenCode, nil
+	for _, id := range []pfmengine.ID{
+		preferred, pfmengine.Claude, pfmengine.Codex, pfmengine.OpenCode, pfmengine.OMP,
+	} {
+		if counts[id] > 0 {
+			return id, nil
 		}
 	}
-	if counts[pfmengine.Claude] > 0 {
-		return pfmengine.Claude, nil
-	}
-	if counts[pfmengine.Codex] > 0 {
-		return pfmengine.Codex, nil
-	}
-	if counts[pfmengine.OpenCode] > 0 {
-		return pfmengine.OpenCode, nil
-	}
-	return "", errors.New("no engines configured: Claude roster empty; Codex roster empty; OpenCode store absent")
+	return "", errors.New("no engines configured: Claude roster empty; Codex roster empty; " +
+		"OpenCode store absent; omp agent directory absent")
 }
 
 // MarshalDefault returns the strict, comment-free JSON used by `pfm config
@@ -1336,6 +1335,7 @@ func Marshal(config Config, redact bool) ([]byte, error) {
 	if doctor := marshalDoctor(config); len(doctor) != 0 {
 		value["doctor"] = doctor
 	}
+	marshalOMP(config, value)
 	marshalProjects(config, value)
 	marshalStatusline(config, value)
 	marshalLinks(config, value)

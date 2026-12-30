@@ -59,6 +59,16 @@ func TestReloadMapsPfmsValuesToCrosschats(t *testing.T) {
 			reload: ReloadRequest{Cache: "1h", Effort: "ultra"}, wantAsked: []string{whoami, `reload {"chat":"c1","effort":"ultra"}`},
 		},
 		{
+			name: "omp's level", answers: []FakeAnswer{me("omp"), done},
+			reload:    ReloadRequest{Model: "lab/large", Effort: "XHigh"},
+			wantAsked: []string{whoami, `reload {"chat":"c1","effort":"xhigh","model":"lab/large"}`},
+		},
+		{
+			name: "a level omp has not", answers: []FakeAnswer{me("omp")}, reload: ReloadRequest{Effort: "ultra"},
+			wantErr:   `unknown omp effort "ultra" (want off, minimal, low, medium, high, xhigh, max, persistent, auto)`,
+			wantUsage: true, wantAsked: []string{whoami},
+		},
+		{
 			name: "an account outside the roster", answers: []FakeAnswer{me("claude")}, reload: ReloadRequest{Account: 3},
 			wantErr: "requested Claude account 3 is not in the configured roster", wantUsage: true, wantAsked: []string{whoami},
 		},

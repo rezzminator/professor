@@ -16,6 +16,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
 	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
+	ompengine "github.com/rezzminator/professor/pfm/internal/engine/omp"
 	opencodeengine "github.com/rezzminator/professor/pfm/internal/engine/opencode"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/index"
@@ -35,7 +36,7 @@ type commandRuntime = config.Runtime
 var harnessPromptModels = HarnessPromptModels
 
 func expectedEngineCapabilities(id engine.ID, all []string) map[string]bool {
-	if id == engine.OpenCode {
+	if id == engine.OpenCode || id == engine.OMP { // the two registerTestEngines gives no more
 		return map[string]bool{"index": true, "matcher": true}
 	}
 	result := make(map[string]bool, len(all))
@@ -138,11 +139,13 @@ func registerTestEngines() {
 	index.RegisterSource(engine.Claude, claudeengine.Source{})
 	index.RegisterSource(engine.Codex, codexengine.Source{})
 	index.RegisterSource(engine.OpenCode, opencodeengine.Source{})
+	index.RegisterSource(engine.OMP, ompengine.Source{})
 	spawn.RegisterLauncher(engine.Claude)
 	spawn.RegisterLauncher(engine.Codex)
 	gather.RegisterMatcher(engine.Claude, claudeengine.Matcher{})
 	gather.RegisterMatcher(engine.Codex, codexengine.Matcher{})
 	gather.RegisterMatcher(engine.OpenCode, opencodeengine.Matcher{})
+	gather.RegisterMatcher(engine.OMP, ompengine.Matcher{})
 	stats.RegisterUsageSource(engine.Claude, claudeengine.UsageSource{})
 	stats.RegisterUsageSource(engine.Codex, codexengine.UsageSource{})
 	action.RegisterPlanner(engine.Claude, claudeengine.HeadlessPlanner{})

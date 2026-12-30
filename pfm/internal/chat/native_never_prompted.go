@@ -23,7 +23,8 @@ import (
 // NeverPrompted reports whether the chat has no conversation its engine could
 // resume: ClaudeNeverPrompted for Claude; for Codex no rollout of that id under
 // any Codex home, the CODEX_HOME of the seat's recipe env among them; for
-// OpenCode no session of that id in the OpenCode stores, one read at least.
+// OpenCode no session of that id in the OpenCode stores, one read at least; for
+// omp no session file of that id, which omp writes at its first answer.
 // Every unknown answers false, so the chat resumes as recorded.
 func NeverPrompted(
 	ctx context.Context,
@@ -45,6 +46,16 @@ func NeverPrompted(
 		path, err := transcript.FindCodexHistory(ctx, homes, session)
 		if err != nil {
 			fmt.Fprintf(stderr, "pfm chat open: chat %s: look for its rollout: %v; resuming it\n", session, err)
+		}
+		return err == nil && path == ""
+	case pfmengine.OMP:
+		homes := seatrecipe.OMPSeatHomes(runtime, env)
+		if len(homes) == 0 {
+			return false
+		}
+		path, err := transcript.FindOMPSession(homes, session)
+		if err != nil {
+			fmt.Fprintf(stderr, "pfm chat open: chat %s: look for its omp session: %v; resuming it\n", session, err)
 		}
 		return err == nil && path == ""
 	case pfmengine.OpenCode:

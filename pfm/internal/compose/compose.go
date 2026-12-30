@@ -1,8 +1,22 @@
+// Package compose converts indexed rows and a live gather snapshot into the
+// fleet's deterministic, side-effect-free row model.
+//
+//   - abandoned.go: a launch that ended before its chat began, or has not finished booting.
+//   - cosmos.go: the graph of chats and their messages the sky draws.
+//   - eligible.go: which rows a view lists, and what it counts as hidden.
+//   - herdr.go: the rows of native Herdr seats.
+//   - kind.go: Kind, what a row is, its engine and what it becomes when its seat ends.
+//   - launch.go: the recorded launch behind a Claude row.
+//   - omp_live.go: omp's rows, live and to resume.
+//   - opencode_live.go: OpenCode's rows, live and to resume.
+//   - order.go: the order of projects and rows, and the new-chat rows.
+//   - project.go: the project a folder files under, and Output.
+//   - types.go: Input, Options and Row.
+//   - workbench.go: workbench groups and their new-chat rows.
 package compose
 
 import (
 	"cmp"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -34,6 +48,8 @@ type composer struct {
 	livePaneThreads  map[string]string
 	liveRollouts     map[string]struct{}
 	liveOpenCode     map[string]struct{}
+	liveOMP          map[string]struct{}
+	ompByID          map[string]*store.OMPSession
 	claudeAccounts   []ClaudeSeat
 	codexAccounts    accountMatcher
 	projectDirs      map[string]string
@@ -52,7 +68,7 @@ func Compose(input Input) Output {
 	liveCodex := current.liveCodexRows()
 	liveOpenCode := current.liveOpenCodeRows()
 	liveRows := collapseLiveServers(
-		append(append(liveClaude, liveCodex...), liveOpenCode...),
+		slices.Concat(liveClaude, liveCodex, liveOpenCode, current.liveOMPRows()),
 	)
 	liveRows = append(liveRows, splits...)
 	// Booting rows are already deduped by socket in gather (DetectCrumblessLive
@@ -69,9 +85,11 @@ func Compose(input Input) Output {
 		includeNewClaude:   input.Options.View != KilledView && len(input.ClaudeSeats) != 0,
 		includeNewCodex:    input.Options.View != KilledView && len(input.Options.CodexAccountIDs) != 0,
 		includeNewOpenCode: input.Options.View != KilledView && len(input.Options.OpenCodeAccountIDs) != 0,
+		includeNewOMP:      input.Options.View != KilledView && len(input.Options.OMPAccountIDs) != 0,
 		primaryAccount:     input.Options.PrimaryAccount,
 		primaryCodex:       input.Options.PrimaryCodexAccount,
 		primaryOpenCode:    input.Options.PrimaryOpenCode,
+		primaryOMP:         input.Options.PrimaryOMP,
 		fallbackDir:        input.Options.CurrentDir,
 		projects:           current.projects,
 	}
@@ -90,6 +108,9 @@ func Compose(input Input) Output {
 			output.primaryOpenCode = input.Options.OpenCodeAccountIDs[0]
 		}
 	}
+	if !configuredID(input.Options.OMPAccountIDs, output.primaryOMP) && len(input.Options.OMPAccountIDs) != 0 {
+		output.primaryOMP = input.Options.OMPAccountIDs[0]
+	}
 
 	liveRows = append(liveRows, agentRows...)
 	liveRows = append(liveRows, nativeRows...)
@@ -106,7 +127,7 @@ func Compose(input Input) Output {
 	// Every resume row may be listed: grown one by one, the rows were copied as
 	// often as they were written.
 	output.Rows = slices.Grow(output.Rows,
-		len(input.Transcripts)+len(current.codexLineages)+len(input.OpenCodeSessions))
+		len(input.Transcripts)+len(current.codexLineages)+len(input.OpenCodeSessions)+len(input.OMPSessions))
 	for index := range input.Transcripts {
 		transcript := input.Transcripts[index]
 		if _, live := current.liveTranscripts[transcript.UUID]; live {
@@ -151,6 +172,7 @@ func Compose(input Input) Output {
 			output.Rows = append(output.Rows, current.finalize(row))
 		}
 	}
+	current.addOMPResumeRows(&output)
 
 	output.liveClaims = store.LiveClaims{Transcripts: current.liveTranscripts, Rollouts: current.liveRollouts}
 	output.Rows, output.ProjectOrder = sortProjectRows(output.Rows)
@@ -244,6 +266,7 @@ func (current *composer) buildIndexes() {
 			rememberProjectDir(current.projects, directories, rollout.CWD, rollout.MTimeNS)
 		}
 	}
+	current.indexOMPSessions(directories)
 	current.projectDirs = make(map[string]string, len(directories))
 	for project, directory := range directories {
 		current.projectDirs[project] = directory.path
@@ -283,6 +306,7 @@ func (current *composer) buildIndexes() {
 	current.livePaneThreads = make(map[string]string)
 	current.liveRollouts = make(map[string]struct{})
 	current.liveOpenCode = make(map[string]struct{})
+	current.liveOMP = make(map[string]struct{})
 	current.claudeAccounts = current.input.ClaudeSeats
 	current.codexAccounts = newAccountMatcher(current.input.CodexHomes)
 }
@@ -936,7 +960,7 @@ func (current *composer) applyKill(row Row, engine pfmengine.ID) Row {
 	// id): neither side may let a kill land on an identity that stops meaning
 	// anything the moment the crumb appears and the row becomes an ordinary
 	// live one.
-	// An unidentified live OpenCode row is keyed on its own SOCKET for exactly
+	// An unidentified live OpenCode or omp row is keyed on its own SOCKET for exactly
 	// the reason Booting is, and needs the same guard: the moment the seat's
 	// session is finally pinned down, a tombstone written against the socket
 	// names nothing at all.
@@ -1099,33 +1123,6 @@ func configuredID(ids []int, account int) bool {
 		}
 	}
 	return false
-}
-
-// EngineForKind reports the engine ID a row's kind belongs to —
-// exported so a caller resolving an id against a compose pass (cmd/pfm's
-// CLI kill) can vouch for the same engine the picker itself would.
-func EngineForKind(kind Kind) pfmengine.ID {
-	id, err := EngineForKindChecked(kind)
-	if err != nil {
-		return pfmengine.ID(kind.String())
-	}
-	return id
-}
-
-// EngineForKindChecked is the input-boundary form of EngineForKind. An
-// unknown Kind is a named programming/data error, never an empty engine that
-// drifts into MustLookup several hops later.
-func EngineForKindChecked(kind Kind) (pfmengine.ID, error) {
-	switch kind {
-	case LiveCodex, ResumeCodex, NewCodex:
-		return pfmengine.Codex, nil
-	case LiveOpenCode, ResumeOpenCode, NewOpenCode:
-		return pfmengine.OpenCode, nil
-	case LiveClaude, ResumeClaude, NewClaude, LiveSplit, Agent, Booting:
-		return pfmengine.Claude, nil
-	default:
-		return "", fmt.Errorf("unknown compose kind %d", kind)
-	}
 }
 
 func agentSortKey(agent gather.Agent) string {

@@ -20,8 +20,8 @@ type RowCounts struct {
 }
 
 // orphanedKilledSource is the single definition of an orphaned kill: a chat in
-// the shared store's killed set that resolves to no transcript, rollout, or
-// OpenCode session, directly or through a Codex lineage root. Counts, the
+// the shared store's killed set that resolves to no transcript, rollout,
+// OpenCode or omp session, directly or through a Codex lineage root. Counts, the
 // listing, and the prune all read it, so doctor and `killed --prune-orphans`
 // can never disagree.
 //
@@ -34,8 +34,8 @@ FROM ` + effectiveKilled + ` h
 WHERE NOT ` + indexedChat("h.uuid")
 
 // indexedChat is the SQL test that the index holds the chat id names: a
-// transcript, a rollout or a Codex lineage rooted at it, or an OpenCode
-// session. A kill (orphanedKilledSource) and a space (ChatSpaces) of a chat it
+// transcript, a rollout or a Codex lineage rooted at it, an OpenCode or an
+// omp session. A kill (orphanedKilledSource) and a space (ChatSpaces) of a chat it
 // fails are a chat's that no longer exists.
 func indexedChat(id string) string {
 	return `(EXISTS (SELECT 1 FROM transcripts t WHERE t.uuid=` + id + `)
@@ -43,7 +43,8 @@ func indexedChat(id string) string {
     SELECT 1 FROM rollouts r
     WHERE r.id=` + id + ` OR r.lineage_root=` + id + `
   )
-  OR EXISTS (SELECT 1 FROM oc_sessions o WHERE o.id=` + id + `))`
+  OR EXISTS (SELECT 1 FROM oc_sessions o WHERE o.id=` + id + `)
+  OR EXISTS (SELECT 1 FROM omp_sessions m WHERE m.id=` + id + `))`
 }
 
 // QuickCheck runs SQLite's bounded integrity probe.

@@ -3,6 +3,8 @@
 // process lifetime and account identity always cross this package.
 // run_env.go: the environment a run hands its engine, inherited and under --env.
 // opencode_marker.go: the assistant marker the OpenCode plugin writes, and its read.
+// accounts.go: the configured accounts and binary of the engine a run names.
+// omp.go: an omp run's controls, arguments and event stream.
 package run
 
 import (
@@ -110,7 +112,9 @@ type TokenUsage struct {
 }
 
 type Result struct {
-	Engine           pfmengine.ID    `json:"engine"`
+	Engine pfmengine.ID `json:"engine"`
+	// SessionID is the session an omp run was kept under; the other engines' runs name none.
+	SessionID        string          `json:"session_id,omitempty"`
 	Model            string          `json:"model"`
 	Effort           string          `json:"effort"`
 	Answer           string          `json:"result"`
@@ -248,6 +252,11 @@ func Resolve(request Request) (Request, error) {
 			request.Effort,
 		)
 	}
+	if request.Engine == pfmengine.OMP {
+		if err := checkOMP(request); err != nil {
+			return Request{}, err
+		}
+	}
 	if request.Sealed {
 		if request.SystemPrompt == nil {
 			return Request{}, fmt.Errorf("sealed headless run requires a replacement system prompt")
@@ -307,71 +316,6 @@ func Resolve(request Request) (Request, error) {
 		request.Clock = clock.Real
 	}
 	return request, nil
-}
-
-type configuredEngineAccount struct {
-	id        int
-	configDir string
-	binary    string
-}
-
-func configuredEngineAccounts(request Request) (string, []configuredEngineAccount) {
-	var binary string
-	var accounts []configuredEngineAccount
-	switch request.Engine {
-	case pfmengine.Claude:
-		binary = strings.TrimSpace(request.Config.Claude.Binary)
-		accounts = make([]configuredEngineAccount, 0, len(request.Config.Accounts))
-		for _, account := range request.Config.Accounts {
-			accounts = append(accounts, configuredEngineAccount{
-				id:        account.ID,
-				configDir: account.ConfigDir,
-				binary:    strings.TrimSpace(request.Config.EffectiveClaude(account.ID).Binary),
-			})
-		}
-	case pfmengine.Codex:
-		binary = strings.TrimSpace(request.Config.Codex.Binary)
-		accounts = make([]configuredEngineAccount, 0, len(request.Config.CodexAccounts))
-		for _, account := range request.Config.CodexAccounts {
-			accounts = append(accounts, configuredEngineAccount{
-				id:        account.ID,
-				configDir: account.Home,
-				binary:    strings.TrimSpace(request.Config.EffectiveCodex(account.ID).Binary),
-			})
-		}
-	case pfmengine.OpenCode:
-		binary = strings.TrimSpace(request.Config.OpenCode.Binary)
-		accounts = make([]configuredEngineAccount, 0, len(request.Config.OpenCodeAccounts))
-		for _, account := range request.Config.OpenCodeAccounts {
-			accounts = append(accounts, configuredEngineAccount{id: account.ID, configDir: account.Home})
-		}
-	}
-	if binary == "" {
-		binary = pfmengine.MustLookup(request.Engine).Binary
-	}
-	return binary, accounts
-}
-
-func accountIDForConfigDir(accounts []configuredEngineAccount, configDir string) int {
-	if configDir == "" {
-		return 0
-	}
-	want := filepath.Clean(configDir)
-	for _, account := range accounts {
-		if filepath.Clean(account.configDir) == want {
-			return account.id
-		}
-	}
-	return 0
-}
-
-func configuredAccountByID(accounts []configuredEngineAccount, id int) (configuredEngineAccount, bool) {
-	for _, account := range accounts {
-		if account.id == id {
-			return account, true
-		}
-	}
-	return configuredEngineAccount{}, false
 }
 
 func ensureScratchBase(base string) (string, error) {
@@ -576,6 +520,11 @@ func Run(parent context.Context, request Request) (result Result, runErr error) 
 		// (Claude's JSON envelope carries `is_error` + a result line); without both tails the
 		// failure reads as absence — 60 s, exit 1, nothing.
 		result.Diagnostics = append(result.Diagnostics, failureDiagnostics(result)...)
+		if request.Engine == pfmengine.OMP { // its events still name the error and what the run cost
+			if err := parseOMPJSONL(&result); err != nil {
+				result.Diagnostics = append(result.Diagnostics, "engine error: "+boundedTail(err.Error(), 512))
+			}
+		}
 		return result, fmt.Errorf(
 			"%s headless run failed: %w; stderr tail %q; stdout tail %q",
 			request.Engine,
@@ -682,6 +631,11 @@ func arguments(request Request) ([]string, error) {
 		}
 		if !request.Native {
 			args = append(args, "--format", "json")
+		}
+	case pfmengine.OMP:
+		var err error
+		if args, err = ompArguments(request); err != nil {
+			return nil, err
 		}
 	default:
 		return nil, fmt.Errorf("engine %s does not support headless runs", request.Engine)

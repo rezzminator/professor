@@ -27,7 +27,7 @@ func (failingProc) Stat(int) (gather.ProcStat, error)      { return gather.ProcS
 
 func TestLiveSessionsErrorsWhenProcessTableUnreadable(t *testing.T) {
 	sidDir := t.TempDir()
-	_, err := LiveSessions(emptyProc{failPIDs: true}, filepath.Join(t.TempDir(), "codex"), sidDir)
+	_, err := LiveSessions(emptyProc{failPIDs: true}, filepath.Join(t.TempDir(), "codex"), sidDir, nil)
 	if err == nil {
 		t.Fatal("LiveSessions() with an unreadable process table returned no error")
 	}
@@ -41,7 +41,7 @@ func TestLiveSessionsErrorsWhenSidDirUnreadable(t *testing.T) {
 	if err := os.WriteFile(sidDir, []byte("not a directory"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := LiveSessions(emptyProc{}, filepath.Join(root, "codex"), sidDir)
+	_, err := LiveSessions(emptyProc{}, filepath.Join(root, "codex"), sidDir, nil)
 	if err == nil {
 		t.Fatal("LiveSessions() with an unreadable sid directory returned no error")
 	}
@@ -51,18 +51,18 @@ func TestLiveSessionsErrorsWhenSidDirUnreadable(t *testing.T) {
 // this box — is genuine absence, not a failed reading, and must not error.
 func TestLiveSessionsToleratesAMissingSidDir(t *testing.T) {
 	root := t.TempDir()
-	live, err := LiveSessions(emptyProc{}, filepath.Join(root, "codex"), filepath.Join(root, "never-created"))
+	live, err := LiveSessions(emptyProc{}, filepath.Join(root, "codex"), filepath.Join(root, "never-created"), nil)
 	if err != nil {
 		t.Fatalf("LiveSessions() with a never-created sid dir returned an error: %v", err)
 	}
-	if len(live) != 0 {
-		t.Fatalf("live = %v, want empty", live)
+	if len(live.IDs) != 0 || live.OMPUnknown != nil {
+		t.Fatalf("live = %+v, want empty", live)
 	}
 }
 
 func TestLiveSessionsWrapsTheProcessTableError(t *testing.T) {
 	sentinel := errors.New("boom")
-	_, err := LiveSessions(failingProc{err: sentinel}, filepath.Join(t.TempDir(), "codex"), t.TempDir())
+	_, err := LiveSessions(failingProc{err: sentinel}, filepath.Join(t.TempDir(), "codex"), t.TempDir(), nil)
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("LiveSessions() error = %v, want it to wrap %v", err, sentinel)
 	}

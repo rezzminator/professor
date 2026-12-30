@@ -7,7 +7,9 @@
 // codex_args.go: the words and the plugin log variable Codex launches share.
 // persona.go: the workbench persona every launch door reads, and OpenCode's launch.
 // kept_choices.go: what a relaunched Codex or OpenCode chat keeps of its saved launch, and the plan it runs.
-// headless.go: detached, named chats; headless_opencode.go: OpenCode's. planner.go: the planner per engine, and forks.
+// headless.go: detached, named chats; headless_opencode.go: OpenCode's; headless_omp.go: omp's, on its own context.
+// omp_restrictions.go: the flags that restrict an omp chat, which every restore of it keeps.
+// planner.go: the planner per engine, and forks.
 // executor.go: Executor.Open, a booting or agent row opened. solo.go: closing a chat's competing hosts.
 // gate.go: the question before a mismatched live chat reboots. termios_linux.go, termios_bsd.go: its terminal requests.
 // dispatch.go: the one-line protocol to a terminal or a pipe.

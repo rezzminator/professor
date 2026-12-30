@@ -30,13 +30,13 @@ func rowMarker(kind compose.Kind) string {
 		return "↻"
 	}
 	switch kind {
-	case compose.LiveClaude, compose.LiveCodex, compose.LiveOpenCode, compose.LiveSplit:
+	case compose.LiveClaude, compose.LiveCodex, compose.LiveOpenCode, compose.LiveOMP, compose.LiveSplit:
 		return "●"
 	case compose.Booting:
 		return "◐"
 	case compose.Agent:
 		return "⚙"
-	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode:
+	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode, compose.NewOMP:
 		return "✦"
 	case compose.ProfessorUpdate:
 		return "⬆"
@@ -54,6 +54,8 @@ func rowBadgeParts(row compose.Row) []badgePart {
 		parts = append(parts, badgePart{text: "⬢"})
 	case compose.LiveOpenCode, compose.ResumeOpenCode, compose.NewOpenCode:
 		parts = append(parts, badgePart{text: "◇"})
+	case compose.LiveOMP, compose.ResumeOMP, compose.NewOMP:
+		parts = append(parts, badgePart{text: "π"})
 	case compose.Agent:
 		parts = append(parts, badgePart{text: "⚙ agent"})
 	}

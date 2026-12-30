@@ -8,6 +8,9 @@ import (
 // process instead of on the shared app-server daemon, so its hooks run under the pane that started it.
 const CodexNoDaemon = "--no-daemon"
 
+// ompName is omp's one spelling: its binary, and every name pfm shows.
+const ompName = "omp"
+
 func init() {
 	Register(Descriptor{
 		HerdrNativePrompt: true,
@@ -40,6 +43,15 @@ func init() {
 		HomeEnv:         "", // none today
 		RootEnv:         "PFM_OPENCODE_ROOT",
 		DefaultRoots:    func(home string) []string { return []string{filepath.Join(home, ".local", "share", "opencode")} },
+	})
+	Register(Descriptor{
+		ID: OMP, Name: ompName, Short: ompName, LongName: ompName,
+		Binary:       ompName,
+		SocketPrefix: "om-",
+		SessionEnv:   "PI_SESSION_ID",
+		HomeEnv:      "PI_CODING_AGENT_DIR",
+		RootEnv:      "PFM_OMP_ROOT",
+		DefaultRoots: func(home string) []string { return []string{filepath.Join(home, ".omp", "agent")} },
 	})
 }
 

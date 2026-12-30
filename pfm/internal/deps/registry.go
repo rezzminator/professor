@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"cmp"
 	"fmt"
 	"runtime"
 	"strings"
@@ -48,6 +49,7 @@ type Options struct {
 	ClaudeBinary   string
 	CodexBinary    string
 	OpenCodeBinary string
+	OMPBinary      string
 	GOOS, GOARCH   string
 	OmitChatMemory bool // no per-chat memory limit: nothing asks for its commands
 }
@@ -243,45 +245,33 @@ func Registry(options ...Options) []Entry {
 		resolved.GOOS, resolved.GOARCH = runtime.GOOS, runtime.GOARCH
 	}
 	entries := append(append([]Entry(nil), fixedCommands...), chatMemory(resolved)...)
-	engineBinaries := map[pfmengine.ID]string{
-		pfmengine.Claude: strings.TrimSpace(resolved.ClaudeBinary),
-		pfmengine.Codex:  strings.TrimSpace(resolved.CodexBinary),
-	}
-	for _, id := range []pfmengine.ID{pfmengine.Claude, pfmengine.Codex} {
-		descriptor := pfmengine.MustLookup(id)
-		binary := engineBinaries[id]
-		if binary == "" {
-			binary = descriptor.Binary
-		}
-		doctorArgs := []string{"doctor"}
-		var accountChecks []string
-		if id == pfmengine.Codex {
-			doctorArgs = append(doctorArgs, "--summary", "--ascii", "--no-color")
-			accountChecks = []string{"auth"}
-		}
+	for _, engine := range []struct {
+		id            pfmengine.ID
+		binary        string
+		selfDoctor    []string // nil for an engine with no self-doctor command: its row probes the version only
+		accountChecks []string
+		versionPrefix string // what the version line puts before the number, joined to it
+	}{
+		{id: pfmengine.Claude, binary: resolved.ClaudeBinary, selfDoctor: []string{"doctor"}},
+		{
+			id: pfmengine.Codex, binary: resolved.CodexBinary,
+			selfDoctor:    []string{"doctor", "--summary", "--ascii", "--no-color"},
+			accountChecks: []string{"auth"},
+		},
+		{id: pfmengine.OpenCode, binary: resolved.OpenCodeBinary},
+		{id: pfmengine.OMP, binary: resolved.OMPBinary, versionPrefix: "omp/"},
+	} {
+		descriptor := pfmengine.MustLookup(engine.id)
 		entries = append(entries, Entry{
-			Name: descriptor.LongName, Command: binary, Engine: id,
-			Purpose:     "configured " + descriptor.Short + " engine",
-			VersionArgs: []string{versionFlag}, Parse: firstVersion,
-			InstallHint: "install the configured " + descriptor.Short + " CLI", SelfDoctorArgs: doctorArgs,
-			// The probes judge the binary, never an account: every engine
-			// run writes its home, so each runs in a throwaway one.
-			ProbeHome: true, AccountChecks: accountChecks,
+			Name: descriptor.LongName, Command: cmp.Or(strings.TrimSpace(engine.binary), descriptor.Binary),
+			Engine: engine.id, Purpose: "configured " + descriptor.Short + " engine",
+			VersionArgs: []string{versionFlag}, Parse: prefixedVersion(engine.versionPrefix),
+			InstallHint: "install the configured " + descriptor.Short + " CLI", SelfDoctorArgs: engine.selfDoctor,
+			// The probes judge the binary, never an account: a self-doctor writes its engine's
+			// home, so it runs in a throwaway one; --version alone writes no engine state.
+			ProbeHome: engine.selfDoctor != nil, AccountChecks: engine.accountChecks,
 		})
 	}
-	// OpenCode has no self-doctor command, so its row probes the version only,
-	// and outside a throwaway home: --version writes no engine state.
-	openCode := pfmengine.MustLookup(pfmengine.OpenCode)
-	openCodeBinary := strings.TrimSpace(resolved.OpenCodeBinary)
-	if openCodeBinary == "" {
-		openCodeBinary = openCode.Binary
-	}
-	entries = append(entries, Entry{
-		Name: openCode.LongName, Command: openCodeBinary, Engine: pfmengine.OpenCode,
-		Purpose:     "configured " + openCode.Short + " engine",
-		VersionArgs: []string{versionFlag}, Parse: firstVersion,
-		InstallHint: "install the configured " + openCode.Short + " CLI",
-	})
 	for index := range entries {
 		if entries[index].Command == "" {
 			entries[index].Command = entries[index].Name

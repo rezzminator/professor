@@ -10,6 +10,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/call"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/compose"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
@@ -132,7 +133,7 @@ func (probe *tabProbe) track(target headless.Chat, scanned int64) {
 	probe.tabbed = append(probe.tabbed, target)
 	writeTranscript(&probe.pending, &target, func(size int64) string {
 		probe.scannedTranscript(&target, scanned, size)
-		return ""
+		return ompTitle(&target)
 	})
 }
 
@@ -161,8 +162,13 @@ func (probe *tabProbe) fingerprint(ctx context.Context, socket, mode, glyphs str
 		return "", err
 	}
 	for i := range probe.tabbed {
-		path := probe.tabbed[i].Path
-		writeTranscript(&out, &probe.tabbed[i], func(size int64) string { return probe.transcriptRenamed(path, size) })
+		target := &probe.tabbed[i]
+		writeTranscript(&out, target, func(size int64) string {
+			if target.Engine == pfmengine.OMP {
+				return ompTitle(target)
+			}
+			return probe.transcriptRenamed(target.Path, size)
+		})
 	}
 	probe.writeOpenCodeTitles(ctx, &out, probe.openCodeIDs())
 	return out.String(), nil

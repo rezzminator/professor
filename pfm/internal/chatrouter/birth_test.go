@@ -21,6 +21,7 @@ import (
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	claudeengine "github.com/rezzminator/professor/pfm/internal/engine/claude"
 	codexengine "github.com/rezzminator/professor/pfm/internal/engine/codex"
+	ompengine "github.com/rezzminator/professor/pfm/internal/engine/omp"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/place"
@@ -45,6 +46,7 @@ type birthRig struct {
 var registerPlanners = sync.OnceFunc(func() {
 	action.RegisterPlanner(pfmengine.Claude, claudeengine.HeadlessPlanner{})
 	action.RegisterPlanner(pfmengine.Codex, codexengine.HeadlessPlanner{})
+	action.RegisterPlanner(pfmengine.OMP, ompengine.HeadlessPlanner{})
 })
 
 func bearing(t *testing.T, answers ...FakeAnswer) *birthRig {
@@ -63,6 +65,7 @@ func bearing(t *testing.T, answers ...FakeAnswer) *birthRig {
 		}
 	}
 	config.CodexAccounts = []pfmconfig.CodexAccount{{ID: 1, Home: codex}}
+	config.OMPAccounts = []pfmconfig.OMPAccount{{ID: 1, Home: filepath.Join(home, ".omp", "agent")}}
 	if err := os.MkdirAll(codex, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +79,7 @@ func bearing(t *testing.T, answers ...FakeAnswer) *birthRig {
 	rig := &birthRig{dir: t.TempDir(), warnings: &bytes.Buffer{}}
 	rig.verbs, rig.fake = over(t, runtime, answers...)
 	host := &deps.FakeRunner{}
-	for _, name := range []string{"claude", "codex"} {
+	for _, name := range []string{"claude", "codex", "omp"} {
 		host.ScriptLookPath(name, "/opt/"+name, nil)
 	}
 	rig.verbs.Runner = rig.fake.Runner(rig.verbs.Env.Get(EnvBin), host)

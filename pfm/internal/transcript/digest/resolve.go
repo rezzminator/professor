@@ -7,11 +7,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/codexmeta"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/index"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/pyvalue"
@@ -45,7 +47,7 @@ type resolver struct {
 
 // resolve is the transcript a target names: a Codex agent path by its rollout's session_meta (never as a file:
 // it names none, and /root may be closed to the caller), a file or OpenCode locator as given, an id or prefix
-// by file name or OpenCode session id, else a Claude chat name or OpenCode session by its title.
+// by file name or OpenCode session id, else a Claude chat name or an OpenCode or omp session by its title.
 func (finder *resolver) resolve(target string) (string, error) {
 	if agentPathTarget.MatchString(target) {
 		hits, unreadable, errs := codexmeta.AgentPathRollouts(finder.ctx, finder.env.CodexHomes, finder.extra, target)
@@ -91,7 +93,7 @@ func (finder *resolver) warnUnreadable(target string, failed []error) {
 }
 
 // idHits lists every transcript whose file name carries id: a Claude session
-// or sub-agent, a Codex rollout, any of them below an extra root, and every
+// or sub-agent, a Codex rollout, an omp chat, any of them below an extra root, and every
 // OpenCode session whose id starts with id (read only for an id shaped like
 // one, so a Claude or Codex id never waits on or warns of the store).
 func (finder *resolver) idHits(id string) (hits []string, failed []error) {
@@ -117,6 +119,8 @@ func (finder *resolver) idHits(id string) (hits []string, failed []error) {
 			}
 		}
 	}
+	chats, errs := finder.ompIDHits(id)
+	hits, failed = append(hits, chats...), append(failed, errs...)
 	for _, root := range finder.extra {
 		found, err := extraRootHits(root, id)
 		hits = append(hits, found...)
@@ -129,8 +133,8 @@ func (finder *resolver) idHits(id string) (hits []string, failed []error) {
 
 const rolloutPrefix = "rollout-"
 
-// extraRootHits walks root for {id}*.jsonl, agent-{id}*.jsonl and
-// rollout-*{id}*.jsonl, plain or compressed, a compressed rollout dropped
+// extraRootHits walks root for {id}*.jsonl, agent-{id}*.jsonl, an omp session's
+// {timestamp}_{id}*.jsonl and rollout-*{id}*.jsonl, plain or compressed, a compressed rollout dropped
 // beside its plain twin (codexmeta.PreferPlain), a dot-named entry skipped; a
 // missing root holds nothing.
 func extraRootHits(root, id string) ([]string, error) {
@@ -152,7 +156,9 @@ func extraRootHits(root, id string) ([]string, error) {
 		if entry.IsDir() {
 			return nil
 		}
-		if strings.HasSuffix(name, ".jsonl") && (strings.HasPrefix(name, id) || strings.HasPrefix(name, "agent-"+id)) ||
+		ompID, _ := pfmengine.OMPFileID(name)
+		if strings.HasSuffix(name, ".jsonl") && (strings.HasPrefix(name, id) || strings.HasPrefix(name, "agent-"+id) ||
+			strings.HasPrefix(ompID, id)) ||
 			codexmeta.IsRolloutName(name) && strings.Contains(name[len(rolloutPrefix):], id) {
 			hits = append(hits, path)
 		}
@@ -204,6 +210,11 @@ func (finder *resolver) searched() string {
 			roots = append(roots, index.OpenCodeStorePath(root))
 		}
 	}
+	for _, root := range finder.env.OMPRoots {
+		if info, err := os.Stat(pfmengine.OMPSessionsRoot(root)); err == nil && info.IsDir() {
+			roots = append(roots, pfmengine.OMPSessionsRoot(root))
+		}
+	}
 	for _, root := range finder.extra {
 		if info, err := os.Stat(root); err == nil && info.IsDir() {
 			roots = append(roots, root)
@@ -217,7 +228,7 @@ func (finder *resolver) searched() string {
 
 // byName is the Claude session transcript whose last title is target, over
 // every directory below the Claude roots and the extra roots, or the OpenCode
-// session titled target. A place that
+// or omp session titled target. A place that
 // could not be read makes the lookup INCOMPLETE, never NOT FOUND, unless one
 // chat answered anyway, which then comes with a warning naming the places; a
 // place that vanished since it was listed is nothing to read. idFailed,
@@ -297,9 +308,32 @@ func (finder *resolver) byName(target string, idFailed []error) (string, error) 
 			unreadable = append(unreadable, fmt.Sprintf("%s (%v)", path, err))
 			continue
 		}
-		if name := transcript.TailTitle(tail); name != "" && strings.EqualFold(name, target) {
+		name := transcript.TailTitle(tail)
+		if name == "" {
+			head, err := readOMPChat(path) // an extra root can hold omp sessions
+			if err != nil {
+				unreadable = append(unreadable, err.Error())
+			}
+			name = head.Title
+		}
+		if name != "" && strings.EqualFold(name, target) {
 			hits = append(hits, hit{path: path, tail: tail})
 		}
+	}
+	chats, errs := finder.ompChats()
+	for _, err := range errs {
+		unreadable = append(unreadable, err.Error())
+	}
+	for _, chat := range chats {
+		if !strings.EqualFold(chat.head.Title, target) || // else one the extra roots already named
+			slices.ContainsFunc(hits, func(known hit) bool { return known.path == resolvedPath(chat.path) }) {
+			continue
+		}
+		tail, _, err := transcript.ReadTailLines(chat.path, nameTail)
+		if err != nil {
+			unreadable = append(unreadable, err.Error())
+		}
+		hits = append(hits, hit{path: chat.path, tail: tail})
 	}
 	sessions, errs := finder.openCodeSessions()
 	for _, err := range errs {
@@ -337,6 +371,9 @@ func (finder *resolver) byName(target string, idFailed []error) (string, error) 
 		if finder.openCode.stores != 0 {
 			titles = fmt.Sprintf(" and %d OpenCode session titles", len(sessions))
 		}
+		if len(chats) != 0 {
+			titles += fmt.Sprintf(" and %d omp session titles", len(chats))
+		}
 		return "", runtimeFailure("NOT FOUND %s — searched %s for an id or prefix; the name lookup over %d session "+
 			"files (the last %d KB of each)%s found no chat whose last title is %s (a seat name resolves to its id "+
 			"with `pfm chat resolve %s`, third column)%s", target, finder.searched(), len(files), nameTail/1024, titles,
@@ -363,45 +400,4 @@ func (finder *resolver) byName(target string, idFailed []error) (string, error) 
 	}
 	return "", runtimeFailure("AMBIGUOUS %s — %d transcripts named %s: %s", target, len(rows),
 		pyvalue.ReprString(target), strings.Join(rows, " "))
-}
-
-// isLink reports whether path is a symbolic link, dangling or not.
-func isLink(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.Mode()&fs.ModeSymlink != 0
-}
-
-// resolvedPath is path absolute with every symlink resolved, or absolute as
-// it stands when it cannot be resolved.
-func resolvedPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolved
-	}
-	if absolute, err := filepath.Abs(path); err == nil {
-		return absolute
-	}
-	return path
-}
-
-// uniqueResolved is paths resolved, each once, in first-seen order.
-func uniqueResolved(paths []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, path := range paths {
-		path = resolvedPath(path)
-		if !seen[path] {
-			seen[path] = true
-			out = append(out, path)
-		}
-	}
-	return out
-}
-
-// joinErrors is errs' messages joined by spaces.
-func joinErrors(errs []error) string {
-	texts := make([]string, len(errs))
-	for at, err := range errs {
-		texts[at] = err.Error()
-	}
-	return strings.Join(texts, " ")
 }

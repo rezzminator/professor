@@ -299,7 +299,7 @@ func TestEngineGuardEngineFlag(t *testing.T) {
 	for _, row := range []struct {
 		args []string
 		want string
-	}{{nil, "2 \"\" pfm internal engine-guard: want --engine codex|opencode, got []\nusage: pfm internal engine-guard --engine codex|opencode\n"}, {[]string{"--engine"}, "2 \"\" pfm internal engine-guard: want --engine codex|opencode, got [\"--engine\"]\nusage: pfm internal engine-guard --engine codex|opencode\n"}, {[]string{"--engine", "claude"}, "2 \"\" pfm internal engine-guard: engine \"claude\" has no engine guard (codex or opencode)\nusage: pfm internal engine-guard --engine codex|opencode\n"}, {[]string{"--engine", "bogus"}, "2 \"\" pfm internal engine-guard: unknown engine \"bogus\" (want cc/claude, cx/codex, ox/opencode)\nusage: pfm internal engine-guard --engine codex|opencode\n"}} {
+	}{{nil, "2 \"\" pfm internal engine-guard: want --engine codex|opencode, got []\nusage: pfm internal engine-guard --engine codex|opencode\n"}, {[]string{"--engine"}, "2 \"\" pfm internal engine-guard: want --engine codex|opencode, got [\"--engine\"]\nusage: pfm internal engine-guard --engine codex|opencode\n"}, {[]string{"--engine", "claude"}, "2 \"\" pfm internal engine-guard: engine \"claude\" has no engine guard (codex or opencode)\nusage: pfm internal engine-guard --engine codex|opencode\n"}, {[]string{"--engine", "bogus"}, "2 \"\" pfm internal engine-guard: unknown engine \"bogus\" (want cc/claude, cx/codex, om/omp, ox/opencode)\nusage: pfm internal engine-guard --engine codex|opencode\n"}} {
 		var stdout, stderr bytes.Buffer
 		code := EngineGuard(row.args, strings.NewReader(`{}`), &stdout, &stderr)
 		if got := fmt.Sprintf("%d %q %s", code, stdout.String(), stderr.String()); got != row.want {

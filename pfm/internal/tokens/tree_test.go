@@ -336,11 +336,11 @@ func TestTreeFlagsGoTogether(t *testing.T) {
 		},
 		{
 			[]string{"--tree", "s", "--codex"},
-			"pfm tokens: --tree is its own mode: it takes no --codex, --opencode, --since, --project, --family, --family-rx, --session, --top, --view, --briefs, --host-label, --codex-root or --opencode-root\n",
+			"pfm tokens: --tree is its own mode: it takes no --codex, --opencode, --omp, --since, --project, --family, --family-rx, --session, --top, --view, --briefs, --host-label, --codex-root, --opencode-root or --omp-root\n",
 		},
 		{
 			[]string{"--tree", "s", "--since", "3d"},
-			"pfm tokens: --tree is its own mode: it takes no --codex, --opencode, --since, --project, --family, --family-rx, --session, --top, --view, --briefs, --host-label, --codex-root or --opencode-root\n",
+			"pfm tokens: --tree is its own mode: it takes no --codex, --opencode, --omp, --since, --project, --family, --family-rx, --session, --top, --view, --briefs, --host-label, --codex-root, --opencode-root or --omp-root\n",
 		},
 		{[]string{"--tree", "agent-"}, "pfm tokens: --tree wants a session id or an agent id\n"},
 		{

@@ -18,6 +18,7 @@ func TestLoadRejectsExplicitAskEngineWithEmptyRoster(t *testing.T) {
 		{engine: "codex", claude: true, want: `ask.engine "codex" has zero Codex accounts; authenticate the default Codex home, add codex.homes, or choose claude`, fix: "codex.homes"},
 		{engine: "claude", codex: true, want: `ask.engine "claude" has zero Claude accounts`, fix: "accounts"},
 		{engine: "opencode", claude: true, want: `ask.engine "opencode" has zero OpenCode accounts`, fix: "opencode.db"},
+		{engine: "omp", claude: true, want: `ask.engine "omp" has zero omp accounts`, fix: ".omp"},
 	} {
 		t.Run(testCase.engine, func(t *testing.T) {
 			home := t.TempDir()

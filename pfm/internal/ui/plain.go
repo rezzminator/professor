@@ -195,14 +195,14 @@ func RenderMenu(snapshot Snapshot, hidden []MenuHidden) ([]byte, error) {
 
 // menuKind is a listed row's menu kind and a live one's state; a chat at a startup prompt waits on its person.
 func menuKind(row compose.Row) (kind, state string) {
-	switch row.Kind {
-	case compose.Booting:
+	switch kind := row.Kind; {
+	case kind == compose.Booting:
 		return "live", menuBlocked
-	case compose.LiveClaude, compose.LiveCodex, compose.LiveOpenCode, compose.LiveSplit, compose.Agent:
+	case kind.IsLiveSeat() || kind == compose.Agent:
 		return "live", cmp.Or(menuStates[row.AgentStatus], "unknown")
-	case compose.ResumeClaude, compose.ResumeCodex, compose.ResumeOpenCode:
+	case kind.IsResumable():
 		return "resume", ""
-	case compose.NewClaude, compose.NewCodex, compose.NewOpenCode:
+	case compose.IsNewChatKind(kind):
 		return "new", ""
 	}
 	return "", ""

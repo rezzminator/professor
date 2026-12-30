@@ -92,6 +92,7 @@ func runArchive(args []string, stdout, stderr io.Writer, runtime commandRuntime)
 		Paths:       resolved,
 		Kills:       kills,
 		CodexBinary: runtime.Config.Codex.Binary,
+		OMPBinary:   runtime.Config.OMP.Binary,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm archive: %v\n", err)

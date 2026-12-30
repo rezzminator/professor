@@ -27,12 +27,16 @@ const (
 type HeadlessRequest struct {
 	Engine          pfmengine.ID
 	ResumeSessionID string
-	Name            string
-	CWD             string
-	Prompt          string
+	// SessionID is the id a new omp chat starts under; "" lets the engine pick. The other planners read none.
+	SessionID string
+	// KeptArgs are the saved launch's own arguments an omp relaunch keeps (OMPKeptChoices).
+	KeptArgs []string
+	Name     string
+	CWD      string
+	Prompt   string
 	// PromptChannel is already composed for the selected engine: a per-seat
 	// system-prompt file path for Claude, complete developer instructions for
-	// Codex, or native policy text for OpenCode. Empty preserves the ordinary launch.
+	// Codex, or native policy text for OpenCode; omp refuses one. Empty preserves the ordinary launch.
 	PromptChannel  string
 	Home           string
 	PrimaryAccount int

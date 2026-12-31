@@ -13,6 +13,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The sub-agent list](#the-sub-agent-list)
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
+- [Selecting with the mouse](#selecting-with-the-mouse)
 - [The effort switch](#the-effort-switch)
 - [Harvester's tools](#harvesters-tools)
 - [The artifact tool](#the-artifact-tool)
@@ -24,7 +25,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -33,6 +34,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | Piece | Where | Source |
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
+| mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
 | effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
@@ -115,6 +117,10 @@ A failed read is logged once in omp's log and leaves the last value drawn.
 ### What the lines cost
 
 Many chats stay open at once, so a chat costs next to nothing while nothing happens in it. It is quiet ten seconds after its last sign of work: a turn, an agent at work or a line written to a session file. Then its rows are made again only when a fact in them changed (folder, model, effort, name, login, agent on screen, branch, theme) or a clock in them moves (`nextClock`), and an unchanged row set is never repainted. In a long chat making the rows costs most, since omp counts the context over the whole branch each time it is asked for. While a light is on the line, most of a frame's cost is omp's own repaint of the screen.
+
+## Selecting with the mouse
+
+omp's fullscreen screen selects text in the transcript alone; `professor-mouse.ts` adds the prompt and everything below the transcript: drag, double click for a word, triple for a line, and in the prompt shift+click, scrolling past the edge, and typing over what is lit. Colour, `tui.copyOnSelect` and the copy key are the transcript's. A click acts when the button is let go; the second of a double click on a clickable row selects the word if the row still stands there. Lit rows stand still while the button is down, for half a second after the press, and until copied when copy on select is off. In vim's normal and visual modes the prompt selects like any other text, and typing does not replace it. omp has no call for any of this, so the file works on omp's own objects (`TranscriptPointer`, the composer, the driver's `present`); where an omp version lacks one it changes nothing and leaves one warning in omp's log. Checked against omp 19.9.1. Once omp has the prompt's part itself ([PR 22333](https://github.com/can1357/oh-my-pi/pull/22333), open), that part can go here; no open pull request covers the rest.
 
 ## The effort switch
 

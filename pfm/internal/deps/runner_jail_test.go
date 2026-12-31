@@ -465,7 +465,9 @@ func TestRealRunnerProcessGroupDeadlineKillsBackgroundedDescendants(t *testing.T
 }
 
 func TestRealRunnerStartCanonicalArgvAndForeground(t *testing.T) {
-	for _, opts := range []StartOptions{{Foreground: true, Detach: true}, {Foreground: true, Ctty: -1}} {
+	for _, opts := range []StartOptions{
+		{Foreground: true, Detach: true}, {Foreground: true, Setsid: true}, {Foreground: true, Ctty: -1},
+	} {
 		process, err := (RealRunner{}).Start(context.Background(), []string{"sh", "-c", "exit 0"}, opts)
 		if err == nil {
 			if !opts.Detach {
@@ -497,6 +499,7 @@ func TestRealRunnerStartCanonicalArgvAndForeground(t *testing.T) {
 	}{
 		{name: "ordinary"},
 		{name: "group", opts: StartOptions{ProcessGroup: true}, group: true},
+		{name: "session", opts: StartOptions{Setsid: true}, session: true},
 		{name: "detached", opts: StartOptions{Detach: true}, session: true},
 		{name: "foreground", opts: StartOptions{Foreground: true, Ctty: 7}, foreground: true, group: true, tty: 7},
 	} {

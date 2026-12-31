@@ -26,8 +26,30 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-// endWorkerRunner starts the detached end worker; tests script it.
+// endWorkerRunner runs the shell that starts the end worker; tests script it.
 var endWorkerRunner deps.Runner = deps.RealRunner{}
+
+// endWorkerBirth starts the command after it in the background of its shell, which then ends.
+const endWorkerBirth = `[ -x "$1" ] || exit 126; "$@" &`
+
+// startEndWorker starts argv, the end worker, and returns nil only once it runs where a closing pane cannot
+// reach it. Herdr closes a pane by hanging up every process of its session. A worker forked by this process is
+// one of them until it has a session of its own, and hung up before that it still reads as started. So a shell
+// leading its own session forks the worker, which is then never in the pane's; a shell hung up says so by its exit.
+func startEndWorker(argv []string, log *os.File) error {
+	shell, err := obs.Runner(endWorkerRunner).Start(
+		context.Background(),
+		append([]string{"/bin/sh", "-c", endWorkerBirth, "sh"}, argv...),
+		deps.StartOptions{Setsid: true, Env: herdr.StripReporter(os.Environ()), Stdout: log, Stderr: log},
+	)
+	if err == nil {
+		err = shell.Wait()
+	}
+	if err != nil {
+		return fmt.Errorf("start native end worker: %w", err)
+	}
+	return nil
+}
 
 // ScheduleHerdrEnd hands seat's retirement to a worker outside the pane session, then records the end. The
 // worker comes first: this process runs in the pane being closed and Herdr may kill it at any step, so an end
@@ -74,16 +96,11 @@ func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig
 		argv = append(argv, "--config", runtime.Config.Path)
 	}
 	argv = append(argv, "chat", "end", "--native-end-worker", seat.SeatID)
-	process, err := obs.Runner(endWorkerRunner).
-		Start(context.Background(), argv, deps.StartOptions{Detach: true, Env: herdr.StripReporter(os.Environ()), Stdout: log, Stderr: log})
-	if err != nil {
-		return fmt.Errorf("start native end worker: %w", err)
+	if err := startEndWorker(argv, log); err != nil {
+		return err
 	}
 	if err := db.UpdateSeat(ctx, seat, endRecorded(seat)); err != nil {
-		return fmt.Errorf("persist native end intent: %w", errors.Join(err, process.Release()))
-	}
-	if err := process.Release(); err != nil {
-		return fmt.Errorf("release native end worker: %w", err)
+		return fmt.Errorf("persist native end intent: %w", err)
 	}
 	return nil
 }

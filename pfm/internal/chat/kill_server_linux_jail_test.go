@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"syscall"
 	"testing"
 
@@ -58,6 +59,12 @@ func TestNativeSelfEndWorkerSurvivesPTYSessionDeath(t *testing.T) {
 				if err != nil || sidErr != nil || sid != ids[1] || !slices.Contains(argv, "--self-end-fixture") {
 					t.Errorf("caller identity argv=%q err=%v sid=%d err=%v", argv, err, sid, sidErr)
 					return nil, "bad_caller"
+				}
+				// A worker the caller forked was in the pane's session until its own setsid: hung up there, it
+				// left a recorded end to nobody (macOS journey, 2026-12).
+				parent, parentErr := os.ReadFile(caller + ".worker")
+				if parentErr != nil || string(parent) == strconv.Itoa(ids[0]) {
+					t.Errorf("end worker's parent %q err=%v, want one other than the caller", parent, parentErr)
 				}
 				values, resolveErr := paths.Resolve()
 				if resolveErr != nil {

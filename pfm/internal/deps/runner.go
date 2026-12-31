@@ -100,6 +100,8 @@ type StartOptions struct {
 	// descendants as well as the direct child. Detached processes always get a
 	// new session and therefore a process group automatically.
 	ProcessGroup bool
+	// Setsid gives the child a session of its own, as Detach does, and leaves it the caller's to wait on.
+	Setsid bool
 	// Detach starts the child in its own session (SysProcAttr{Setsid: true}
 	// on unix) and hands it to a background reaper right after Start — the
 	// caller never waits on it, because a detached child is expected to
@@ -202,7 +204,7 @@ func (RealRunner) Start(ctx context.Context, argv []string, opts StartOptions) (
 	if err := gateArgv0(argv); err != nil {
 		return nil, err
 	}
-	if opts.Foreground && (opts.Detach || opts.Ctty < 0) {
+	if opts.Foreground && (opts.Detach || opts.Setsid || opts.Ctty < 0) {
 		return nil, errors.New("deps: foreground start requires a nonnegative terminal descriptor and cannot detach")
 	}
 	if opts.Detach && (opts.StdinPipe || opts.StdoutPipe) {
@@ -273,12 +275,12 @@ func (RealRunner) Start(ctx context.Context, argv []string, opts StartOptions) (
 		command:      command,
 		stdin:        stdin,
 		stdout:       stdout,
-		processGroup: opts.ProcessGroup || opts.Foreground,
+		processGroup: opts.ProcessGroup || opts.Setsid || opts.Foreground,
 	}, nil
 }
 
 func startProcessAttributes(opts StartOptions) *syscall.SysProcAttr {
-	if opts.Detach {
+	if opts.Detach || opts.Setsid {
 		return &syscall.SysProcAttr{Setsid: true}
 	}
 	if opts.ProcessGroup || opts.Foreground {

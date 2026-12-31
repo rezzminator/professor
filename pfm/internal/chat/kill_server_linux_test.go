@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -49,6 +50,11 @@ func init() {
 		Pane:    seat.HerdrPane,
 	}
 	if len(os.Args) > 3 && os.Args[len(os.Args)-2] == "--native-end-worker" {
+		// The caller lives until the pane is closed, so a worker it forked names it here.
+		parent := strconv.Itoa(os.Getppid())
+		if err := os.WriteFile(os.Getenv("PFM_END_CALLER")+".worker", []byte(parent), 0o600); err != nil {
+			panic(err)
+		}
 		if err := endHerdrSteps(context.Background(), target, values, io.Discard); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

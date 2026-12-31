@@ -2,6 +2,7 @@ package chat
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -152,16 +153,18 @@ func (runner startObserver) Start(ctx context.Context, argv []string, opts deps.
 	return runner.FakeRunner.Start(ctx, argv, opts)
 }
 
-// TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish: Herdr may kill the seat host that schedules an end at
-// any step, so no end is on record before its worker runs, nor when the worker never started. Escaped to the
-// macOS journey, 2026-12: a killed chat's recorded end was never finished, and a scan called its seat lost.
+// TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish: Herdr may kill the seat host that schedules an end, and
+// what it is starting, at any step, so no end is on record before its worker runs, nor when the worker never
+// started or was hung up with the pane as it started. Escaped to the macOS journey twice, 2026-12: a killed
+// chat's recorded end was never finished, and a scan called its seat lost.
 func TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish(t *testing.T) {
 	for _, scenario := range []struct {
-		name    string
-		refused error
+		name            string
+		refused, killed error // what Start and Wait answer
 	}{
 		{name: "the worker starts"},
 		{name: "the worker cannot start", refused: errors.New("fixture: no process left")},
+		{name: "the closing pane hangs the worker up as it starts", killed: errors.New("signal: hangup")},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			testjail.Fleet(t)
@@ -180,7 +183,8 @@ func TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish(t *testing.T) {
 				return current.EndPending
 			}
 			fake := &deps.FakeRunner{}
-			fake.ScriptStart(nil, 4242, nil, scenario.refused)
+			fake.ScriptStart(nil, 4242, scenario.killed, scenario.refused)
+			failure := cmp.Or(scenario.refused, scenario.killed)
 			previous := endWorkerRunner
 			t.Cleanup(func() { endWorkerRunner = previous })
 			endWorkerRunner = startObserver{FakeRunner: fake, atStart: func() {
@@ -191,11 +195,11 @@ func TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish(t *testing.T) {
 			err := ScheduleHerdrEnd(
 				context.Background(), headless.Chat{ID: seat.SessionID, SeatID: seat.SeatID}, runtime,
 			)
-			if !errors.Is(err, scenario.refused) || len(fake.Starts()) != 1 {
+			if !errors.Is(err, failure) || len(fake.Starts()) != 1 {
 				t.Fatalf("ScheduleHerdrEnd = %v after %d worker starts, want %v after 1",
-					err, len(fake.Starts()), scenario.refused)
+					err, len(fake.Starts()), failure)
 			}
-			if got, want := recorded(), scenario.refused == nil; got != want {
+			if got, want := recorded(), failure == nil; got != want {
 				t.Fatalf("end on record = %v, want %v", got, want)
 			}
 		})

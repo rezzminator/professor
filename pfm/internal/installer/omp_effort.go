@@ -26,7 +26,7 @@ const (
 
 // ompEffortCap lets a parent grant a sub-agent more effort than its own, which
 // omp otherwise lowers to the parent's level.
-var ompEffortCap = ompDefault{"task.capEffortAtParent", "false"}
+var ompEffortCap = ompDefault{"task.capEffortAtParent", ompFalse}
 
 // ompDefault is one omp setting install fills where the user set none.
 type ompDefault struct{ key, value string }

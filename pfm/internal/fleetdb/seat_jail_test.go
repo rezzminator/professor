@@ -52,20 +52,16 @@ func TestSeatRun(t *testing.T) {
 	if _, err := state.ReadSeatRun("missing"); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("missing run = %v", err)
 	}
-}
 
-// A recipe whose row is gone (its delete died halfway) goes with a later seat
-// delete; a fresh one may be a reservation about to write its row, and stays.
-func TestDeleteSeatSweepsOrphanedRecipes(t *testing.T) {
-	state, values := openFileTestStore(t)
+	// A recipe whose row is gone (its delete died halfway) goes with a later seat
+	// delete; a fresh one may be a reservation about to write its row, and stays.
 	ctx := context.Background()
 	recipe := SeatRun{Binary: "/bin/echo", CWD: values.Home}
 	old := time.Now().Add(-2 * seatRunOrphanGrace)
 	for _, id := range []string{"orphan", "kept", "fresh", "ended"} {
 		must(t, state.WriteSeatRun(id, recipe))
 		if id != "fresh" {
-			path := filepath.Join(filepath.Dir(values.StateDB), "seats", id+".json")
-			must(t, os.Chtimes(path, old, old))
+			must(t, os.Chtimes(filepath.Join(dir, id+".json"), old, old))
 		}
 	}
 	must(t, state.PutSeat(ctx, Seat{SeatID: "kept", Backend: "herdr", State: "live"}))

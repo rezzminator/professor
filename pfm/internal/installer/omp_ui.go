@@ -23,13 +23,15 @@ const (
 	ompUIAsset        = "omp/professor-ui.ts"
 	ompPromptShape    = "professor-prompt" // the id professor-ui.ts registers
 	ompSettingTimeout = 20 * time.Second
+	ompFalse          = "false" // a switch of omp's, off
 )
 
 // ompUISettings are omp's own settings that professor-ui.ts rests on: its prompt
 // between two rules in one colour, omp's status segments that would draw the
 // same facts twice off (the mode stays, which only omp knows), and the screen
-// omp keeps itself. Messages from before a compaction stay on it, which omp hid. On the default inline screen omp resends the whole chat to
+// omp keeps itself. On the default inline screen omp resends the whole chat to
 // the terminal each time an opened agent is left: 8.5 MB in a day-old chat.
+// Messages from before a compaction stay on screen, which omp hides by default.
 // was is the value installs before the prompt set, "" where they set none.
 var ompUISettings = []struct {
 	key, value, was string
@@ -37,13 +39,13 @@ var ompUISettings = []struct {
 }{
 	{key: "composer.shape", value: ompPromptShape, withPrompt: true},
 	{key: "tui.screen", value: "fullscreen", withPrompt: true},
-	{key: "statusLine.sessionAccent", value: "false", withPrompt: true},
+	{key: "statusLine.sessionAccent", value: ompFalse, withPrompt: true},
 	{key: "statusLine.preset", value: "custom"},
 	{key: "statusLine.leftSegments", value: `["mode"]`, was: `["pi","mode"]`, withPrompt: true},
 	{key: "statusLine.rightSegments", value: "[]"},
 	{key: "statusLine.contextLine", value: "off"},
 	{key: "display.pinnedAgents", value: "off"},
-	{key: "display.collapseCompacted", value: "false"},
+	{key: "display.collapseCompacted", value: ompFalse},
 }
 
 // ompAgentCache keeps sub-agents on the 5-minute prompt cache, as Claude's are:

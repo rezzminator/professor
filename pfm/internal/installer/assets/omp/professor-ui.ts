@@ -779,7 +779,7 @@ export function findScreen<Screen>(
 	return found;
 }
 
-/** The `/name` that opens a message, coloured while it names a command omp has; a path such as `/tmp/x` stays plain. */
+/** The `/name` that opens a message, coloured while it names a command omp has; a path such as `/a/b` stays plain. */
 export function commandRange(text: string, commands: Commands): Decoration[] {
 	if (text[0] !== "/") return [];
 	const token = /^\/\S+/.exec(text)?.[0];

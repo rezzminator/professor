@@ -49,7 +49,7 @@
     },
     "task.maxConcurrency": {
       "value": 64,
-      "reason": "Lift the running sub-agent limit from omp's 32, too few for agents that each fan out their own sub-agents."
+      "reason": "Lift the running sub-agent limit from omp's 32, too few for agents that each fan out their own sub-agents. omp counts it for each spawning agent alone; professor-agents.ts holds it over the whole tree."
     },
     "task.maxRecursionDepth": {
       "value": 8,

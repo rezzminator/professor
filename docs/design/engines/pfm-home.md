@@ -137,6 +137,7 @@ Machine-wide. An object of omp setting key to value, the keys as `omp config lis
 ```
 
 - A value replaces the shipped one whole, a map or a list too; `null` leaves the key to omp and to what the user sets there.
+- `task.maxConcurrency` counts every running sub-agent of a chat, however deep, and `0` lifts the cap: [omp-ui.md](omp-ui.md#the-agent-cap).
 - A key named here outranks what the user set in omp; a shipped one does not. How install writes them: [omp-ui.md](omp-ui.md#what-is-installed).
 - Load refuses any other shape: `omp.settings must be an object of omp setting keys`. Keys and values are omp's to check, and install reports each it refuses.
 - An account entry setting `omp` fails load as an unknown field; a project file's `omp` is named as never read. `pfm config show` prints `config omp.settings={json} (file)`, or `none (default)` when unset (the shipped settings then apply).

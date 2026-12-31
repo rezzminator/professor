@@ -23,20 +23,22 @@ const (
 	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
 	ompMouseAsset     = "omp/professor-mouse.ts"     // needs professor-ui.ts beside it; does nothing on an omp whose parts differ
 	ompReloadAsset    = "omp/professor-reload.ts"
+	ompAgentsAsset    = "omp/professor-agents.ts"
 )
 
 // wireOMPUI puts omp's settings and Professor's status lines, effort switch,
 // harvester's and artifact tools, handoff compaction, mouse selection, the
-// reload, /handoff and commands into every omp home in use, or takes them back
-// on uninstall. Only the switch and the tools reach the model on their own, with
-// the text their TEXT holds: the status lines only draw and open an agent the
-// user picked, and a command's text is sent when the user types it.
+// reload, /handoff, the agent cap and commands into every omp home in use, or
+// takes them back on uninstall. Only the switch, the tools and the cap reach the
+// model on their own, the first two with the text their TEXT holds, the cap with
+// its one refusal: the status lines only draw and open an agent the user picked,
+// and a command's text is sent when the user types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	failed := installer.wireOMPSettings(ctx)
 	for _, home := range installer.ompHomesPresent() {
 		for _, asset := range []string{
 			ompUIAsset, ompEffortAsset, ompHarvesterAsset, ompArtifactsAsset, ompCacheAsset, ompCrosschatAsset,
-			ompHandoffAsset, ompMouseAsset, ompReloadAsset, ompNewchatAsset,
+			ompHandoffAsset, ompMouseAsset, ompReloadAsset, ompNewchatAsset, ompAgentsAsset,
 		} {
 			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
 		}

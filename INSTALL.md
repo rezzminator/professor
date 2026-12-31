@@ -411,7 +411,7 @@ Without a `home`, account N lives in omp's own profile N, `~/.omp/profiles/N/age
 
 ### omp's settings
 
-`pfm install --yes` also sets omp's own settings: the look Professor's status lines need, agents that may start agents 8 levels deep, 64 agents at once and a few more. A value you set in omp stays. Change or add values in `omp.settings` of `pfm.config.json` (machine file only), which wins over both; `null` leaves a key to omp: `"omp": {"settings": {"task.maxConcurrency": 16, "tui.screen": null}}`. The shipped values are in `example.pfm.config.json`.
+`pfm install --yes` also sets omp's own settings: the look Professor's status lines need, agents that may start agents 8 levels deep, 64 agents at once over the whole tree and a few more. A value you set in omp stays. Change or add values in `omp.settings` of `pfm.config.json` (machine file only), which wins over both; `null` leaves a key to omp: `"omp": {"settings": {"task.maxConcurrency": 16, "tui.screen": null}}`. The shipped values are in `example.pfm.config.json`.
 
 ---
 

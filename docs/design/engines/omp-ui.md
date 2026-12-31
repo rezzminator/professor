@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool, handoff compaction, reload, /handoff, crosschat and commands
+# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools, artifact tool, handoff compaction, reload, /handoff, crosschat and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -16,6 +16,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Where the figures come from](#where-the-figures-come-from)
 - [Selecting with the mouse](#selecting-with-the-mouse)
 - [The effort switch](#the-effort-switch)
+- [The agent cap](#the-agent-cap)
 - [Harvester's tools](#harvesters-tools)
 - [The artifact tool](#the-artifact-tool)
 - [Handoff compaction](#handoff-compaction)
@@ -28,7 +29,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -38,7 +39,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
-| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
+| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
@@ -50,6 +51,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
 | `/housekeeping` | `commands/housekeeping.md` | `pfm/internal/installer/assets/omp/housekeeping.md`, embedded |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
+| `task.maxConcurrency` over the whole agent tree | `extensions/professor-agents.ts` | `pfm/internal/installer/assets/omp/professor-agents.ts`, embedded; `wireOMPExtension` |
 
 - Every install brings omp's settings to the shipped file with [`omp.settings`](pfm-home.md#ompsettings) over it, through `omp config set`. A key `omp.settings` names is written always. A shipped one is written where the home has no value or still holds the one install wrote last; a value the user set in omp stays, and install says so. To keep a shipped key from being set, give it `null` in `omp.settings`: resetting it in omp alone lasts until the next install.
 - What install wrote last stands in `~/.local/state/pfm/omp-settings.json`, per `config.yml`. A home from before that file counts as install's each value named under `beforeRecord` in `omp_settings.json`, a frozen list. A key that left both the shipped file and `omp.settings` is reset where the home still holds install's value. Accounts that share one `config.yml` are written once.
@@ -142,6 +144,17 @@ On `auto` the main chat's model holds the switch: a turn the user starts runs at
 - A new level leaves the prompt cache whole on models that take effort per message; omp decides that by model.
 - omp lets an agent write its own `agent://{id}/effort`; the switch blocks that `write`.
 - Checked against omp 19.9.0.
+
+## The agent cap
+
+omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run in the main chat and 64 more below each of its agents. `professor-agents.ts` holds the number over the whole tree of a chat: in `before_subagent_spawn` it counts the running sub-agents in omp's agent registry, and refuses a spawn past the number with the sentence in `REFUSED`, all it puts before a model.
+
+- It refuses and never waits. A parent keeps its own place while it waits for its children, so a queue could lock the whole tree.
+- omp's own queue comes first: where one agent has the full number of direct children running, its next one waits in omp until one of them ends, and only then reaches the cap. Those children run on, so nothing locks.
+- An agent joins the registry only some time after it was let through. Until then it holds a launch reservation there, one of as many slots as may run; the place comes free when the agent joins, when its launch fails or when the chat that started it ends. omp runs some agents in worker threads: they reserve in the main thread's registry, so the count is one for all.
+- `task.maxConcurrency` `0` is omp's "no limit", and lifts this cap too.
+- An agent that had ended and is woken by a message counts while it runs, but is not stopped: omp fires no spawn hook for it.
+- Checked against omp 19.9.1.
 
 ## Harvester's tools
 

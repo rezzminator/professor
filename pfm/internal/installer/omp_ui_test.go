@@ -28,7 +28,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	extensions := []string{
 		"professor-ui.ts", "professor-effort.ts", "professor-harvester.ts", "professor-artifacts.ts",
 		"professor-cache.ts", "professor-crosschat.ts", "professor-handoff.ts", "professor-mouse.ts",
-		"professor-reload.ts", "professor-newchat.ts",
+		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts",
 	}
 
 	runner.fail = "set"

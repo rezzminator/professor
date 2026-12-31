@@ -77,7 +77,8 @@ type Usage = {
 	input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number };
 	cttl?: { ephemeral1h?: number; ephemeral5m?: number };
 };
-type Entry = { type?: string; timestamp?: string; message?: { role?: string; isError?: boolean; usage?: Usage } };
+/** An entry is stamped when it is written; an assistant message carries the time its request went out. */
+type Entry = { type?: string; timestamp?: string; message?: { role?: string; timestamp?: number; isError?: boolean; usage?: Usage } };
 export type UsageReport = {
 	reports?: { provider: string; limits?: { label?: string; scope?: { tier?: string }; window?: { id?: string; resetsAt?: number }; amount?: { usedFraction?: number } }[] }[];
 };
@@ -276,10 +277,14 @@ export class SessionFile {
 	cacheHit = -1;
 	cacheTtl = 0; // ms the last written cache entry lives, 0 where the provider reports none
 	cachedAt = 0;
+	askedAt = 0; // when the last request went out
 	life = new Life();
 	#offset = 0;
 	#rest = Buffer.alloc(0);
-	constructor(readonly path: string) {}
+	readonly path: string;
+	constructor(path: string) {
+		this.path = path;
+	}
 
 	/** Reads at most `budget` bytes, through `chunk`; the bytes it read. */
 	async advance(budget: number, chunk: Buffer): Promise<number> {
@@ -304,7 +309,7 @@ export class SessionFile {
 
 	#restart(): void {
 		[this.spend, this.startedAt, this.lastAt, this.cacheHit, this.#offset, this.#rest] = [noSpend(), 0, 0, -1, 0, Buffer.alloc(0)];
-		this.cacheTtl = this.cachedAt = 0;
+		this.cacheTtl = this.cachedAt = this.askedAt = 0;
 		this.life = new Life();
 	}
 
@@ -339,6 +344,7 @@ export class SessionFile {
 			this.spend.tools++;
 			if (message.isError) this.spend.errors++;
 		}
+		if (message?.role === "assistant") this.askedAt = Math.max(this.askedAt, message.timestamp ?? at);
 		const usage = message?.role === "assistant" ? message.usage : undefined;
 		if (!usage) return;
 		const prompt = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
@@ -360,7 +366,10 @@ export class SessionTree {
 	#files = new Map<string, SessionFile>();
 	#chunk = Buffer.allocUnsafe(READ_CHUNK);
 	#sweptAt = 0;
-	constructor(readonly root: string) {}
+	readonly root: string;
+	constructor(root: string) {
+		this.root = root;
+	}
 
 	file(path: string): SessionFile | undefined {
 		return this.#files.get(path);
@@ -641,6 +650,20 @@ export function cachePart(file: Pick<SessionFile, "cacheHit" | "cacheTtl" | "cac
 	];
 }
 
+/** How long the time since a request stands still: an idle chat is not redrawn every second. */
+const agoStep = (ago: number): number => (ago < 60_000 ? 10_000 : 60_000);
+
+/** The chat's cache and, whatever the provider says of it, the time since the last request: `cache 1h/48m 96% · 12m ago`. */
+function requestPart(file: SessionFile | undefined, now: number): Part {
+	if (!file?.askedAt) return [];
+	const cache = cachePart(file, now);
+	const ago = now - file.askedAt;
+	return [
+		...cache, cache.length ? { text: " · ", tone: "dim" } : { text: "last request ", tone: "muted" },
+		{ text: ago < 10_000 ? "just now" : `${span(ago - (ago % agoStep(ago))).replace(/m00s$/, "m")} ago`, tone: "text" },
+	];
+}
+
 function flags(facts?: { spend: Spend; agents: number }): Part {
 	if (!facts) return [];
 	const { spend, agents } = facts;
@@ -720,7 +743,7 @@ export function beam(width: number, glow: Glow, now = 0, runs = false, lights: r
 
 // ── the extension ───────────────────────────────────────────────────────────
 
-/** When the first clock of the rows moves next: the chat's age, what is left of its cache, a quota's reset. */
+/** When the first clock of the rows moves next: the chat's age, what is left of its cache, the time since its last request, a quota's reset. */
 export function nextClock(root: SessionFile | undefined, limits: Quota[], now: number): number {
 	const step = (ms: number) => (ms >= 300_000 ? 60_000 : 1_000); // calmSpan's
 	const waits = [60_000];
@@ -728,6 +751,10 @@ export function nextClock(root: SessionFile | undefined, limits: Quota[], now: n
 	if (age) waits.push(step(age) - (age % step(age)));
 	const cached = root ? root.cachedAt + root.cacheTtl - now : 0;
 	if (cached > 0) waits.push(cached >= 60_000 ? (cached % 60_000) + 1 : ((cached - 1) % 10_000) + 1);
+	if (root?.askedAt) {
+		const ago = now - root.askedAt;
+		waits.push(agoStep(ago) - (ago % agoStep(ago)));
+	}
 	for (const { resetsAt } of limits) if (resetsAt > now) waits.push(((resetsAt - now) % step(resetsAt - now)) + 1);
 	return now + Math.min(...waits);
 }
@@ -1028,9 +1055,9 @@ export default function professorUI(pi: Api): void {
 				{ rank: 0, part: [...gauge(percent), { text: ` ${percent}%  `, tone: levelTone(percent), bold: true }, ...windowPart(context, window)] },
 				{ rank: 5, part: root?.life.draw(LIFE_CELLS, window) ?? [] },
 				{ rank: 4, part: root?.startedAt ? [{ text: calmSpan(now - root.startedAt), tone: "muted" }] : [] },
-				{ rank: 1, part: spend ? [{ text: "Σ ", tone: "dim" }, ...usdPart(spend)] : [] },
+				{ rank: 2, part: spend ? [{ text: "Σ ", tone: "dim" }, ...usdPart(spend)] : [] },
 				{ rank: 3, part: spend ? [...flowPart(spend), { text: " · ", tone: "dim" }, ...toolsPart(spend.tools)] : [] },
-				{ rank: 2, part: cachePart(root, now) },
+				{ rank: 1, part: requestPart(root, now) },
 			],
 		] as { part: Part; rank: number }[][];
 		const left = " ".repeat(Math.min(INDENT, columns - 1));
@@ -1184,10 +1211,14 @@ export default function professorUI(pi: Api): void {
 		for (const undo of release) undo();
 		release = [];
 	});
-	// omp calls this in the sub-agent's own session as each request goes out, a retry too. The feed of a sub-agent's events
-	// that omp gives the chat, `task:subagent:event`, would do, but it carries every streamed word.
+	// omp calls this in the session that asks as each request goes out, a retry too. The feed of a sub-agent's events
+	// that omp gives the chat, `task:subagent:event`, would do for those, but it carries every streamed word.
 	pi.on("before_provider_request", (_event, { agent }) => {
-		if (agent.kind !== "sub") return;
+		if (agent.kind !== "sub") {
+			const root = tree?.file(tree.root);
+			if (root) root.askedAt = Date.now(); // the session file has it only once the answer is complete
+			return;
+		}
 		if (!asking) (asking = new BroadcastChannel(REQUESTS)).unref();
 		asking.postMessage(agent.id);
 	});

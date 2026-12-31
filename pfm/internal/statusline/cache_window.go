@@ -260,26 +260,6 @@ func countdownText(label string, expires, now time.Time) (string, bool) {
 	return cBad + "💾" + label + "✗" + spanText(-remaining) + reset, true
 }
 
-// unmeasuredCacheText is the cache segment when the model's provider
-// names no cache lifetime (a gpt- model through the gateway's chatgpt route):
-// the hit share of the newest completed call, and in the window's place a muted
-// 💾∅. It is neither the warning "?" (a transcript read with no request to
-// count from) nor the failure "!" (a transcript we could not read): the window
-// is unknown by nature, so no countdown is drawn. hit < 0 renders 💾– as above.
-func unmeasuredCacheText(hit int) string {
-	if hit < 0 {
-		return cMuted + "💾–" + reset
-	}
-	return cMuted + "💾∅" + reset + " " + cacheHitText(hit, false)
-}
-
-// openAIModel is true for a model OpenAI serves, whose id opens with gpt-: its
-// cache has no lifetime a transcript records, unlike Anthropic's cache_creation
-// split.
-func openAIModel(model string) bool {
-	return strings.HasPrefix(modelVersion(model), "gpt-")
-}
-
 // transcriptUsage is a message's usage block and whether it reports cache
 // counters at all: an absent counter and a zero one are different facts.
 type transcriptUsage struct {

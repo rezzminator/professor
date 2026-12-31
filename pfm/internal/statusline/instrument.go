@@ -193,7 +193,8 @@ func cacheColumn(runtime Runtime, data input, gauge contextGauge, now time.Time)
 		if gauge.transcriptErr {
 			return sep + cBad + "💾!" + reset
 		}
-		return sep + unmeasuredCacheText(gauge.cacheHit)
+		window, _ := transcriptWindow(runtime, data.TranscriptPath) // unread or unnamed: no request to count from
+		return sep + unmeasuredCacheText(gauge.cacheHit, window.anchor, now)
 	}
 	hit := -1
 	if runtime.Engine != pfmengine.Codex {

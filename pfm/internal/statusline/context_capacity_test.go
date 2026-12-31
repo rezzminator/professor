@@ -101,9 +101,10 @@ func TestParityOpenAIMainCacheHasNoClaudeTTL(t *testing.T) {
 	d.Model.ID = "gpt-6-luna"
 	d.TranscriptPath = filepath.Join(r.Home, "main.jsonl")
 	writeFile(t, d.TranscriptPath, strings.Join(gptAgentLines, "\n"))
-	_, line := instrumentLine(r, d, "", r.now())
+	// The newest request is the prompt of 10:00:50.
+	_, line := instrumentLine(r, d, "", time.Date(2026, 9, 24, 10, 12, 55, 0, time.UTC))
 	const want = "🟢 ▰▱▱▱▱▱▱▱ ················ 5%  14.2K/272.0K │ ⏳ 0s │ " +
-		"Σ $? · 21.3K in · 279 out · 1 tool API-eq │ 💾∅ 87%"
+		"Σ $? · 21.3K in · 279 out · 1 tool API-eq │ 💾∅12m05s 87%"
 	if got := stripANSICodes(line); got != want {
 		t.Fatalf("completed OpenAI cache share missing: %q", got)
 	}

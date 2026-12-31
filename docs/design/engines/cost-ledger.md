@@ -192,7 +192,7 @@ The main line reads `{emoji}{gauge 8} {pulse 6 to 16}{growth} {share} {tokens}/{
 | output tokens `31K` | everything the model wrote | with a ledger, `output_tokens` summed over every row; else the transcripts' |
 | tool calls `46` | distinct `tool_use` calls | the chat's transcript and every sub-agent transcript beside it, always; the ledger records no tools. `?` when a transcript cannot be read |
 | `+?` | the dollar figure is a floor | with a ledger, a row whose cost never arrived after the fold (`cost_usd_micros` null, no log half to pair with); without one, a transcript model the price table cannot price |
-| cache window `💾1h✓48m00s` and hit `77%` | prompt-cache time left; share of the last call's prompt read from cache | `pfm/internal/statusline/`; not cost |
+| cache window `💾1h✓48m00s` and hit `77%` | prompt-cache time left, past its end (`✗`) the time since then; share of the last call's prompt read from cache. For a GPT model, whose cache has no known lifetime, `💾∅12m05s 87%`: the time since the last request | `pfm/internal/statusline/`; not cost |
 | `⏳ 5m32s` | session wall time | the payload's `cost.total_duration_ms` |
 | `5h-used:32%`, `7d-used:71%` | rate-limit windows | the payload's `rate_limits`, or pfm's refreshed copy |
 

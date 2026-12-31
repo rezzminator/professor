@@ -381,6 +381,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireOpenCodePlugins())
 	installer.deferFailure(installer.wireOMPAccounts())
 	installer.deferFailure(installer.wireOMPUI(ctx))
+	installer.deferFailure(installer.wireOMPHarvester())
 	installer.deferFailure(installer.wireOMPCallmeter(ctx))
 	installer.deferFailure(installer.wireLogDefault())
 	installer.deferFailure(installer.wireShell(false))
@@ -665,6 +666,7 @@ func (installer *engine) uninstall(ctx context.Context) error {
 		return err
 	}
 	installer.deferFailure(installer.wireOMPUI(ctx))
+	installer.deferFailure(installer.wireOMPHarvester())
 	// Before the plugin records go: they name the callmeter to run.
 	installer.deferFailure(installer.wireOMPCallmeter(ctx))
 	if err := installer.themeSyncOff(ctx); err != nil {

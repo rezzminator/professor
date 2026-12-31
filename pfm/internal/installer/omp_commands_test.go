@@ -16,7 +16,7 @@ func TestOMPCommandsKeepTheUsersOwn(t *testing.T) {
 	for _, mode := range []Mode{ModeApply, ModeUninstall} {
 		var output bytes.Buffer
 		e := &engine{apply: true, options: Options{Mode: mode, Home: home, SourceRepo: home, Stdout: &output}}
-		if err := e.wireOMPCommand(home, ompCommand{name: "closeout"}); err != nil {
+		if err := e.wireOMPCommand(home, ompCommands[1]); err != nil {
 			t.Fatal(err)
 		}
 		if got := readFixture(t, command); got != "mine\n" {
@@ -34,7 +34,7 @@ func TestOMPCommandTakesOverItsFormerSource(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	path := filepath.Join(home, "commands", "closeout.md")
-	writeFixture(t, path, "---\n"+ompCommandMark+"templates/global/skills/closeout/SKILL.md by pfm install\n---\nold\n")
+	writeFixture(t, path, "---\n"+ompFileMark+"templates/global/skills/closeout/SKILL.md by pfm install\n---\nold\n")
 	var output bytes.Buffer
 	e := &engine{apply: true, options: Options{Mode: ModeApply, Home: home, SourceRepo: home, Stdout: &output}}
 	command := ompCommands[1]

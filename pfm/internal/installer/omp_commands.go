@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-
-	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 )
 
 // ompCommand is a typed command of omp: a skill of the source clone, or with asset a text written for omp.
@@ -36,8 +34,8 @@ func (command ompCommand) skill() string {
 	return "templates/global/skills/" + command.name + "/SKILL.md"
 }
 
-// ompCommandMark opens the line that says pfm wrote a command, whatever it was generated from.
-const ompCommandMark = "# professor: generated from "
+// ompFileMark opens the line that says pfm wrote a command or agent, whatever it was generated from.
+const ompFileMark = "# professor: generated from "
 
 func (command ompCommand) source() string {
 	if command.asset != "" {
@@ -59,33 +57,14 @@ func (installer *engine) wireOMPCommands(home string) error {
 // command only when it is typed. A file the user wrote is kept.
 func (installer *engine) wireOMPCommand(home string, command ompCommand) error {
 	path := filepath.Join(home, "commands", command.name+".md")
-	current, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("read omp command %s: %w", path, err)
-	}
-	exists := err == nil
-	if exists && !bytes.Contains(current, []byte(ompCommandMark)) {
-		installer.warn(fmt.Sprintf("keep %s as it is: pfm did not write it", path), nil)
-		return nil
-	}
 	if installer.options.Mode == ModeUninstall {
-		if !exists {
-			return nil
-		}
-		return installer.change("remove "+path, func() error { return os.Remove(path) })
+		return installer.convergeOMPFile(path, ompFileMark, nil)
 	}
 	body, err := installer.ompCommandBody(command)
 	if err != nil || body == nil {
 		return err
 	}
-	want := command.render(body)
-	if exists && bytes.Equal(current, want) {
-		installer.ok(path)
-		return nil
-	}
-	return installer.change(changeDescription(path, exists), func() error {
-		return atomicfile.Write(path, want, 0o644)
-	})
+	return installer.convergeOMPFile(path, ompFileMark, command.render(body))
 }
 
 // ompCommandBody is the text of command: its asset, or its skill's body, nil where the clone has no such skill.
@@ -116,7 +95,7 @@ func (installer *engine) ompCommandBody(command ompCommand) ([]byte, error) {
 // render is body unchanged under omp's frontmatter. omp adds what follows the
 // command's name after the body.
 func (command ompCommand) render(body []byte) []byte {
-	head := "---\n" + ompCommandMark + command.source() + " by pfm install; edit it there\n" +
+	head := "---\n" + ompFileMark + command.source() + " by pfm install; edit it there\n" +
 		"description: \"" + command.description + "\"\n"
 	if command.hint != "" {
 		head += "argument-hint: \"" + command.hint + "\"\n"

@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools, artifact tool, handoff compaction, reload, /handoff, crosschat and commands
+# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -18,6 +18,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The effort switch](#the-effort-switch)
 - [The agent cap](#the-agent-cap)
 - [Harvester's tools](#harvesters-tools)
+- [The research agents](#the-research-agents)
 - [The artifact tool](#the-artifact-tool)
 - [Handoff compaction](#handoff-compaction)
 - [/pfm:reload](#pfmreload)
@@ -29,7 +30,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -41,7 +42,8 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
 | omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
-| harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
+| harvester's tools | `extensions/professor-harvester.ts` | `omp/index.ts` of the harvester plugin Claude Code has enabled; `wireOMPHarvester` |
+| research agents | `agents/{rr,rr-pro,rr-pro-max,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | handoff compaction | `extensions/professor-handoff.ts`, which loads `extensions/professor-handoff-{hash}/` | `core/` and `omp/` of the `handoff-compaction` plugin, `plugins/handoff-compaction/plugins/handoff-compaction/`; `wireOMPHandoff` |
 | `/pfm:reload` | `extensions/professor-reload.ts` | `pfm/internal/installer/assets/omp/professor-reload.ts`, embedded; `wireOMPExtension` |
@@ -61,7 +63,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
 - A sub-agent of any type writes its cache at 5 minutes; the main chat keeps the lifetime it was started with. omp's setting takes agent names alone, no wildcard, so `professor-cache.ts` rewrites the marks of each request a sub-agent sends (`before_provider_request`). The setting stays for the agents omp ships, whose own cache reckoning reads it. On a ChatGPT login there is no lifetime to set: omp sends none and OpenAI reports none, which the lines show as `cache auto`.
 - A request to an Anthropic model starts with its tools. `professor-cache.ts` puts those the main chat and a sub-agent have with the same text first, in one order, and moves omp's mark on the tools behind the last of them: a sub-agent's first request reads them from the main chat's cache. A tool whose text differs between the two (`eval`, `wait`) stays behind the mark. A tool joins the list `SHARED` only when its text is the same in both; one that depends on the agent, the model or a setting would end the shared part.
-- A command file of these names pfm did not write is kept, on install and uninstall.
+- A command or agent file of these names pfm did not write is kept, on install and uninstall.
 - `pfm uninstall` removes these files and resets each setting that still holds install's value.
 - omp loads extensions and commands at start: an open chat takes a new version after `/reload` or a restart.
 
@@ -162,6 +164,11 @@ omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run 
 
 ## Harvester's tools
 
+Both the tools and [the research agents](#the-research-agents) are the harvester plugin's own files. `wireOMPHarvester` (`pfm/internal/installer/omp_harvester.go`) copies them from the plugin's folder:
+
+- An installed harvester without an `omp/` folder: a skip line, and what an earlier install left stays. No harvester enabled in Claude Code: the files go.
+- An agent the plugin no longer has is removed, told by the mark pfm writes into each one's frontmatter.
+
 omp's `read` and `web_search` cover ordinary pages, local files, scans (as images) and web search, so only what they lack is added:
 
 | Tool | Gives | In Claude Code |
@@ -169,12 +176,22 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 | `harvest` | the full text of papers, books, blocked pages and whole threads | `read` |
 | `find_works` | papers and books by title or topic, each with the id `harvest` takes | `search_literature` |
 
-- Left out: `search_web` (omp's `web_search`), `download_file` (`curl`), and `read`'s `files`, `offset`, `include_content`, `refresh`, `headers`, `ocr_language`, `ask`, `engine` and `model`. A text is saved to a file, so the model pages it with omp's own `read`.
+- Left out: `search_web` (omp's `web_search`), `download_file` (`curl`), and `read`'s `files`, `offset`, `include_content`, `refresh`, `headers`, `ocr_language`, `engine` and `model`. A text is saved to a file, so the model pages it with omp's own `read`.
 - `harvest` calls the `read` of `harvester mcp`, one process per call: the daemon behind it converts papers side by side, where the CLI takes one after another. `find_works` runs `harvester search --json`. The extension shapes the answers: at most 24,000 characters of text an answer, harvester's per-page PDF notes as one count, and its errors without the sentences that name its Claude Code tools.
-- `ask` is out because it was slower than the model searching the saved files itself: 190 s against 18 s for one fact in each of five papers, same answers.
+- `ask` works as Claude Code's `WebFetch` does, in its words: each source's whole text goes to a small model with the question, all sources at once, and the answers come back under the source and its file. The call is made in omp's process on the user's own login, by the newest Haiku omp resolves, at medium effort: about 4 seconds for two sources. Harvester's own `ask`, which starts Claude Code or Codex per source, took 190 s for five papers and stays unused here.
 - The binary is `${HARVESTER_HOME:-~/.local/share/harvester}/bin/harvester`; without it omp gets neither tool.
-- Every agent has both, except one whose definition or caller limits its tools.
-- Checked against omp 19.9.0 and harvester 0.8.0.
+- Every agent has both: omp adds an extension's tools to an agent whatever its definition lists.
+- Checked against omp 19.9.1.
+
+## The research agents
+
+`rr` (RR: research and report), `rr-pro` and `rr-pro-max` lead a piece of research and send `sub-rr` diggers; `rr-mini` reads the pages of a known site and gathers their data. The owner asked for them. They are written for omp, and engine-sync makes the other engines' versions from them, never the other way round.
+
+- The main chat gets one line for each in the text of omp's `task` tool. The bodies reach only the agents.
+- `sub-rr` stands in that list for its three leads alone. omp has no such setting, so the extension takes the line out of every other agent's request (`before_provider_request`).
+- omp's rules for writing code, about 8,700 characters of every sub-agent's prompt, leave these five (`before_agent_start`); three sentences on paging and parallel calls stand in for them.
+- The leads need agents nested two deep, which `task.maxRecursionDepth` in `omp_settings.json` allows.
+- A run writes its plan, reports and answer below `.professor/RR/` in the folder the chat works in.
 
 ## The artifact tool
 
@@ -294,6 +311,7 @@ omp expands a command file only where the message begins with its name. `profess
 - `CLOSE_STATUS` in `professor-ui.ts` ↔ `exitclose.CloseStatus`.
 - `Order` in `professor-reload.ts` ↔ `OMPOrder` in `pfm/internal/chatrouter/reload_omp.go`; the socket's path in both; `TRIAL_MS` stays below `ompReloadAnswer`.
 - `OPENING` in `professor-newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.
+- `LEADS` and `RESEARCH` in harvester's `omp/index.ts` ↔ the names in its `omp/agents/`.
 - `ompCommands` ↔ the name of the `ultimate` skill.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
 - `assets/omp/keep-improving.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in `professor-commands.ts`.

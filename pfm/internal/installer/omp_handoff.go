@@ -85,7 +85,7 @@ func readOMPHandoffPart(root string) (*ompHandoffPart, error) {
 		return nil, err
 	}
 	part := &ompHandoffPart{}
-	for _, folder := range []string{"core", "omp"} {
+	for _, folder := range []string{"core", path.Dir(ompHandoffEntry)} {
 		if err := fs.WalkDir(tree, folder, func(name string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || path.Ext(name) != ".ts" {
 				return err

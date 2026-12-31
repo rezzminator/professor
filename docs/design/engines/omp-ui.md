@@ -48,7 +48,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 
 On a Herdr host `pfm install` also has Herdr put its own state reporter into `extensions/`: [hooks.md](../hooks/hooks.md#native-omp).
 
-The theme is another surface: [theme-sync.md](theme-sync.md). Every colour of the lines is a token of omp's theme, so they follow it.
+The theme is another surface: [theme-sync.md](theme-sync.md). Every colour of the lines but the agents' own is a token of omp's theme, so they follow it.
 
 ## The lines
 
@@ -56,7 +56,7 @@ Place tells the parts apart, top to bottom:
 
 1. The prompt between two full rules behind `❯`, drawn by the composer shape `professor-prompt` the extension registers. omp's mode docks on the upper rule; its count of running agents and its hint about them, which the list repeats, are left out.
 2. This chat, two columns in: model and effort, the account its tokens are spent from, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache as `cache 1h/52m 96%` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
-3. A line across the terminal, then `● main` and its agents. With no agent at work neither is drawn. While an agent runs, a light travels the line from the left end to the right every 2.6 seconds, in colours mixed from the theme's; with none running the line is still. A frame, 15 a second, draws that one row again and no other.
+3. A line across the terminal, then `● main` and its agents. With no agent at work neither is drawn. While an agent runs, a light travels the line from the left end to the right every 2.6 seconds, in colours mixed from the theme's, and [each request of an agent](#an-agents-colour-and-its-lights) sends a shorter one along in the agent's colour. With no agent running and the last light gone the line is still and no frame is drawn. A frame, 15 a second, draws that one row again and no other.
 
 The chat's life is the context after each model call from the first to now, a line of up to 28 cells on the scale of the whole window: a compaction shows as a drop. It is drawn with scan lines (`⎽⎼─⎻⎺`), since VS Code's terminal leaves ghosts of block elements (`webgl_glyph_guard_test.go`). Spend, tokens and tool calls are the chat's and every agent's below it. `$?` is a model with no price; `+?` marks a sum that misses one. A narrow terminal gives up whole parts, least missed first, and never wraps.
 
@@ -77,6 +77,14 @@ While `/login` shows its link, `Ctrl+Y` copies it, and a line above says so; not
 ## The sub-agent list
 
 `●` marks what the screen shows, `○` everything else, `❯` and a lit row what the arrow keys are on. One row per agent, columns aligned: name, state and time, gauge, share, tokens over window, its life in 10 cells, type, model and effort, spend, tokens, tools, cache, then agents below it (`↳`), errors and compactions, and last its title and what it is doing now. A row says `quiet` after a minute with no event and no transcript entry. The list holds the agents at work, oldest first: an ended one leaves at once, except while it is on screen or the arrow keys are on it. Six rows show; with more, a last row counts the hidden ones and says which way they are. After a reload an agent is back at its next event.
+
+### An agent's colour and its lights
+
+Each agent's name has a colour of its own, one of six calm ones (`HUES`), each in a version for dark themes and one for light. They are fixed values: the theme's `subagent1` to `subagent6` hold the colours of warning and success. A new agent takes, in the order agents start, the colour the fewest agents at work have, and keeps it for good, also when it is woken after its end. So two at work share one only from the seventh on, or when one of them was woken. A terminal with 256 colours gets the nearest of those; with 16 the names stay plain.
+
+One light is one request to the model's server, and it leaves the left end as the request goes out; a retry is a request too. Lights leave at least 0.25 seconds apart, since agents started together ask together and would show as one. An agent has at most two on the line, and one that would wait more than 1.3 seconds for its turn is left out. Where lights meet the brighter shows.
+
+The request is seen in the sub-agent's own session, where omp loads the extension too (`before_provider_request`), and told to the chat's copy over a `BroadcastChannel`: omp gives each session an event bus of its own and runs some agents in worker threads from the ninth on. omp's `task:subagent:event` would also tell, but brings every streamed word to the chat. An agent of an agent has no row, so no light.
 
 ## Opening an agent
 

@@ -5,7 +5,7 @@
 //
 // It draws, and opens an agent the arrow keys picked. It registers no tool, command
 // or prompt and sends no message, so nothing here ever reaches the model. Every
-// colour is a theme token, so the lines follow the theme `pfm` syncs.
+// colour but the agents' own (HUES) is a theme token, so the lines follow the theme `pfm` syncs.
 import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -14,6 +14,8 @@ import { basename, dirname, join } from "node:path";
 // The parts of omp's extension API these lines read. omp ships no types an installed file can import.
 type Ctx = {
 	mode: string; hasUI: boolean;
+	/** Whose session this copy of the extension serves: omp binds one to the chat and one to every sub-agent. */
+	agent: { kind: "main" | "sub"; id: string };
 	abort(): void; shutdown(): void;
 	model?: { id: string; provider: string; contextWindow?: number };
 	getContextUsage(): { tokens?: number | null; contextWindow: number } | undefined;
@@ -43,12 +45,15 @@ type Composer = {
 };
 type Key = { id: string; kind: string };
 type Host = { requestRender(): void };
-type Theme = { fg(tone: string, text: string): string; bg(tone: string, text: string): string; bold(text: string): string };
+type Theme = {
+	fg(tone: string, text: string): string; bg(tone: string, text: string): string; bold(text: string): string;
+	dark: boolean; depth: "truecolor" | "256" | "16";
+};
 type Chrome = { width: number; gutter: string; text: string; pad: string; box: { horizontal: string }; border(text: string): string; status?: { content: string; width: number } };
 type Rows = { render(columns: number): string[]; invalidate(): void };
 type Run = (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; code: number }>;
 type Api = {
-	on(event: "session_start" | "session_switch" | "session_shutdown" | "input", handler: (event: unknown, ctx: Ctx) => unknown): void;
+	on(event: "session_start" | "session_switch" | "session_shutdown" | "input" | "before_provider_request", handler: (event: unknown, ctx: Ctx) => unknown): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	exec: Run;
 	registerComposerShape(shape: object): void;
@@ -92,9 +97,22 @@ const MAX_AGENT_ROWS = 6; // the row under them counts the rest
 const MAIN = ""; // the chat's own row; no agent has an empty id
 const IDLE_AFTER_MS = 60_000;
 const HOUR_MS = 3_600_000;
-const HEATS = 16; // steps of the running light's colour
-const BEAM_MS = 2_600; // one run of the light, end to end
+const HEATS = 16; // steps of a light's colour
+const BEAM_MS = 2_600; // one run of a light, end to end
 const BEAM_FRAME_MS = 66;
+const MAIN_LIGHT = "accent"; // the tone of the light that runs while an agent does
+const AGENT_LIGHTS = 2; // of one agent on the line at once
+const LIGHT_GAP_MS = 250; // agents' lights leave at least this far apart, or two started together would run as one
+const LIGHT_WAIT_MS = 1_300; // a light that would have to wait longer than this for its turn is left out
+const REQUESTS = "professor-ui:requests"; // the BroadcastChannel a sub-agent's id is sent on as its request goes out
+/**
+ * The agents' own colours, on a dark theme and on a light one, in the order they are given: neighbours far apart, none near
+ * the red, yellow and green of the states or the accent. A theme has too few calm ones: its `subagent` tokens hold the warning's.
+ */
+const HUES: Record<string, [dark: string, light: string]> = {
+	blue: ["#77a7e9", "#2d62ac"], sand: ["#e1b581", "#9c613f"], mauve: ["#c48cd5", "#834596"],
+	sage: ["#8eb17b", "#5c7141"], rose: ["#f3b2c7", "#b85f80"], sky: ["#8bd4ed", "#2f86a0"],
+};
 const ESCAPE = /^\x1b(\[27(;1(:1)?)?u)?$/; // Esc as a plain terminal and as the kitty protocol send it
 const CTRL_S = /^(\x13|\x1b\[115;5(:[12])?u|\x1b\[27;5;115~)$/; // Ctrl+S in the same two, and in xterm's own form
 const CTRL_Y = /^(\x19|\x1b\[121;5(:[12])?u|\x1b\[27;5;121~)$/;
@@ -445,9 +463,21 @@ async function readQuotas(run: Run): Promise<UsageReport> {
 export type Agent = {
 	id: string; type: string; status: string; model: string; effort: string; context: number; window: number;
 	tools: number; doing: string; title: string; startedAt: number; endedAt: number; seenAt: number; sessionFile: string;
+	hue: string; // a name in HUES, kept for the agent's whole life
 };
 
 const ENDED: Record<string, true> = { completed: true, failed: true, aborted: true };
+
+/** A new agent's colour: the one fewest agents at work have, of those the one fewest ended agents had, since those can be woken. */
+function freeHue(agents: Map<string, Agent>): string {
+	let [free, least] = ["", Number.POSITIVE_INFINITY];
+	for (const hue in HUES) {
+		let held = 0;
+		for (const agent of agents.values()) if (agent.hue === hue) held += agent.endedAt ? 1 : 1e6;
+		if (held < least) [free, least] = [hue, held];
+	}
+	return free;
+}
 
 export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: number): void {
 	const progress = event.progress ?? event;
@@ -457,7 +487,7 @@ export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: nu
 	if (!agent) {
 		agent = {
 			id, type: "", status: "pending", model: "", effort: "", context: 0, window: 0, tools: 0, doing: "", title: "",
-			startedAt: now - (progress.durationMs ?? 0), endedAt: 0, seenAt: now, sessionFile: "",
+			startedAt: now - (progress.durationMs ?? 0), endedAt: 0, seenAt: now, sessionFile: "", hue: freeHue(agents),
 		};
 		agents.set(id, agent);
 	}
@@ -500,7 +530,7 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 	const strong = (a: Agent) => a.id === picked || a.id === viewed;
 	// `joined` columns belong to the block on their left; every other one starts a block of its own.
 	const columns: Column[] = [
-		{ rank: 0, of: (a) => [place(a.id === viewed, a.id === picked), { text: ` ${cut(a.id, 24)}`, tone: strong(a) ? "accent" : a.endedAt ? "muted" : "text", bold: strong(a) || !a.endedAt }] },
+		{ rank: 0, of: (a) => [place(a.id === viewed, a.id === picked), { text: ` ${cut(a.id, 24)}`, tone: a.hue, bold: strong(a) || !a.endedAt }] },
 		{ rank: 1, right: true, of: (a) => state(a, tree?.file(a.sessionFile)?.lastAt ?? 0, now) },
 		{ rank: 4, of: (a) => gauge(percent(a)) },
 		{ rank: 2, right: true, joined: true, of: (a) => (a.window ? [{ text: `${percent(a)}%`, tone: levelTone(percent(a)) }] : []) },
@@ -603,33 +633,72 @@ function flags(facts?: { spend: Spend; agents: number }): Part {
 	return out;
 }
 
-/** The light's colours by heat, 0 (the line at rest) to HEATS (its head), mixed from the theme's own. */
-function heatPaint(fg: Paint): (heat: number, text: string) => string {
-	const [rest, light, head] = ["borderMuted", "accent", "text"].map((tone) => /38;2;(\d+);(\d+);(\d+)/.exec(fg(tone, "x"))?.slice(1).map(Number));
-	// A terminal without true colour takes the theme's tones as they are.
-	if (!rest || !light || !head) return (heat, text) => fg(heat > HEATS * 0.8 ? "text" : heat > HEATS * 0.3 ? "accent" : "borderMuted", text);
-	return (heat, text) => {
-		const share = heat / HEATS;
-		const [from, to, part] = share < 0.8 ? [rest, light, share / 0.8] : [light, head, (share - 0.8) / 0.2];
-		return `\x1b[38;2;${from.map((c, i) => Math.round(c + (to[i] - c) * part)).join(";")}m${text}\x1b[39m`;
+/** The escape that starts a light's colour at a heat, 0 (the line at rest) to HEATS. */
+type Glow = (tone: string, heat: number) => string;
+
+/** Mixes each light's colours once, from the line's own to the light's; the main light's head is white-hot, an agent's never brighter than its name. */
+export function glows(fg: Paint): Glow {
+	const made = new Map<string, string[]>();
+	const mix = (tone: string): string[] => {
+		const starts = ["borderMuted", tone, tone === MAIN_LIGHT ? "text" : tone].map((one) => fg(one, "x").split("x", 1)[0]);
+		const [rest, light, head] = starts.map((start) => /38;2;(\d+);(\d+);(\d+)/.exec(start)?.slice(1).map(Number));
+		return Array.from({ length: HEATS + 1 }, (_, heat) => {
+			const share = heat / HEATS;
+			// A terminal without true colour takes the tones as they are.
+			if (!rest || !light || !head) return starts[share > 0.8 ? 2 : share > 0.3 ? 1 : 0];
+			const [from, to, part] = share < 0.8 ? [rest, light, share / 0.8] : [light, head, (share - 0.8) / 0.2];
+			return `\x1b[38;2;${from.map((c, i) => Math.round(c + (to[i] - c) * part)).join(";")}m`;
+		});
+	};
+	return (tone, heat) => {
+		let steps = made.get(tone);
+		if (!steps) made.set(tone, (steps = mix(tone)));
+		return steps[heat];
 	};
 }
 
-/** The line between the chat's figures and its agents. `at`, 0 to 1, is how far a light has run along it from the left end past the right; without it the line rests. */
-export function beam(width: number, at: number | undefined, fg: Paint): string {
-	const tail = Math.max(8, Math.round(width * 0.35));
-	const head = at === undefined ? Number.NEGATIVE_INFINITY : at * (width + tail);
-	const paint = heatPaint(fg);
-	const heat = (cell: number) => {
-		const behind = head - cell;
-		return Math.round(HEATS * (behind < 0 ? Math.max(0, 1 + behind / 3) : Math.max(0, 1 - behind / tail) ** 1.6));
-	};
+/** An agent's light on the line, one per request it sent; `from` is when it leaves the left end. */
+export type Light = { agent: string; tone: string; from: number };
+
+/** Sends a light off for an agent's request, unless enough of them are on the line. `lights` stays in the order they leave. */
+export function sendLight(lights: Light[], agent: Agent, now: number): void {
+	let own = 0;
+	for (const light of lights) if (light.agent === agent.id && now < light.from + BEAM_MS) own++;
+	const from = Math.max(now, (lights.at(-1)?.from ?? 0) + LIGHT_GAP_MS);
+	if (own < AGENT_LIGHTS && from - now <= LIGHT_WAIT_MS) lights.push({ agent: agent.id, tone: agent.hue, from });
+}
+
+/** The line between the chat's figures and its agents, with the main light on it while `runs` and the agents' lights; where two meet the brighter shows. */
+export function beam(width: number, glow: Glow, now = 0, runs = false, lights: readonly Light[] = []): string {
+	const [long, short] = [Math.max(8, Math.round(width * 0.35)), Math.max(6, Math.round(width * 0.12))];
+	const main = ((now % BEAM_MS) / BEAM_MS) * (width + long);
 	let out = "";
-	for (let cell = 0; cell < width; ) {
-		const [from, level] = [cell, heat(cell)];
-		while (cell < width && heat(cell) === level) cell++;
-		out += paint(level, (level > HEATS / 2 ? "━" : "─").repeat(cell - from));
+	let [start, tone, level] = [0, MAIN_LIGHT, 0]; // the stretch of one colour being gathered
+	const close = (end: number) => {
+		if (end > start) out += `${glow(tone, level)}${(level > HEATS / 2 ? "━" : "─").repeat(end - start)}\x1b[39m`;
+	};
+	for (let cell = 0; cell < width; cell++) {
+		let hot = MAIN_LIGHT;
+		let heat = 0;
+		if (runs) {
+			const behind = main - cell;
+			heat = Math.round(HEATS * (behind < 0 ? Math.max(0, 1 + behind / 3) : Math.max(0, 1 - behind / long) ** 1.6));
+		}
+		for (const light of lights) {
+			const behind = ((now - light.from) / BEAM_MS) * (width + short) - cell;
+			if (behind <= -3 || behind >= short) continue;
+			const own = Math.round(HEATS * (behind < 0 ? 1 + behind / 3 : 1 - (behind / short) ** 2));
+			if (own === 0 || own < heat) continue;
+			hot = light.tone;
+			heat = own;
+		}
+		if (hot === tone && heat === level) continue;
+		close(cell);
+		start = cell;
+		tone = hot;
+		level = heat;
 	}
+	close(width);
 	return out;
 }
 
@@ -665,14 +734,28 @@ const promptShape = {
 	bottom: (cx: Chrome): string => cx.border(cx.box.horizontal.repeat(cx.width)),
 };
 
-const painter = (theme: Theme): Paint => (tone, text, bold) => theme.fg(tone, bold ? theme.bold(text) : text);
+/** Paints a theme token or an agent's own colour. With 16 colours there are too few to give each agent one: its name stays plain. */
+const painter = (theme: Theme): Paint => (tone, text, bold) => {
+	const own = HUES[tone];
+	const said = bold ? theme.bold(text) : text;
+	if (!own || theme.depth === "16") return theme.fg(own ? "text" : tone, said);
+	return `${Bun.color(own[theme.dark ? 0 : 1], theme.depth === "truecolor" ? "ansi-16m" : "ansi-256")}${said}\x1b[39m`;
+};
 
-/** The rows, where the line stands in them (-1 for none), and whether its light runs. */
-type Drawing = { rows: string[]; line: number; runs: boolean };
+/** The rows, where the line stands in them (-1 for none), whether an agent runs, and the colours of the line's lights. */
+type Drawing = { rows: string[]; line: number; runs: boolean; glow: Glow };
+
+/**
+ * Where a sub-agent's copy of the extension tells the chat's of a request. omp gives every session an event bus of its own
+ * and, from nine agents on, runs some in worker threads; a BroadcastChannel reaches the chat from both.
+ */
+let asking: BroadcastChannel | undefined;
 
 export default function professorUI(pi: Api): void {
 	pi.registerComposerShape(promptShape);
 	const agents = new Map<string, Agent>();
+	const lights: Light[] = [];
+	let requests: BroadcastChannel | undefined; // the chat's end of `asking`
 	let ctx: Ctx | undefined;
 	let ui: Host | undefined;
 	let theme: Theme | undefined;
@@ -871,6 +954,7 @@ export default function professorUI(pi: Api): void {
 
 	const lines = (ctx: Ctx, theme: Theme, columns: number, now: number): Drawing => {
 		const fg = painter(theme);
+		const glow = glows(fg);
 		const width = Math.max(1, columns - INDENT);
 		const usage = ctx.getContextUsage();
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
@@ -912,7 +996,7 @@ export default function professorUI(pi: Api): void {
 		const out = block.map((parts) => left + joinParts(parts, width, fg));
 		const span = Math.max(24, Math.floor(Math.max(...out.map(cells)) * 0.86));
 		for (const quota of quotas(report, ctx.model?.provider ?? "")) out.push(left + quotaRow(quota, Math.min(width, span), now, fg));
-		if (!shown.length && picked === undefined) return { rows: out, line: -1, runs: false };
+		if (!shown.length && picked === undefined) return { rows: out, line: -1, runs: false, glow };
 		// This chat's figures end here: the line, then the chat and its agents, one row each.
 		const row = (text: string, on: boolean) => (on ? theme.bg("selectedBg", text + " ".repeat(Math.max(0, columns - cells(text)))) : text);
 		const running = shown.filter((a) => !a.endedAt).length;
@@ -920,19 +1004,19 @@ export default function professorUI(pi: Api): void {
 			: !viewed ? "⏎ open · ↑↓ move · esc back to typing"
 			: picked === viewed ? "↑↓ move · type to write to it · esc back to main" : "⏎ open · ↑↓ move · esc back to main";
 		const line = out.length;
-		out.push(beam(columns, undefined, fg), row(fit([
+		out.push(beam(columns, glow), row(fit([
 			place(!viewed, picked === MAIN), { text: " main", tone: picked === MAIN ? "accent" : "text", bold: true },
 			...(running ? [{ text: `   ${running} running`, tone: "success" }] : []), { text: `   ${hint}`, tone: "dim" },
 		], columns, fg), picked === MAIN));
 		const from = Math.max(0, shown.findIndex((a) => a.id === picked) - MAX_AGENT_ROWS + 1);
 		const at = shown.findIndex((a) => a.id === picked) - from;
 		out.push(...agentRows(shown, tree, columns, now, fg, picked, viewed).map((text, i) => row(text, picked !== undefined && picked !== MAIN && i === at)));
-		return { rows: out, line, runs: running > 0 };
+		return { rows: out, line, runs: running > 0, glow };
 	};
 
-	/** The light runs while an agent does. A frame draws the line again and keeps every other row. */
-	const light = (runs: boolean) => {
-		if (runs) (frames ??= setInterval(() => ui?.requestRender(), BEAM_FRAME_MS)).unref();
+	/** Frames come only while a light is on the line. One draws the line again and keeps every other row. */
+	const animate = (lit: boolean) => {
+		if (lit) (frames ??= setInterval(() => ui?.requestRender(), BEAM_FRAME_MS)).unref();
 		else {
 			clearInterval(frames);
 			frames = undefined;
@@ -971,10 +1055,21 @@ export default function professorUI(pi: Api): void {
 		if (chat.mode !== "tui" || !chat.hasUI) return; // headless runs and sub-agents draw nothing
 		ctx = chat;
 		agents.clear();
+		lights.length = 0;
 		tree = undefined;
 		stale = true;
 		due.files = due.git = 0;
 		bindKeys(chat);
+		if (!requests) {
+			requests = new BroadcastChannel(REQUESTS);
+			requests.unref();
+			requests.onmessage = ({ data }) => {
+				const agent = agents.get(data as string);
+				if (!agent) return;
+				sendLight(lights, agent, Date.now());
+				if (!frames) redraw();
+			};
+		}
 		chat.ui.setWidget("professor-ui", (host, active) => {
 			ui = host;
 			theme = active;
@@ -986,9 +1081,11 @@ export default function professorUI(pi: Api): void {
 						drawn = kept.rows.join("\n");
 						width = columns;
 						stale = false;
-						light(kept.runs);
 					}
-					return kept.runs ? kept.rows.with(kept.line, beam(columns, (now % BEAM_MS) / BEAM_MS, painter(active))) : kept.rows;
+					while (lights.length && now >= lights[0].from + BEAM_MS) lights.shift();
+					const lit = kept.line >= 0 && (kept.runs || lights.length > 0);
+					animate(lit);
+					return lit ? kept.rows.with(kept.line, beam(columns, kept.glow, now, kept.runs, lights)) : kept.rows;
 				},
 				invalidate() {
 					drawn = "";
@@ -1021,10 +1118,19 @@ export default function professorUI(pi: Api): void {
 		clearInterval(restoring);
 		clearInterval(timer);
 		timer = undefined;
-		light(false);
+		animate(false);
+		requests?.close();
+		requests = undefined;
 		ui = undefined;
 		for (const undo of release) undo();
 		release = [];
+	});
+	// omp calls this in the sub-agent's own session as each request goes out, a retry too. The feed of a sub-agent's events
+	// that omp gives the chat, `task:subagent:event`, would do, but it carries every streamed word.
+	pi.on("before_provider_request", (_event, { agent }) => {
+		if (agent.kind !== "sub") return;
+		if (!asking) (asking = new BroadcastChannel(REQUESTS)).unref();
+		asking.postMessage(agent.id);
 	});
 	for (const channel of ["task:subagent:progress", "task:subagent:lifecycle"]) {
 		pi.events.on(channel, (event) => {

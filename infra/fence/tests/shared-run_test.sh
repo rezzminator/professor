@@ -3,7 +3,7 @@
 # /worktree, its own HOME, /tmp, /var/tmp and /dev/shm (two concurrent runs writing the same fixed
 # paths never see each other's), the hidden state and host directories, the live record and
 # PFM_FENCE_CONCURRENT, its own pid namespace, the private network (two concurrent runs bind the same
-# fixed port; an outside connect fails), the kill on a heartbeat EOF and on a stalled heartbeat, the
+# fixed port; an outside connect fails), the modules of the releases the e2e tests build, the kill on a heartbeat EOF and on a stalled heartbeat, the
 # kill subcommand, exit 75 while closing, the started marker and /pfm-run, the worktree's user record, tty mode's foreground run,
 # the argument refusals, and the container's main process (idle exit, dead-supervisor reap, superseded
 # drain). It needs unshare with CAP_SYS_ADMIN and CAP_NET_ADMIN — the shared fence
@@ -215,6 +215,36 @@ if [ "$(cat "$T/pa.rc")" = 0 ] && [ "$(cat "$T/pb.rc")" = 0 ]; then ok "two conc
 else bad "two private runs on one port" "$(cat "$T/pa.out" "$T/pb.out")"; fi
 out="$(srun r-pc private 'python3 -c "import socket; socket.create_connection((\"192.0.2.10\", 80), 2)" 2>/dev/null && exit 1; ip -o link show lo | grep -q "UP" ')"; rc=$?
 if [ "$rc" = 0 ]; then ok "a private run has lo up and no outside connection"; else bad "a private run's network" "$out"; fi
+
+# --- the modules of released trees ------------------------------------------------------------------------
+# A stub go records each go.mod it is asked to fetch; an empty /cache stands in for an emptied module cache.
+mkdir -p /cache && mount -t tmpfs tmpfs /cache || bad "an empty module cache" "no tmpfs on /cache"
+mkdir -p "$T/gobin" "$TREE/pfm/e2e" "$T/rel/pfm"
+# shellcheck disable=SC2016 # the stub expands its own variables
+printf '#!/bin/sh\ncat go.mod >>"%s"\n! grep -q refused go.mod || { echo no such host >&2; exit 1; }\n' "$T/fetched" >"$T/gobin/go"
+chmod +x "$T/gobin/go"
+relgit() { git -C "$T/rel" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
+relgit init -q
+for v in 1 2 3 4 5 6 7 8; do
+  n=$v; [ "$v" != 7 ] || n=6 # v0.7.0 has v0.6.0's go.sum
+  echo "sum $n" >"$T/rel/pfm/go.sum"; echo "module v$v" >"$T/rel/pfm/go.mod"
+  relgit add -A; relgit commit -qm "v$v"; relgit tag "v0.$v.0"
+done
+echo 'const tag = "v0.2.0"; const none = "v9.9.9"' >"$TREE/pfm/e2e/a_test.go"
+relrun() { : >"$T/fetched"; PATH="$T/gobin:$PATH" PFM_DEV_REPO_GIT_DIR="$T/rel/.git" srun "$1" "$2" true; }
+out="$(relrun r-rel private)"; rc=$?
+if [ "$rc" = 0 ] && [ "$(sort "$T/fetched" | tr '\n' ' ')" = 'module v2 module v4 module v5 module v6 module v8 ' ]; then ok "a private run fetches the modules of the five newest releases and the named one, one go.sum once"
+else bad "the released modules" "rc=$rc" "$out" "$(cat "$T/fetched")"; fi
+out="$(relrun r-rel2 private)"
+if [ ! -s "$T/fetched" ]; then ok "the next private run fetches none again"; else bad "released modules fetched twice" "$out" "$(cat "$T/fetched")"; fi
+echo 'sum 9' >"$T/rel/pfm/go.sum"; echo 'module refused' >"$T/rel/pfm/go.mod"
+relgit add -A; relgit commit -qm v9; relgit tag v0.9.0
+out="$(relrun r-rel3 private)"; rc=$?
+if [ "$rc" = 0 ] && grep -qF 'shared-run: the Go modules of release v0.9.0 could not be fetched' <<<"$out" && grep -qF 'no such host' <<<"$out"; then ok "a release that cannot be fetched is named and the run goes on"
+else bad "a release that cannot be fetched" "rc=$rc" "$out"; fi
+relrun r-rel4 private >/dev/null
+if [ "$(cat "$T/fetched")" = 'module refused' ]; then ok "a failed fetch is tried again by the next run"; else bad "a failed fetch is tried again" "$(cat "$T/fetched")"; fi
+umount /cache; rm -r "$TREE/pfm"
 
 # --- the heartbeat kill -----------------------------------------------------------------------------------
 # Each run's command holds until killed (hold_cmd): a run that ends at all was killed, and the door's

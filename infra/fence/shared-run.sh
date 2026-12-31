@@ -27,7 +27,9 @@
 # namespace with lo up (a dummy0 default route makes an outside connect leave a packet the egress
 # recorder sees, never a delivery), so a fixed test port never collides. A private run first makes
 # sure the module caches hold pfm's and engine-sync's modules (`go mod download` in the container's
-# network, stamped by go.sum). Not tty: a monitor reads the caller's heartbeat on stdin and kills the
+# network, stamped by go.sum), and those of the releases the e2e tests build (the five newest and each
+# one pfm/e2e names, read from PFM_DEV_REPO_GIT_DIR; a release that cannot be fetched is a stderr line,
+# the run goes on). Not tty: a monitor reads the caller's heartbeat on stdin and kills the
 # run's namespaces on EOF, and, when PFM_FENCE_HEARTBEAT_S is set, after that long without a beat. The
 # run's directory is removed at the end; the exit code is the command's.
 # kill: SIGKILL to the run's namespaces (the pid namespace's init and all it holds die with it).
@@ -86,6 +88,25 @@ modules_ready() { # modules_ready <module dir>...: go mod download once per go.s
   done
 }
 
+released_modules_ready() { # released_modules_ready <tree> <scratch dir>: go mod download once per released go.sum
+  local tag blob stamp out dir="$2/released"
+  local -a git=(git -c "safe.directory=*" "--git-dir=${PFM_DEV_REPO_GIT_DIR:-}") tags=()
+  [[ -n "${PFM_DEV_REPO_GIT_DIR:-}" && -d "$1/pfm/e2e" ]] || return 0
+  mapfile -t tags < <({ "${git[@]}" tag --list 'v*' --sort=-v:refname | head -n 5
+    grep -ohE '"v[0-9]+\.[0-9]+\.[0-9]+"' "$1"/pfm/e2e/*.go | tr -d '"'; } | sort -u)
+  # One line a tag; a name no tag or no go.sum stands behind reads "… missing" and is passed over.
+  while read -r tag blob out _; do
+    [[ "$out" == blob ]] || continue
+    stamp="/cache/gomod/.pfm-fence-ready/release-$blob"
+    [[ -e "$stamp" ]] && continue
+    if out="$({ mkdir -p "$dir" && "${git[@]}" show "$tag:pfm/go.mod" >"$dir/go.mod" && "${git[@]}" show "$tag:pfm/go.sum" >"$dir/go.sum" \
+      && cd "$dir" && go mod download; } 2>&1 </dev/null)"; then : >"$stamp"
+    else echo "shared-run: the Go modules of release $tag could not be fetched — an e2e test that builds it fails in this run: ${out//$'\n'/ }" >&2; fi
+  done < <(for tag in ${tags[@]+"${tags[@]}"}; do
+    printf '%s %s\n' "$tag" "$(printf '%s\n' "$tag:pfm/go.sum" | "${git[@]}" cat-file --batch-check='%(objectname) %(objecttype)')"
+  done)
+}
+
 kill_run() { # kill_run <id>
   local ns
   { read -r ns <"$STATE/runs/$1/ns.pid"; } 2>/dev/null || return 0
@@ -126,6 +147,7 @@ cmd_run() {
     [[ "$es" == - ]] || mods+=("$es")
     [[ "${HARVESTER_FENCE_SRC:--}" == - ]] || mods+=("$HARVESTER_FENCE_SRC")
     modules_ready "${mods[@]}" || { rm -rf "$run" "$live"; exit 1; }
+    released_modules_ready "$tree" "$run"
   fi
   local -a flags=(--fork --pid --mount-proc --mount --kill-child=SIGKILL)
   [[ "$mode" != private ]] || flags+=(--net)

@@ -74,6 +74,8 @@ export type Stored = { frontier: Frontier; changes: Change[]; rewrote: boolean; 
 export type Sizes = { start: number; most: number; ceiling: number };
 
 const k = (n: number) => `${Math.round(n / 1000)}k`;
+/** Compared as both are shown, or a text could say that 125k is under 125k. */
+const reaches = (tokens: number, start: number) => Math.round(tokens / 1000) >= Math.round(start / 1000);
 const num = (n: number) => n.toLocaleString("en-US");
 const codeOf = (error: unknown) => (error instanceof Error && "code" in error ? error.code : undefined);
 
@@ -155,6 +157,7 @@ export const TEXT = {
 
 	head: (id: string, orders: boolean, next: boolean) => `[handoff-compaction] Your context was compacted. Below is what this chat's record holds, then your frontier: ${next ? "continue from its ## Next" : "go on from it"}${orders ? ", within the standing orders" : ""}. For an exact older detail, grep \`history://${id}?detail=result:full\`.`,
 	uninvited: (id: string, tokens: number, held: boolean, next: boolean, sub: boolean) => `[handoff-compaction] Your context reached ${k(tokens)} with no handoff_compaction call, so it was compacted without you. Below is what this chat's record holds${held ? `, then your frontier as your last call left it: what you did since is missing from its ${next ? "## Done, ## Remaining and ## Next" : "## Done and ## Remaining"}, and the files and commands show it` : `; you wrote no frontier, so take the goal from ${sub ? "your task message" : "the user's messages"}`}. Your newest messages follow word for word: continue from where they leave off, and bring the frontier up to date with one call after this step. For an exact older detail, grep \`history://${id}?detail=result:full\`.`,
+	switched: (id: string, sub: boolean) => `You continue on ${id} since this compaction, as ${sub ? "your task message" : "the user"} asked: that request is done.`,
 	oversized: [
 		"===== ATTENTION: FRONTIER OVER-SIZED =====",
 		'Your frontier is over 25k tokens. At your next compaction, call handoff_compaction with "rewrite": true and rewrite the frontier from scratch. Look around and gather all the data you need; make sure you miss and forget NOTHING.',
@@ -575,11 +578,11 @@ export function frontierText(f: Frontier, rounds = f.rounds): string {
 	].join("\n\n");
 }
 
-/** A whole context's start: the head, the orders, the facts of the chat, the frontier. `facts` is `factsText`'s, or "" where the chat itself still stands behind it. `unread`: what the call that compacts could not store. */
-export function wakeText(head: string, f: Frontier, facts: string, unread: readonly string[] = []): string {
+/** A whole context's start: the head, the orders, the facts of the chat, the frontier. `facts` is `factsText`'s, or "" where the chat itself still stands behind it. `unread`: what the call that compacts could not store. `switched`: `TEXT.switched`, where the model changed with it. */
+export function wakeText(head: string, f: Frontier, facts: string, unread: readonly string[] = [], switched = ""): string {
 	const orders = block(TEXT.ordersHead, itemRows(f, "orders"));
 	const tagged = LISTS.some((list) => f.lists[list].some((item) => f.rounds > item.round));
-	return [tagged ? `${head} ${TEXT.unchanged}` : head, ...orders, facts, ...block(TEXT.unreadHead, unread.map((line) => `- ${line}`)), ...(oversized(f) ? [TEXT.oversized] : []), frontierText(f)].filter(Boolean).join("\n\n");
+	return [tagged ? `${head} ${TEXT.unchanged}` : head, switched, ...orders, facts, ...block(TEXT.unreadHead, unread.map((line) => `- ${line}`)), ...(oversized(f) ? [TEXT.oversized] : []), frontierText(f)].filter(Boolean).join("\n\n");
 }
 
 /** Saves a frontier a rewrite replaced, whole and under its numbers, never over an earlier one; gives its `local://` name. */
@@ -966,7 +969,8 @@ const count = (n: number, one: string) => `${num(n)} ${one}${n === 1 ? "" : "s"}
 
 /** What an item is called, and its text after that: its title, the label its text opens with, or its first words. */
 function nameOf(item: Item): { name: string; rest: string } {
-	const text = oneLine(clean(item.text));
+	// A model often starts an order with "User:", which would name every one of them the same.
+	const text = oneLine(clean(item.text)).replace(/^(the )?user:\s+(?=\S)/i, "");
 	if (item.title) return { name: clean(item.title), rest: text };
 	const label = /^([^:.`]{2,32}):\s+(\S.*)$/.exec(text);
 	if (label?.[1] && label[2] && label[1].split(" ").length < 5) return { name: label[1], rest: label[2] };
@@ -1174,7 +1178,7 @@ class Rows {
 	index(item: Seen, key: string, digits: number, column: number): void {
 		const { name, rest } = nameOf(item);
 		const gone = item.mark === "−" || item.mark === "✓";
-		const bar = this.style(item.mark ? MARKS[item.mark].color : "dim", "▌");
+		const bar = this.style(item.mark ? MARKS[item.mark].color : "dim", "┃");
 		const waits = item.waits ? `${this.style("warning", `⧖ ${clean(item.waits)}`)}  ` : "";
 		this.push(`  ${bar} ${this.style("dim", String(item.id).padStart(digits))}  ${this.cell(name, column, gone)}  ${waits}${this.style("dim", rest.slice(0, 2 * this.width).replaceAll("`", ""))}`, { key });
 	}
@@ -1233,7 +1237,7 @@ class Rows {
 			for (const { name, place, mark, old } of places) {
 				const gone = mark === "−";
 				this.hang(
-					`  ${this.style(mark ? MARKS[mark].color : "dim", "▌")} ${this.cell(name, column, gone)}  `,
+					`  ${this.style(mark ? MARKS[mark].color : "dim", "┃")} ${this.cell(name, column, gone)}  `,
 					`${this.style(gone ? "dim" : "mdCode", oneLine(clean(place)))}${old === undefined ? "" : this.style("dim", `  before: ${oneLine(clean(old))}`)}`,
 				);
 			}
@@ -1256,7 +1260,7 @@ class Rows {
 		}
 		const open = this.isOpen(label, "list", false);
 		this.push(`${this.fold(open)}${this.style("dim", label.padEnd(LABEL))}${text}`, { key: label });
-		if (open) for (const row of rows) this.hang(`  ${this.style("dim", "▌")} `, this.style("text", oneLine(clean(row))));
+		if (open) for (const row of rows) this.hang(`  ${this.style("dim", "┃")} `, this.style("text", oneLine(clean(row))));
 	}
 	rule(): void {
 		this.push(`  ${this.style("borderMuted", "─".repeat(Math.min(this.width - 2, 64)))}`);
@@ -1334,7 +1338,7 @@ class Rows {
 		const bar = Math.max(8, Math.min(BAR, this.width - LABEL - 2 - BAR_LEGEND));
 		const cells = (tokens: number) => Math.min(bar, Math.max(1, Math.round((tokens / scale) * bar)));
 		const upTo = Math.max(cells(now), cells(before));
-		this.say("context", `${this.style("success", "█".repeat(cells(now)))}${this.style("borderMuted", "█".repeat(upTo - cells(now)))}${this.style("dim", "·".repeat(bar - upTo))}  ${this.style("success", `${k(now)} used`)}${dot}${this.style("muted", `${k(Math.max(0, before - now))} freed`)}${most && most > now ? `${dot}${this.style("dim", `${k(most - now)} left`)}` : ""}`);
+		this.say("context", `${this.style("success", "▰".repeat(cells(now)))}${this.style("borderMuted", "▰".repeat(upTo - cells(now)))}${this.style("dim", "▱".repeat(bar - upTo))}  ${this.style("success", `${k(now)} used`)}${dot}${this.style("muted", `${k(Math.max(0, before - now))} freed`)}${most && most > now ? `${dot}${this.style("dim", `${k(most - now)} left`)}` : ""}`);
 		this.frontier(wake);
 		this.rule();
 		this.unread(wake.unread);
@@ -1659,7 +1663,7 @@ const argsFor = (held: Frontier | undefined, sub: boolean) => (held && oversized
 function dueAt(tokens: number, window: number, { start, most, ceiling }: Sizes, { branch, called, held, shown, asked, unanswered }: Marks, sub: boolean, cwd: string): { size?: string; notice?: string } {
 	const percent = (n: number) => Math.floor((n / window) * 100);
 	const size = shown && percent(tokens) <= percent(shown.tokens) ? undefined : TEXT.size(tokens, most);
-	if (tokens < (asked ? asked.tokens + EVERY : start)) return { size };
+	if (asked ? tokens < asked.tokens + EVERY : !reaches(tokens, start)) return { size };
 
 	const args = argsFor(held, sub);
 	const text = tokens + EVERY >= ceiling ? TEXT.last(tokens, ceiling, args, held !== undefined && !isEmpty(held)) : TEXT.notice(unanswered + 1, tokens, most, args, sub);
@@ -1751,7 +1755,7 @@ type Api = {
 	getThinkingLevel(): string | undefined;
 	setThinkingLevel(level: string): void;
 	appendEntry(type: string, data?: Stored | Shown | Typed): void;
-	sendMessage(message: { customType: string; content: string; display: false }, options: { deliverAs: "steer" }): void;
+	sendMessage(message: { customType: string; content: string; display: false }, options: { deliverAs: "aside" }): void;
 	/** omp's own exports. */
 	pi: {
 		discoverSlashCommands(options: { cwd: string }): Promise<Template[]>;
@@ -1762,7 +1766,7 @@ type Api = {
 /** What a compaction installs: the frontier call `call`, or one a side turn made after the entry `reply`, from which on the chat stays. */
 type From = { call?: string; reply?: string; typed?: boolean; made?: Pick<Stored, "changes" | "rewrote"> };
 /** A compaction this file started; with neither `call` nor `reply` the model was not asked or did not answer. */
-type Own = From & { unread: string[]; built(): void; problem?: string; /** The user left the branch it was started on. */ moved?: true };
+type Own = From & { unread: string[]; built(): void; problem?: string; /** It moved the chat to the model a call asked for. */ switched?: boolean; /** The user left the branch it was started on. */ moved?: true };
 
 const tokensOf = (ctx: Ctx) => ctx.getContextUsage()?.tokens ?? 0;
 const localOf = (ctx: Ctx) => localRoot(ctx.localProtocolOptions.getArtifactsDir?.(), ctx.sessionManager.getSessionId());
@@ -1770,7 +1774,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const warn = (ctx: Ctx, cause: string) => ctx.ui.notify(`Handoff compaction failed: ${cause}`, "warning");
 
 /** The compaction omp stores: the wake, and from where on the chat stays word for word. */
-async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own: Own | undefined, unread: string[], { branch, held = emptyFrontier() }: Marks, ctx: Ctx, signal: AbortSignal) {
+async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own: Own | undefined, switched: boolean, unread: string[], { branch, held = emptyFrontier() }: Marks, ctx: Ctx, signal: AbortSignal) {
 	const { id, kind } = ctx.agent;
 	const sub = kind === "sub";
 	const { call, reply, typed, made } = own ?? {};
@@ -1782,7 +1786,7 @@ async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own
 	const root = localOf(ctx);
 	const [carried, local] = await Promise.all([readCarried(held.files ?? [], ctx, root, signal), localNames(root)]);
 	const recorded = factsText(facts, held, { id, sub, jobs, carried, local });
-	const summary = wakeText(head, held, recorded, unread);
+	const summary = wakeText(head, held, recorded, unread, switched && ctx.model ? TEXT.switched(modelId(ctx.model), sub) : "");
 	const details: Made = { by: KEEP, call, facts: [summary.indexOf(recorded), recorded.length] };
 	const said = sub && facts.said.length === 0 ? facts.parent : facts.said;
 	const shown: Omit<Wake, "compaction"> = {
@@ -1899,6 +1903,7 @@ export default async function (pi: Api) {
 		let cause: string | undefined;
 		// The old model's cache holds nothing of what the compaction leaves: this is where a switch costs least.
 		const back = await follow(ctx, unread);
+		own.switched = back !== undefined;
 		if (own.moved) {
 			installing = undefined;
 			return TEXT.moved;
@@ -2114,7 +2119,7 @@ export default async function (pi: Api) {
 				const { lines, unread, now, rewrote, details } = take(ctx, args, id);
 				const current = sizesNow(sizes, marksNow(ctx));
 				let outcome: Done["outcome"] = "updated";
-				if (!now && !rewrote && wanted === undefined && tokens < current.start) lines.push(TEXT.updated(current.start, tokens));
+				if (!now && !rewrote && wanted === undefined && !reaches(tokens, current.start)) lines.push(TEXT.updated(current.start, tokens));
 				else if (installing) {
 					outcome = "running";
 					lines.push(TEXT.running);
@@ -2171,7 +2176,7 @@ export default async function (pi: Api) {
 			if (idle) ask(ctx, sizes, typed);
 			else {
 				wanted = typed;
-				pi.sendMessage({ customType: KEEP, content: TEXT.typed(typed, argsFor(held, false)), display: false }, { deliverAs: "steer" });
+				pi.sendMessage({ customType: KEEP, content: TEXT.typed(typed, argsFor(held, false)), display: false }, { deliverAs: "aside" });
 			}
 		}
 		return { handled: true };
@@ -2186,7 +2191,7 @@ export default async function (pi: Api) {
 		if (ctx.agent.kind === "sub" || ctx.mode === "print" || ctx.mode === "json" || installing || asking) return;
 		if (event.messages.findLast((m) => m.role === "assistant")?.stopReason !== "stop") return;
 		const sizes = await fit(ctx);
-		if (!sizes || (typed === undefined && tokensOf(ctx) < sizesNow(sizes, marksNow(ctx)).start)) return;
+		if (!sizes || (typed === undefined && !reaches(tokensOf(ctx), sizesNow(sizes, marksNow(ctx)).start))) return;
 		ask(ctx, sizes, typed);
 	});
 
@@ -2207,7 +2212,7 @@ export default async function (pi: Api) {
 		const tokens = tokensOf(ctx);
 		const sizes = sizesNow(fits, now);
 		// A frontier call beside this one compacts by itself.
-		if (tokens < sizes.start || has(now.branch.findLast((e) => e.message?.role === "assistant"), (b) => b.name === NAME)) return;
+		if (!reaches(tokens, sizes.start) || has(now.branch.findLast((e) => e.message?.role === "assistant"), (b) => b.name === NAME)) return;
 		if (tokens >= sizes.ceiling) {
 			// A smaller context or another ceiling is a new case.
 			if (refused?.ceiling === sizes.ceiling && tokens >= refused.tokens && tokens < refused.tokens + EVERY) return;
@@ -2238,7 +2243,7 @@ export default async function (pi: Api) {
 		const unread = own?.unread ?? [];
 		if (!own) undo = await follow(ctx, unread);
 		try {
-			const { compaction, shown } = await inTime(signal, (stop) => compactionOf(preparation, own, unread, marksNow(ctx), ctx, stop));
+			const { compaction, shown } = await inTime(signal, (stop) => compactionOf(preparation, own, own ? own.switched === true : undo !== undefined, unread, marksNow(ctx), ctx, stop));
 			coming = shown;
 			return { compaction };
 		} catch (error) {

@@ -131,6 +131,12 @@ func rename(c *harness.Ctx, s State) State {
 	if rows := listRows(c, before.Session); len(rows) != 0 {
 		c.Failf("the cleared named conversation %s is still listed:\n%s", before.Session, strings.Join(rows, "\n"))
 	}
+	// The seat shows the new session before /clear's own hooks have told crosschat, which names a chat. Its
+	// database is read as it is: every chat verb also records the chats it finds running, a /clear's among them.
+	c.Poll("the new session "+s.Chat.Session+" in crosschat", func() (bool, string) {
+		state := crosschatSQL(c, s, "select state from chat where session_id = '"+s.Chat.Session+"'")
+		return state != "" && state != "ended", state
+	})
 	s.Name = c.Unique("cleared")
 	nameFromCLI(c, cli, s, s.Chat.Session)
 	namesAgree(c, s, "/clear and pfm chat name")

@@ -610,7 +610,7 @@ const windowPart = (context: number, window: number): Part => [{ text: tokens(co
 export function cachePart(file: Pick<SessionFile, "cacheHit" | "cacheTtl" | "cachedAt"> | undefined, now: number): Part {
 	if (!file || file.cacheHit < 0) return [];
 	const hit: Part = [{ text: `${file.cacheHit}%`, tone: hitTone(file.cacheHit) }];
-	if (!file.cacheTtl) return [{ text: "cache ", tone: "muted" }, ...hit];
+	if (!file.cacheTtl) return [{ text: "cache auto ", tone: "muted" }, ...hit]; // the provider names no lifetime: OpenAI decides its own
 	const left = file.cachedAt + file.cacheTtl - now;
 	// Whole minutes, then steps of ten seconds: an idle chat is not redrawn every second.
 	const clock = left <= 0 ? "cold" : left >= 60_000 ? `${Math.floor(left / 60_000)}m` : `${Math.ceil(left / 10_000) * 10}s`;

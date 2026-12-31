@@ -66,7 +66,7 @@ func (installer *engine) wireOMPUI(ctx context.Context) error {
 		failed = errors.Join(
 			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPDefault(ctx, home, ompAgentCache),
 			installer.wireOMPEffort(ctx, home), installer.wireOMPExtension(home, ompHarvesterAsset),
-			installer.wireOMPExtension(home, ompArtifactsAsset),
+			installer.wireOMPExtension(home, ompArtifactsAsset), installer.wireOMPExtension(home, ompCacheAsset),
 			installer.wireOMPCommands(home),
 		)
 	}

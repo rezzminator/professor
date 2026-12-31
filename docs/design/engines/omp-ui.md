@@ -34,12 +34,12 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
-| sub-agents on the 5-minute prompt cache | `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `ompAgentCache` |
+| every sub-agent on the 5-minute prompt cache | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
 
 - The display settings are changed only in the run that first creates the extension, through `omp config set`, and only where the user set nothing; those that came with the prompt also once, in the update of an extension from before it. One turned back later stays as the user left it.
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
-- The sub-agents' cache lifetime is set in every run that finds none. Any value of the user's is kept, `{}` (every agent on the chat's own lifetime) included. omp takes no wildcard: an agent the user defines needs its own entry.
+- A sub-agent of any type writes its cache at 5 minutes; the main chat keeps the lifetime it was started with. omp's setting takes agent names alone, no wildcard, so `professor-cache.ts` rewrites the marks of each request a sub-agent sends (`before_provider_request`). The setting stays for the agents omp ships, whose own cache reckoning reads it; it is set in every run that finds none. On a ChatGPT login there is no lifetime to set: omp sends none and OpenAI reports none, which the lines show as `cache auto`.
 - A command file of these names pfm did not write is kept, on install and uninstall.
 - `pfm uninstall` removes these files and resets each setting that still holds install's value.
 - omp loads extensions and commands at start: an open chat takes a new version after `/reload` or a restart.

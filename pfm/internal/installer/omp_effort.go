@@ -14,6 +14,7 @@ import (
 
 const (
 	ompEffortAsset    = "omp/professor-effort.ts"
+	ompCacheAsset     = "omp/professor-cache.ts"
 	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
 	ompArtifactsAsset = "omp/professor-artifacts.ts" // registers nothing on a machine without claude
 )

@@ -17,6 +17,7 @@ const (
 	ompCacheAsset     = "omp/professor-cache.ts"
 	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
 	ompArtifactsAsset = "omp/professor-artifacts.ts" // registers nothing on a machine without claude
+	ompHandoffAsset   = "omp/professor-handoff.ts"
 	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
 )
 

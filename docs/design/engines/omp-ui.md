@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool, crosschat and commands
+# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool, handoff compaction, crosschat and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -16,6 +16,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The effort switch](#the-effort-switch)
 - [Harvester's tools](#harvesters-tools)
 - [The artifact tool](#the-artifact-tool)
+- [Handoff compaction](#handoff-compaction)
 - [crosschat](#crosschat)
 - [callmeter's extension](#callmeters-extension)
 - [The commands](#the-commands)
@@ -23,7 +24,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools and the artifact tool, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -35,6 +36,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
+| handoff compaction | `extensions/professor-handoff.ts` | `pfm/internal/installer/assets/omp/professor-handoff.ts`, embedded; `wireOMPExtension` |
 | crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
 | `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
 | every sub-agent on the 5-minute prompt cache | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
@@ -147,6 +149,16 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 - Left out: comments, page databases, artifact types, asset uploads and page capabilities.
 - Without `claude` on PATH omp does not get the tool.
 - Checked against omp 19.9.0 and Claude Code 2.1.358.
+
+## Handoff compaction
+
+`professor-handoff.ts` is the Claude Code plugin `handoff-compaction` for omp. The model holds the frontier, an object of numbered lists, and its tool `handoff_compaction` takes only the changes to it; code builds the whole text a compacted chat wakes with. No compaction makes a model write a summary.
+
+- State: the newest custom entry `professor-handoff` on the branch holds the frontier, so a branch, a resume and a restart follow it.
+- Sizes: `start` is 125k, `most` 250k, lower on a window too small for them. From `start` on a call compacts inside its turn (`ctx.compact` in the mode `handoff`, the text from `session_before_compact`) and the turn goes on. At 60% of the window, 80% in a sub-agent, the extension compacts by itself with the newest messages kept. No omp setting is changed.
+- A turn that ends from `start` on without a call: a side turn (`ctx.runEphemeralTurn`) asks for it after the reply. A typed `/compact` takes the same way; `/compact` with a method stays omp's.
+- omp's shake empties old tool calls, the frontier's own among them. From a shake on, the `context` hook shows the frontier as it stood then, in the same request, and those bytes stay until the next shake or compaction.
+- A model whose id holds `haiku`, and a window under 40k, get no tool and no notice: omp's own compaction serves them.
 
 ## crosschat
 

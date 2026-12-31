@@ -55,7 +55,7 @@ var ompAgentCache = ompDefault{
 }
 
 // wireOMPUI puts Professor's status lines, effort switch, harvester's
-// and artifact tools, commands and the sub-agents' cache lifetime into every omp home in
+// and artifact tools, handoff compaction, commands and the sub-agents' cache lifetime into every omp home in
 // use, or takes them back on uninstall. Only the switch and the tools reach the
 // model on their own, with the text their TEXT holds: the status lines only draw
 // and open an agent the user picked, and a command's text is sent when the user
@@ -67,7 +67,7 @@ func (installer *engine) wireOMPUI(ctx context.Context) error {
 			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPDefault(ctx, home, ompAgentCache),
 			installer.wireOMPEffort(ctx, home), installer.wireOMPExtension(home, ompHarvesterAsset),
 			installer.wireOMPExtension(home, ompArtifactsAsset), installer.wireOMPExtension(home, ompCacheAsset),
-			installer.wireOMPExtension(home, ompCrosschatAsset),
+			installer.wireOMPExtension(home, ompCrosschatAsset), installer.wireOMPExtension(home, ompHandoffAsset),
 			installer.wireOMPCommands(home),
 		)
 	}

@@ -44,7 +44,7 @@
 // claude_plugins_marketplace_entry.go: the professor marketplace's settings entry pointed at the configured source before an add.
 // omp_accounts.go: the homes of the omp accounts beside the first, sharing its chats and settings through links.
 // omp_ui.go: the status lines and sub-agent list of every omp home, omp's own copies of them off; omp_commands.go: /ultimate and /closeout.
-// omp_effort.go: the effort switch, harvester's tools, the artifact tool and crosschat's loader of every omp home and the setting the switch's grants need; one omp setting filled where the user set none.
+// omp_effort.go: the effort switch, harvester's tools, the artifact tool, handoff compaction and crosschat's loader of every omp home and the setting the switch's grants need; one omp setting filled where the user set none.
 // omp_callmeter.go: callmeter's own omp extension, put into every omp home and taken back by callmeter itself.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.

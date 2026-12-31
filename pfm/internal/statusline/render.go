@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -722,25 +721,6 @@ func recordRateLimits(
 		}
 	}
 	sweepRateLimits(runtime.RateLimitDir, now)
-}
-
-// sweepRateLimits removes, at most once per cachedline.PruneEvery, every seat's
-// snapshot not written for an hour; every reader skips one that old by its ts.
-// A failed sweep is silent: the next due one retries.
-func sweepRateLimits(dir string, now time.Time) {
-	if !claimPrune(dir, now, io.Discard) {
-		return
-	}
-	entries, _ := os.ReadDir(dir)
-	for _, entry := range entries {
-		if !strings.HasPrefix(entry.Name(), "acct-") || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		info, infoErr := entry.Info()
-		if infoErr == nil && now.Sub(info.ModTime()) > time.Hour {
-			_ = os.Remove(filepath.Join(dir, entry.Name()))
-		}
-	}
 }
 
 // unchangedSince is the confirmation a snapshot of windows carries: the ts of

@@ -117,8 +117,9 @@ func closeSeat(
 		fmt.Fprintf(stderr, "pfm internal seat-host: end runtime: %v\n", err)
 		return 1
 	}
-	// The pane may close under this host while its end is recorded (crosschat closes a killed chat's pane
-	// itself). A hangup is held until the worker runs: dying between the two leaves an end nobody finishes.
+	// The pane may close under this host while its end is scheduled (crosschat closes a killed chat's pane
+	// itself). A hangup is held until the worker runs; Herdr's kill after it cannot be, so ScheduleHerdrEnd
+	// starts the worker before it records the end.
 	hangup := make(chan os.Signal, 1)
 	signal.Notify(hangup, syscall.SIGHUP)
 	defer signal.Stop(hangup)

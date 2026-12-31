@@ -3,6 +3,7 @@ package chat
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/testjail"
@@ -42,17 +44,15 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 			})
 			runtime, db, seat := nativeChatSeat(t, socket, scenario.state)
 			seat = nativeChatHost(t, db, seat, true)
+			seat.EndPending = true
 			if scenario.name == "early startup without session" {
 				seat.SessionID = ""
-				if err := db.PutSeat(context.Background(), seat); err != nil {
-					t.Fatal(err)
-				}
 			}
 			if scenario.name == "end recorded long ago" {
-				seat.EndPending, seat.UpdatedAt = true, 1
-				if err := db.PutSeat(context.Background(), seat); err != nil {
-					t.Fatal(err)
-				}
+				seat.UpdatedAt = 1
+			}
+			if err := db.PutSeat(context.Background(), seat); err != nil {
+				t.Fatal(err)
 			}
 			// The end's grace (gather's herdrEndGrace) runs from a stamp the closing worker renews.
 			atClose = func() {
@@ -141,17 +141,75 @@ func TestEndHerdrClosesOnlyItsSeat(t *testing.T) {
 	}
 }
 
-func TestNativeEndRefusesRecycledOwnerAndKeepsRecoverableIntent(t *testing.T) {
+// startObserver is a FakeRunner that looks before each start.
+type startObserver struct {
+	*deps.FakeRunner
+	atStart func()
+}
+
+func (runner startObserver) Start(ctx context.Context, argv []string, opts deps.StartOptions) (deps.Process, error) {
+	runner.atStart()
+	return runner.FakeRunner.Start(ctx, argv, opts)
+}
+
+// TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish: Herdr may kill the seat host that schedules an end at
+// any step, so no end is on record before its worker runs, nor when the worker never started. Escaped to the
+// macOS journey, 2026-12: a killed chat's recorded end was never finished, and a scan called its seat lost.
+func TestScheduleHerdrEndRecordsOnlyAnEndItsWorkerCanFinish(t *testing.T) {
+	for _, scenario := range []struct {
+		name    string
+		refused error
+	}{
+		{name: "the worker starts"},
+		{name: "the worker cannot start", refused: errors.New("fixture: no process left")},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			testjail.Fleet(t)
+			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
+				value, code, _ := nativeChatProof(req, "w6:p3")
+				return value, code
+			})
+			runtime, db, seat := nativeChatSeat(t, socket, "live")
+			seat = nativeChatHost(t, db, seat, true)
+			recorded := func() bool {
+				t.Helper()
+				current, found, err := db.Seat(context.Background(), seat.SeatID)
+				if err != nil || !found {
+					t.Fatalf("scheduled seat found=%v err=%v", found, err)
+				}
+				return current.EndPending
+			}
+			fake := &deps.FakeRunner{}
+			fake.ScriptStart(nil, 4242, nil, scenario.refused)
+			previous := endWorkerRunner
+			t.Cleanup(func() { endWorkerRunner = previous })
+			endWorkerRunner = startObserver{FakeRunner: fake, atStart: func() {
+				if recorded() {
+					t.Error("the end is on record before its worker runs")
+				}
+			}}
+			err := ScheduleHerdrEnd(
+				context.Background(), headless.Chat{ID: seat.SessionID, SeatID: seat.SeatID}, runtime,
+			)
+			if !errors.Is(err, scenario.refused) || len(fake.Starts()) != 1 {
+				t.Fatalf("ScheduleHerdrEnd = %v after %d worker starts, want %v after 1",
+					err, len(fake.Starts()), scenario.refused)
+			}
+			if got, want := recorded(), scenario.refused == nil; got != want {
+				t.Fatalf("end on record = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestNativeEndRefusesAnUnrecordedEndAndKeepsRecoverableIntent(t *testing.T) {
 	stepEndClock(t)
-	for _, mode := range []string{"recycled", "unknown-close", "moved"} {
+	for _, mode := range []string{"unrecorded", "unknown-close", "moved"} {
 		t.Run(mode, func(t *testing.T) {
 			testjail.Fleet(t)
 			socket := nativeChatSocket(t, func(req nativeChatRequest) (any, string) {
-				if req.Method == "pane.list" && mode == "recycled" {
-					return map[string]any{
-						"type":  "pane_list",
-						"panes": []any{testjail.HerdrPaneInfo("w6:p9")["pane"]},
-					}, ""
+				if mode == "unrecorded" {
+					t.Errorf("an end nobody recorded asked Herdr for %s", req.Method)
 				}
 				pane := "w6:p3"
 				if mode == "moved" {
@@ -173,7 +231,7 @@ func TestNativeEndRefusesRecycledOwnerAndKeepsRecoverableIntent(t *testing.T) {
 			})
 			runtime, db, seat := nativeChatSeat(t, socket, "live")
 			seat = nativeChatHost(t, db, seat, true)
-			seat.EndPending = mode != "recycled"
+			seat.EndPending = mode != "unrecorded"
 			if err := db.PutSeat(context.Background(), seat); err != nil {
 				t.Fatal(err)
 			}
@@ -351,6 +409,10 @@ func TestEndHerdrStepsLogEachStepAndTheFailure(t *testing.T) {
 			})
 			runtime, db, seat := nativeChatSeat(t, socket, "live")
 			seat = nativeChatHost(t, db, seat, true)
+			seat.EndPending = true
+			if err := db.PutSeat(context.Background(), seat); err != nil {
+				t.Fatal(err)
+			}
 			var steps bytes.Buffer
 			err := endHerdrSteps(
 				context.Background(),

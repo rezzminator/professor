@@ -26,8 +26,13 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 )
 
-// ScheduleHerdrEnd durably records intent before handing retirement to a process
-// outside the pane session. A failed launch intentionally leaves a retryable row.
+// endWorkerRunner starts the detached end worker; tests script it.
+var endWorkerRunner deps.Runner = deps.RealRunner{}
+
+// ScheduleHerdrEnd hands seat's retirement to a worker outside the pane session, then records the end. The
+// worker comes first: this process runs in the pane being closed and Herdr may kill it at any step, so an end
+// it recorded alone would have nobody to finish it. The worker waits at the conversation lock held here until
+// the end is recorded, and refuses a seat with none (endHerdrSteps); such a seat stays a scan's to retire.
 func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig.Runtime) (returnErr error) {
 	if err := refuseHandStarted(chat, "end"); err != nil {
 		return err
@@ -64,20 +69,18 @@ func ScheduleHerdrEnd(ctx context.Context, chat headless.Chat, runtime pfmconfig
 		return fmt.Errorf("open end worker log: %w", err)
 	}
 	defer func() { returnErr = errors.Join(returnErr, log.Close()) }()
-	before := seat
-	seat = endRecorded(seat)
-	if err := db.UpdateSeat(ctx, before, seat); err != nil {
-		return fmt.Errorf("persist native end intent: %w", err)
-	}
 	argv := []string{image}
 	if runtime.Config.Path != "" {
 		argv = append(argv, "--config", runtime.Config.Path)
 	}
 	argv = append(argv, "chat", "end", "--native-end-worker", seat.SeatID)
-	process, err := obs.Runner(deps.RealRunner{}).
+	process, err := obs.Runner(endWorkerRunner).
 		Start(context.Background(), argv, deps.StartOptions{Detach: true, Env: herdr.StripReporter(os.Environ()), Stdout: log, Stderr: log})
 	if err != nil {
-		return fmt.Errorf("start native end worker (intent retained): %w", err)
+		return fmt.Errorf("start native end worker: %w", err)
+	}
+	if err := db.UpdateSeat(ctx, seat, endRecorded(seat)); err != nil {
+		return fmt.Errorf("persist native end intent: %w", errors.Join(err, process.Release()))
 	}
 	if err := process.Release(); err != nil {
 		return fmt.Errorf("release native end worker: %w", err)
@@ -107,11 +110,6 @@ func EndNativeWorker(ctx context.Context, id string, values paths.Values, steps 
 		endStep(steps, "seat %s not found: nothing to end", id)
 		return nil
 	}
-	if !seat.EndPending {
-		err := fmt.Errorf("seat %s has no pending end intent", id)
-		endStep(steps, "failed: %v", err)
-		return err
-	}
 	return endHerdrSteps(
 		ctx,
 		headless.Chat{Backend: seat.Backend, SeatID: id, ID: seat.SessionID},
@@ -131,8 +129,9 @@ func endStep(steps io.Writer, format string, args ...any) {
 	)
 }
 
-// endHerdrSteps closes only a proved canonical owner, retires only after the
-// close, and writes each step it takes, and the error it returns, to steps.
+// endHerdrSteps finishes a recorded end: it closes only a proved canonical owner, retires only after the
+// close, and writes each step it takes, and the error it returns, to steps. The recorded end is read under the
+// conversation's lock, which ScheduleHerdrEnd holds until it has recorded it.
 func endHerdrSteps(
 	ctx context.Context, chat headless.Chat, values paths.Values, steps io.Writer,
 ) (returnErr error) {
@@ -161,16 +160,11 @@ func endHerdrSteps(
 	if seat.Backend != spawn.BackendHerdr || seat.SessionID != chat.ID {
 		return fmt.Errorf("native end target %s no longer matches its durable seat", chat.SeatID)
 	}
-	pending := seat.EndPending
+	if !seat.EndPending {
+		return fmt.Errorf("seat %s has no pending end intent", seat.SeatID)
+	}
 	seat, owned, proofErr := gather.ProveHerdrSeat(ctx, state, gather.NewProcFS(values.ProcRoot), seat)
 	if proofErr != nil || !owned {
-		if !pending {
-			return fmt.Errorf(
-				"prove end owner %s: %w",
-				seat.SeatID,
-				errors.Join(proofErr, errors.New("supervisor ownership unproved")),
-			)
-		}
 		endStep(steps, "owner unproved (pending end): confirming the terminal is gone")
 		absent, err := awaitTerminalAbsent(ctx, seat, values)
 		if err != nil || !absent {
@@ -183,7 +177,7 @@ func endHerdrSteps(
 		endStep(steps, "terminal absent confirmed")
 	} else {
 		endStep(steps, "owner proved")
-		// Stamped again even when already pending: the grace covers this close, however late the worker got here.
+		// Stamped again: the grace covers this close, however late the worker got here.
 		before := seat
 		seat = endRecorded(seat)
 		if err := state.UpdateSeat(ctx, before, seat); err != nil {

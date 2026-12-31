@@ -151,6 +151,10 @@ func entries(c *harness.Ctx, name string) []entry {
 	return read.Entries
 }
 
+// coverageNoise is what Go's coverage runtime, never pfm, prints when two instrumented processes race
+// to write one meta-data file.
+var coverageNoise = regexp.MustCompile(`(?m)^error: coverage [a-z-]+ emit failed: [^\n]*\n\n?`)
+
 // typedRun types command at term's prompt with its output sent to files under the owner's home, and
 // returns its stdout, stderr and exit code.
 func typedRun(c *harness.Ctx, term *harness.Terminal, label, command string) (stdout, stderr string, code int) {
@@ -165,7 +169,7 @@ func typedRunWhile(
 	term.Type("{ " + command + "; } >" + base + ".out 2>" + base + ".err" + `; echo "` + label + ` exit=$?"` + "\r")
 	while()
 	code = shellExit(term, label)
-	stdout, stderr = read(c, "cat", base+".out"), read(c, "cat", base+".err")
+	stdout, stderr = read(c, "cat", base+".out"), coverageNoise.ReplaceAllString(read(c, "cat", base+".err"), "")
 	if r := c.Read("rm", base+".out", base+".err"); r.Code != 0 {
 		c.Logf("rm %s.{out,err} exited %d: %s", base, r.Code, r.Stderr)
 	}

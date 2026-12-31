@@ -17,6 +17,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Harvester's tools](#harvesters-tools)
 - [The artifact tool](#the-artifact-tool)
 - [crosschat](#crosschat)
+- [callmeter's extension](#callmeters-extension)
 - [The commands](#the-commands)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
@@ -45,6 +46,8 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 - A command file of these names pfm did not write is kept, on install and uninstall.
 - `pfm uninstall` removes these files and resets each setting that still holds install's value.
 - omp loads extensions and commands at start: an open chat takes a new version after `/reload` or a restart.
+
+Where the callmeter plugin is enabled, `pfm install` also has it put its own extension there: [callmeter's extension](#callmeters-extension).
 
 On a Herdr host `pfm install` also has Herdr put its own state reporter into `extensions/`: [hooks.md](../hooks/hooks.md#native-omp).
 
@@ -152,6 +155,17 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 - The words of the tools are crosschat's (`plugins/crosschat/internal/tools/model.go`), the same in every engine. A sub-agent gets none.
 - An omp crosschat started has loaded the extension already (`-e`): the second loading stays off by itself.
 - Without crosschat's binary the file does nothing.
+
+## callmeter's extension
+
+`extensions/callmeter.ts` lets callmeter record omp's chats as it records Claude Code's. The file is callmeter's: `wireOMPCallmeter` (`pfm/internal/installer/omp_callmeter.go`) only runs `callmeter omp install --home {home}`, and `callmeter omp uninstall --home {home}` on `pfm uninstall`. It gives the model nothing.
+
+- The callmeter run is the plugin's that Claude Code has enabled, through its launcher, which downloads a missing binary. A preview downloads nothing.
+- Homes that link one `extensions` folder get one install.
+- No callmeter, one that cannot run, or one whose `help` lists no `omp`: a skip line, no failure. An uninstall that cannot run callmeter names the file it leaves.
+- callmeter runs under `claude.env` and the `PLUGIN_LOG_DIR` of Claude Code's settings and writes those it knows into the extension, since omp reads no Claude settings. A changed value takes effect with the next `pfm install`.
+- `pfm doctor` prints `omp callmeter=installed`, `missing` (a warning) or `unsupported` where callmeter's binary and an omp account are both there.
+- callmeter reads omp's session files, prices and limits itself, so [the cost ledger](cost-ledger.md) and the status line's meter hand-off have no part in it.
 
 ## The commands
 

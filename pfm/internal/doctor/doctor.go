@@ -24,7 +24,7 @@
 // herdr_reload_rule.go: the herdr-reload-rule row, Herdr's Claude override and pfm's plugin-reload rule.
 // claude_statusline.go: the claude.statusLine row, the configured status line command and whether it resolves.
 // system_prompt_checks.go: each Claude account's system prompt mode, warned when the built fleet prompt is not injected.
-// omp.go: the omp store row, whether each account's session files can be listed and read.
+// omp.go: the omp store row, whether each account's session files can be listed and read, and callmeter's extension.
 package doctor
 
 import (
@@ -298,6 +298,7 @@ func Run(
 		stdout, installer.CrosschatWiringOf(dependencies.Env, runtime, primaryAccount), tally,
 	)
 	claudeDirs := append([]string{claudeStore}, runtime.Config.ClaudeConfigDirs()...)
+	tally.warnings += printOMPCallmeterDoctor(ctx, stdout, runtime, dependencies, claudeEnv, claudeDirs)
 	printManagedPluginLogsDoctor(
 		stdout, claudeDirs, pluginBuild,
 		installer.ManagedRoot(resolved.Home), filepath.Join(claudeEnvDir, "settings.json"), tally,

@@ -2,12 +2,15 @@ package doctor
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 func TestDoctorReadsTheOMPStore(t *testing.T) {
@@ -40,4 +43,64 @@ func TestDoctorReadsTheOMPStore(t *testing.T) {
 		!strings.HasPrefix(got, "doctor: omp store=unhealthy account=1 unreadable=1 error=") {
 		t.Errorf("a file with no header: %q, %d", got, warnings)
 	}
+}
+
+// helpRunner is a callmeter that prints usage.
+type helpRunner struct {
+	deps.Runner
+	usage string
+}
+
+func (runner *helpRunner) Run(context.Context, []string, deps.RunOptions) (deps.RunResult, error) {
+	return deps.RunResult{Stdout: []byte(runner.usage)}, nil
+}
+
+// callmeter's extension is asked for only where a callmeter that knows omp is, once per extensions folder.
+func TestDoctorChecksCallmeterInOMP(t *testing.T) {
+	root := t.TempDir()
+	seat, plugin, agent := filepath.Join(root, "seat"), filepath.Join(root, "plugin"), filepath.Join(root, "agent")
+	second := filepath.Join(root, "second")
+	extension := filepath.Join(agent, "extensions", "callmeter.ts")
+	for _, dir := range []string{filepath.Dir(extension), second} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Dir(extension), filepath.Join(second, "extensions")); err != nil {
+		t.Fatal(err)
+	}
+	runtime := pfmconfig.Runtime{Config: pfmconfig.Config{
+		OMPAccounts: []pfmconfig.OMPAccount{{ID: 1, Home: agent}, {ID: 2, Home: second}},
+	}}
+	runtime.Paths.Home = root
+	runner := &helpRunner{}
+	check := func(want string, wantWarnings int) {
+		t.Helper()
+		var stdout bytes.Buffer
+		warnings := printOMPCallmeterDoctor(t.Context(), &stdout, runtime, Dependencies{
+			Env:    &paths.MapEnv{Values: map[string]string{"CALLMETER_HOME": filepath.Join(root, "state")}},
+			Runner: runner,
+		}, nil, []string{seat})
+		if stdout.String() != want || warnings != wantWarnings {
+			t.Errorf("printed %q with %d warnings, want %q with %d", stdout.String(), warnings, want, wantWarnings)
+		}
+	}
+	binary := filepath.Join(root, "state", "bin", "1.2.3", "callmeter")
+	check("", 0)
+	writeFile(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), `{"version":"1.2.3"}`)
+	writeFile(t, filepath.Join(seat, "settings.json"), `{"enabledPlugins":{"callmeter@professor":true}}`)
+	writeFile(t, filepath.Join(seat, "plugins", "installed_plugins.json"),
+		`{"plugins":{"callmeter@professor":[{"installPath":"`+plugin+`"}]}}`)
+	check("", 0) // enabled, its binary not downloaded yet
+	writeFile(t, binary, "")
+	if err := os.Chmod(binary, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner.usage = "usage: callmeter {hook|version}\n"
+	check("doctor: omp callmeter=unsupported: callmeter 1.2.3 does not record omp chats\n", 0)
+	runner.usage = "usage: callmeter {hook|omp|version}\n"
+	check("doctor: omp callmeter=missing path="+extension+
+		": omp chats are not recorded — fix: run pfm install --yes\n", 1)
+	writeFile(t, extension, "// callmeter\n")
+	check("doctor: omp callmeter=installed path="+extension+"\n", 0)
 }

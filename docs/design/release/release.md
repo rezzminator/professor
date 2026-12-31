@@ -68,7 +68,7 @@ A STOP before step 5 removes the release worktree and its unpushed branch and ke
 
 | Check | Runs | Passes when |
 | --- | --- | --- |
-| Gate | `.claude/scripts/test.sh --here --full` in the release worktree, over the clean tree at `C` | `gate.log` ends `EXIT 0 @{C}` and `git status --porcelain` then prints nothing |
+| Gate | `.claude/scripts/test.sh --full` in the release worktree, over the clean tree at `C` | `gate.log` ends `EXIT 0 @{C}` and `git status --porcelain` then prints nothing |
 | Leak | `scripts/leak-check.sh --range origin/main {C}` | exit 0 |
 | Preflight | `release-check preflight --base origin/main --head {C}` | exit 0: no removed name still live (S1), every README command shipped (D1), every listed plugin at a published tag (T1) |
 | Notes | `changelogger`, then `release-check notes` with coverage, the title's version and `--pfm-help` | exit 0, within two `SendMessage` revision rounds |

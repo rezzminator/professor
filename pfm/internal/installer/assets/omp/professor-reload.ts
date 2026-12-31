@@ -32,7 +32,7 @@ type Session = {
 };
 type Manager = {
 	getSessionId(): string; getSessionFile(): string | undefined; isSessionOnDisk(): boolean; getCwd(): string;
-	getHeader(): { titleSource?: string } | undefined | null;
+	getHeader(): { titleSource?: string; parentSession?: string } | undefined | null; getEntries(): readonly { type: string }[];
 };
 /** omp's screen object, where the extension API has no call: its `/restart`, and the draft with its images and pastes. */
 export type Screen = {
@@ -342,6 +342,9 @@ const queuedAgain = (pi: Api, steering: Handover["steering"], followUp: Handover
 		}),
 	);
 
+/** The cache length this omp runs with, as pfm names it. */
+const retention = () => (process.env.PI_CACHE_RETENTION === "long" ? "1h" : process.env.PI_CACHE_RETENTION === "short" ? "5m" : "");
+
 /** The started omp's side of `startOMP`. */
 async function arrive(pi: Api, chat: Chat): Promise<void> {
 	let handover: Handover | undefined;
@@ -370,8 +373,7 @@ async function arrive(pi: Api, chat: Chat): Promise<void> {
 	if (stash) pi.events.emit(STASH, { give: stash });
 	void (async () => {
 		for (const until = Date.now() + READY_MS; screen && !screen.onInputCallback && Date.now() < until; ) await Bun.sleep(50);
-		const cache = process.env.PI_CACHE_RETENTION === "long" ? "1h" : process.env.PI_CACHE_RETENTION === "short" ? "5m" : "";
-		await pfm("moved", chat.sessionManager.getSessionId(), here, cache, handover.hide ?? "").catch((error) => problems.push(`pfm's lists were not told: ${reason(error)}`));
+		await pfm("moved", chat.sessionManager.getSessionId(), here, retention(), handover.hide ?? "").catch((error) => problems.push(`pfm's lists were not told: ${reason(error)}`));
 		chat.ui.notify([handover.say, `omp ${pi.pi.VERSION ?? ""}`].filter(Boolean).join(" · "), "info");
 		for (const problem of problems) chat.ui.notify(`Reload: ${problem}`, "warning");
 		await send(chat, [...queuedAgain(pi, handover.steering, handover.followUp), ...then.map((text) => () => pi.sendUserMessage(text, { deliverAs: "followUp" }))]);
@@ -573,18 +575,36 @@ export default function professorReload(pi: Api): void {
 			});
 		},
 	});
+	let session = ""; // the conversation on the screen
 	const begin = async (_event: never, now: Chat) => {
 		if (now.agent.kind !== "main" || now.mode !== "tui") return;
 		chat = now;
+		session = now.sessionManager.getSessionId();
 		tools.clear();
 		step = false;
 		await listen(now);
 	};
 	pi.on("session_start", async (event, now) => {
 		await begin(event, now);
-		if (now.agent.kind === "main" && now.mode === "tui") await arrive(pi, now).catch((error) => now.ui.notify(`Reload: ${reason(error)}`, "error"));
+		if (now.agent.kind !== "main" || now.mode !== "tui") return;
+		if (now.sessionManager.getEntries().some(({ type }) => type === "message")) list(now, "shown", session);
+		await arrive(pi, now).catch((error) => now.ui.notify(`Reload: ${reason(error)}`, "error"));
 	});
-	for (const event of ["session_switch", "session_branch"]) pi.on(event, begin);
+	/** Not awaited: the chat goes on while pfm writes its lists. */
+	const list = (now: Chat, ...words: string[]) => void pfm(...words).catch((error) => now.ui.notify(`pfm's lists were not told: ${reason(error)}`, "warning"));
+	// omp's own /clear empties the chat in place, so the old conversation keeps its row: here it is /new, as in Claude
+	// Code. While a turn runs the words stay omp's, which refuses them; /new would stop the turn.
+	pi.on("input", ({ text }: { text: string }, now) => (now.agent.kind === "main" && now.mode === "tui" && text.trim() === "/clear" && now.isIdle() ? { text: "/new" } : undefined));
+	pi.on("session_switch", async (event: { reason: string; previousSessionFile?: string }, now) => {
+		const before = session;
+		await begin(event as never, now);
+		if (now.agent.kind !== "main" || now.mode !== "tui") return;
+		if (event.reason === "resume") list(now, "shown", session);
+		// A chat with a parent took over from one that stays: /handoff. One never written to disk has no row.
+		else if (event.reason === "new" && before && before !== session && !now.sessionManager.getHeader()?.parentSession && event.previousSessionFile && existsSync(event.previousSessionFile))
+			list(now, "moved", session, pi.pi.getAgentDir(), retention(), before);
+	});
+	pi.on("session_branch", begin);
 	pi.on("tool_execution_start", ({ toolCallId, toolName, intent }: { toolCallId: string; toolName: string; intent?: string }, { agent }) => {
 		if (agent.kind !== "main" || HARMLESS[toolName]) return;
 		step = true;

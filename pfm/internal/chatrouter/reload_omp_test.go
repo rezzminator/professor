@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -165,5 +166,11 @@ func TestOMPMovedRecordsTheAccountAndHidesTheOldChat(t *testing.T) {
 		if _, hidden, err := database.Killed(ctx, session); err != nil || hidden != want {
 			t.Errorf("%s hidden = %v (%v), want %v", session, hidden, err, want)
 		}
+	}
+	if code := rig.verbs.OMPReloadEntry([]string{"shown", "old"}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("shown = %d", code)
+	}
+	if _, hidden, err := database.Killed(ctx, "old"); err != nil || hidden {
+		t.Errorf("the resumed chat is hidden = %v (%v)", hidden, err)
 	}
 }

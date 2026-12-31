@@ -11,7 +11,8 @@ import (
 )
 
 // OMPReloadEntry is `pfm internal omp-reload`, pfm's side of professor-reload.ts: `read WORDS` prints the words typed
-// after /pfm:reload as an order, `moved SESSION HOME CACHE HIDE` records what the chat runs on now.
+// after /pfm:reload as an order, `moved SESSION HOME CACHE HIDE` records what the chat runs on now, `shown SESSION` lists a
+// hidden conversation again, since it was resumed.
 func (verbs Verbs) OMPReloadEntry(args []string, stdout, stderr io.Writer) int {
 	var err error
 	switch {
@@ -22,8 +23,13 @@ func (verbs Verbs) OMPReloadEntry(args []string, stdout, stderr io.Writer) int {
 		}
 	case len(args) == 5 && args[0] == "moved":
 		err = verbs.OMPMoved(context.Background(), args[1], args[2], args[3], args[4])
+	case len(args) == 2 && args[0] == "shown":
+		_, err = verbs.LedgerUnkill(context.Background(), args[1])
 	default:
-		fmt.Fprintln(stderr, "usage: pfm internal omp-reload read WORDS | moved SESSION HOME CACHE HIDE")
+		fmt.Fprintln(
+			stderr,
+			"usage: pfm internal omp-reload read WORDS | moved SESSION HOME CACHE HIDE | shown SESSION",
+		)
 		return 2
 	}
 	if err != nil {

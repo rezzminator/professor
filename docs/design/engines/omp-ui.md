@@ -225,6 +225,12 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 - **The restart** is omp's own `/restart`, given another agent directory, through the screen object found as in [Opening an agent](#opening-an-agent). What goes along lies meanwhile in `~/.cache/professor/omp-reload-{session}.json`, mode 0600, removed as it is read.
 - **The shell's way in** is the socket `~/.cache/professor/omp-{session}.sock`, mode 0600, one per open chat. A chat with neither the socket nor a terminal is reloaded by crosschat; one on a screen that lacks the extension is told to type `/reload`.
 - After the start pfm records the account and the cache length (`pfm internal omp-reload moved`), so its lists and a later open follow.
+
+### /clear and /new
+
+- omp's own `/clear` empties the chat in place: same session, same file, same row in pfm's lists. `professor-reload.ts` turns a typed `/clear` into `/new`, as in Claude Code. While a turn runs it stays omp's, which refuses it.
+- After `/new` the old conversation leaves pfm's lists (`omp-reload moved`). An empty one has no row, and one a `/handoff` came from stays: the new chat names it as its parent.
+- `/resume` in omp, or a start on a chat with messages, lists it again (`omp-reload shown`).
 - Not covered: omp failing after the trial went well and the old process is gone. The terminal then shows why, and the chat is opened by hand.
 - `startOMP`, `tryStart` and `accountHome` are exported for Professor's other extensions.
 - Checked against omp 19.9.1.

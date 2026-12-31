@@ -91,7 +91,7 @@ var internalSubcommands = []string{
 	"exit-close", "exit-intercept", "git-guard", "herdr-indicators", "herdr-places", "herdr-shell", "herdr-state",
 	"hook-event", "kill-exit", "launch", "pcm-guard", "seat-engine", "seat-host", "restart-run",
 	"command-intercept", "launcher-repair", "orchestrator-wait", "primary-get", "primary-set", "resume-unkill",
-	"rr-dir", staleCommand, statuslineCommand, "store-guard", "tmux-title-renudge", "update-check",
+	"rr-dir", "omp-reload", staleCommand, statuslineCommand, "store-guard", "tmux-title-renudge", "update-check",
 	linkCommand, "statusline-source", chatmemory.Verb,
 }
 
@@ -491,6 +491,9 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 	if len(args) != 0 && args[0] == "codex-typed" {
 		return hookentry.CodexTyped(args[1:], stdout, stderr, runtime, paths.OSEnv{}, nil)
 	}
+	if len(args) != 0 && args[0] == "omp-reload" {
+		return chatVerbs(&runtime).OMPReloadEntry(args[1:], stdout, stderr)
+	}
 	if len(args) != 0 && args[0] == "seat-engine" {
 		return hookentry.SeatEngine(args[1:], stderr, runtime, paths.OSEnv{})
 	}
@@ -530,7 +533,7 @@ func runInternalEntry(args []string, stdin io.Reader, stdout, stderr io.Writer, 
 		// Keep this literal pipe-joined for C15; the registry test checks branch reachability.
 		fmt.Fprintln(
 			stderr,
-			"usage: pfm internal agent-open|chat-memory|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|codex-typed|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|orchestrator-wait|pcm-guard|primary-get|primary-set|restart-run|schedule-fire|resume-unkill|rr-dir|seat-engine|seat-host|stale|statusline|statusline-source|store-guard|tmux-title-renudge|update-check|link [options]",
+			"usage: pfm internal agent-open|chat-memory|claude-launch|claude-version|clear-kill|clear-name|clear-close|codex-launch|codex-transport|codex-typed|command-intercept|cost-launch|cost-sink|engine-guard|epic-inject|exit-close|exit-intercept|git-guard|herdr-indicators|herdr-places|herdr-shell|herdr-state|hook-event|kill-exit|launch|launcher-repair|omp-reload|orchestrator-wait|pcm-guard|primary-get|primary-set|restart-run|schedule-fire|resume-unkill|rr-dir|seat-engine|seat-host|stale|statusline|statusline-source|store-guard|tmux-title-renudge|update-check|link [options]",
 		)
 		return 2
 	}

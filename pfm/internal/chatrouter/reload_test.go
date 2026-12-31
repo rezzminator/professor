@@ -18,7 +18,11 @@ import (
 
 func TestReloadMapsPfmsValuesToCrosschats(t *testing.T) {
 	me := func(engine string) FakeAnswer {
-		return FakeAnswer{JSON: map[string]any{"chat_id": "c1", "engine": engine, "terminal": "tmux:/t/cc-1:%1"}}
+		terminal := "tmux:/t/cc-1:%1"
+		if engine == "omp" {
+			terminal = "" // one on a screen reloads itself: TestReloadOfAnOMPChatOnAScreenAsksItsOMP
+		}
+		return FakeAnswer{JSON: map[string]any{"chat_id": "c1", "engine": engine, "terminal": terminal}}
 	}
 	rows := FakeAnswer{JSON: map[string]any{"chats": []any{
 		map[string]any{"chat_id": "c1", "engine": "claude", "terminal": "tmux:/t/cc-1:%1"},
@@ -118,7 +122,7 @@ func TestReloadMapsPfmsValuesToCrosschats(t *testing.T) {
 			receipt, err := verbs.Reload(context.Background(), test.reload)
 			wantReceipt := ""
 			if test.wantErr == "" {
-				wantReceipt = "reloading"
+				wantReceipt = "reload scheduled in place (reloading)"
 			}
 			usage := errors.As(err, new(UsageError))
 			if receipt != wantReceipt || errText(err) != test.wantErr || usage != test.wantUsage ||
@@ -182,8 +186,8 @@ func TestReloadOntoAnAccountCarriesItsLaunchLine(t *testing.T) {
 	}
 }
 
-// An omp chat reloaded onto an account keeps the cache it was last started with, and one never given a choice
-// gets none.
+// An omp chat without a screen, reloaded onto an account, keeps the cache it was last started with, and one never
+// given a choice gets none.
 func TestReloadOfAnOMPChatKeepsItsCacheChoice(t *testing.T) {
 	for _, test := range []struct {
 		name   string
@@ -202,7 +206,7 @@ func TestReloadOfAnOMPChatKeepsItsCacheChoice(t *testing.T) {
 				if call.Tool == "whoami" {
 					return FakeAnswer{JSON: map[string]any{
 						"chat_id": "c1", "session_id": "s1", "engine": "omp", "name": "w1",
-						"directory": rig.dir, "terminal": "tmux:/t/om-1:%1",
+						"directory": rig.dir, "terminal": "",
 					}}
 				}
 				return FakeAnswer{Text: "reloading"}

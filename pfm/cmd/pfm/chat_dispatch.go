@@ -182,7 +182,7 @@ func printChatUsage(w io.Writer) {
 	fmt.Fprintln(w, "  unkill      remove a chat kill")
 	fmt.Fprintln(w, "  end         end a chat's tmux server")
 	fmt.Fprintln(w, "  schedule    recurring alarms that wake a chat: set | ls | rm")
-	fmt.Fprintln(w, "  reload      reboot a Claude chat in place under another configured account/cache mode")
+	fmt.Fprintln(w, "  reload      restart a chat in place under another account, model, effort or cache mode")
 	fmt.Fprintln(w, "  space       move this chat into a named Herdr space; no name returns it to its folder's place")
 	fmt.Fprintln(w, "  find/save/branch/history/ls/comms/resolve")
 	fmt.Fprintln(w)

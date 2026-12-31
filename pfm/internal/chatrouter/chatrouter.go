@@ -12,7 +12,8 @@
 //   - Verbs.Ask (acting_ask.go): a message whose answer is awaited.
 //   - Verbs.ScheduleSet, ScheduleList, ScheduleRemove (acting_schedule.go): timed messages.
 //   - Verbs.FireSchedules (acting_move.go): the due ones fired, pfm's stored ones moved over first.
-//   - Verbs.Reload (reload.go): the account, cache, model and effort of a reload in crosschat's terms.
+//   - Verbs.Reload (reload.go): the account, cache, model and effort of a reload in crosschat's terms, or handed to
+//     the chat's own omp (reload_omp.go); Verbs.OMPReloadEntry (reload_omp_entry.go): what that omp asks of pfm.
 //   - Verbs.BusySessions (busy.go): the sessions with a turn running, the busy probe of `pfm reap`.
 //   - Verbs.New (birth.go; birth_prompt.go: what its prompt came to), Branch (birth_branch.go): a chat started.
 //   - BirthAccount (birth_account.go): the account a new chat runs on, or the refusal of one outside the roster.

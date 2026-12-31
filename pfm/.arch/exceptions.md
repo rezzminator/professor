@@ -132,3 +132,4 @@ A baseline entry that a wave ADDED (not measured from the old tree) carries its 
 - C33 `internal/chatmemory/leftovers_linux_jail_test.go` (1): real processes, one in a folder really removed, ended by real signals: what the kernel says of them decides what is ended, and a fake says only what it was told; kept until a fake or the journey can play it.
 - C33 `internal/workbench/opencode_crosschat_jail_test.go` (1): the staged loader is JavaScript, and which crosschat copy it imports shows only when Node runs it; kept until a fake or the journey can play it.
 - C33 `internal/installer/omp_ui_jail_test.go` (1): the status lines omp draws are TypeScript, and what a row says and when it is made again shows only when Node runs them; kept until a fake or the journey can play it.
+- C1 `cmd/pfm/main.go` 587 -> 594: the `omp-reload` branch of `runInternalEntry` answers professor-reload.ts, omp's `/pfm:reload`; `chatrouter.Verbs.OMPReloadEntry` does the work.

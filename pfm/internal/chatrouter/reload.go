@@ -31,7 +31,8 @@ type UsageError struct{ error }
 
 func (err UsageError) Unwrap() error { return err.error }
 
-// Reload restarts the chat in its place once its turn ends and returns crosschat's receipt.
+// Reload restarts the chat in its place once its turn ends and returns the receipt: crosschat's, or for an omp
+// chat on a screen its own extension's (reloadOMP).
 func (verbs Verbs) Reload(ctx context.Context, reload ReloadRequest) (string, error) {
 	server, err := verbs.connect(ctx)
 	if err != nil {
@@ -41,6 +42,14 @@ func (verbs Verbs) Reload(ctx context.Context, reload ReloadRequest) (string, er
 	row, err := verbs.reloadTarget(ctx, server, reload)
 	if err != nil {
 		return "", err
+	}
+	if row.Engine == engineName(pfmengine.OMP) {
+		receipt, err := verbs.reloadOMP(ctx, row, reload)
+		// A window that is neither tmux's nor Herdr's has no terminal either, so only a silent socket tells
+		// a chat without a screen, which crosschat drives.
+		if row.Terminal != "" || !errors.Is(err, errOMPSilent) {
+			return receipt, err
+		}
 	}
 	flags, err := verbs.launchFlags(row.Engine, reload)
 	if err != nil {
@@ -74,7 +83,7 @@ func (verbs Verbs) Reload(ctx context.Context, reload ReloadRequest) (string, er
 	if answer.Exit != 0 {
 		return "", errors.New(failureLine(answer.Text))
 	}
-	return answer.Text, nil
+	return "reload scheduled in place (" + answer.Text + ")", nil
 }
 
 // reloadTarget is the chat to reload: the one of the named terminal, else the caller, whose engine is

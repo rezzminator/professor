@@ -18,7 +18,6 @@ func TestReloadRejectsProseAndNamesTheRightFlag(t *testing.T) {
 		want string
 	}{
 		{args: []string{"cache", "off"}, want: "\"cache\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
-		{args: []string{"1h"}, want: "\"1h\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
 		{args: []string{"ttl"}, want: "\"ttl\" is not a reload argument — did you mean --cache 1h|5m?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
 		{args: []string{"--cache", "weekly"}, want: "--cache must be 1h|5m"},
 		{args: []string{"account", "2"}, want: "\"account\" is not a reload argument — did you mean --account N?\nusage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then \"prompt\"] [--sock socket]\n       with no --sock, the calling chat's own pane is detected automatically;\n       --hide (with --new) hides the conversation left behind from the picker;\n       --force reboots over running sub-agents and background shells, stopping them"},
@@ -222,6 +221,8 @@ func TestReloadArgumentSpellings(t *testing.T) {
 		{args: []string{"--1h"}, want: []string{"--cache", "1h"}},
 		{args: []string{"--5m"}, want: []string{"--cache", "5m"}},
 		{args: []string{"--5m", "on"}, want: []string{"--cache", "5m"}},
+		{args: []string{"1h"}, want: []string{"--cache", "1h"}},
+		{args: []string{"2", "5m", "on", "force"}, want: []string{"2", "--cache", "5m", "--force"}},
 		{args: []string{"--cache", "on"}, want: []string{"--cache", "1h"}},
 		{args: []string{"--cache", "off"}, want: []string{"--cache", "5m"}},
 		{args: []string{"--cache", "1H"}, want: []string{"--cache", "1h"}},

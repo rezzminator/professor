@@ -4,7 +4,7 @@ cmd/pfm/chat_new_command.go 451
 cmd/pfm/chat_satellite_command.go 433
 cmd/pfm/headless_exec_command.go 395
 cmd/pfm/install_command.go 344
-cmd/pfm/main.go 587
+cmd/pfm/main.go 594
 cmd/pfm/reap_command.go 264
 internal/action/claude_spawn.go 252
 internal/action/headless.go 266

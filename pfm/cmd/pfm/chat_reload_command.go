@@ -37,6 +37,6 @@ func runChatReload(
 		}
 		return 1
 	}
-	fmt.Fprintf(stdout, "pfm chat reload: reload scheduled in place (%s)\n", receipt)
+	fmt.Fprintf(stdout, "pfm chat reload: %s\n", receipt)
 	return 0
 }

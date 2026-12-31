@@ -119,7 +119,7 @@ func positiveAccount(value string) int {
 func reloadArgumentHint(argument string) string {
 	suggestion := ""
 	switch strings.ToLower(strings.TrimPrefix(argument, "--")) {
-	case "cache", "1h", "ttl", "prompt-cache":
+	case "cache", "ttl", "prompt-cache":
 		suggestion = "did you mean --cache 1h|5m?"
 	case "account", "acct", "seat", "profile":
 		suggestion = "did you mean --account N?"
@@ -146,7 +146,7 @@ func reloadArgumentHint(argument string) string {
 // canonical flags before validation: a setting with or without its dashes and
 // with `=` or a space before its value (`--model=opus`, `effort high`,
 // `effort=high`), and every cache spelling onto --cache 1h|5m: `--1h` and
-// `--5m`, each with an optional trailing `on`, and `--cache on|off`, since the
+// `--5m`, bare too, each with an optional trailing `on`, and `--cache on|off`, since the
 // launch knob is the cache1h boolean. A flag's value is copied untouched, so
 // `--then --1h` keeps its prompt.
 func normalizeReloadArguments(args []string) []string {
@@ -160,7 +160,7 @@ func normalizeReloadArguments(args []string) []string {
 				index++
 				normalized = append(normalized, args[index])
 			}
-		case "--1h", "--5m":
+		case "--1h", "--5m", "1h", "5m":
 			normalized = append(normalized, argumentCache, strings.TrimPrefix(word, "--"))
 			if index+1 < len(args) && strings.EqualFold(args[index+1], "on") {
 				index++

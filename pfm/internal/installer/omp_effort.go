@@ -20,6 +20,7 @@ const (
 	ompHandoffAsset   = "omp/professor-handoff.ts"
 	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
 	ompMouseAsset     = "omp/professor-mouse.ts"     // does nothing on an omp whose parts differ from those it was written for
+	ompReloadAsset    = "omp/professor-reload.ts"
 )
 
 // ompEffortCap lets a parent grant a sub-agent more effort than its own, which

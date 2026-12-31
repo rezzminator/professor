@@ -47,8 +47,9 @@ type Dialog = { closed: boolean; node?: { props?(): { term?: { pieces?: { kind: 
 /** The draft with its images and collapsed pastes, which the extension API reads and writes as bare text. */
 type Composer = {
 	field: unknown; richText(): readonly unknown[]; pendingImages: readonly unknown[]; pendingImageLinks: readonly unknown[];
-	setRichText(parts: readonly unknown[], images: readonly unknown[], links: readonly unknown[]): void;
+	setRichText(...draft: Draft): void;
 };
+export type Draft = [parts: readonly unknown[], images: readonly unknown[], links: readonly unknown[]];
 type Key = { id: string; kind: string };
 type Host = { requestRender(): void };
 type Theme = {
@@ -61,7 +62,7 @@ type Api = {
 	on(event: "session_start" | "session_switch" | "session_shutdown" | "input" | "agent_start" | "agent_end" | "before_provider_request", handler: (event: unknown, ctx: Ctx) => unknown): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	registerComposerShape(shape: object): void;
-	pi: { getAgentDir?(): string; InteractiveMode?: { prototype: { interceptInput?: (this: Mode, handler: unknown) => () => void } } };
+	pi: { getAgentDir?(): string; InteractiveMode?: { prototype: { interceptInput?: (this: never, handler: unknown) => () => void } } };
 	getSessionName(): string | undefined;
 	getThinkingLevel(): string | undefined;
 	logger: { warn(text: string): void };
@@ -109,6 +110,7 @@ const MAIN_LIGHT = "accent"; // the tone of the light that runs while an agent d
 const AGENT_LIGHTS = 2; // of one agent on the line at once
 const LIGHT_GAP_MS = 250; // agents' lights leave at least this far apart, or two started together would run as one
 const LIGHT_WAIT_MS = 1_300; // a light that would have to wait longer than this for its turn is left out
+export const STASH = "professor-ui:stash"; // the event that asks for the draft that was set aside, or brings one
 const REQUESTS = "professor-ui:requests"; // the BroadcastChannel a sub-agent's id is sent on as its request goes out
 /**
  * The agents' own colours, on a dark theme and on a light one, in the order they are given: neighbours far apart, none near
@@ -741,6 +743,27 @@ export function beam(width: number, glow: Glow, now = 0, runs = false, lights: r
 	return out;
 }
 
+/** omp's screen object, for what the extension API has no call for: registering an input listener passes through it, so one registration, undone at once, finds it. */
+export function findScreen<Screen>(
+	pi: { pi: { InteractiveMode?: { prototype: { interceptInput?: (this: never, handler: unknown) => () => void } } } },
+	chat: { ui: { onTerminalInput(handler: (data: string) => { consume: true } | undefined): () => void } },
+): Screen | undefined {
+	const prototype = pi.pi.InteractiveMode?.prototype;
+	const intercept = prototype?.interceptInput;
+	if (!prototype || !intercept) return undefined;
+	let found: Screen | undefined;
+	prototype.interceptInput = function (this: Screen, handler) {
+		found = this;
+		return intercept.call(this as never, handler);
+	};
+	try {
+		chat.ui.onTerminalInput(() => undefined)();
+	} finally {
+		prototype.interceptInput = intercept;
+	}
+	return found;
+}
+
 // ── the extension ───────────────────────────────────────────────────────────
 
 /** When the first clock of the rows moves next: the chat's age, what is left of its cache, the time since its last request, a quota's reset. */
@@ -840,7 +863,7 @@ export default function professorUI(pi: Api): void {
 	let picked: string | undefined; // the row the arrow keys are on: an agent's id, or MAIN
 	let release: (() => void)[] = [];
 	let screen: Mode | undefined;
-	let stashed: (() => void) | undefined; // puts the draft that was set aside back
+	let stashed: Draft | undefined; // the draft that was set aside
 	let restoring: ReturnType<typeof setInterval> | undefined;
 
 	/** The rows the arrow keys walk: the agents listed, and the chat itself while an agent is on screen. */
@@ -879,23 +902,6 @@ export default function professorUI(pi: Api): void {
 		return true;
 	};
 
-	/** omp's screen object, for what the extension API has no call for: registering an input listener passes through it, so one registration, undone at once, finds it. */
-	const findScreen = (chat: Ctx): Mode | undefined => {
-		const prototype = pi.pi.InteractiveMode?.prototype;
-		const intercept = prototype?.interceptInput;
-		if (!prototype || !intercept) return undefined;
-		let found: Mode | undefined;
-		prototype.interceptInput = function (handler) {
-			found = this;
-			return intercept.call(this, handler);
-		};
-		try {
-			chat.ui.onTerminalInput(() => undefined)();
-		} finally {
-			prototype.interceptInput = intercept;
-		}
-		return found;
-	};
 	const screenView = (screen: Mode | undefined): AgentView | undefined =>
 		typeof screen?.focusAgentSession !== "function" || typeof screen.unfocusSession !== "function" ? undefined : {
 			current: () => screen.focusedAgentId,
@@ -942,11 +948,11 @@ export default function professorUI(pi: Api): void {
 		});
 	};
 
-	/** Takes the draft out of the prompt; the returned call puts it back. */
-	const lift = (composer: Composer): (() => void) => {
-		const [parts, images, links] = [composer.richText(), [...composer.pendingImages], [...composer.pendingImageLinks]];
+	/** Takes the draft out of the prompt. */
+	const lift = (composer: Composer): Draft => {
+		const draft: Draft = [composer.richText(), [...composer.pendingImages], [...composer.pendingImageLinks]];
 		composer.setRichText([], [], []);
-		return () => composer.setRichText(parts, images, links);
+		return draft;
 	};
 	/** Ctrl+S sets the draft aside and, on an empty prompt, brings it back; with one of each they change places. */
 	const stash = (chat: Ctx, composer: Composer): boolean => {
@@ -954,7 +960,7 @@ export default function professorUI(pi: Api): void {
 		const empty = chat.ui.getEditorText() === "";
 		if (empty && !back) return false; // omp's own Ctrl+S
 		stashed = empty ? undefined : lift(composer);
-		back?.();
+		if (back) composer.setRichText(...back);
 		redraw();
 		return true;
 	};
@@ -967,8 +973,8 @@ export default function professorUI(pi: Api): void {
 			const empty = chat.ui.getEditorText() === "";
 			if (!empty && Date.now() < until) return;
 			clearInterval(restoring);
-			if (!empty || !stashed) return;
-			stashed();
+			if (!empty || !stashed || !screen?.composer) return;
+			screen.composer.setRichText(...stashed);
 			stashed = undefined;
 			redraw();
 		}, 50);
@@ -979,7 +985,7 @@ export default function professorUI(pi: Api): void {
 		for (const undo of release) undo();
 		release = [];
 		picked = undefined;
-		screen = findScreen(chat);
+		screen = findScreen<Mode>(pi, chat);
 		view = chat.ui.agentView ?? screenView(screen);
 		if (screen) copyLoginLinks(chat, screen);
 		if (!chat.ui.composer) return;
@@ -1178,6 +1184,13 @@ export default function professorUI(pi: Api): void {
 		tick();
 	};
 
+	// A restart of omp takes the draft that was set aside along (professor-reload.ts), and hands it back.
+	pi.events.on(STASH, (event) => {
+		const box = event as { take?: Draft; give?: Draft };
+		if (box.give) stashed = box.give;
+		else box.take = stashed;
+		redraw();
+	});
 	pi.on("session_start", start);
 	pi.on("session_switch", start); // /new and /resume take the widgets away
 	pi.on("input", (event, chat) => {

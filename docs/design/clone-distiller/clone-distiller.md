@@ -34,7 +34,7 @@ The description is the agent file's `description:`.
 
 ## Who spawns it
 
-Any caller with a question about code outside this repository: a spec writer learning how an upstream implements a feature, a foreman checking a dependency's behaviour, a research lead. The research leads of harvester (`rr`, `rr-pro`, `rr-pro-max`) do not: they read a repository as web pages ([RR](../RR/rr.md#not-part-of-the-design)), so a caller whose question is about code comes here itself.
+Any caller with a question about code outside this repository: a spec writer learning how an upstream implements a feature, a foreman checking a dependency's behaviour, a research lead. The research leads of harvester (`rr`, `rr-pro`) do not: they read a repository as web pages ([RR](../RR/rr.md#not-part-of-the-design)), so a caller whose question is about code comes here itself.
 
 A question spanning several repositories gets one `clone-distiller` per repository, never two on one at once. A later question about a repository already dug goes to a `clone-distiller` on it again, never to a web reader, which would re-derive it from web pages.
 

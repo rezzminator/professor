@@ -7,6 +7,7 @@
 - [Identity](#identity)
 - [How it differs from rr](#how-it-differs-from-rr)
 - [Cost](#cost)
+- [Running it](#running-it)
 - [When a caller picks it](#when-a-caller-picks-it)
 - [What the runs measured](#what-the-runs-measured)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
@@ -29,11 +30,16 @@ Description, verbatim: `rr tier 2 on opus medium`
 
 `- Diggers: at most 6 a round.` · `- Rounds: at most 5 — a safety ceiling, never a target.` · `- Verification: at most 12 source pages.`
 
-The procedure's steps cite § Budget by name, so the caps change without touching a step. An edit of the shared body goes into all three lead files.
+The procedure's steps cite § Budget by name, so the caps change without touching a step. An edit of the shared body goes into both lead files.
 
 ## Cost
 
 A run costs `r(d + 1) + 6` lead calls (the family's lead-call budget: one spawn message and one note per digger each round, 2 to open, 1 to claim the run directory, 1 to verify, 2 to save and return). At the ceiling of 5 rounds of 6 diggers that is 41 calls, each re-sending the lead's whole context. A digger costs the lead one call on return, so the extra width is bought knowingly; the convergence stops (every sub-area settled, or a round that settled nothing and added no sub-area) usually end a run well before the ceiling.
+
+## Running it
+
+- Run it from an interactive session or as a sub-agent. A headless `claude -p` wrapper ends its process when its own turn ends, and a lead waiting on its diggers dies with it, their work lost.
+- In Claude Code a session that started before the plugin was installed answers `Agent type 'harvester:rr-pro' not found` until its registry reloads.
 
 ## When a caller picks it
 
@@ -41,7 +47,6 @@ A run costs `r(d + 1) + 6` lead calls (the family's lead-call budget: one spawn 
 | --- | --- |
 | A map of a question, cheaply | `rr` |
 | A map where a wrong or missing fact costs something | `rr-pro` |
-| A map that must settle every sub-area whatever the cost | `rr-pro-max` |
 
 ## What the runs measured
 

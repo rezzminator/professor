@@ -1,6 +1,6 @@
 # sub-rr
 
-`sub-rr` is the family's digger: it answers one numbered batch of sub-queries for a lead and writes its full report to the path its brief names, and returns that path, a quote-anchored finding per sub-query, each read through its sub-area's lens, a `NOT READ` list of what it could not read, plus every rabbit hole its sources raised. It is spawned only by `rr`, `rr-pro` and `rr-pro-max`, never delegated to directly. This file holds every decision of the digger; the lead's side of the exchange (grouping, the stop rule, verification) is in `rr.md` in this directory.
+`sub-rr` is the family's digger: it answers one numbered batch of sub-queries for a lead and writes its full report to the path its brief names, and returns that path, a quote-anchored finding per sub-query, each read through its sub-area's lens, a `NOT READ` list of what it could not read, plus every rabbit hole its sources raised. It is spawned only by `rr` and `rr-pro`, never delegated to directly. This file holds every decision of the digger; the lead's side of the exchange (grouping, the stop rule, verification) is in `rr.md` in this directory.
 
 ## Contents
 
@@ -22,11 +22,11 @@
 | Class | `RR-ONLY` |
 | Model, effort | `haiku`, `medium` |
 | Tools | omp: `web_search, read, write`, with `harvest` and `find_works` from harvester's extension. Claude Code: `WebSearch, WebFetch, Read, Write` and harvester's three |
-| Shown to | the three leads alone: in omp harvester's extension takes its line out of every other agent's list, in Claude Code `visibility.visible-to` names them |
+| Shown to | the two leads alone: in omp harvester's extension takes its line out of every other agent's list, in Claude Code `visibility.visible-to` names them |
 | Spawns | nothing: it holds no tool for it |
 | Writes | one file, the `Report:` path in its brief, by one `Write` as its last call; it holds no `Edit` or `Bash` |
 
-Description, verbatim: `RR-ONLY searches and fetches the web — rr, rr-pro or rr-pro-max → here. Pass numbered sub-queries, each under a Lens: line, then Goal: and Report:. Returns the report path, a quoted finding per sub-query, NOT READ, then every new rabbit hole. Never ask it for a judgment or a decision.`
+Description, verbatim: `RR-ONLY searches and fetches the web — rr or rr-pro → here. Pass numbered sub-queries, each under a Lens: line, then Goal: and Report:. Returns the report path, a quoted finding per sub-query, NOT READ, then every new rabbit hole. Never ask it for a judgment or a decision.`
 
 ## The brief it receives
 
@@ -112,5 +112,5 @@ Digger returns across the family's runs, counted by script over the transcripts 
 | Surface | File |
 | --- | --- |
 | The agent | harvester's `plugins/harvester/omp/agents/sub-rr.md` |
-| The briefs it receives | `rr.md`, `rr-pro.md` and `rr-pro-max.md` in the same folder, step 2 (the lens line and the run directory) and step 4 (the `Report:` line) |
+| The briefs it receives | `rr.md` and `rr-pro.md` in the same folder, step 2 (the lens line and the run directory) and step 4 (the `Report:` line) |
 | The family doc | `docs/design/RR/rr.md` |

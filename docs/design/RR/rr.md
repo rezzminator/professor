@@ -32,17 +32,15 @@ The agents ship with the harvester plugin. Their one source is `plugins/harveste
 | --- | --- | --- | --- | --- |
 | `rr` | agent | The lead: opens, plans, aggregates, dispatches, verifies, synthesizes, saves; the only writer of the run's synthesis, and it holds `Read` for two paths only, its claim check and its diggers' reports | `sonnet`, effort `medium` | this file |
 | `rr-pro` | agent | The same body on `opus` with wider caps | `opus`, effort `medium` | [rr-pro.md](rr-pro.md) |
-| `rr-pro-max` | agent | As `rr-pro`, 8 diggers a round, no round ceiling | `opus`, effort `medium` | [rr-pro-max.md](rr-pro-max.md) |
 | `sub-rr` | agent | The digger: answers a numbered batch of sub-queries, writes its full report into the run directory, returns the report's path, findings and rabbit holes | collector (`haiku`), effort `medium` | [sub-rr.md](sub-rr.md) |
 | `rr-mini` | agent | The direct reader: the caller already knows where the data lives (a named documentation page, a repository file) and it reads that source itself, returning each fact with its URL; it spawns no sub-agent and saves no run directory | `haiku`, effort `high` | [rr-mini.md](rr-mini.md) |
 
-The leads differ in their caps and their model alone; every other line of the body is the same in all three files:
+The leads differ in their caps and their model alone; every other line of the body is the same in both files:
 
 | Lead | Diggers a round | Round ceiling | Verification pages |
 | --- | --- | --- | --- |
 | `rr` | 4 | 3 | 8 |
 | `rr-pro` | 6 | 5 | 12 |
-| `rr-pro-max` | 8 | none: the convergence stops alone end the run | 16 |
 
 Vocabulary, one term per concept: a rabbit hole is a link, gap or missing piece a source raises and leaves unexplained; a sub-area is one part of the knowledge area, named in the plan; a finding is a digger's answer to one sub-query; a fact is a load-bearing statement in the map; a quote is the verbatim sentence that states a fact.
 
@@ -69,7 +67,7 @@ One run produces one run directory, `{RR dir}/{slug}-{YYYY-MM-DD}/`. `{RR dir}` 
 
 - One writer per file, written once. The lead writes only `plan.md` and `{slug}.md`; each `sub-rr` writes only the `Report:` path its brief names, once, as its last call. No two agents ever hold one path, so nothing races.
 - The claim. At the end of PLAN the lead Reads `plan.md` (the check below), then Writes it with the heading, the `Question:` line and the plan lines; that Write claims the directory. At SAVE it Writes `{slug}.md`, a new file, with the heading, the `Question:` line and the finished synthesis; nothing ever rewrites a file. A second Write of one path would be refused: the lead ends its turn while its diggers run and is re-invoked by their notifications, and after that its own earlier Write no longer counts as a read (`File has not been read yet. Read it first before writing to it.`). A run that step 1 ended writes no plan, so its `{slug}.md` Write is the claim, run after the same Read check. A dead run leaves its plan on disk.
-- The claim is a Read check. The harness refuses a Write over an existing file the agent has not read only for an agent without the `Read` tool; an agent that holds `Read` overwrites an unread existing file without a word (tested 2026-11-27), so the harness's refusal guards a taken run directory in no tier. The lead holds `Read` in all three tiers and checks the name itself: step 2 Reads `{run dir}/plan.md`; a file coming back means the name is taken and the lead tries `-2`, then `-3`, on the directory name, each checked by the same Read; a Read erroring because no file exists means the name is free, and one Write of `plan.md` claims it; any other Read error leaves the run with no directory. `Read` opens two kinds of path alone: that check and the lead's own diggers' reports.
+- The claim is a Read check. The harness refuses a Write over an existing file the agent has not read only for an agent without the `Read` tool; an agent that holds `Read` overwrites an unread existing file without a word (tested 2026-11-27), so the harness's refusal guards a taken run directory in no tier. The lead holds `Read` in both tiers and checks the name itself: step 2 Reads `{run dir}/plan.md`; a file coming back means the name is taken and the lead tries `-2`, then `-3`, on the directory name, each checked by the same Read; a Read erroring because no file exists means the name is free, and one Write of `plan.md` claims it; any other Read error leaves the run with no directory. `Read` opens two kinds of path alone: that check and the lead's own diggers' reports.
 - The reports are read, never cited. The lead Reads each digger's report as the digger lands (§ The lead reads every report); a report keeps everything the digger found (each fact with its quote and URL, every page fetched and what it lacked, every failed fetch), so the lead and the caller can investigate past the synthesis. A report is never a source: the map cites the URLs it quotes. `Coverage` names each sub-area's report files and the return's `Reports` line lists them, relative to the run directory, so a tracked synthesis carries no machine path.
 - Tracked or local. The project decides whether its run directories are tracked; `sub-rr/` holds verbatim third-party text and belongs in `.gitignore`. This repository ignores all of `.professor/RR/`.
 - A failed save is loud. When the Read check or the claim Write fails for any reason but a taken name, the run has no directory: every brief carries `Report: none — {reason}`, each digger returns its full report inline, and the lead's return opens `NOT SAVED — {reason}` with the synthesis inline. A digger whose own Write fails returns `NOT SAVED — {the Write error}` and its full report inline; the `Reports` line marks it `NOT SAVED — {group}`.
@@ -130,7 +128,7 @@ A lead call is one model invocation of the lead; each re-sends the lead's whole 
 | VERIFY | 1 | Every check in one message |
 | SAVE, RETURN | 2 | The synthesis Write, then the final message |
 
-A run costs `r(d + 1) + 6` lead calls: 16 for two rounds of four, 21 at `rr`'s ceiling of three, 41 at `rr-pro`'s ceiling of five rounds of six; `rr-pro-max` has no ceiling, so its cost is bounded only by convergence, at 9 lead calls a round of eight; a round of fewer diggers costs fewer, so three rounds of 4, 3 and 2 diggers cost 18. Every digger costs the lead one call when it returns, which is why width is bought inside a digger (more sub-queries per batch) and never as more diggers.
+A run costs `r(d + 1) + 6` lead calls: 16 for two rounds of four, 21 at `rr`'s ceiling of three, 41 at `rr-pro`'s ceiling of five rounds of six; a round of fewer diggers costs fewer, so three rounds of 4, 3 and 2 diggers cost 18. Every digger costs the lead one call when it returns, which is why width is bought inside a digger (more sub-queries per batch) and never as more diggers.
 
 What enters the lead's context is held flat: a digger's detail goes to its report on disk, a finding keeps its 2-4 sentence size with quotes in place of paraphrase, a verification answer is a YES or NO with one sentence (8 pages came to about 1K tokens), and `Coverage` and `Verification` add a few hundred output tokens a run.
 
@@ -181,7 +179,7 @@ The judge is neither the digger that reported the fact nor the lead that will wr
 - A rabbit hole is kept when it serves an unsettled sub-area; when unsure whether it serves one, it does. One that serves no sub-area is listed open in the document and is not dug.
 - The frontier is grouped by sub-area and each group goes to one digger, so overlap between parallel diggers is removed by construction. Parallel diggers share no state, and a shared visited-URL list would be a shared file (the race above) or URLs relayed through the lead (output tokens in every brief). A page fetched twice costs one digger fetch; the harm that matters is closed at aggregation.
 - Support is counted by independent source. Pages repeating one origin (a press release, a paper, each other) are one source, so no page counts twice toward corroboration.
-- Digging ends when every sub-area is settled, when a round settled nothing and added no sub-area, or at the lead's round ceiling (§ The family); `rr-pro-max` has none. `Digging ended:` names the one that fired in its fixed wording — `every sub-area settled`, `a round settled nothing and added no sub-area`, `round ceiling reached` — any comment after it. The lead's own judgment that enough is known, that what remains needs a hands-on test or that no web source has it is no stop condition: it is the why on that sub-area's `partial` line, and with rounds left the next line is `Next: round {n}`. Observed leads ended digging on that judgment with rounds left; three closed conditions leave the lead nothing to decide. New relevant documents stop arriving after a few iterations, so depth past that point buys re-reads; the ceiling is a safety stop, never a target.
+- Digging ends when every sub-area is settled, when a round settled nothing and added no sub-area, or at the lead's round ceiling (§ The family). `Digging ended:` names the one that fired in its fixed wording — `every sub-area settled`, `a round settled nothing and added no sub-area`, `round ceiling reached` — any comment after it. The lead's own judgment that enough is known, that what remains needs a hands-on test or that no web source has it is no stop condition: it is the why on that sub-area's `partial` line, and with rounds left the next line is `Next: round {n}`. Observed leads ended digging on that judgment with rounds left; three closed conditions leave the lead nothing to decide. New relevant documents stop arriving after a few iterations, so depth past that point buys re-reads; the ceiling is a safety stop, never a target.
 
 ## Marks
 
@@ -211,12 +209,13 @@ An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOU
 | Left out | Reason |
 | --- | --- |
 | A verifier digger | Two lead calls (the spawn's wait line and the return) against one for the lead's own check message, plus a digger's run |
-| More than 4 diggers a round for `rr` | Each digger is one more lead call on return; width goes into the batch. `rr-pro` and `rr-pro-max` buy width at that price by design |
-| A fourth dig round for `rr` | Depth saturates; the three-round ceiling keeps the run under its former cost with verification included. `rr-pro` and `rr-pro-max` pay for depth by design |
+| More than 4 diggers a round for `rr` | Each digger is one more lead call on return; width goes into the batch. `rr-pro` buys width at that price by design |
+| A fourth dig round for `rr` | Depth saturates; the three-round ceiling keeps the run under its former cost with verification included. `rr-pro` pays for depth by design |
 | A log of findings written round by round | Every finding would be emitted twice, once by the digger and once by the lead |
 | A human gate on the plan | The lead is a sub-agent and holds no way to ask; the plan is reported in `Coverage` |
 | A sub-area per field | Two diggers on one subject; the field rides as a lens inside the brief instead (§ The lens) |
 | A persona in the brief ("act as", "you are a {field}") | It changes the digger's vocabulary, not its searches or its sources |
+| A third tier with no round ceiling | `rr-pro-max` dug with 8 diggers a round until the map converged; the owner retired it on 2026-12-31 as not needed |
 | A repository lane | `rr-pro` and `rr-pro-max` sent a sub-area whose answer lives in a repository's code to `clone-distiller` until the family moved into the harvester plugin, which holds no such agent (the owner's ruling, 2026-12-31). A caller spawns `clone-distiller` itself |
 | Source-routing modules per domain | The harvester covers the scholarly lane; nothing measured supports more |
 
@@ -243,7 +242,7 @@ The rulings rest on a survey of deep-research agent implementations, and the len
 
 | Surface | File | Holds |
 | --- | --- | --- |
-| The agents | harvester's `plugins/harvester/omp/agents/{rr,rr-pro,rr-pro-max,rr-mini,sub-rr}.md` | The one source: whole files, so an edit of the shared body goes into `rr.md`, `rr-pro.md` and `rr-pro-max.md` alike |
+| The agents | harvester's `plugins/harvester/omp/agents/{rr,rr-pro,rr-mini,sub-rr}.md` | The one source: whole files, so an edit of the shared body goes into `rr.md` and `rr-pro.md` alike |
 | Claude Code's agents | harvester's `plugins/harvester/agents/`, made by its `scripts/agents-render.sh` (`engine-sync omp claude`) under `scripts/agents-map.json` | The same texts with Claude Code's tool names, prefixes and visibility; harvester's `make check` fails when they differ from a fresh render |
 | Codex's and OpenCode's agents | made on the machine by `engine-sync machine` from the installed plugin, `machine.plugins` in `templates/global/engine-sync.json` | The Claude Code texts, translated |
 | omp's copies | `~/.omp/agent/agents/`, copied by `pfm install` ([omp-ui.md](../engines/omp-ui.md#the-research-agents)) | The source files |
@@ -255,7 +254,6 @@ The rulings rest on a survey of deep-research agent implementations, and the len
 
 - A run that step 1 ended writes no `plan.md`, so a later run deriving the same name finds the name free, and its `{slug}.md` Write can replace that earlier one-line report.
 - With `-2` and `-3` both taken the prompt gives the lead no instruction (unchanged since before the Read check).
-- `rr-pro-max` itself was not run with the report reads; it shares the `rr-pro` body except § Budget.
 - The lead's peak context past 11 reports is unmeasured: `rr-pro` leads have spawned 12 diggers at the median and up to 30 in one run.
 - The lens has no measured run: the next runs set the source-class share under [Measuring a run](#measuring-a-run).
 - The lead on `sonnet` at effort `medium` has one measured run, in omp (2026-12-31): 2 rounds, 7 diggers, 30 statements checked on 8 pages, 8 min 53 s, about 1.21 USD (lead 0.64, diggers 0.57). The two runs below were on `opus` at effort `low`.

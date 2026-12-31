@@ -332,7 +332,7 @@
     {
       "name": "rr-pro-max",
       "kind": "agent",
-      "successor": "harvester:rr-pro-max",
+      "successor": "harvester:rr-pro",
       "match": "exact"
     },
     {

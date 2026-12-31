@@ -542,7 +542,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 			Prefs: map[pfmengine.ID]EnginePrefs{
 				pfmengine.Codex:    {Model: defaultAskLunaModel, Effort: defaultAskEffort},
 				pfmengine.OpenCode: {Model: defaultAskLunaModel, Effort: defaultAskEffort},
-				pfmengine.Claude:   {Model: "claude-haiku-4-5", Effort: defaultAskEffort},
+				pfmengine.Claude:   {Model: "claude-haiku-5-5", Effort: defaultAskEffort},
 			},
 		},
 		Sources: sources,

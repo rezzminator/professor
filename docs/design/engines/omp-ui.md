@@ -44,7 +44,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, web search by the model provider's hosted search alone, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `omp/index.ts` of the harvester plugin Claude Code has enabled; `wireOMPHarvester` |
-| research agents | `agents/{rr,rr-pro,rr-pro-max,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |
+| research agents | `agents/{rr,rr-pro,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | handoff compaction | `extensions/professor-handoff.ts`, which loads `extensions/professor-handoff-{hash}/` | `core/` and `omp/` of the `handoff-compaction` plugin, `plugins/handoff-compaction/plugins/handoff-compaction/`; `wireOMPHandoff` |
 | `/pfm:reload` | `extensions/professor-reload.ts` | `pfm/internal/installer/assets/omp/professor-reload.ts`, embedded; `wireOMPExtension` |
@@ -188,10 +188,10 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 
 ## The research agents
 
-`rr` (RR: research and report), `rr-pro` and `rr-pro-max` lead a piece of research and send `sub-rr` diggers; `rr-mini` reads the pages of a known site and gathers their data. The owner asked for them. They are written for omp, and engine-sync makes the other engines' versions from them, never the other way round.
+`rr` (RR: research and report) and `rr-pro` lead a piece of research and send `sub-rr` diggers; `rr-mini` reads the pages of a known site and gathers their data. The owner asked for them. They are written for omp, and engine-sync makes the other engines' versions from them, never the other way round.
 
 - The main chat gets one line for each in the text of omp's `task` tool. The bodies reach only the agents.
-- `sub-rr` stands in that list for its three leads alone. omp has no such setting, so the extension takes the line out of every other agent's request (`before_provider_request`).
+- `sub-rr` stands in that list for its two leads alone. omp has no such setting, so the extension takes the line out of every other agent's request (`before_provider_request`).
 - omp's rules for writing code, about 8,700 characters of every sub-agent's prompt, leave these five (`before_agent_start`); three sentences on paging and parallel calls stand in for them.
 - The leads need agents nested two deep, which `task.maxRecursionDepth` in `omp_settings.json` allows.
 - A run writes its plan, reports and answer below `.professor/RR/` in the folder the chat works in.

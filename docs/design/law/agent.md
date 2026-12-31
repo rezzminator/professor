@@ -37,12 +37,12 @@ Every agent this repository improved on purpose was improved the same way. Each 
 | Run-to-run spread treated as the noise floor | tracer v6's two B1 runs at value 2.45 and 1.40 (`docs/design/tracing/tracer.md` § Open items); reviewer's two runs of one version at value 0.174 and 0.238 (`docs/design/review/reviewer-bench.md` § The metric) |
 | Losers reverted, their numbers kept | tracer v7: half a facet for 40% more cost, reverted; rr's red-team digger added in 642f6254, dropped in c58aac7e |
 | A model and effort bench picks the tier | tracer: Sonnet 5.5 `high` at 43% of the `opus` lead's price, 98% of its accuracy (`tracer-bench.md` § Model bench, commit 763041e9); reviewer: Sonnet diff readers lost 2 to 4.5 of 14 planted defects (`docs/design/flights/flights-lander-bench.md`); clone-distiller: `sonnet` `high` matched `opus` per dollar on its bench |
-| Tiers born from the bench and retired by need | tracer-pro and tracer-pro-max shipped in 763041e9, retired in 4bb529c7; rr's three tiers kept, each with the caller need it serves (`docs/design/RR/rr-pro.md` § When a caller picks it); rr's a file each since the family moved into harvester |
+| Tiers born from the bench and retired by need | tracer-pro and tracer-pro-max shipped in 763041e9, retired in 4bb529c7; rr's third tier retired 2026-12-31 by the owner as not needed, its two others kept, each with the caller need it serves (`docs/design/RR/rr-pro.md` § When a caller picks it); rr's a file each since the family moved into harvester |
 | Harder rungs: the heaviest past briefs replayed | tracer's replay of five of the costliest of its 395 past runs, $10.75 paid against $2.99 (`tracer-bench.md` § Replay bench) |
 | A rule disobeyed as prose becomes a mechanism | tracer's read bounds failed in 4 of 6 leads as prose, so the kit enforces them (`tracer.md` § Rules); collector's retyped text became a script-written file; the foreman cut rule became a kit decision and a cut-gate hook (1bb04200, deabcbff) |
 | Callers probed, their sessions audited | three caller-probe rounds whose findings became kit mechanisms (`tracer-bench.md` § Caller probes); the caller manual preloaded by `skills:` (26ecad5e) |
 | Field runs swept from disk after shipping | 259 tracer runs re-checked and joined to 183 lead transcripts, outliers audited (`tracer-bench.md` § Field runs), fixes in 05197dec |
-| Each rule recorded with its why and its row | `tracer.md` § Rules ("Each rule holds in the prompts or the kit today; the clause after it is why"); "What the runs measured" in `rr-pro.md`, `rr-pro-max.md`, `sub-rr.md` |
+| Each rule recorded with its why and its row | `tracer.md` § Rules ("Each rule holds in the prompts or the kit today; the clause after it is why"); "What the runs measured" in `rr-pro.md`, `sub-rr.md` |
 
 ## How tracer and rr grew
 
@@ -104,7 +104,7 @@ Unproven: the user's account is that both agents were grown from a greenfield br
 - NOT READ with a next step: probe 3's leads handed on 12 of 34 items with none; a list claim naming its items answers the single agent's "all 12 catches" when 5 did not.
 - Contrastive examples only on a leak: sub-rr's ✗/✓ at the return step cut citations of never-fetched pages from 12–36% to 5% of links; its example against a preamble backfired, one digger opening with the ✗ sentence word for word, so the plain rule stays alone (`sub-rr.md` § What the runs measured).
 - Derived tiers as declarations: the variants file became one declaration per tier with section pins (bb3a550b); an edited base section fails the render with `SECTION-DRIFT` until the override is reviewed and re-pinned (`rr-pro.md` § How the variant is built).
-- Load at session start: an edited agent runs in the next session (`tracer.md` § Harness behaviour), and a new type answers `Agent type 'rr-pro-max' not found` until the registry reloads (`rr-pro-max.md` § Running it).
+- Load at session start: an edited agent runs in the next session (`tracer.md` § Harness behaviour), and a new type answers `Agent type 'harvester:rr-pro' not found` until the registry reloads (`rr-pro.md` § Running it).
 
 ## Decisions
 

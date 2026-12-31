@@ -122,7 +122,7 @@ func Keys() []KeyDefault {
 		{"nameSync.interval", DefaultNameSyncInterval.String()},
 		{"mcp.thirdParty", map[string]any{}},
 		{"ask.engine", pfmengine.MustLookup(pfmengine.Codex).LongName},
-		{"ask.claude.model", "claude-haiku-4-5"},
+		{"ask.claude.model", "claude-haiku-5-5"},
 		{"ask.claude.effort", defaultAskEffort},
 		{"ask.codex.model", defaultAskLunaModel},
 		{"ask.codex.effort", defaultAskEffort},

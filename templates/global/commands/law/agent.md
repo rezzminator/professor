@@ -83,7 +83,7 @@ A contrastive example enters only where a bench run shows its rule leaking, writ
 
 - A tier differing from its base only in model, effort, caps, tools or one lane is a `from: {base}` declaration in the machine-global agents source, never a copy: its frontmatter keys override, `add:` appends, `unset:` drops, `extends:` layers a `shared/` file, and each `## {Heading}` in its body replaces the base's section of that name under a `pins:` hash (engine-sync's `docs/interface.md` § Declarations).
 - The base's steps cite the sections a tier replaces by name (`§ Budget`), so a tier changes a cap without touching a step.
-- A tier picked by name alone carries `{base} tier {n} on {model} {effort}`, the base's description holding the chain (`rr → rr-pro → rr-pro-max`); one a caller picks by the work gets a full routing description.
+- A tier picked by name alone carries `{base} tier {n} on {model} {effort}`, the base's description holding the chain (`rr → rr-pro`); one a caller picks by the work gets a full routing description.
 - After a base edit, review each override, then `engine-sync variants pin {tier}` and render.
 - Declarations are machine scope: a project `.claude/agents/*.md` carrying `from:` is refused.
 

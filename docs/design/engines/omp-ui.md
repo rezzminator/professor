@@ -157,7 +157,7 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 
 - State: the newest custom entry `professor-handoff` on the branch holds the frontier, so a branch, a resume and a restart follow it.
 - Sizes: `start` is 125k, `most` 250k, lower on a window too small for them. From `start` on a call compacts inside its turn (`ctx.compact` in the mode `handoff`, the text from `session_before_compact`) and the turn goes on. At 60% of the window, 80% in a sub-agent, the extension compacts by itself with the newest messages kept. No omp setting is changed.
-- A turn that ends from `start` on without a call: a side turn (`ctx.runEphemeralTurn`) asks for it after the reply. A typed `/compact` takes the same way; `/compact` with a method stays omp's.
+- A turn that ends from `start` on without a call: a side turn (`ctx.runEphemeralTurn`) asks for it after the reply. A typed `/compact` takes the same way; `/compact` with a method stays omp's. When the user has begun his next turn meanwhile, the answer waits for the reply being written: a call in that reply wins and the answer is dropped, otherwise the chat compacts at that step.
 - Files a call asks to carry: only what omp's own `read` would open without asking (`tools/approval` of omp, with the settings, grants and restricted folders of that moment). Any other stands in the wake by name with the reason.
 - omp's shake empties old tool calls, the frontier's own among them. From a shake on, the `context` hook shows the frontier as it stood then, in the same request, and those bytes stay until the next shake or compaction.
 - A model whose id holds `haiku`, and a window under 40k, get no tool and no notice: omp's own compaction serves them.

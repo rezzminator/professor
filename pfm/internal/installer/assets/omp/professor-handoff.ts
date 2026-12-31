@@ -1823,7 +1823,7 @@ export default async function (pi: Api) {
 	/** The compaction started here and not yet installed. */
 	let installing: Own | undefined;
 	/** The side turn that asks for the call, from the moment it is due. */
-	let asking: { prompt: string; stop: AbortController } | undefined;
+	let asking: { prompt: string; stop: AbortController; /** Set once the answer is in: settles when it is stored and its wake built, or it is dropped. */ landed?: Promise<void> } | undefined;
 	/** The agent this session is. An advisor's tools and those of a `/btw` report here too, each under a name of its own. */
 	let agent: string | undefined;
 	/** The focus of a `/compact` typed in a turn, until a compaction starts or the turn ends: the model's next call compacts at any size. */
@@ -1975,19 +1975,22 @@ export default async function (pi: Api) {
 		const args = argsFor(held, false);
 		const prompt = typed === undefined ? TEXT.ended(tokens, args) : TEXT.typed(typed, args);
 		const stop = new AbortController();
-		const own = { prompt, stop };
+		const own: NonNullable<typeof asking> = { prompt, stop };
 		const owner = { sessionId: ctx.sessionManager.getSessionId(), parentId: leaf };
 		// The user went to another chat or branch, or a turn of his made the call or compacted first.
 		const over = () => {
 			const now = marksNow(ctx);
 			const asked = now.branch.findLastIndex((e) => e.id === leaf);
-			return stop.signal.aborted || installing !== undefined || asked < 0 || now.compaction > asked || now.called > asked;
+			return stop.signal.aborted || installing !== undefined || asked < 0 || now.compaction > asked || now.called > asked || now.branch.slice(asked + 1).some((e) => has(e, (b) => b.name === NAME));
 		};
+		/** A reply is on its way in a turn the user began since: it may hold the call, written without a view of this answer. */
+		const writing = () => !ctx.isIdle() && marksNow(ctx).branch.findLast((e) => ["user", "assistant", "toolResult"].includes(e.message?.role ?? ""))?.message?.role !== "assistant";
 		asking = own;
 		ctx.ui.setStatus(NAME, "Compacting: the model is updating its frontier");
 		ctx.setTimeout(async () => {
 			const late = AbortSignal.timeout(ASK_MS);
 			let answer: Answer | undefined;
+			const landed = Promise.withResolvers<void>();
 			try {
 				if (over()) return;
 				await ctx
@@ -2003,6 +2006,8 @@ export default async function (pi: Api) {
 					.catch((error: unknown) => {
 						if (!stop.signal.aborted) warn(ctx, late.aborted ? `the model did not answer within ${ASK_MS / 60_000} minutes` : messageOf(error));
 					});
+				own.landed = landed.promise;
+				while (!over() && writing()) await new Promise((done) => setTimeout(done, 20));
 				if (over()) return;
 				// A reply cut off at its token limit may hold half a call.
 				const calls = answer && !["error", "aborted", "length"].includes(answer.stopReason) ? answer.content.filter((b) => b.type === "toolCall" && b.name === NAME) : [];
@@ -2021,6 +2026,7 @@ export default async function (pi: Api) {
 				if (answer && !["error", "aborted"].includes(answer.stopReason)) warn(ctx, "the model answered without the call");
 				if (typed !== undefined || tokens >= sizesNow(sizes, marksNow(ctx)).ceiling) await install(ctx);
 			} finally {
+				landed.resolve();
 				if (asking === own) {
 					asking = undefined;
 					ctx.ui.setStatus(NAME, undefined);
@@ -2206,6 +2212,8 @@ export default async function (pi: Api) {
 
 	pi.on("tool_result", async (event: { toolName: string; content: Block[] }, ctx) => {
 		if (ctx.agent.id !== agent) return;
+		// Held until then, the step ends in the wake: the next request would be written without it.
+		await asking?.landed;
 		const fits = await fit(ctx);
 		if (!fits || !ctx.model || installing || event.toolName === NAME) return;
 		const now = marksNow(ctx);

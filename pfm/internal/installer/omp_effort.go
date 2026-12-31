@@ -20,7 +20,7 @@ const (
 	ompHandoffAsset   = "omp/professor-handoff.ts"
 	ompNewchatAsset   = "omp/professor-newchat.ts"   // needs professor-handoff.ts, professor-reload.ts and professor-ui.ts beside it
 	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
-	ompMouseAsset     = "omp/professor-mouse.ts"     // does nothing on an omp whose parts differ from those it was written for
+	ompMouseAsset     = "omp/professor-mouse.ts"     // needs professor-ui.ts beside it; does nothing on an omp whose parts differ
 	ompReloadAsset    = "omp/professor-reload.ts"
 )
 

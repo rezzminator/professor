@@ -10,6 +10,8 @@
 // The rows below the transcript ("the dock") go through a second one of omp's transcript pointers, so words, lines, colour
 // and copying are omp's own. In the prompt the caret and omp's own field selection move, so typing replaces what is lit.
 
+import { findScreen } from "./professor-ui.ts";
+
 type MouseEvent = {
 	row: number; col: number; button: string; action: "press" | "release" | "move" | "drag"; mods: readonly string[];
 };
@@ -65,7 +67,7 @@ type Omp = {
 type Ctx = { mode: string; agent: { kind: string }; ui: { onTerminalInput(handler: () => undefined): () => void } };
 type Api = {
 	on(event: "session_start" | "session_shutdown", handler: (event: unknown, ctx: Ctx) => unknown): void;
-	pi: { InteractiveMode?: { prototype: { interceptInput?(this: Mode, handler: unknown): () => void } } };
+	pi: { InteractiveMode?: { prototype: { interceptInput?: (this: never, handler: unknown) => () => void } } };
 	logger: { warn(text: string): void };
 };
 
@@ -501,29 +503,12 @@ const selection = (omp: Omp, mode: Mode): (() => void) => {
 export default function (pi: Api): void {
 	let off: (() => void) | undefined;
 	let gone = false;
-	/** Registering an input listener passes through omp's screen object, so one registration, undone at once, finds it. */
-	const findScreen = (ctx: Ctx): Mode | undefined => {
-		const prototype = pi.pi.InteractiveMode?.prototype;
-		const intercept = prototype?.interceptInput;
-		if (!prototype || !intercept) return undefined;
-		let found: Mode | undefined;
-		prototype.interceptInput = function (handler) {
-			found = this;
-			return intercept.call(this, handler);
-		};
-		try {
-			ctx.ui.onTerminalInput(() => undefined)();
-		} finally {
-			prototype.interceptInput = intercept;
-		}
-		return found;
-	};
 	pi.on("session_start", async (_event, ctx) => {
 		if (off || ctx.mode !== "tui" || ctx.agent.kind !== "main") return;
 		try {
 			const omp = await load();
 			if (gone || off) return;
-			const mode = findScreen(ctx);
+			const mode = findScreen<Mode>(pi, ctx);
 			const absent = missing(omp, mode);
 			if (absent) pi.logger.warn(`professor-mouse: no ${absent}; ${LEFT_OUT}`);
 			else off = selection(omp, mode!);

@@ -35,7 +35,7 @@ var unsignedFooter = func() string {
 // crosschatSignature is what a message carries after its text: the Claude chat that sent it, called name in
 // project, and how to answer it.
 func crosschatSignature(name, project string) string {
-	return fmt.Sprintf("\n\n— crosschat message from %[1]q (claude, %[2]s). To answer, call the crosschat call tool "+
+	return fmt.Sprintf("\n\n— crosschat message from %[1]q (claude, %[2]s). To answer, use crosschat's message tool "+
 		"with to %[1]q.", name, filepath.Base(project))
 }
 

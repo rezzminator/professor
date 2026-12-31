@@ -39,7 +39,7 @@ func childNew(c *harness.Ctx, s State) State {
 	term.WaitFor("❯")
 	reply := c.Unique("spawned")
 	childPrompt := `mock-engine: {\"type\":\"hold\",\"until_gone\":\"` + hold + `\"}`
-	term.Type(`spawn a child mock-engine: [{"type":"mcp","tool":"new","input":{"name":"` + s.Mesh.ChildName +
+	term.Type(`spawn a child mock-engine: [{"type":"mcp","tool":"new_chat","input":{"name":"` + s.Mesh.ChildName +
 		`","prompt":"` + childPrompt + `"}},{"type":"turn","reply":"` + reply + `"}]` + "\r")
 	term.WaitFor("⏺ " + reply)
 	s.Mesh.Mark = reply
@@ -73,7 +73,7 @@ func childNew(c *harness.Ctx, s State) State {
 	started := `started "` + regexp.QuoteMeta(s.Mesh.ChildName) + `" \([0-9a-f-]+\) in herdr:` +
 		regexp.QuoteMeta(sock) + `:term_[0-9a-f]+`
 	if problem := matches(0, started)(said); problem != "" {
-		c.Failf("crosschat's new answered code %d, text %q; %s", said.Code, said.Text, problem)
+		c.Failf("crosschat's new_chat answered code %d, text %q; %s", said.Code, said.Text, problem)
 	}
 	child.Chat.Engine = engineOf(c, child)
 	s.Mesh.Child = child.Chat

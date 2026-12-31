@@ -1,7 +1,7 @@
 ---
 name: agent-investigator
 description: 'Investigates and audits past transcripts — "read my chat with X", "what went wrong in that run", "audit agent X"; over many runs, "where do our foremen spend money and time"; Claude chats and sub-agents, Codex, OpenCode. Pass the mission, any names, ids, paths, agent type or time window, and your own session id. Returns the answer, then evidence by transcript line, NOT READ.'
-tools: Read, Grep, Glob, Bash, Write, Agent, mcp__plugin_crosschat_crosschat__ls, mcp__plugin_crosschat_crosschat__status, mcp__plugin_crosschat_crosschat__last, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
+tools: Read, Grep, Glob, Bash, Write, Agent, mcp__handoff-compaction__handoff_compaction, mcp__handoff-compaction__look_back, mcp__thinking-harder__effort_ask
 model: opus
 effort: high
 ---
@@ -41,7 +41,7 @@ The kit is read-only to you: `chatlog.py` and its `chatlogkit/` package (`readli
    - Class each finding: `friction` (a step fighting tools or harness), `repetition` (a read, search or command done twice; a sibling's work redone), `hang` (a call over 60 s, a wait without progress), `mistake` (a wrong or unbacked claim, a broken rule, a missed part of the intent, an error rendered as absence), `waste` (tokens or seconds the output never used). Each carries its cost and its cause: the quoted prompt line, the brief, or the harness or a tool; a sound instruction the run broke is a compliance finding, the line beside the call that broke it.
    - Write the report once to `$HOME/.local/state/pfm/agent-investigator/{Agent}-{YYYY-MM-DD}-{HHMMSS}Z.md` (UTC; an existing path gets `-2`, `-3`): resolved paths, totals, the flow table naming what worked, findings ranked by cost. Identify, never prescribe: no fix and no edit to the audited prompt.
 
-4. LIVE STATE, only when the mission asks about now: `mcp__plugin_crosschat_crosschat__status` with the chat's address in `chat`, without `summary` or `ask`; `mcp__plugin_crosschat_crosschat__last` for its newest answer. An `ls` state is a hint.
+4. LIVE STATE, only when the mission asks about now: `pfm chat status {chat}`, without `--summary` or `--ask`; `pfm chat last {chat}` for its newest answer. A state in `pfm chat ls` is a hint.
 
 5. JUDGE. A run's own progress line ("tests pass", "filed it") is its claim; the fact is the artifact on disk, the command output in the transcript, or `NOT VERIFIED`. A datum against your answer stands beside it. A conclusion no line shows directly is `INFERRED` with the lines it rests on.
 

@@ -205,8 +205,9 @@ func meshUnnamed(c *harness.Ctx, s State) State {
 	owner := c.Terminal(meshOwner)
 	owner.WaitFor(prompt)
 	// crosschat calls a chat nobody named by the start of its id, 8 characters or as many more as tell it apart.
-	cells := append(whoami(), mcpMatch("exit", map[string]any{}, `kill pending: "`+s.Chat.Session[:8]+`[0-9a-f-]*" \(`+
-		s.Chat.Session+`\) stops when its turn ends; unkill cancels it`))
+	pending := `kill pending: "` + s.Chat.Session[:8] + `[0-9a-f-]*" \(` + s.Chat.Session +
+		`\) stops when its turn ends; unkill cancels it`
+	cells := append(whoami(), mcpMatch("end_chat", map[string]any{}, pending))
 	steps := make([]map[string]any, len(cells))
 	for index, cell := range cells {
 		steps[index] = cell.step

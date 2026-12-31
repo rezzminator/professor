@@ -30,7 +30,7 @@ func TestChatServerAnswersEveryCallAtOnce(t *testing.T) {
 		}
 		text, ok := result.Content[0].(*mcp.TextContent)
 		if !result.IsError || !ok || text.Text != "pfm no longer serves chat tools, and this call did nothing. "+
-			"Use crosschat's tool instead (in Claude Code mcp__plugin_crosschat_crosschat__{name}), or `pfm chat` in a "+
+			"Use crosschat's chats, message, new_chat or end_chat tool instead, or `pfm chat` in a "+
 			"shell. This old server leaves when the chat is restarted." {
 			t.Errorf("%s answered error=%t %q", tool, result.IsError, result.Content[0])
 		}

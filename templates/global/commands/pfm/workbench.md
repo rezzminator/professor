@@ -45,7 +45,7 @@ For `/pfm:workbench new docs/scribe` in `/work/acme`:
 
    Omitted `engines` enables Claude. To enable Codex too, set `"engines": ["claude", "codex"]`, then run `engine-sync codex build /work/acme/docs/scribe`; step 2's `CLAUDE.md` is its source. For OpenCode, include `"opencode"`, then run `engine-sync opencode build /work/acme/docs/scribe`.
 
-5. Run `pfm doctor` from `/work/acme`, read its workbench lines under `check`, then open `pfm ls`. The group is `acme › Scribe`; its ✦ row launches in `docs/scribe`. `pfm chat new --cwd /work/acme/docs/scribe` may omit the name: the first unused `_SCRIBE:{n}` is chosen across live and killed roster names. `mcp__plugin_crosschat_crosschat__new` takes that path as `directory` and picks no name: pass `name`.
+5. Run `pfm doctor` from `/work/acme`, read its workbench lines under `check`, then open `pfm ls`. The group is `acme › Scribe`; its ✦ row launches in `docs/scribe`. `pfm chat new --cwd /work/acme/docs/scribe` may omit the name: the first unused `_SCRIBE:{n}` is chosen across live and killed roster names. `mcp__plugin_crosschat_crosschat__new_chat` takes that path as `directory` and picks no name: pass `name`.
 
 ## adopt
 
@@ -57,7 +57,7 @@ For `/pfm:workbench new docs/scribe` in `/work/acme`:
 
 1. Read the manifest and edit the named field: `engines` sets availability and carousel order; `effort` and `model` set defaults; `prompt` names the file under `.professor/`; `title` labels the picker group; `name` sets the numbered-name prefix. Preserve every other field and the prompt unless requested.
 2. When adding `codex` to `engines`, write `{dir}/CLAUDE.md` first if absent, then enable it and run `engine-sync codex build {dir}`. When enabling `opencode`, run `engine-sync opencode build {dir}`. Rebuild the enabled mirrors after changing their Claude sources; launches also rebuild their own mirror before spawning.
-3. Run `check`. Explicit launch flags win over the persona: Claude `--system-prompt-file` / `--harness-prompt`, Codex `-c developer_instructions=…`, and each engine's explicit effort/model flags. On Claude/Codex, `--agent-role` (`args: ["--agent", "NAME"]` in `mcp__plugin_crosschat_crosschat__new`) composes the role on the explicit harness, else the workbench prompt, else the fleet prompt.
+3. Run `check`. Explicit launch flags win over the persona: Claude `--system-prompt-file` / `--harness-prompt`, Codex `-c developer_instructions=…`, and each engine's explicit effort/model flags. On Claude/Codex, `--agent-role` composes the role on the explicit harness, else the workbench prompt, else the fleet prompt.
 
 ## check
 
@@ -90,5 +90,5 @@ Write `docs/scribe/CLAUDE.md`, then rerun `engine-sync codex build /work/acme/do
 
 - Discovery walks 1–6 directories below each managed root, including nested git repositories, `.professor/` and `.workbenches/`; it skips other dot-directories (including `.worktrees`), `node_modules`, `vendor`, `venv`, and symlinks. A chat in a linked worktree groups under the main checkout's bench at the same relative path, and launches on the worktree's own copy of that bench: its prompt, manifest and mirror come from the worktree's branch.
 - Codex and OpenCode also load ancestor `AGENTS.md` files (`CLAUDE.md` under native orientation): a parent repo's rules reach a workbench seat on those engines. The persona takes the fleet prompt's place and nothing else: `CLAUDE.md`, `AGENTS.md`, Codex's base instructions, OpenCode's provider prompt, environment and your other `instructions` entries stay; it does not isolate the bench from ancestor rules.
-- The ✦ carousel lists enabled engines with accounts. With none, it shows a workbench error notice. An omitted engine in `pfm chat new` uses the current choice when enabled and usable, else the first enabled engine with an account; `mcp__plugin_crosschat_crosschat__new` starts Claude Code unless `engine` names another.
+- The ✦ carousel lists enabled engines with accounts. With none, it shows a workbench error notice. An omitted engine in `pfm chat new` uses the current choice when enabled and usable, else the first enabled engine with an account; `mcp__plugin_crosschat_crosschat__new_chat` starts the engine of the chat that asks unless `engine` names another.
 - OpenCode `pfm chat new` supports native Herdr seats only, with the initial prompt separate from policy; `--agent-role`, reload and branch are refused. `pfm headless exec`, `PurposeQuery` probes and `internal/ask` one-shot runs are outside the workbench persona rule.

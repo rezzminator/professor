@@ -410,9 +410,9 @@ func startedDoors(c *harness.Ctx, term *harness.Terminal, s *State) {
 		cliIs("until pfm chat status "+codex+" --json | grep -q '\"dead\"'; do :; done", 0, ""),
 		cliIs("pfm chat unkill "+codex, 0, "unkilled "+cxID+"\n"),
 		cliIs("pfm chat end "+codex, 3, fmt.Sprintf("pfm chat end: %q is not running\n", codex)),
-		mcpMatch("kill", map[string]any{"chat": victim}, killPending(victim)),
+		mcpMatch("end_chat", map[string]any{"chat": victim}, killPending(victim)),
 		door{
-			step:  cli("pfm chat call " + claude + " " + shellQuote(directive(mcpStep("exit", map[string]any{})))),
+			step:  cli("pfm chat call " + claude + " " + shellQuote(directive(mcpStep("end_chat", map[string]any{})))),
 			check: delivered(claude),
 		},
 	)
@@ -508,7 +508,7 @@ func mcpMatch(tool string, input map[string]any, pattern string) door {
 	return door{step: mcpStep(tool, input), check: matches(0, pattern)}
 }
 
-// killPending is the pattern of what crosschat's kill and exit answer for the running chat named name.
+// killPending is the pattern of what crosschat's end_chat answers for the running chat named name.
 func killPending(name string) string {
 	return `kill pending: "` + regexp.QuoteMeta(name) + `" \([0-9a-f-]+\) stops when its turn ends; unkill cancels it`
 }

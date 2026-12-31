@@ -21,11 +21,11 @@ An observation counts only from a session that proves, by its own evidence, that
 
 ## 3. Exercise it in action
 
-- Launch test chats with `mcp__plugin_crosschat_crosschat__new` on the real caller's model, effort and engine; one at a time, each audited before the next starts; wait on `mcp__plugin_crosschat_crosschat__status`.
+- Launch test chats with `mcp__plugin_crosschat_crosschat__new_chat` on the real caller's model, effort and engine; one at a time, each audited before the next starts; wait on `pfm chat watch {chat}`.
 - Drive the cycle the feature exists for, at realistic sizes, through its real trigger, several times per chat. The feature's own tool is never called by instruction, and no chat is pushed to a backstop or ceiling the feature exists to avoid. A trigger the model ignores is a finding: record when it fired and how late the response came.
 - Exercise each edge case the intent implies once, as its own measured case: a user message typed mid-transition, a manual alternative to the feature, a sub-agent, a background process, a pending question, a changed or lifted rule, each failure mode of the feature's own I/O (cancel, timeout, spawn failure).
 - A probe that could touch a real account, credential or the user's live state runs in a throwaway home (a fresh config dir or `CODEX_HOME`), never on a copied credential.
-- Kill each test chat at its signal with `mcp__plugin_crosschat_crosschat__kill` and `now: true`, since without `now` it finishes its turn first; at the end `mcp__plugin_crosschat_crosschat__ls` shows none of them.
+- Kill each test chat at its signal with `pfm chat kill {chat}`, which stops it at once, where `end_chat` lets it finish its turn; at the end `mcp__plugin_crosschat_crosschat__chats` shows none of them.
 
 ## 4. Audit per occurrence
 

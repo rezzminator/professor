@@ -10,8 +10,8 @@ import (
 )
 
 // chatServerAnswer is what a call of a retired chat tool gets: the model goes on with it in the same turn.
-const chatServerAnswer = "pfm no longer serves chat tools, and this call did nothing. Use crosschat's tool " +
-	"instead (in Claude Code mcp__plugin_crosschat_crosschat__{name}), or `pfm chat` in a shell. " +
+const chatServerAnswer = "pfm no longer serves chat tools, and this call did nothing. Use crosschat's chats, " +
+	"message, new_chat or end_chat tool instead, or `pfm chat` in a shell. " +
 	"This old server leaves when the chat is restarted."
 
 // isChatServer reports the command line of the stdio chat server an older pfm gave its chats. A chat started

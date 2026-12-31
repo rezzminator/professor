@@ -203,6 +203,96 @@
       "match": "prefix"
     },
     {
+      "name": "mcp__plugin_crosschat_crosschat__ls",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__chats",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__status",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__chats",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__last",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__chats",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__whoami",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__chats",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__call",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__message",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__new",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__new_chat",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__kill",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__end_chat",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__exit",
+      "kind": "tool",
+      "successor": "mcp__plugin_crosschat_crosschat__end_chat",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__open",
+      "kind": "tool",
+      "successor": "pfm chat open",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__name",
+      "kind": "tool",
+      "successor": "pfm chat name",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__capture",
+      "kind": "tool",
+      "successor": "pfm chat capture",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__keys",
+      "kind": "tool",
+      "successor": "pfm chat keys",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__resolve",
+      "kind": "tool",
+      "successor": "pfm chat resolve",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__unkill",
+      "kind": "tool",
+      "successor": "pfm chat unkill",
+      "match": "exact"
+    },
+    {
+      "name": "mcp__plugin_crosschat_crosschat__save",
+      "kind": "tool",
+      "successor": "pfm chat save",
+      "match": "exact"
+    },
+    {
       "name": "subagent_type: \"reviewer\"",
       "kind": "agent",
       "successor": "flights:reviewer",

@@ -35,4 +35,4 @@ usage:
   crosschat join CHAT|--all [--json]
   crosschat space [NAME] [--chat CHAT] [--json]
   crosschat resolve ADDRESS [--json]
-  crosschat work turn|finish|reload|join --chat ID [--now] | schedule
+  crosschat work turn|finish|reload|join --chat ID [--now] | schedule | answer --message ID

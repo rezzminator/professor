@@ -32,7 +32,7 @@ func peerNew(c *harness.Ctx, s *State) {
 
 // callAcross: the owner reads the lines `pfm chat new` printed in his second plain terminal (peerNew)
 // and attaches the tmux session they name. From the branch's Herdr chat he has the chat call it
-// through crosschat's call tool with a message that makes it, once a file he holds is gone, call back and answer.
+// through crosschat's message tool with a message that makes it, once a file he holds is gone, call back and answer.
 // pfm types the call into the peer's own tmux pane on its own socket (escape chat-mesh/call-from-cli,
 // to-tmux, delivered once to its actual pane), signed with the caller's session and its reply address
 // (escape chat-mesh/call-from-mcp). He removes the file: the peer calls the Herdr chat back into its
@@ -82,9 +82,9 @@ func callAcross(c *harness.Ctx, s State) State {
 	back, across, called := c.Unique("back"), c.Unique("across"), c.Unique("called")
 	backAsk := directive(turnStep(back))
 	peerAsk := directive(map[string]any{"type": "hold", "until_gone": hold},
-		mcpStep("call", map[string]any{"to": s.Name, "message": backAsk}), turnStep(across))
+		mcpStep("message", map[string]any{"to": s.Name, "text": backAsk}), turnStep(across))
 	callAsk := "call across " + directive(
-		mcpStep("call", map[string]any{"to": s.Mesh.PeerName, "message": peerAsk}),
+		mcpStep("message", map[string]any{"to": s.Mesh.PeerName, "text": peerAsk}),
 		turnStep(called),
 	)
 	term.Press(harness.Ctrl('b'), harness.Key("n"))
@@ -98,8 +98,7 @@ func callAcross(c *harness.Ctx, s State) State {
 	parentBefore := entries(c, s.Name)
 	term.TypeDrawn(callAsk+"\r", composerEnds)
 	term.WaitFor("⏺ " + called)
-	sent := `message \d+ to "%s" \(\w+\): `
-	delivered := fmt.Sprintf(sent, regexp.QuoteMeta(s.Mesh.PeerName)) + "delivered"
+	delivered := `delivered to "` + regexp.QuoteMeta(s.Mesh.PeerName) + `"`
 	if problem := matches(0, delivered)(mcpSaid(c, s.Name, s.Chat.Session)); problem != "" {
 		c.Failf("%s's crosschat call to %s: %s", s.Name, s.Mesh.PeerName, problem)
 	}
@@ -145,7 +144,7 @@ func callAcross(c *harness.Ctx, s State) State {
 				parentWant,
 			)
 	})
-	taken := fmt.Sprintf(sent, regexp.QuoteMeta(s.Name)) + "(?:delivered|queued: .+)"
+	taken := `(?:delivered to "` + regexp.QuoteMeta(s.Name) + `"|queued to "` + regexp.QuoteMeta(s.Name) + `": .+)`
 	if problem := matches(0, taken)(mcpSaid(c, s.Mesh.PeerName, s.Mesh.Peer.Session)); problem != "" {
 		c.Failf("%s's crosschat call back to %s: %s", s.Mesh.PeerName, s.Name, problem)
 	}

@@ -23,10 +23,10 @@ var ompCommands = []ompCommand{
 		"omp/housekeeping.md",
 	},
 	{
-		"keep-improving",
+		"iterative-improvement",
 		"Improve one thing round after round, measured, until the budget or the gains run out",
 		"[what, and which way]",
-		"omp/keep-improving.md",
+		"omp/iterative-improvement.md",
 	},
 }
 

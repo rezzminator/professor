@@ -1,5 +1,5 @@
 
-# Keep improving
+# Iterative improvement
 
 Improve one thing round after round until the cap is spent or nothing real is left to gain. The target and the direction are in the message that named this command; with none there, it is what this chat works on now. A message that only talks about this command starts nothing: answer it.
 

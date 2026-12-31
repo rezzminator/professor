@@ -6,7 +6,7 @@
 // It adds no word of its own: the message, whole, becomes what follows the command's name.
 
 /** The commands meant for the middle of a sentence. One that ends or removes something is never here: a mention would run it. */
-const ANYWHERE = ["keep-improving"];
+const ANYWHERE = ["iterative-improvement"];
 const NAMED = new RegExp(`\\s/(${ANYWHERE.join("|")})(?![\\w/:-]|\\.\\w)`);
 
 /** The message as omp takes a command, or undefined where it names none or already begins with one. */

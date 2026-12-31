@@ -18,6 +18,7 @@ const (
 	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
 	ompArtifactsAsset = "omp/professor-artifacts.ts" // registers nothing on a machine without claude
 	ompHandoffAsset   = "omp/professor-handoff.ts"
+	ompNewchatAsset   = "omp/professor-newchat.ts"   // needs professor-handoff.ts, professor-reload.ts and professor-ui.ts beside it
 	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
 	ompMouseAsset     = "omp/professor-mouse.ts"     // does nothing on an omp whose parts differ from those it was written for
 	ompReloadAsset    = "omp/professor-reload.ts"

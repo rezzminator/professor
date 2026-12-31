@@ -97,6 +97,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	handoff := filepath.Join(home, "extensions", "professor-handoff.ts")
 	mouse := filepath.Join(home, "extensions", "professor-mouse.ts")
 	reload := filepath.Join(home, "extensions", "professor-reload.ts")
+	newchat := filepath.Join(home, "extensions", "professor-newchat.ts")
 
 	if err := e.wireOMPUI(t.Context()); err == nil || !strings.Contains(err.Error(), "config is locked") {
 		t.Fatalf("a refused setting returned %v, want omp's own words", err)
@@ -160,6 +161,9 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	if want, err := readAsset(ompReloadAsset); err != nil || readFixture(t, reload) != string(want) {
 		t.Fatalf("staged reload differs from the asset (%v)", err)
 	}
+	if want, err := readAsset(ompNewchatAsset); err != nil || readFixture(t, newchat) != string(want) {
+		t.Fatalf("staged /handoff differs from the asset (%v)", err)
+	}
 	if want, err := readAsset(ompArtifactsAsset); err != nil || readFixture(t, artifacts) != string(want) {
 		t.Fatalf("staged artifact tool differs from the asset (%v)", err)
 	}
@@ -206,7 +210,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{
-		extension, effort, harvester, artifacts, cache, crosschat, handoff, mouse, reload, command, closeout,
+		extension, effort, harvester, artifacts, cache, crosschat, handoff, mouse, reload, newchat, command, closeout,
 	} {
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("uninstall left %s: %v", path, err)

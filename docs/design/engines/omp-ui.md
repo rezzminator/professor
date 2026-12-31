@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool, handoff compaction, reload, crosschat and commands
+# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool, handoff compaction, reload, /handoff, crosschat and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -19,6 +19,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The artifact tool](#the-artifact-tool)
 - [Handoff compaction](#handoff-compaction)
 - [/pfm:reload](#pfmreload)
+- [/handoff](#handoff)
 - [crosschat](#crosschat)
 - [callmeter's extension](#callmeters-extension)
 - [The commands](#the-commands)
@@ -26,7 +27,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -41,6 +42,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | handoff compaction | `extensions/professor-handoff.ts` | `pfm/internal/installer/assets/omp/professor-handoff.ts`, embedded; `wireOMPExtension` |
 | `/pfm:reload` | `extensions/professor-reload.ts` | `pfm/internal/installer/assets/omp/professor-reload.ts`, embedded; `wireOMPExtension` |
+| `/handoff` | `extensions/professor-newchat.ts` | `pfm/internal/installer/assets/omp/professor-newchat.ts`, embedded; `wireOMPExtension` |
 | crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
@@ -204,6 +206,27 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 - `startOMP`, `tryStart` and `accountHome` are exported for Professor's other extensions.
 - Checked against omp 19.9.1.
 
+## /handoff
+
+`/handoff` goes on with the work in a fresh chat in the same window, in about 6 seconds. The model makes one `handoff_compaction` call in a side turn; code writes that frontier and the recorded facts to a file, and the new chat holds the frontier as its own. The old chat stays as it was, for `/resume`.
+
+| Typed | Does |
+| --- | --- |
+| `/handoff words` | the words reach the model with the request, and the new chat as its first message; a model named in them is the one it runs on |
+| `/handoff account 2` | the new chat starts on that omp account, seen to start there before the old one closes |
+| `/handoff --branch` | the new chat opens in a window of its own through crosschat, and the old one goes on |
+| `/handoff --again` | starts from the last saved handoff without asking the model: this chat's, else this folder's, else the newest |
+| `/handoff --local` | omp's own command of that name, which writes a document |
+
+- **Goes along:** frontier, the user's messages, files, commands, open todos, the skills in force, `local://` files, name, model and effort, and what the user sends while the model writes. The old chat is read at `session://{id}`.
+- **Something still runs:** a turn, a job or an agent makes it ask: wait and go by itself, go now, or stay. Going now ends them, and the new chat is told what they were doing. Esc stops it while the model writes.
+- **A failure** leaves the user in the old chat, with the reason and his words back in the prompt.
+- **The file** is `${XDG_STATE_HOME:-~/.local/state}/pfm/handoff/{time}-{session}.json`, mode 0600, kept 30 days. `PROFESSOR_HANDOFF={file} omp` starts from one in any terminal.
+- A model without the handoff tool writes no frontier: the new chat starts from the facts and the old chat's last reply.
+- pfm counts the opening as a prompt, so the chat is in the resume list before the user writes in it.
+- It uses `professor-handoff.ts` for the frontier, `professor-reload.ts` for accounts and `professor-ui.ts` for omp's screen object, and does not load without them.
+- Checked against omp 19.9.1.
+
 ## crosschat
 
 `professor-crosschat.ts` loads the installed crosschat's own omp extension, whose path `crosschat omp-extension` prints, so a chat opened by typing `omp` has what one crosschat starts has: the tools `chats`, `message`, `new_chat` and `end_chat`, a place in the chat list, and messages from other chats.
@@ -234,5 +257,6 @@ omp adds the words typed after a command. `/ultimate` is its skill's body word f
 - `ompPromptShape` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
 - `CLOSE_STATUS` in `professor-ui.ts` ↔ `exitclose.CloseStatus`.
 - `Order` in `professor-reload.ts` ↔ `OMPOrder` in `pfm/internal/chatrouter/reload_omp.go`; the socket's path in both; `TRIAL_MS` stays below `ompReloadAnswer`.
+- `OPENING` in `professor-newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.
 - `ompCommands` ↔ the name of the `ultimate` skill.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.

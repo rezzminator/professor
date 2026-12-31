@@ -90,6 +90,7 @@ func readOMPSession(
 func relevantOMPLine(line []byte) bool {
 	for _, word := range [...]string{
 		`"user"`, `"assistant"`, `"` + transcript.OMPModelUsage + `"`, `"` + transcript.OMPModelChange + `"`,
+		`"` + ompHandoffOpening + `"`,
 	} {
 		if bytes.Contains(line, []byte(word)) {
 			return true
@@ -123,6 +124,10 @@ func foldOMPRecord(session *store.OMPSession, record *transcript.OMPRecord, line
 			addOMPPrompt(session, ompSkillCommand(line))
 			session.TimeUpdatedMS = max(session.TimeUpdatedMS, ompTimeMS(record.Timestamp))
 		}
+		if record.CustomType == ompHandoffOpening {
+			addOMPPrompt(session, "")
+			session.TimeUpdatedMS = max(session.TimeUpdatedMS, ompTimeMS(record.Timestamp))
+		}
 	case transcript.OMPModelUsage:
 		addOMPUsage(session, record.Usage)
 	case transcript.OMPModelChange:
@@ -138,6 +143,9 @@ const (
 	// A skill the user typed as a command is kept as a custom message, the skill's text its content.
 	ompCustomMessage = "custom_message"
 	ompSkillPrompt   = "skill-prompt"
+	// What a chat opens with that took over another's work (OPENING in professor-newchat.ts): the user's
+	// /handoff asked for it, and he may never write a word there.
+	ompHandoffOpening = "professor-handoff-opening"
 )
 
 func addOMPPrompt(session *store.OMPSession, text string) {

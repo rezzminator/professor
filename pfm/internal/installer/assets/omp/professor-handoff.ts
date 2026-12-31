@@ -13,13 +13,15 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
-const NAME = "handoff_compaction";
+export const NAME = "handoff_compaction";
 /** The type of the entry that stores a call: `Stored`. */
-const KEEP = "professor-handoff";
+export const KEEP = "professor-handoff";
 /** The type of the entry that keeps a slash command as the user typed it: `Typed`. */
 const TYPED = "professor-handoff-typed";
 /** professor-effort.ts writes this entry after a level it set itself: the user's choice is still `auto`. */
-const EFFORT = "professor-effort";
+export const EFFORT = "professor-effort";
+/** The type of the entry professor-newchat.ts opens a chat with that takes over another's work: that chat's `Facts`. */
+export const TAKEN = "professor-handoff-taken";
 /** The type of the entry that records what the model was shown of its size: `Shown`. */
 const SHOWN = "professor-handoff-shown";
 
@@ -28,7 +30,7 @@ const WINDOW_LEAST = 40_000;
 /** omp gives a hook 30 seconds, then has a model write a summary. */
 const WAKE_MS = 20_000;
 /** A model at 40 tokens a second writes 24,000 in this time, its thinking and a frontier. */
-const ASK_MS = 10 * 60_000;
+export const ASK_MS = 10 * 60_000;
 /** A frontier over this many tokens is to be rewritten. */
 const FRONTIER_MOST = 25_000;
 /** Measured on 9,256 frontier calls: a frontier is dense with paths, numbers and names. */
@@ -208,7 +210,7 @@ export const TEXT = {
 	skillsHead: "## Skills in force, as loaded",
 	skillsGoneHead: "## Skills not carried\nTheir text is not in your context: load one again before doing work it governs.",
 	skillGone: (name: string) => `- ${name}: read \`skill://${name}\``,
-	commandGone: (name: string, id: string) => `- /${name}: a command the user typed, its text is in \`history://${id}\``,
+	commandGone: (name: string, record: string) => `- /${name}: a command the user typed, its text is in \`${record}\``,
 	localHead: "## Files in `local://`",
 	unreadHead: "## Not stored from your last call",
 };
@@ -668,8 +670,8 @@ export function saveReplaced(root: string, f: Frontier): string {
 
 // The parts of omp's models and session entries this file reads. omp ships no types an installed file can import.
 type Model = { provider: string; id: string; name?: string; contextWindow: number; identity?: { class: string; revision?: string } };
-type Block = { type: string; text?: string; id?: string; name?: string; arguments?: unknown };
-type Message = {
+export type Block = { type: string; text?: string; id?: string; name?: string; arguments?: unknown };
+export type Message = {
 	role: string;
 	customType?: string;
 	timestamp?: number;
@@ -718,7 +720,7 @@ export type Carried = LoadFile & { text?: string; problem?: string };
 
 /** The local time as `2026-12-31 07:22`. */
 const CLOCK = new Intl.DateTimeFormat("sv", { dateStyle: "short", timeStyle: "short" });
-const textOf = (content: string | Block[] | undefined): string => typeof content === "string" ? content : (content ?? []).flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n");
+export const textOf = (content: string | Block[] | undefined): string => typeof content === "string" ? content : (content ?? []).flatMap((b) => (b.type === "text" && b.text ? [b.text] : [])).join("\n");
 /** A skill's or command's name, however it is written: `/skill:name`, `skill://name`, `/name`. */
 const skillName = (text: string) => text.trim().replace(/^\/?(skill:(\/\/)?)?/, "");
 
@@ -755,6 +757,13 @@ export function factsOf(branch: readonly Entry[], sub: boolean, cwd: string): Fa
 		if (e.type === "session_init") task = e.task;
 		else if (e.type === "custom" && e.customType === "user_todo_edit") todos = (e.data as Details).phases ?? todos;
 		else if (e.type === "custom" && e.customType === TYPED) typed.push(e.data as Typed);
+		else if (e.type === "custom" && e.customType === TAKEN) {
+			const was = e.data as Facts;
+			said.push(...was.said);
+			commands.push(...was.commands.toReversed());
+			for (const { path, tag } of was.files.toReversed()) files.set(path, tag);
+			for (const skill of was.skills.toReversed()) load(skill);
+		}
 		else if (e.type === "custom_message" && e.customType === "skill-prompt" && d.name) {
 			// omp ends the text with what the user wrote beside the skill: done with by now, and among his messages.
 			load({ name: d.name, text: textOf(e.content).replace(`\nUser: ${d.args}`, ""), path: d.path });
@@ -821,8 +830,8 @@ export function keptSaid(said: readonly Said[]): Said[] {
 
 const cutAt = (text: string, chars: number) => (text.length > chars ? text.slice(0, chars) + TEXT.cut(chars) : text);
 
-/** The facts as the wake shows them. `id`: the agent's, for its history. `local`: the names under `local://`. */
-export function factsText(facts: Facts, f: Frontier, now: { id: string; sub: boolean; jobs: readonly Job[]; carried: readonly Carried[]; local: readonly string[] }): string {
+/** The facts as the wake shows them. `id`: the agent's, for its history. `record`: where the chat is read, if not there. `jobs`: left out in a new chat, where nothing runs yet. `local`: the names under `local://`. */
+export function factsText(facts: Facts, f: Frontier, now: { id: string; record?: string; sub: boolean; jobs?: readonly Job[]; carried: readonly Carried[]; local: readonly string[] }): string {
 	const messages = (head: (shown: number, all: number) => string, all: readonly Said[]) => {
 		const said = keptSaid(all);
 		return block(head(said.length, all.length), said.map((s) => `### ${s.at}${s.answer ? TEXT.answers : ""}\n${s.text}`));
@@ -836,11 +845,11 @@ export function factsText(facts: Facts, f: Frontier, now: { id: string; sub: boo
 		...block(TEXT.filesHead, facts.files.slice(0, FILES_SHOWN).map(({ path, tag }) => `${tag} ${path}`)),
 		...block(TEXT.commandsHead, facts.commands.slice(0, COMMANDS_SHOWN).map((c) => `### ${c.intent ?? TEXT.noIntent}\n${cutAt(c.command, COMMAND_CHARS)}`)),
 		...block(TEXT.todosHead, facts.todos.flatMap((p) => [`### ${p.name}`, ...p.tasks.map((t) => `- [${t.status}] ${t.content}`)])),
-		...block(TEXT.jobsHead, now.jobs.length > 0 ? now.jobs.map((j) => `- ${j.id} ${j.type}: ${j.label}`) : [TEXT.none]),
+		...block(TEXT.jobsHead, now.jobs?.length === 0 ? [TEXT.none] : (now.jobs ?? []).map((j) => `- ${j.id} ${j.type}: ${j.label}`)),
 		...block(TEXT.carriedHead, now.carried.flatMap((c) => (c.text === undefined ? [] : [TEXT.marked("file", { path: c.path, lines: c.lines, why: c.why }, c.text)]))),
 		...block(TEXT.notCarriedHead, now.carried.flatMap((c) => (c.problem === undefined ? [] : [`- ${c.path}: ${c.problem}`]))),
 		...block(TEXT.skillsHead, inForce.map((s) => TEXT.marked(s.command ? "command" : "skill", { name: s.name, path: s.path }, cutAt(s.text, SKILL_MOST)))),
-		...block(TEXT.skillsGoneHead, dropped.map((s) => (s.command ? TEXT.commandGone(s.name, now.id) : TEXT.skillGone(s.name)))),
+		...block(TEXT.skillsGoneHead, dropped.map((s) => (s.command ? TEXT.commandGone(s.name, now.record ?? `history://${now.id}`) : TEXT.skillGone(s.name)))),
 		...block(TEXT.localHead, now.local.map((name) => `- ${name}`)),
 	].join("\n\n");
 }
@@ -914,7 +923,7 @@ async function refusal(path: string, ctx: Ctx): Promise<string | undefined> {
 }
 
 /** The files a call asked to carry, as they are now; one that cannot be carried says why. */
-function readCarried(files: readonly LoadFile[], ctx: Ctx, local: string, signal: AbortSignal): Promise<Carried[]> {
+export function readCarried(files: readonly LoadFile[], ctx: Ctx, local: string, signal: AbortSignal): Promise<Carried[]> {
 	return Promise.all(
 		files.map(async (file) => {
 			try {
@@ -965,13 +974,13 @@ const BAR_LEGEND = 36;
 const DIFF_MOST = 1_000_000;
 
 // The parts of omp's UI library the rows are drawn with, loaded in the extension below.
-type Theme = { style(tokens: string, text: string): string; bg(color: string, text: string): string; symbols: { symbol(key: string): string } };
+export type Theme = { style(tokens: string, text: string): string; bg(color: string, text: string): string; symbols: { symbol(key: string): string } };
 type Key = { id: string; kind: string };
 type Mouse = { button: string; action: string; row: number };
 type Node = { kind: string; props(): { role?: string }; children(): Node[] };
 type Drawn = { rows: readonly string[]; hits?: readonly { col: number }[] };
 type Painter = (node: Node, cx: { width: number; paint(node: Node, width: number): Drawn }) => Drawn;
-type Kit = {
+export type Kit = {
 	UiNode: new (kind: string, attributes: object) => Node;
 	signal(value: number): { (): number; set(value: number): void; peek(): number };
 	visibleWidth(text: string): number;
@@ -981,7 +990,7 @@ type Kit = {
 	defineRolePainter(kind: string, role: string, painter: Painter): void;
 	rolePainterRegistrations(): ReadonlyMap<string, number>;
 };
-const loadKit = async (): Promise<Kit> => Object.assign({}, ...(await Promise.all(["pi-tui", "pi-tui/text/width", "pi-tui/term/paint"].map((name) => import(`@oh-my-pi/${name}`)))));
+export const loadKit = async (): Promise<Kit> => Object.assign({}, ...(await Promise.all(["pi-tui", "pi-tui/text/width", "pi-tui/term/paint"].map((name) => import(`@oh-my-pi/${name}`)))));
 
 type Mark = "+" | "~" | "−" | "✓";
 const MARKS: Record<Mark, { color: string; did: string }> = {
@@ -998,7 +1007,7 @@ const SHOWN_LISTS = ["goals", "remaining", "blocked", "orders", "decisions", "fi
 type Seen = Item & { mark?: Mark; old?: Item };
 type SeenPlace = { key: string; place: string; mark?: Mark; old?: string };
 /** A frontier with what was done to it. */
-type Sight = Pick<Stored, "frontier" | "changes" | "rewrote">;
+export type Sight = Pick<Stored, "frontier" | "changes" | "rewrote">;
 /** `key`: what a click on the line opens or closes. */
 type Line = { text: string; key?: string; act?: () => void };
 /** Whether a line is open. `changed`: what it holds was changed by the call shown. */
@@ -1145,16 +1154,22 @@ function wordsChanged(was: string, now: string): { lost: Range[]; gained: Range[
 }
 
 /** Draws rows of `width` cells. `turn` opens or closes a key. */
-class Rows {
+export class Rows {
 	readonly lines: Line[] = [];
-	constructor(
-		readonly kit: Kit,
-		readonly theme: Theme,
-		readonly width: number,
-		readonly isOpen: IsOpen,
-		/** A screen of its own: room between the lists, and a key for what `open all` does. */
-		readonly spaced = false,
-	) {}
+	readonly kit: Kit;
+	readonly theme: Theme;
+	readonly width: number;
+	readonly isOpen: IsOpen;
+	/** A screen of its own: room between the lists, and a key for what `open all` does. */
+	readonly spaced: boolean;
+	// Fields, not parameter properties, which Node cannot strip.
+	constructor(kit: Kit, theme: Theme, width: number, isOpen: IsOpen, spaced = false) {
+		this.kit = kit;
+		this.theme = theme;
+		this.width = width;
+		this.isOpen = isOpen;
+		this.spaced = spaced;
+	}
 
 	style(tokens: string, text: string): string {
 		return text && this.theme.style(tokens, text);
@@ -1423,8 +1438,8 @@ class Rows {
 }
 
 /** Whether a line is open: as it starts, or turned over in `flipped`, where `id` names the row it is on. */
-const openIn = (flipped: ReadonlySet<string>, id: string, key: string, first: boolean) => flipped.has(`${id} ${key}`) !== (first || (!key.endsWith(":all") && flipped.has(`${id} ${key.split(":")[0]}:all`)));
-function turnIn(flipped: Set<string>, id: string, key: string): void {
+export const openIn = (flipped: ReadonlySet<string>, id: string, key: string, first: boolean) => flipped.has(`${id} ${key}`) !== (first || (!key.endsWith(":all") && flipped.has(`${id} ${key.split(":")[0]}:all`)));
+export function turnIn(flipped: Set<string>, id: string, key: string): void {
 	const at = `${id} ${key}`;
 	// All of a list at once: whatever was turned by itself counts no more.
 	if (key.endsWith(":all")) for (const other of flipped) if (other !== at && other.startsWith(at.slice(0, -3))) flipped.delete(other);
@@ -1432,7 +1447,7 @@ function turnIn(flipped: Set<string>, id: string, key: string): void {
 }
 
 /** What lines are drawn on: a click opens or closes what `turn` gets, or runs the line's own act. */
-function canvas(kit: Kit, theme: Theme, draw: (width: number) => Line[], turn: (key: string) => void, more: { onKey?(key: Key): boolean; onWheel?(by: number): void } = {}): Node {
+export function canvas(kit: Kit, theme: Theme, draw: (width: number) => Line[], turn: (key: string) => void, more: { onKey?(key: Key): boolean; onWheel?(by: number): void } = {}): Node {
 	let lines: Line[] = [];
 	return new kit.UiNode("canvas", {
 		role: ROW,
@@ -1719,7 +1734,7 @@ type Marks = {
 };
 
 /** Reads what was appended to the branch since `was`. omp keeps one array for a branch as it grows and makes a new one when the user moves to another. */
-function marksOf(branch: readonly Entry[], was?: Marks): Marks {
+export function marksOf(branch: readonly Entry[], was?: Marks): Marks {
 	const fresh = (): Marks => ({ branch, read: 0, cleared: -1, compaction: -1, called: -1, unanswered: 0, notices: [] });
 	let marks = was?.branch === branch ? was : fresh();
 	for (let i = marks.read; i < branch.length; i++) {
@@ -1773,7 +1788,7 @@ function shakenText(held: Frontier, made: Entry | undefined, id: string): string
 }
 
 /** What to send with the call, as a notice or a question for it says it. */
-const argsFor = (held: Frontier | undefined, sub: boolean) => (held && oversized(held) ? TEXT.argsRewrite : TEXT.args(held !== undefined && !isEmpty(held), sub));
+export const argsFor = (held: Frontier | undefined, sub: boolean) => (held && oversized(held) ? TEXT.argsRewrite : TEXT.args(held !== undefined && !isEmpty(held), sub));
 
 /** What a tool result adds at this size: the size once per percent of the window, a notice at `start` and each `every` after. */
 function dueAt(tokens: number, window: number, { start, every, most, ceiling }: Sizes, { branch, called, held, shown, asked, unanswered }: Marks, sub: boolean, cwd: string): { size?: string; notice?: string } {
@@ -1815,12 +1830,12 @@ function inTime<T>(signal: AbortSignal, work: (stop: AbortSignal) => Promise<T>)
 /** A typed `/compact` that names one of omp's own methods. */
 const METHOD = /^\/compact\s+(remote|snapcompact|handoff|spotlight|shake|smolscan|soft)(\s|$)/i;
 /** In the message omp puts before a side turn's prompt; the rest of it forbids every tool. */
-const SIDE_MARK = "Ephemeral side-channel turn";
+export const SIDE_MARK = "Ephemeral side-channel turn";
 
 // The parts of omp's extension API this file uses.
-type Answer = { api: string; provider: string; model: string; usage: unknown; stopReason: string; content: Block[] };
+export type Answer = { api: string; provider: string; model: string; usage: unknown; stopReason: string; content: Block[] };
 type Template = { name: string; content: string };
-type Ctx = {
+export type Ctx = {
 	cwd: string;
 	mode: "tui" | "rpc" | "json" | "print";
 	agent: { kind: "main" | "sub"; id: string };
@@ -1854,7 +1869,7 @@ type Ctx = {
 type Drawing = { expanded: boolean; isPartial?: boolean; cancelled?: boolean };
 type Result = { content: { type: "text"; text: string }[]; details: Done };
 type Preparation = { firstKeptEntryId: string; tokensBefore: number };
-type Api = {
+export type Api = {
 	on(event: string, handler: (event: never, ctx: Ctx) => unknown): void;
 	registerTool(tool: {
 		name: string; label: string; description: string; parameters: unknown; lenientArgValidation: true; loadMode: "essential"; approval: "read";

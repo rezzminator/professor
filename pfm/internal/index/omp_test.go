@@ -181,6 +181,21 @@ func TestOMPIndexesEachChatWithItsCountsAndCost(t *testing.T) {
 	assertNoChangeCounters(t, counters, 2)
 }
 
+// A chat with no prompt is left out of the resume list; one that took over another's work is no such chat.
+func TestOMPHandoffOpeningCountsAsAPrompt(t *testing.T) {
+	jail := newOMPJail(t)
+	writeLines(
+		t,
+		jail.path(ompChatA),
+		ompHeader(ompChatA, `,"title":"Prune the pears","titleSource":"auto"`),
+		`{"type":"custom_message","id":"o","parentId":null,"timestamp":"2026-05-04T03:04:00.000Z","customType":"professor-handoff-opening","attribution":"agent","display":true,"content":"[handoff] You take over"}`,
+		ompAnswered(6, 0.25),
+	)
+	if _, rows := jail.run(); rows[ompChatA].PromptCount != 1 || rows[ompChatA].FirstPrompt != "" {
+		t.Errorf("chat = %+v, want one prompt and none of its text as the first", rows[ompChatA])
+	}
+}
+
 // omp rewrites the title in place: the file keeps its size, and only its head is read again.
 func TestOMPTitleChangeIsNoticedWithoutASizeChange(t *testing.T) {
 	jail := newOMPJail(t)

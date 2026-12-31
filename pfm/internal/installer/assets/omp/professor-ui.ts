@@ -3,7 +3,7 @@
 // Installed by `pfm install` as {omp home}/extensions/professor-ui.ts; edit the
 // source in the Professor clone (pfm/internal/installer/assets/omp/), never the copy.
 //
-// It draws, and opens an agent the arrow keys picked. It registers no tool, command
+// It draws, colours the `/name` of a command in the prompt, and opens an agent the arrow keys picked. It registers no tool, command
 // or prompt and sends no message, so nothing here ever reaches the model. Every
 // colour but the agents' own (HUES) is a theme token, so the lines follow the theme `pfm` syncs.
 import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
@@ -34,14 +34,17 @@ type Ctx = {
 		getEditorText(): string;
 		notify(text: string, type: "warning" | "info"): void;
 		onTerminalInput(handler: (data: string) => { consume: true } | undefined): () => void;
-		composer?: { addKeyHandler(handler: (key: Key) => boolean): () => void };
+		composer?: {
+			addKeyHandler(handler: (key: Key) => boolean): () => void;
+			addDecorator?(decorator: (text: string) => Decoration[]): () => void;
+		};
 		/** Shows an agent in the main view; absent in an omp without this call (19.9.0 has none). */
 		agentView?: AgentView;
 	};
 };
 type AgentView = { current(): string | undefined; open(id: string): Promise<void>; close(): Promise<void> };
 /** omp's own screen, which shows an agent where the extension API has no call for it. */
-type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void>; composer?: Composer; shell?: { focused?(): unknown }; showEditorAreaDialog?(...args: unknown[]): Dialog };
+type Mode = Partial<Commands> & { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void>; composer?: Composer; shell?: { focused?(): unknown }; showEditorAreaDialog?(...args: unknown[]): Dialog };
 /** A dialog in the prompt's place; the `/login` one lists what it draws, its link among it. */
 type Dialog = { closed: boolean; node?: { props?(): { term?: { pieces?: { kind: string; url?: string }[] } } } };
 /** The draft with its images and collapsed pastes, which the extension API reads and writes as bare text. */
@@ -51,6 +54,14 @@ type Composer = {
 };
 export type Draft = [parts: readonly unknown[], images: readonly unknown[], links: readonly unknown[]];
 type Key = { id: string; kind: string };
+/** A range of the draft in a theme colour. */
+type Decoration = { from: number; to: number; s: string };
+/** What omp's screen knows of the commands it runs: built-in ones and their aliases, extensions', custom, file, skill and prompt ones. */
+type Commands = {
+	isKnownSlashCommand(text: string): boolean;
+	skillCommands: { has(name: string): boolean };
+	session: { promptTemplates: readonly { name: string }[] };
+};
 type Host = { requestRender(): void };
 type Theme = {
 	fg(tone: string, text: string): string; bg(tone: string, text: string): string; bold(text: string): string;
@@ -560,12 +571,12 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 	// `joined` columns belong to the block on their left; every other one starts a block of its own.
 	const columns: Column[] = [
 		{ rank: 0, of: (a) => [place(a.id === viewed, a.id === picked), { text: ` ${cut(a.id, 24)}`, tone: a.hue, bold: strong(a) || !a.endedAt }] },
+		{ rank: 5, of: (a) => [{ text: cut(a.type, 16), tone: "muted" }] },
 		{ rank: 1, right: true, of: (a) => state(a, tree?.file(a.sessionFile)?.lastAt ?? 0, now) },
 		{ rank: 4, of: (a) => gauge(percent(a)) },
 		{ rank: 2, right: true, joined: true, of: (a) => (a.window ? [{ text: `${percent(a)}%`, tone: levelTone(percent(a)) }] : []) },
 		{ rank: 6, right: true, joined: true, of: (a) => (a.window ? windowPart(a.context, a.window) : []) },
 		{ rank: 9, joined: true, of: (a) => tree?.file(a.sessionFile)?.life.draw(LIFE_CELLS_AGENT, a.window) ?? [] },
-		{ rank: 7, of: (a) => [{ text: cut(a.type, 16), tone: "muted" }] },
 		{ rank: 5, of: (a) => modelPart(a.model, a.effort) },
 		{ rank: 3, right: true, of: (a) => usdPart(facts.get(a.id)?.spend) },
 		{ rank: 10, right: true, joined: true, of: (a) => flowPart(facts.get(a.id)?.spend) },
@@ -637,19 +648,23 @@ const flowPart = (spend?: Spend): Part =>
 const toolsPart = (count: number): Part => [{ text: String(count), tone: "accent" }, { text: count === 1 ? " tool " : " tools", tone: "dim" }];
 const windowPart = (context: number, window: number): Part => [{ text: tokens(context), tone: "text", bold: true }, { text: `/${tokens(window)}`, tone: "muted" }];
 
-/** `cache 1h/52m 96%`: the entry's lifetime, what is left of it, and the last prompt's share read from it. `now` 0 leaves the countdown out. */
+/**
+ * `🔥 cache 1h/52m 96%`: the entry's lifetime, what is left of it, and the last prompt's share read from it, all in the
+ * colour of what is left: `⏳` in the last 5 minutes (the last one of a 5-minute entry), `🧊` once cold. `now` 0 leaves
+ * the countdown out.
+ */
 export function cachePart(file: Pick<SessionFile, "cacheHit" | "cacheTtl" | "cachedAt"> | undefined, now: number): Part {
 	if (!file || file.cacheHit < 0) return [];
 	const hit: Part = [{ text: `${file.cacheHit}%`, tone: hitTone(file.cacheHit) }];
 	if (!file.cacheTtl) return [{ text: "cache auto ", tone: "muted" }, ...hit]; // the provider names no lifetime: OpenAI decides its own
+	const lifetime = file.cacheTtl === HOUR_MS ? "1h" : "5m";
+	if (!now) return [{ text: `cache ${lifetime}`, tone: "muted" }, { text: " " }, ...hit];
 	const left = file.cachedAt + file.cacheTtl - now;
 	// Whole minutes, then steps of ten seconds: an idle chat is not redrawn every second.
 	const clock = left <= 0 ? "cold" : left >= 60_000 ? `${Math.floor(left / 60_000)}m` : `${Math.ceil(left / 10_000) * 10}s`;
-	const tone = left <= 0 ? "error" : left < 60_000 ? "warning" : "text";
-	return [
-		{ text: `cache ${file.cacheTtl === HOUR_MS ? "1h" : "5m"}`, tone: "muted" },
-		...(now ? [{ text: "/", tone: "muted" }, { text: clock, tone }] : []), { text: " " }, ...hit,
-	];
+	const last = file.cacheTtl === HOUR_MS ? 300_000 : 60_000;
+	const [mark, tone] = left <= 0 ? ["🧊", "error"] : left < last ? ["⏳", "warning"] : ["🔥", "success"];
+	return [{ text: `${mark} cache ${lifetime}/${clock} ${file.cacheHit}%`, tone, bold: true }];
 }
 
 /** How long the time since a request stands still: an idle chat is not redrawn every second. */
@@ -764,6 +779,17 @@ export function findScreen<Screen>(
 	return found;
 }
 
+/** The `/name` that opens a message, coloured while it names a command omp has; a path such as `/tmp/x` stays plain. */
+export function commandRange(text: string, commands: Commands): Decoration[] {
+	if (text[0] !== "/") return [];
+	const token = /^\/\S+/.exec(text)?.[0];
+	if (!token) return [];
+	const name = token.slice(1);
+	// Asked at each keystroke, never kept: skills and extensions load after a session starts.
+	const known = commands.isKnownSlashCommand(token) || commands.skillCommands.has(name) || commands.session.promptTemplates.some((t) => t.name === name);
+	return known ? [{ from: 0, to: token.length, s: "accent" }] : [];
+}
+
 // ── the extension ───────────────────────────────────────────────────────────
 
 /** When the first clock of the rows moves next: the chat's age, what is left of its cache, the time since its last request, a quota's reset. */
@@ -863,6 +889,7 @@ export default function professorUI(pi: Api): void {
 	let picked: string | undefined; // the row the arrow keys are on: an agent's id, or MAIN
 	let release: (() => void)[] = [];
 	let screen: Mode | undefined;
+	let uncoloured = false; // omp lacks what colouring a command takes: said once
 	let stashed: Draft | undefined; // the draft that was set aside
 	let restoring: ReturnType<typeof setInterval> | undefined;
 
@@ -981,6 +1008,17 @@ export default function professorUI(pi: Api): void {
 		restoring.unref();
 	};
 
+	const colourCommands = (chat: Ctx) => {
+		const composer = chat.ui.composer;
+		const commands = screen;
+		if (composer?.addDecorator && typeof commands?.isKnownSlashCommand === "function") {
+			release.push(composer.addDecorator((text) => commandRange(text, commands as Commands)));
+		} else if (!uncoloured) {
+			uncoloured = true;
+			pi.logger.warn("professor-ui: this omp does not let a command in the prompt be coloured");
+		}
+	};
+
 	const bindKeys = (chat: Ctx) => {
 		for (const undo of release) undo();
 		release = [];
@@ -988,6 +1026,7 @@ export default function professorUI(pi: Api): void {
 		screen = findScreen<Mode>(pi, chat);
 		view = chat.ui.agentView ?? screenView(screen);
 		if (screen) copyLoginLinks(chat, screen);
+		colourCommands(chat);
 		if (!chat.ui.composer) return;
 		release.push(
 			chat.ui.composer.addKeyHandler((pressed) => key(chat, pressed)),
@@ -1039,7 +1078,7 @@ export default function professorUI(pi: Api): void {
 		const name = oneLine(pi.getSessionName() ?? "");
 		const cwd = ctx.sessionManager.getCwd();
 		const login = loginOf(ctx);
-		const account = [accountMark(pi.pi.getAgentDir?.() ?? ""), cut(oneLine(login?.email ?? login?.accountId ?? ""), 32)].filter(Boolean).join(" ");
+		const account = [accountMark(pi.pi.getAgentDir?.() ?? ""), cut(oneLine(login?.email?.replace(/@.*/, "") ?? login?.accountId ?? ""), 32)].filter(Boolean).join(" ");
 		const root = tree?.file(tree.root);
 		const spend = tree?.total(tree.root).spend;
 		const dirty: Part = git ? [

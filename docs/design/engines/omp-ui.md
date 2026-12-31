@@ -7,6 +7,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The rule](#the-rule)
 - [What is installed](#what-is-installed)
 - [The lines](#the-lines)
+- [Commands in the prompt](#commands-in-the-prompt)
 - [The stash](#the-stash)
 - [/exit e](#exit-e)
 - [The /login link](#the-login-link)
@@ -47,7 +48,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
-| what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
+| what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off`; messages from before a compaction stay on screen: `display.collapseCompacted` `false` | `ompUISettings` |
 
 - The display settings are changed only in the run that first creates the extension, through `omp config set`, and only where the user set nothing; those that came with the prompt also once, in the update of an extension from before it. One turned back later stays as the user left it.
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
@@ -68,18 +69,22 @@ The theme is another surface: [theme-sync.md](theme-sync.md). Every colour of th
 Place tells the parts apart, top to bottom:
 
 1. The prompt between two full rules behind `❯`, drawn by the composer shape `professor-prompt` the extension registers. omp's mode docks on the upper rule; its count of running agents and its hint about them, which the list repeats, are left out.
-2. This chat, two columns in: model and effort, the account its tokens are spent from, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache with the time since the chat's last request as `cache 1h/48m 96% · 12m ago` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
+2. This chat, two columns in: model and effort, the account its tokens are spent from, folder, branch with staged and modified counts, the chat's name; then the context gauge, share and tokens of the window, the chat's life, its age, spend, tokens in and out and tool calls, and the prompt cache with the time since the chat's last request as `🔥 cache 1h/48m 96% · 12m ago` (the entry's lifetime, what is left of it or `cold`, the share of the last prompt read from it; the whole part bold green, `⏳` and yellow in the last 5 minutes, the last minute of a 5-minute entry, `🧊` and red once cold); then one bar per quota window of the model's provider, at 86% of the widest line above, as pfm's status line draws it.
 3. A line across the terminal, then `● main` and its agents. With no agent at work neither is drawn. While an agent runs, a light travels the line from the left end to the right every 2.6 seconds, in colours mixed from the theme's, and [each request of an agent](#an-agents-colour-and-its-lights) sends a shorter one along in the agent's colour. With no agent running and the last light gone the line is still and no frame is drawn. A frame, 15 a second, draws that one row again and no other.
 
 The chat's life is the context after each model call from the first to now, a line of up to 28 cells on the scale of the whole window: a compaction shows as a drop. It is drawn with scan lines (`⎽⎼─⎻⎺`), since VS Code's terminal leaves ghosts of block elements (`webgl_glyph_guard_test.go`). Spend, tokens and tool calls are the chat's and every agent's below it. `$?` is a model with no price; `+?` marks a sum that misses one. A narrow terminal gives up whole parts, least missed first, and never wraps.
 
 The time since the last request shows for every model, `cache auto 99% · 12m ago` where the provider names no lifetime and `last request 12m ago` where it reports no cache at all; a chat that has asked nothing yet shows none. It counts from the moment the request goes out, `before_provider_request` in an open chat and the answer's own `timestamp` in the session file after a resume or `/reload`, and a sub-agent's requests leave it alone. It moves in steps of ten seconds up to a minute, then by whole minutes. A narrow terminal gives up every other figure but the context gauge before it.
 
-The account is pfm's mark of the omp account (`accountMark`, for omp's own directory and its profiles 2 to 4) and the login omp uses for this chat and the model's provider, so a home with several logins shows the one in use. It is the chat's own: an agent on another provider spends from another login.
+The account is pfm's mark of the omp account (`accountMark`, for omp's own directory and its profiles 2 to 4) and the login omp uses for this chat and the model's provider (an email without its domain), so a home with several logins shows the one in use. It is the chat's own: an agent on another provider spends from another login.
 
 ## The stash
 
 `Ctrl+S` sets the draft aside, images and collapsed pastes included, and the first line says so; the draft returns once the next message is sent, or on `Ctrl+S` in an empty prompt. With a draft in the prompt and one aside, they change places. With neither, `Ctrl+S` is omp's own. A set-aside draft lives as long as the omp process. omp takes the key for its Agent Hub before the composer sees it, so the extension reads it as terminal input, and only while the prompt has the keys. Without omp's screen object, found as below, `Ctrl+S` stays omp's; `Alt+A` opens the hub either way.
+
+## Commands in the prompt
+
+While the message begins with the `/name` of a command omp has (built-in ones and their aliases, extensions', custom, file, skill and prompt ones), that name is drawn in the theme's `accent`; its arguments, an unknown name and a path such as `/tmp/x` stay plain. It is a composer decorator (`addDecorator`), and the names are asked of omp's screen object at each keystroke, so a command loaded later counts. On an omp without either, one warning in its log and no colour.
 
 ## /exit e
 
@@ -91,7 +96,7 @@ While `/login` shows its link, `Ctrl+Y` copies it, and a line above says so; not
 
 ## The sub-agent list
 
-`●` marks what the screen shows, `○` everything else, `❯` and a lit row what the arrow keys are on. One row per agent, columns aligned: name, state and time, gauge, share, tokens over window, its life in 10 cells, type, model and effort, spend, tokens, tools, cache, then agents below it (`↳`), errors and compactions, and last its title and what it is doing now. A row says `quiet` after a minute with no event and no transcript entry. The list holds the agents at work, oldest first: an ended one leaves at once, except while it is on screen or the arrow keys are on it. Six rows show; with more, a last row counts the hidden ones and says which way they are. After a reload an agent is back at its next event.
+`●` marks what the screen shows, `○` everything else, `❯` and a lit row what the arrow keys are on. One row per agent, columns aligned: name, type, state and time, gauge, share, tokens over window, its life in 10 cells, model and effort, spend, tokens, tools, cache, then agents below it (`↳`), errors and compactions, and last its title and what it is doing now. A row says `quiet` after a minute with no event and no transcript entry. The list holds the agents at work, oldest first: an ended one leaves at once, except while it is on screen or the arrow keys are on it. Six rows show; with more, a last row counts the hidden ones and says which way they are. After a reload an agent is back at its next event.
 
 ### An agent's colour and its lights
 

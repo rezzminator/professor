@@ -28,7 +28,7 @@ const (
 // ompUISettings are omp's own settings that professor-ui.ts rests on: its prompt
 // between two rules in one colour, omp's status segments that would draw the
 // same facts twice off (the mode stays, which only omp knows), and the screen
-// omp keeps itself. On the default inline screen omp resends the whole chat to
+// omp keeps itself. Messages from before a compaction stay on it, which omp hid. On the default inline screen omp resends the whole chat to
 // the terminal each time an opened agent is left: 8.5 MB in a day-old chat.
 // was is the value installs before the prompt set, "" where they set none.
 var ompUISettings = []struct {
@@ -43,6 +43,7 @@ var ompUISettings = []struct {
 	{key: "statusLine.rightSegments", value: "[]"},
 	{key: "statusLine.contextLine", value: "off"},
 	{key: "display.pinnedAgents", value: "off"},
+	{key: "display.collapseCompacted", value: "false"},
 }
 
 // ompAgentCache keeps sub-agents on the 5-minute prompt cache, as Claude's are:

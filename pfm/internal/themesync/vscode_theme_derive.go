@@ -53,7 +53,7 @@ func mixColour(a, b string, weight float64) string {
 		return a
 	}
 	channel := func(x, y uint8) uint8 {
-		return uint8(math.Round(float64(x)*(1-weight) + float64(y)*weight))
+		return uint8(math.Round(times(float64(x), 1-weight) + times(float64(y), weight)))
 	}
 	return rgb{
 		channel(left.red, right.red), channel(left.green, right.green), channel(left.blue, right.blue),

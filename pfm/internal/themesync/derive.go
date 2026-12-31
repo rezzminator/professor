@@ -246,6 +246,11 @@ func liftAgainst(fg rgb, against []rgb, guard float64) (lifted rgb, lowest float
 // contrast equally: sqrt(1.05 x 0.05) - 0.05.
 const blackWhiteCrossover = 0.1791
 
+// times is a x b rounded on its own. Written as a*b + c, arm64 may round only
+// the sum, and whether it does depends on what the compiler inlined: two
+// builds of one source then render a channel one apart.
+func times(a, b float64) float64 { return float64(a * b) }
+
 // relativeLuminance is the WCAG 2.x relative luminance of one colour.
 func relativeLuminance(c rgb) float64 {
 	channel := func(value uint8) float64 {
@@ -255,7 +260,7 @@ func relativeLuminance(c rgb) float64 {
 		}
 		return math.Pow((v+0.055)/1.055, 2.4)
 	}
-	return 0.2126*channel(c.red) + 0.7152*channel(c.green) + 0.0722*channel(c.blue)
+	return times(0.2126, channel(c.red)) + times(0.7152, channel(c.green)) + times(0.0722, channel(c.blue))
 }
 
 // contrastRatio is the WCAG contrast of two colours, 1 to 21.
@@ -318,6 +323,6 @@ func hslColor(hue, saturation, lightness float64) rgb {
 		r, g, b = chroma, 0, x
 	}
 	offset := lightness - chroma/2
-	toByte := func(v float64) uint8 { return uint8(math.Round((v+offset)*255 + 1e-9)) }
+	toByte := func(v float64) uint8 { return uint8(math.Round(times(v+offset, 255) + 1e-9)) }
 	return rgb{toByte(r), toByte(g), toByte(b)}
 }

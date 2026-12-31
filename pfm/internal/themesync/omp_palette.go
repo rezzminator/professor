@@ -174,7 +174,7 @@ func ompNearest(colour rgb, taken [][3]float64) float64 {
 	lab, nearest := ompOKLab(colour), math.Inf(1)
 	for _, other := range taken {
 		l, a, b := lab[0]-other[0], lab[1]-other[1], lab[2]-other[2]
-		nearest = math.Min(nearest, math.Sqrt(l*l+a*a+b*b))
+		nearest = math.Min(nearest, math.Sqrt(times(l, l)+times(a, a)+times(b, b)))
 	}
 	return nearest
 }
@@ -189,12 +189,12 @@ func ompOKLab(colour rgb) [3]float64 {
 		return math.Pow((value+0.055)/1.055, 2.4)
 	}
 	r, g, b := linear(colour.red), linear(colour.green), linear(colour.blue)
-	l := math.Cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
-	m := math.Cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
-	s := math.Cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
+	l := math.Cbrt(times(0.4122214708, r) + times(0.5363325363, g) + times(0.0514459929, b))
+	m := math.Cbrt(times(0.2119034982, r) + times(0.6806995451, g) + times(0.1073969566, b))
+	s := math.Cbrt(times(0.0883024619, r) + times(0.2817188376, g) + times(0.6299787005, b))
 	return [3]float64{
-		0.2104542553*l + 0.7936177850*m - 0.0040720468*s,
-		1.9779984951*l - 2.4285922050*m + 0.4505937099*s,
-		0.0259040371*l + 0.7827717662*m - 0.8086757660*s,
+		times(0.2104542553, l) + times(0.7936177850, m) - times(0.0040720468, s),
+		times(1.9779984951, l) - times(2.4285922050, m) + times(0.4505937099, s),
+		times(0.0259040371, l) + times(0.7827717662, m) - times(0.8086757660, s),
 	}
 }

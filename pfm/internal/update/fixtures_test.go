@@ -429,10 +429,7 @@ func buildScaffoldStoreFixture(t *testing.T, root string) []string {
 			content: "---\nname: gitter\n---\nbody\n",
 			mode:    0o600,
 		},
-		"templates/project/rules/per-project/testing.md": {
-			content: "---\nname: testing\n---\nbody\n",
-			mode:    0o600,
-		},
+		"templates/project/settings-global.json": {content: "{}\n", mode: 0o600},
 		"templates/project/scripts/format-md.sh": {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
 			mode:    0o755,

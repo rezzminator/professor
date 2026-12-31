@@ -131,6 +131,7 @@
       "composer.shape": "professor-prompt",
       "display.collapseCompacted": false,
       "display.pinnedAgents": "off",
+      "providers.webKeyless": false,
       "statusLine.contextLine": "off",
       "statusLine.leftSegments": ["mode"],
       "statusLine.preset": "custom",

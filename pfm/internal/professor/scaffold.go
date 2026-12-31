@@ -42,9 +42,6 @@ var initTemplatePaths = []struct {
 // target each was deployed to and the one its successor deploys to. A pin of
 // the old template reads MOVED, naming the successor, never GONE-UPSTREAM next
 // to an unrelated NEW row; keep the targets in step with initTemplatePaths.
-// A template the interview deploys under a project's own name has no fixed old
-// target (left empty), and its newTarget holds {project}, filled from each
-// pinned copy's own path (renamedTarget).
 var renamedProjectTemplates = []struct {
 	oldTemplate, newTemplate string
 	oldTarget, newTarget     string
@@ -55,12 +52,6 @@ var renamedProjectTemplates = []struct {
 		"project/docs-hub/standards.md",
 		"docs/agents/standards.md",
 		"docs/standards.md",
-	},
-	{
-		"project/commands/per-project/testing-manual.md",
-		"project/rules/per-project/testing.md",
-		"",
-		".claude/rules/{project}-testing.md",
 	},
 }
 

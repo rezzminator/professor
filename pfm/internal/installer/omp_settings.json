@@ -12,6 +12,10 @@
       "value": "off",
       "reason": "professor-ui.ts lists the sub-agents; omp's own list would show them twice."
     },
+    "providers.webKeyless": {
+      "value": false,
+      "reason": "Search the web with the model provider's own hosted search, as Claude Code does. On, omp asks the scraped and keyless engines first and sends a page it cannot read to r.jina.ai."
+    },
     "statusLine.contextLine": {
       "value": "off",
       "reason": "professor-ui.ts draws how full the context is; omp's own line would show it twice."

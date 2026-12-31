@@ -279,7 +279,7 @@ The checks stop accident, laziness and the pull toward green, not forgery. Every
 
 ## Hand-off
 
-The design is reviewed before anything is built: a trunk off the owner's commonest day, a chain that should fork, a branch reading what it does not own, a step acting through an internal entry, an escape with no step, a check whose broken state would read as PASS. The project's testing rule, `.claude/rules/{project}-testing.md`, carries the per-change duty (a feature lands with its watched-red step or test; an escape's fix with its assertion per Breadth) and the refused shapes no check holds, the orientation file each rule's pointer line; a law only the design document holds is not in force. Whether a rule works is read later from history: `test-rules.md § Reading the effect`
+The design is reviewed before anything is built: a trunk off the owner's commonest day, a chain that should fork, a branch reading what it does not own, a step acting through an internal entry, an escape with no step, a check whose broken state would read as PASS. The placed testing rules carry the per-change duty (a feature lands with its watched-red step or test; an escape's fix with its assertion per Breadth) and the refused shapes no check holds, the orientation file each rule's pointer line; a law only the design document holds is not in force. Whether a rule works is read later from history: `test-rules.md § Reading the effect`
 
 In a project installed from this blueprint, a flights foreman builds the suite in Build order, one per branch on the fork; the flights lander runs the blocking commands, the touched branch while it fixes and the whole tree in its full gate, and does the reviewer's reading. Elsewhere the owner assigns the build, the runs and the review.
 

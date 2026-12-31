@@ -32,7 +32,7 @@ Cross-conversation context persists via **Epics** — initiative-level manifest 
 
 ### Tier assignments
 
-**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (alloc-ports.sh), the worktree settings (worktree.conf), per-project testing rules (`.claude/rules/{project}-testing.md`) and the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
+**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (alloc-ports.sh), the worktree settings (worktree.conf), the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
 
 ### Preservation (untouchable across tiers)
 
@@ -49,7 +49,7 @@ Cross-conversation context persists via **Epics** — initiative-level manifest 
 - domain/user nouns (the project's subject matter, its users, its work units) → `{DOMAIN_NOUN}`, `{USER_NOUN}`
 - the project's regulatory frame, jurisdiction, and legal-entity type → `{REGULATION}`, `{JURISDICTION}`, `{LEGAL_ENTITY_TYPE}`
 - All tech specifics (transcription/AI providers, frameworks, ORMs, mobile/web stacks, API layers, databases, infra/cloud/hosting) → `{TECH_STACK_PLACEHOLDER}` per role
-- Ports → `{PORT_DEFAULTS}`; package managers/test runners → `{PROJECT_PKG_MGR}`, `{PROJECT_TEST_RUNNER}`
+- Ports → `{PORT_DEFAULTS}`; package managers → `{PROJECT_PKG_MGR}`
 - Blueprint self-references (`{BLUEPRINT_REPO}`, `{GH_USER}`, `{BLUEPRINT_CLONE_PATH}`) → resolved at install: a user with push access to the canonical repo targets it directly; everyone else targets their own fork
 
 Character names (Professor, and any persona the install adds) ship as **default names with "rename if you want" instruction**. Concrete beats abstract.
@@ -102,7 +102,7 @@ Exports an interview Claude conducts before touching files. Structure:
 6. Compliance frame (regulation, jurisdiction, legal-entity type)
 7. Sacred ground ("do no harm" in your domain)
 
-**Phase 2 — Customization:** Rewrite every template replacing placeholders with interview answers. The per-project blocks MUST be materialized from the actual project roster: one testing rule per entry with a testing fact beyond its commands, a specialist block only where that project wants one; delete every block for a project the roster does not list, and fail if any referenced agent or rule path does not exist.
+**Phase 2 — Customization:** Rewrite every template replacing placeholders with interview answers. The per-project blocks MUST be materialized from the actual project roster: a specialist block only where that project wants one; delete every block for a project the roster does not list, and fail if any referenced agent path does not exist.
 
 **Phase 2.5 — Skill Knowledge Hydration (domain-hydrated skills):**
 

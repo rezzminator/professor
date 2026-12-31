@@ -41,7 +41,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
-| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
+| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, web search by the model provider's hosted search alone, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `omp/index.ts` of the harvester plugin Claude Code has enabled; `wireOMPHarvester` |
 | research agents | `agents/{rr,rr-pro,rr-pro-max,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |

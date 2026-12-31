@@ -44,7 +44,7 @@ func goneOrMoved(templates, root, local, template string, pinned map[string]bool
 			return projectDeprecated, move, err
 		}
 	}
-	return renamedMove(templates, root, local, template, pinned)
+	return renamedMove(templates, template, pinned)
 }
 
 // deprecatedMove is a DEPRECATED row's successor and whether its file is on

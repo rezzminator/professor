@@ -206,9 +206,6 @@
     "project/pfm.config.json": {
       "curated": true
     },
-    "project/rules/per-project/testing.md": {
-      "curated": true
-    },
     "project/rumdl-policy.toml": {
       "curated": true
     },

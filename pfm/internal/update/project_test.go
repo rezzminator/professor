@@ -267,7 +267,7 @@ func TestUpdateAdoptPinsExistingInstall(t *testing.T) {
 	stdout.Reset()
 	stderr.Reset()
 	// The fixture's raw template tree (walked by check's NEW pass) also
-	// carries templates/project/rules/per-project/testing.md — a file
+	// carries templates/project/settings-global.json — a file
 	// outside initTemplatePaths, so it is never in plan and is
 	// never absent, but check still counts it NEW: NEW = plan size - 2 + 1.
 	if code := projectReportNoScan(project, runtime.Paths.Home, false, &stdout); code != 1 {

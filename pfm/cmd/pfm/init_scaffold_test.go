@@ -34,8 +34,8 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	if got, want := len(baseline.Files), 12; got != want {
 		t.Fatalf("pin count=%d, want %d: %#v", got, want, baseline.Files)
 	}
-	if _, ok := baseline.Files[".claude/rules/per-project/testing.md"]; ok {
-		t.Fatal("per-project interview template was deployed and pinned")
+	if _, ok := baseline.Files[".claude/settings-global.json"]; ok {
+		t.Fatal("unmapped template was deployed and pinned")
 	}
 	if _, err := os.Stat(filepath.Join(target, "AGENTS.md")); !os.IsNotExist(err) {
 		t.Fatalf("AGENTS.md must remain generated, stat error=%v", err)
@@ -354,10 +354,7 @@ func newScaffoldStoreFixture(t *testing.T) string {
 			content: "---\nname: gitter\n---\nbody\n",
 			mode:    0o600,
 		},
-		"templates/project/rules/per-project/testing.md": {
-			content: "---\nname: testing\n---\nbody\n",
-			mode:    0o600,
-		},
+		"templates/project/settings-global.json": {content: "{}\n", mode: 0o600},
 		"templates/project/scripts/format-md.sh": {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
 			mode:    0o755,

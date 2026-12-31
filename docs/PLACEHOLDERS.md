@@ -32,13 +32,12 @@ Each roster entry has: directory, role label, tech stack, package manager, test 
 | one entry's directory, uppercase/shell-var-safe form | `{PROJECT}` | e.g. `{PROJECT}_STATUS`; sibling of `{project}`. In a rule that names ONE specific entry — `make -C {PROJECT}` infra ops, the `{AI_SERVICE_NAME}` source tree, the public-site paths — it is that entry, and the install-time KEEP/INSTALL-NOTE comment beside the rule says which |
 | one entry's role label | `{PROJECT_ROLE}` | the adopter's own one-line description of what the entry is; the blueprint carries no role names of its own |
 | one entry's package manager | `{PROJECT_PKG_MGR}` | |
-| one entry's test runner | `{PROJECT_TEST_RUNNER}` | |
 
 A roster carries no fixed roles. The only per-entry attributes beyond the fields above are ownership facts SETUP asks for — which entry owns the shared infra/orchestration (`Makefile`, containers, DB, queue), which owns the migrations dir, which holds the `{AI_SERVICE_NAME}` LLM-calling code, which serves the public site — and a rule conditioned on one of them names the entry through `{PROJECT}` plus its KEEP comment. Role-shaped tokens — a `ROLE_PROJECT` marker (infra / ai / backend / frontend / web) or a per-role `ROLE_STACK` / `ROLE_PKG_MGR` / `ROLE_TEST_RUNNER` / `ROLE_PORT` — are retired and deliberately unregistered, so the token gate fails any template that re-introduces one.
 
 ### Materialization (how SETUP expands the roster)
 
-Templates carry per-project **PATTERN blocks** written once with the generic `{project}` tokens. At install SETUP **expands each pattern block once per roster entry**, substituting that entry's fields — so a 1-project and a 7-project adopter get correctly-sized files from the same template. Pattern sites: `rules/per-project/testing.md` (instantiated per entry with a testing fact its `CLAUDE.md` lacks), `worktree.conf` (`install`, `env` and `env-port` lines, one set per entry) and `alloc-ports.sh` (which holds a `PROJECTS=(…)` array SETUP fills and iterates).
+Templates carry per-project **PATTERN blocks** written once with the generic `{project}` tokens. At install SETUP **expands each pattern block once per roster entry**, substituting that entry's fields — so a 1-project and a 7-project adopter get correctly-sized files from the same template. Pattern sites: `worktree.conf` (`install`, `env` and `env-port` lines, one set per entry) and `alloc-ports.sh` (which holds a `PROJECTS=(…)` array SETUP fills and iterates).
 
 ### Single-project collapse
 
@@ -51,18 +50,14 @@ These are **NOT hand-filled.** SETUP renders them by expanding the per-project P
 | Token | Concept |
 | ------------------------------------ | -------------------------------------------------------------------- |
 | `{ROSTER_DOC_PATHS}` | space-joined roster doc directories |
-| `{PROJECT_TYPECHECK}` | per-project typecheck command |
-| `{PROJECT_FORMAT}` | per-project format command |
-| `{PROJECT_LINT}` | per-project lint command |
 | `{PROJECT_INSTALL_CMD}` | per-project install command |
 | `{PROJECT_BUILD_CMD}` | per-project build command |
 | `{PROJECT_ENV_FILES}` | per-project env-file set |
-| `{PROJECT_TEST_GLOBS}` | per-project globs of the test files and the test runner script or config, one quoted `paths:` item each (testing rule) |
 | `{PORT_DEFAULTS}` | per-roster port-default assignments |
 
 ## Tech stack (keep the mechanics, swap the names)
 
-A roster entry's package manager and test runner are the per-entry `{PROJECT_PKG_MGR}` / `{PROJECT_TEST_RUNNER}` above. The inline tokens below name one component wherever a sentence needs just that component:
+A roster entry's package manager is the per-entry `{PROJECT_PKG_MGR}` above. The inline tokens below name one component wherever a sentence needs just that component:
 
 | Source tech | Placeholder |
 | ------------------------------------------------------------ | ------------------------------------------------------ |

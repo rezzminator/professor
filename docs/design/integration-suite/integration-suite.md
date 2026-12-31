@@ -401,7 +401,7 @@ The command points to [laws.md § Sources](laws.md#sources), the short list of p
 
 ## The hand-off
 
-The design document is reviewed before anything is built. The laws reach every tier's tests through three carriers the design writes, never through a pointer to a file the project may not hold: the checks script, the skeleton ledgers, and the lines the project's testing rule (`.claude/rules/{project}-testing.md`) must carry: the per-change duty (the journey step with each owner-visible change, watched red; an escape's assertion with its fix) and the refused shapes no check holds. A rule that only lives in a neighbour document is not in force. The testing rules the command places in the project are a fourth carrier: [test-rules.md](test-rules.md).
+The design document is reviewed before anything is built. The laws reach every tier's tests through three carriers the design writes, never through a pointer to a file the project may not hold: the checks script, the skeleton ledgers, and the testing rules the command places in the project ([test-rules.md](test-rules.md)), which carry the per-change duty (the journey step with each owner-visible change, watched red; an escape's assertion with its fix) and the refused shapes no check holds. A rule that only lives in a neighbour document is not in force.
 
 In a project installed from this blueprint, the flights cast builds and keeps the suite:
 
@@ -416,7 +416,7 @@ Outside this blueprint, the owner assigns the review, the build and the runs. La
 | Neighbour | Owns | Shares with this command |
 | --- | --- | --- |
 | `/design:codebase` | the source-tree layout and its mechanical gates | the three-state protocol as it stands; this suite's `size`, `clones` and budget rows run in its own script |
-| the project's testing rule | what a competent agent gets wrong testing this one project — isolation, gates, traps, what is never touched — and the per-change duty; its run commands stand in the project's `CLAUDE.md` | this command carries the design law for every tier; the rule carries the per-change duty and the refused shapes no check holds, in the words of its stack |
+| the project's testing rules | what a competent agent gets wrong testing this one project — isolation, gates, traps, what is never touched — and the per-change duty; its run commands stand in the project's `CLAUDE.md` | this command carries the design law for every tier; the rules carry the per-change duty and the refused shapes no check holds, in the words of the project's stack |
 
 ## Surfaces that stay in sync
 
@@ -424,7 +424,6 @@ Outside this blueprint, the owner assigns the review, the build and the runs. La
 | --- | --- | --- |
 | The command | `templates/global/commands/design/test-suite.md` | Inputs, terms, names, the tier names unit / hermetic / live, laws, procedure, output, hand-off, seed evidence, checks, the threat model |
 | Its neighbour | `templates/global/commands/design/codebase.md` | § Protocol, cited as it stands |
-| The testing-rule template | `templates/project/rules/per-project/testing.md` | Run commands, isolation, gate, the per-change duty, what is real, what is never touched, traps |
 | The test-writing rules | `plugins/flights/plugins/flights/agent-rules/code.md` § Tests, `templates/global/rules/integration-tests.md` | The test-writing laws in the rules' own words: the code rule, carried by the foremen and lander, for every tier, `integration-tests` path-scoped to suites above the unit tier and pointing to the command for the design |
 | The placement law | `templates/global/commands/law/rules.md` § Placing a rule from a design | When, where and by whom a designed rule is placed, its guard's message, its pointer line, the `rule` and `globs` checks |
 | Registries | `templates/refresh-map.json`, `docs/SETUP.md`, `docs/README.md` | The command's entry |

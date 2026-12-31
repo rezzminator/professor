@@ -10,22 +10,17 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// The templates pfm init leaves for the owner to settle, as docs/SETUP.md closes them: the testing
-// rule it materializes by hand, and the global settings template nothing installs into a project.
-const (
-	manualTemplate = "project/rules/per-project/testing.md"
-	manualLocal    = ".claude/rules/adopter-testing.md"
-	globalTemplate = "project/settings-global.json"
-)
+// The template pfm init leaves for the owner to settle, as docs/SETUP.md closes it: the global
+// settings template nothing installs into a project.
+const globalTemplate = "project/settings-global.json"
 
-// adopt: right after pfm init the owner's report holds three NEW rows; the owner settles them the way
+// adopt: right after pfm init the owner's report holds two NEW rows; the owner settles them the way
 // docs/SETUP.md says: `pfm update adopt` pins the owner's own file on a scaffold path as it stands, the
-// testing rule copied in is pinned with `pfm update pin --template`, the global settings template
-// is ignored. The owner's file is as it was, the baseline holds the two pins and the ignore, and the
-// report ends clean.
+// global settings template is ignored. The owner's file is as it was, the baseline holds the pin and
+// the ignore, and the report ends clean.
 func adopt(c *harness.Ctx, s State) State {
 	term := c.Terminal("adopter")
-	const review = "REVIEW REQUIRED — 3 items; nothing was written."
+	const review = "REVIEW REQUIRED — 2 items; nothing was written."
 	if code := shellRun(term, "settle", "pfm doctor --project-updates"); code != 1 ||
 		!strings.Contains(term.Screen(), review) {
 		c.Failf("pfm doctor --project-updates exited %d, want 1 and %q on the screen:\n%s", code, review, term.Screen())
@@ -33,7 +28,7 @@ func adopt(c *harness.Ctx, s State) State {
 	baseline := adopterBaseline(c, s.Project)
 	head, pins := baseline.Blueprint.SHA, len(baseline.Files)
 	var rows []string
-	for _, template := range []string{manualTemplate, rumdlTemplate, globalTemplate} {
+	for _, template := range []string{rumdlTemplate, globalTemplate} {
 		rows = append(rows, "    "+template+" — adopt: copy/adapt it locally, then pfm update pin --template "+
 			template+" <local> — or ignore\n")
 	}
@@ -45,8 +40,6 @@ func adopt(c *harness.Ctx, s State) State {
 	}
 	for _, typed := range []struct{ label, command, says string }{
 		{"adopt", "pfm update adopt", "adopted 1 file(s) at " + head},
-		{"manual", `mkdir -p .claude/rules && cp "$HOME/.professor/templates/` + manualTemplate + `" ` + manualLocal +
-			" && pfm update pin --template " + manualTemplate + " " + manualLocal, "pinned 1 file(s) at " + head},
 		{"ignore", "pfm update ignore " + globalTemplate, "ignored 1 template(s)"},
 	} {
 		if code := shellRun(term, typed.label, typed.command); code != 0 ||
@@ -58,18 +51,16 @@ func adopt(c *harness.Ctx, s State) State {
 		c.Failf("%s after pfm update adopt = %q, want the owner's %q", rumdlLocal, got, adopterRumdl)
 	}
 	baseline = adopterBaseline(c, s.Project)
-	for local, template := range map[string]string{rumdlLocal: rumdlTemplate, manualLocal: manualTemplate} {
-		pin, want := baseline.Files[local], templateHash(c, s, template)
-		if pin.Template != template || pin.TemplateHash != want || pin.PinnedSHA != head || pin.Kept != nil {
-			c.Failf("%s's pin = %+v, want %s at %s, templateHash %s, no keep", local, pin, template, head, want)
-		}
+	pin, want := baseline.Files[rumdlLocal], templateHash(c, s, rumdlTemplate)
+	if pin.Template != rumdlTemplate || pin.TemplateHash != want || pin.PinnedSHA != head || pin.Kept != nil {
+		c.Failf("%s's pin = %+v, want %s at %s, templateHash %s, no keep", rumdlLocal, pin, rumdlTemplate, head, want)
 	}
-	if len(baseline.Files) != pins+2 || !slices.Equal(baseline.Ignored, []string{globalTemplate}) {
+	if len(baseline.Files) != pins+1 || !slices.Equal(baseline.Ignored, []string{globalTemplate}) {
 		c.Failf("baseline.json: %d pins and ignored %q; want %d pins and ignored [%s]",
-			len(baseline.Files), baseline.Ignored, pins+2, globalTemplate)
+			len(baseline.Files), baseline.Ignored, pins+1, globalTemplate)
 	}
 	report, code = adopterReport(c, s.Project)
-	if want := reportHead(s.Project, head, head, reportRows{current: pins + 2, ignored: 1}) + "clean\n"; code != 0 ||
+	if want := reportHead(s.Project, head, head, reportRows{current: pins + 1, ignored: 1}) + "clean\n"; code != 0 ||
 		report != want {
 		c.Failf("pfm doctor --project-updates after settling (exit %d, want 0):\n%s\nwant:\n%s", code, report, want)
 	}

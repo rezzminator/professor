@@ -2,7 +2,7 @@
 
 package installer
 
-// What omp's model gets and what omp may send is the subject: a real Node runs professor-rules.ts and professor-web.ts.
+// What omp's model gets and what omp may send is the subject: a real Node runs professor-rules.ts, professor-web.ts and professor-prompt.ts.
 
 import (
 	"os"
@@ -29,4 +29,9 @@ func TestOMPRulesReachTheModel(t *testing.T) {
 // TestOMPNeverAsksTheReaderProxy: no request of omp's reaches r.jina.ai.
 func TestOMPNeverAsksTheReaderProxy(t *testing.T) {
 	runNode(t, "omp-web.test.mjs")
+}
+
+// TestOMPPromptCuts: what was marked goes, each other word stays, and a cut that finds nothing is told.
+func TestOMPPromptCuts(t *testing.T) {
+	runNode(t, "omp-prompt.test.mjs")
 }

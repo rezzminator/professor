@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat, commands and project rules
+# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat, commands, project rules and shortened prompt
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -27,6 +27,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [callmeter's extension](#callmeters-extension)
 - [The commands](#the-commands)
 - [The project's rules](#the-projects-rules)
+- [The prompt](#the-prompt)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
@@ -41,7 +42,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
-| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, web search by the model provider's hosted search alone, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
+| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, web search by the model provider's hosted search alone, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree, no reports of tool faults to omp's makers | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `omp/index.ts` of the harvester plugin Claude Code has enabled; `wireOMPHarvester` |
 | research agents | `agents/{rr,rr-pro,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |
@@ -56,6 +57,8 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/iterative-improvement` | `commands/iterative-improvement.md` | `pfm/internal/installer/assets/omp/iterative-improvement.md`, embedded |
 | `/iterative-improvement` inside a sentence | `extensions/professor-commands.ts` | `pfm/internal/installer/assets/omp/professor-commands.ts`, embedded; `wireOMPExtension` |
 | the project's `.claude/rules/` | `extensions/professor-rules.ts` | `pfm/internal/installer/assets/omp/professor-rules.ts`, embedded; `wireOMPExtension` |
+| omp's own rules, shortened | `SYSTEM_TEMPLATE.md` in the omp home | `pfm/internal/installer/assets/omp/SYSTEM_TEMPLATE.md`, embedded; `wireOMPTemplate`, a file without its mark is the user's and stays |
+| the cuts that file cannot reach | `extensions/professor-prompt.ts` | `pfm/internal/installer/assets/omp/professor-prompt.ts`, embedded; `wireOMPExtension` |
 | no page through `r.jina.ai` | `extensions/professor-web.ts` | `pfm/internal/installer/assets/omp/professor-web.ts`, embedded; `wireOMPExtension` |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
 | `task.maxConcurrency` over the whole agent tree | `extensions/professor-agents.ts` | `pfm/internal/installer/assets/omp/professor-agents.ts`, embedded; `wireOMPExtension` |
@@ -317,6 +320,17 @@ omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. `professor-rules.
 - Of the global rules in `~/.claude/rules` only the two named in `GLOBAL` arrive, chosen by the owner.
 - The rules are read once per chat and folder, so a rule edited meanwhile leaves the prompt cache whole; `/pfm:reload` brings it in.
 
+## The prompt
+
+omp's own words are shortened to the lines the owner kept: what his rules contradict, what stands twice, and what a tool's text or help page says anyway is gone. Nothing of Professor's is added, except a few lines reworded, among them that a failing test is fixed whoever broke it.
+
+- `SYSTEM_TEMPLATE.md` replaces omp's first block, for the chat and every sub-agent; it is omp's file of that version with the lines taken out. A research agent never sees it: harvester's extension puts its own three sentences there.
+- `professor-prompt.ts` cuts the rest: the browser, commit and binary-analysis blocks, the closing reminders and a sub-agent's instructions (`before_agent_start`), the texts of `bash`, `eval` and `task` (`before_provider_request`). The role text of the agent `task` alone is cut; another agent's is its author's.
+- A project's `SYSTEM.md` or `SYSTEM_TEMPLATE.md`, or a user's `SYSTEM.md`, beats the template.
+- After an omp update: omp's own changes to its first block do not arrive. Compare `packages/coding-agent/src/prompts/system/system-prompt.md` between the version named in the template's last line and the new one, take over what is wanted, and name the new version there. A cut that no longer finds its line warns once in omp's log: `professor-prompt: omp's text no longer has …`.
+- A changed tool text costs every open chat its prompt cache once, so such cuts go in together.
+- Checked against omp 19.9.1.
+
 ## Web search
 
 `providers.webKeyless` is on: `web_search` asks Parallel's free service first, without a key, then the model provider's hosted search, then omp's other free engines. Of 46 questions with known answers Parallel's results held 45, Anthropic's hosted search 42, three of its misses an outdated version (omp 19.9.1, one run each). Parallel refuses some searches sent back to back; those go to the next in line.
@@ -337,5 +351,7 @@ The same switch lets omp's page reader send a page it cannot read to `r.jina.ai`
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
 - `assets/omp/iterative-improvement.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in `professor-commands.ts`.
 - `GLOBAL` in `professor-rules.ts` ↔ the file names in `templates/global/rules/` (`TestOMPRulesReachTheModel`).
+- `SYSTEM_TEMPLATE.md` and `professor-prompt.ts` ↔ omp's own prompt texts (see [The prompt](#the-prompt)).
+- The first line of `SYSTEM_TEMPLATE.md` ↔ `CODING` in harvester's `omp/index.ts`, which finds the block by it.
 - `providers.webKeyless` in `omp_settings.json` ↔ `professor-web.ts`: the first is on only while the second stands.
 - `assets/omp/housekeeping.md` ↔ the verdicts and options in the header of `templates/global/scripts/housekeeping.sh`.

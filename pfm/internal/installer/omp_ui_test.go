@@ -29,7 +29,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		"professor-ui.ts", "professor-effort.ts", "professor-artifacts.ts",
 		"professor-cache.ts", "professor-crosschat.ts", "professor-mouse.ts",
 		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts", "professor-commands.ts",
-		"professor-rules.ts", "professor-web.ts",
+		"professor-rules.ts", "professor-web.ts", "professor-prompt.ts",
 	}
 	plugin := filepath.Join(repo, "plugins", "handoff-compaction", "plugins", "handoff-compaction")
 	writeFixture(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), "{}")
@@ -67,12 +67,17 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		t.Fatalf("/closeout is not omp's own text under omp's frontmatter:\n%s", got)
 	}
 
+	template := filepath.Join(home, "SYSTEM_TEMPLATE.md")
+	if !strings.Contains(readFixture(t, template), ompTemplateMark) {
+		t.Fatal("the prompt template lacks the mark that tells it from the user's own")
+	}
+
 	handoff := filepath.Join(home, "extensions", ompHandoffLoader)
 	readFixture(t, handoff)
 
 	e.options.Mode = ModeUninstall
 	must(t, e.wireOMPUI(t.Context()))
-	gone := []string{command, closeout, handoff}
+	gone := []string{command, closeout, handoff, template}
 	for _, name := range extensions {
 		gone = append(gone, filepath.Join(home, "extensions", name))
 	}
@@ -83,5 +88,19 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	}
 	if len(runner.values) != 1 || runner.values["display.pinnedAgents"] != "full" {
 		t.Errorf("uninstall left settings %v, want only the user's one", runner.values)
+	}
+}
+
+// TestOMPTemplateOfTheUserStays: neither install nor uninstall touches a prompt template pfm did not write.
+func TestOMPTemplateOfTheUserStays(t *testing.T) {
+	t.Parallel()
+	e, runner, _ := ompSettingsFixture(t, `{}`, "", "agent")
+	path := filepath.Join(runner.home, "SYSTEM_TEMPLATE.md")
+	writeFixture(t, path, "my own words\n")
+	must(t, e.wireOMPTemplate(runner.home))
+	e.options.Mode = ModeUninstall
+	must(t, e.wireOMPTemplate(runner.home))
+	if got := readFixture(t, path); got != "my own words\n" {
+		t.Fatalf("the user's template became %q", got)
 	}
 }

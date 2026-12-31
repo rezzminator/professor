@@ -25,12 +25,15 @@ const (
 	ompCommandsAsset  = "omp/professor-commands.ts"
 	ompRulesAsset     = "omp/professor-rules.ts"
 	ompWebAsset       = "omp/professor-web.ts"
+	ompPromptAsset    = "omp/professor-prompt.ts" // cuts what ompTemplateAsset does not reach
+	ompTemplateAsset  = "omp/SYSTEM_TEMPLATE.md"
+	ompTemplateMark   = "{# pfm-owned." // in the template alone: one without it is the user's
 )
 
 // wireOMPUI puts omp's settings and Professor's status lines, effort switch,
 // artifact tool, handoff compaction, mouse selection, the reload, /handoff, the
-// agent cap, commands, the project's rules and the web guard into every omp home in use, or takes
-// them back on uninstall. Only the switch, the tools, the cap and the rules reach
+// agent cap, commands, the project's rules, the web guard and the shortened prompt into every omp
+// home in use, or takes them back on uninstall. The prompt is omp's own words cut down. Of the rest, only the switch, the tools, the cap and the rules reach
 // the model on their own, the first two with the text their TEXT holds, the cap
 // with its one refusal, the rules with their own words: the status lines only draw
 // and open an agent the user picked, and a command's text is sent when the user
@@ -46,10 +49,13 @@ func (installer *engine) wireOMPUI(ctx context.Context) error {
 		for _, asset := range []string{
 			ompUIAsset, ompEffortAsset, ompArtifactsAsset, ompCacheAsset, ompCrosschatAsset,
 			ompMouseAsset, ompReloadAsset, ompAgentsAsset, ompCommandsAsset, ompRulesAsset, ompWebAsset,
+			ompPromptAsset,
 		} {
 			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
 		}
-		failed = errors.Join(failed, installer.wireOMPHandoff(home, handoff), installer.wireOMPCommands(home))
+		failed = errors.Join(
+			failed, installer.wireOMPTemplate(home), installer.wireOMPHandoff(home, handoff), installer.wireOMPCommands(home),
+		)
 	}
 	return failed
 }
@@ -65,6 +71,19 @@ func (installer *engine) wireOMPExtension(home, asset string) error {
 		return fmt.Errorf("read embedded asset %s: %w", asset, err)
 	}
 	return installer.convergeOMPFile(path, "", want)
+}
+
+// wireOMPTemplate puts the prompt omp builds its own from into home, or removes it on uninstall.
+func (installer *engine) wireOMPTemplate(home string) error {
+	path := filepath.Join(home, filepath.Base(ompTemplateAsset))
+	if installer.options.Mode == ModeUninstall {
+		return installer.convergeOMPFile(path, ompTemplateMark, nil)
+	}
+	want, err := readAsset(ompTemplateAsset)
+	if err != nil {
+		return fmt.Errorf("read embedded asset %s: %w", ompTemplateAsset, err)
+	}
+	return installer.convergeOMPFile(path, ompTemplateMark, want)
 }
 
 // convergeOMPFile brings path, a file of an omp home, to want, or removes it

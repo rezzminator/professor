@@ -129,6 +129,7 @@
     "binary": "omp",
     "settings": {
       "composer.shape": "professor-prompt",
+      "dev.autoqa": false,
       "display.collapseCompacted": false,
       "display.pinnedAgents": "off",
       "providers.webKeyless": true,

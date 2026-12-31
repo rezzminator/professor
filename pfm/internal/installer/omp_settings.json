@@ -4,6 +4,10 @@
       "value": "professor-prompt",
       "reason": "The prompt professor-ui.ts registers: between two rules, in one colour."
     },
+    "dev.autoqa": {
+      "value": false,
+      "reason": "The owner's order: no reports of tool faults to omp's makers, and no words asking a model for them."
+    },
     "display.collapseCompacted": {
       "value": false,
       "reason": "Keep the messages from before a compaction on screen, which omp hides."

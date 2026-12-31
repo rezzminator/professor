@@ -46,6 +46,7 @@
 // omp_settings.go: pfm's shipped omp settings (omp_settings.json), omp.settings over them, and the per-host record of each install wrote.
 // omp_cli.go: omp's own command line run on one of its homes, and the settings it lists there.
 // omp_ui.go: the settings, embedded extensions and commands every omp home gets; omp_commands.go: /ultimate, /closeout and /housekeeping.
+// omp_handoff.go: handoff compaction of every omp home, a copy of the handoff-compaction plugin's part for omp behind a loader.
 // omp_callmeter.go: callmeter's own omp extension, put into every omp home and taken back by callmeter itself.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.

@@ -154,8 +154,8 @@ func (installer *engine) stageOMPHandoffCopy(dir string, part *ompHandoffPart) e
 	}
 	return installer.change("stage "+dir, func() error {
 		for _, file := range missing {
-			path := filepath.Join(dir, filepath.FromSlash(file.path))
-			if err := atomicfile.Write(path, file.content, 0o644); err != nil {
+			target := filepath.Join(dir, filepath.FromSlash(file.path))
+			if err := atomicfile.Write(target, file.content, 0o644); err != nil {
 				return err
 			}
 		}

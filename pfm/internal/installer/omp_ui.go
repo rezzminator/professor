@@ -54,7 +54,10 @@ func (installer *engine) wireOMPUI(ctx context.Context) error {
 			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
 		}
 		failed = errors.Join(
-			failed, installer.wireOMPTemplate(home), installer.wireOMPHandoff(home, handoff), installer.wireOMPCommands(home),
+			failed,
+			installer.wireOMPTemplate(home),
+			installer.wireOMPHandoff(home, handoff),
+			installer.wireOMPCommands(home),
 		)
 	}
 	return failed

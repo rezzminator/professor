@@ -21,17 +21,13 @@ func runNode(t *testing.T, file string) {
 	}
 }
 
-// TestOMPRulesReachTheModel: the project's rules and this clone's global ones.
+// TestOMPRulesReachTheModel: the project's rules and this clone's global ones, and of omp's own words what was kept.
 func TestOMPRulesReachTheModel(t *testing.T) {
 	runNode(t, "omp-rules.test.mjs")
+	runNode(t, "omp-prompt.test.mjs")
 }
 
 // TestOMPNeverAsksTheReaderProxy: no request of omp's reaches r.jina.ai.
 func TestOMPNeverAsksTheReaderProxy(t *testing.T) {
 	runNode(t, "omp-web.test.mjs")
-}
-
-// TestOMPPromptCuts: what was marked goes, each other word stays, and a cut that finds nothing is told.
-func TestOMPPromptCuts(t *testing.T) {
-	runNode(t, "omp-prompt.test.mjs")
 }

@@ -571,10 +571,11 @@ func TestSeatHostPTY(t *testing.T) {
 			if err != nil || len(seats) != 0 {
 				t.Fatalf("ended seats=%+v err=%v", seats, err)
 			}
-			files, err := filepath.Glob(filepath.Join(root, "seats", "*.json"))
-			if err != nil || len(files) != 0 {
-				t.Fatalf("ended recipes=%v err=%v", files, err)
-			}
+			// The host leaves once the row is gone; the end worker removes the recipe after the row.
+			testwait.Until(t, "the end worker to remove the ended seat's recipe", func() (bool, string) {
+				files, err := filepath.Glob(filepath.Join(root, "seats", "*.json"))
+				return err == nil && len(files) == 0, fmt.Sprintf("ended recipes=%v err=%v", files, err)
+			})
 			if mode == "hup" || mode == "int" {
 				// The host forwards the signal it received to the engine's whole group.
 				want := map[string]string{"hup": "hangup", "int": "interrupt"}[mode]

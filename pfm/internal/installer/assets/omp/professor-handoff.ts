@@ -8,10 +8,10 @@
 // The frontier is a custom entry of the session, the newest on the branch wins: branches, resumes and restarts follow it.
 // What happened in the chat is read from the raw branch: a shake empties the calls it cut everywhere else.
 
-import { createReadStream, mkdirSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const NAME = "handoff_compaction";
 /** The type of the entry that stores a call: `Stored`. */
@@ -23,7 +23,6 @@ const EFFORT = "professor-effort";
 /** The type of the entry that records what the model was shown of its size: `Shown`. */
 const SHOWN = "professor-handoff-shown";
 
-const EVERY = 25_000;
 /** A smaller window has no room for this: such a model keeps omp's own compaction, as Haiku does. */
 const WINDOW_LEAST = 40_000;
 /** omp gives a hook 30 seconds, then has a model write a summary. */
@@ -71,7 +70,12 @@ export type Change =
 	| { list: "next"; op: "add" | "remove" | "edit"; old?: string; new?: string };
 /** What a call leaves in the session. `tokens`: the context when it was made. `call`: its id, unless a side turn made it. */
 export type Stored = { frontier: Frontier; changes: Change[]; rewrote: boolean; tokens?: number; call?: string };
-export type Sizes = { start: number; most: number; ceiling: number };
+/** `start`: the first notice, and from where a call compacts. `every`: the next notices. `most`: what the model is told a context may reach. `ceiling`: compacted without a call. */
+export type Sizes = { start: number; every: number; most: number; ceiling: number };
+/** A size as the user wrote it, and its tokens in a window. */
+type Size = { text: string; of(window: number): number };
+/** What the user sets; `sizesFor` derives every other size from it. */
+export type Config = { start: Size; ceiling: Size };
 
 const k = (n: number) => `${Math.round(n / 1000)}k`;
 /** Compared as both are shown, or a text could say that 125k is under 125k. */
@@ -80,13 +84,14 @@ const num = (n: number) => n.toLocaleString("en-US");
 const codeOf = (error: unknown) => (error instanceof Error && "code" in error ? error.code : undefined);
 
 export const TEXT = {
-	tool: ({ start, most }: Sizes) => [
+	/** The same for every model, size and agent: the main chat and its sub-agents read it from one cache (professor-cache.ts). */
+	tool: [
 		"handoff_compaction replaces omp's own compaction here. Your frontier, the numbered lists you write with this tool, is all you keep once a compaction drops what you have read: you wake to it and the recorded facts, and go on from its `next`, within its `orders`. Which agents and jobs still run stands in the wake alone.",
-		`You keep your own context small: every request re-sends all of it. \`[Context-size: ${k(Math.min(start + 27_000, most))} of ${k(most)}]\` after a tool result gives its size and the most it may reach, and means a call now compacts; before that a call only updates the frontier. When a notice asks for the call, make it between two steps, at the end of the edit or check in hand, never of the whole work: the last result saved, nothing read yet for the next, an unfinished step left in \`remaining\`. With \`now\` or \`rewrite\` it always compacts.`,
+		'You keep your own context small: every request re-sends all of it. A line such as `[Context-size: 152k of 250k]` after a tool result gives its size and the most it may reach, and means a call now compacts; before that a call only updates the frontier. When a notice asks for the call, make it between two steps, at the end of the edit or check in hand, never of the whole work: the last result saved, nothing read yet for the next, an unfinished step left in `remaining`. With `now` or `rewrite` it always compacts.',
 		"Send only changes. Every call also removes what is finished, lifted, wrong or of no more use, edits what changed, and records the outcome of every message of the user or your parent. One fact or step an item. A long text a later step needs goes into a `local://` file, named in `places`.",
+		"A sub-agent's task message is gone once its frontier holds a goal and a next: it puts the rules in orders, in their words, and edits them when its parent changes them.",
 		'Example: {"next": "Run the gate", "done": {"add": [{"title": "Parser merge", "text": "Parser merged, 41 tests pass"}]}, "findings": {"edit": [{"id": 4, "text": "..."}]}, "remaining": {"remove": [3]}, "places": {"parser entry": "src/parse/index.ts:40 parseAll"}}',
 	].join("\n\n"),
-	sub: "The task message you started with is gone once your frontier holds a goal and a next: put its rules in orders, in its words, and edit them when your parent changes them.",
 	goals: 'The separate pieces of work the user asked for, a short name each: `add` ["Price increase"]. A new ask is a new goal, never written over another. `close` [{"id": 2, "result": "merged as 4f2c, 41 tests pass"}] when the user calls it finished or dropped: the result keeps every value, name and path he may ask for again, and what only that goal needed leaves in the same call.',
 	next: "Every call: the first concrete action after the wake.",
 	decisions: "Rulings on how something gets done, the user's in his words, each with its undo.",
@@ -208,12 +213,69 @@ export const TEXT = {
 	unreadHead: "## Not stored from your last call",
 };
 
+// ---- The sizes ----
+
+export const DEFAULTS: Config = { start: { text: "125k", of: () => 125_000 }, ceiling: { text: "60%", of: (window) => window * 0.6 } };
+/** A context has to hold a turn's reply and a few results more once it is this full. */
+const SHARE_MOST = 90;
+const SIZE_LEAST = 10_000;
+const SIZE_FORMS = `a size is 125000, 125k or 0.6m, ${k(SIZE_LEAST)} at least, or 60% of the model's window, ${SHARE_MOST}% at most`;
+
+export function asSize(written: string): Size | undefined {
+	const text = written.trim().toLowerCase();
+	const [, digits, unit] = /^(\d+(?:\.\d+)?)([km%]?)$/.exec(text) ?? [];
+	if (digits === undefined) return undefined;
+	const n = Number(digits);
+	if (unit === "%") return n >= 1 && n <= SHARE_MOST ? { text, of: (window) => (window * n) / 100 } : undefined;
+	const tokens = n * (unit === "m" ? 1_000_000 : unit === "k" ? 1_000 : 1);
+	return tokens >= SIZE_LEAST ? { text, of: () => tokens } : undefined;
+}
+
+const isSetting = (key: string): key is keyof Config => Object.hasOwn(DEFAULTS, key);
+
+/** The user's sizes, a default for each he did not set. `raw`: the file as it stands, absent when it cannot be read. */
+function readConfig(path: string): { config: Config; raw?: Record<string, unknown>; problems: string[] } {
+	const config = { ...DEFAULTS };
+	let raw: unknown;
+	try {
+		raw = JSON.parse(readFileSync(path, "utf8"));
+	} catch (error) {
+		return codeOf(error) === "ENOENT" ? { config, raw: {}, problems: [] } : { config, problems: [messageOf(error)] };
+	}
+	if (!isObject(raw)) return { config, problems: ["it holds no JSON object"] };
+	const problems: string[] = [];
+	for (const [key, value] of Object.entries(raw)) {
+		const size = asSize(String(value));
+		if (!isSetting(key)) problems.push(`"${key}" is no setting, only start and ceiling are`);
+		else if (size) config[key] = size;
+		else problems.push(`${key} is ${JSON.stringify(value)}: ${SIZE_FORMS}`);
+	}
+	return { config, raw, problems };
+}
+
 /** At what sizes a context is asked for the call, compacts, and is compacted without one; undefined where omp's own compaction stays. */
-export function sizesFor(model: { id: string; contextWindow: number }, sub: boolean): Sizes | undefined {
-	if (/haiku/i.test(model.id) || model.contextWindow < WINDOW_LEAST) return undefined;
-	const ceiling = Math.floor(model.contextWindow * (sub ? 0.8 : 0.6));
-	const start = Math.min(125_000, Math.floor(Math.max(ceiling - 50_000, ceiling / 2)));
-	return { start, most: Math.min(start + 5 * EVERY, ceiling), ceiling };
+export function sizesFor({ id, contextWindow: window }: { id: string; contextWindow: number }, sub: boolean, config = DEFAULTS): Sizes | undefined {
+	if (/haiku/i.test(id) || window < WINDOW_LEAST) return undefined;
+	const main = Math.min(config.ceiling.of(window), (window * SHARE_MOST) / 100);
+	// A sub-agent ends with its report: it gets half of what the main chat leaves free, to end without a compaction.
+	const ceiling = Math.floor(sub ? (main + window) / 2 : main);
+	// Three notices fit below the ceiling, whatever is set.
+	const start = Math.floor(Math.min(config.start.of(window), ceiling / 1.6));
+	return { start, every: Math.floor(start / 5), most: Math.min(2 * start, ceiling), ceiling };
+}
+
+/** What `/handoff-sizes` shows: what is set and all that follows from it on `model`. */
+function sizesText(config: Config, path: string, model: Model | undefined): string {
+	const lines = [`Handoff sizes: start ${config.start.text}, ceiling ${config.ceiling.text} (${path})`];
+	for (const sub of model ? [false, true] : []) {
+		const sizes = model && sizesFor(model, sub, config);
+		if (!model || !sizes) return [...lines, `${model?.id} keeps omp's own compaction.`].join("\n");
+		const { start, every, most, ceiling } = sizes;
+		if (!sub) lines.push(`On ${model.id}, a window of ${k(model.contextWindow)}:`);
+		const held = start < Math.floor(config.start.of(model.contextWindow)) ? ", held down to fit three notices below the ceiling" : "";
+		lines.push(`  ${sub ? "a sub-agent" : "the main chat"}: first notice and calls compact from ${k(start)}${held}; a notice every ${k(every)} more, the last from ${k(ceiling - every)}; compacted without a call at ${k(ceiling)}; the model is told ${k(most)} at most`);
+	}
+	return [...lines, "After a compaction a chat first grows by half of that first size.", "Set one: /handoff-sizes start 200k, or /handoff-sizes ceiling 70%"].join("\n");
 }
 
 // ---- The call ----
@@ -1280,9 +1342,9 @@ class Rows {
 		const how = sight.rewrote ? this.style("warning", "rewritten") + this.style("dim", " · ") : "";
 		return [how + changed.map(([name, marks]) => `${this.style("muted", name)} ${counts(marks).join(" ")}`).join(this.style("dim", " · ")), how + counts(changed.flatMap(([, marks]) => marks)).join(" ")];
 	}
-	/** A context's size, in the colour of how far it is. */
-	size(tokens: number, { start, most, ceiling }: Sizes): string {
-		return this.style(tokens < start ? "success" : tokens < ceiling - EVERY ? "warning" : "error", k(tokens)) + this.style("dim", ` of ${k(most)}`);
+	/** A context's size, in the colour of how far it is. Calls stored by an older version have no `every`. */
+	size(tokens: number, { start, every = start / 5, most, ceiling }: Omit<Sizes, "every"> & { every?: number }): string {
+		return this.style(tokens < start ? "success" : tokens < ceiling - every ? "warning" : "error", k(tokens)) + this.style("dim", ` of ${k(most)}`);
 	}
 	held(f: Frontier): string {
 		return this.style("muted", `${count(itemCount(f), "item")}, about ${count(frontierTokens(f), "token")}`);
@@ -1641,12 +1703,13 @@ function marksOf(branch: readonly Entry[], was?: Marks): Marks {
 	return marks;
 }
 
-/** The sizes as they stand now: after a compaction nothing starts before EVERY more than it left, or a chat that wakes large would compact at every step. */
+/** The sizes as they stand now: after a compaction a chat first grows by half of `start`, or one that wakes large would compact at every step. */
 function sizesNow(sizes: Sizes, { first }: Marks): Sizes {
 	if (first === undefined) return sizes;
-	const start = Math.max(sizes.start, first + EVERY);
+	const { every } = sizes;
+	const start = Math.max(sizes.start, first + Math.floor(sizes.start / 2));
 	const ceiling = Math.max(sizes.ceiling, start);
-	return { start, ceiling, most: Math.max(sizes.most, Math.min(start + EVERY, ceiling)) };
+	return { start, every, ceiling, most: Math.max(sizes.most, Math.min(start + every, ceiling)) };
 }
 
 /** The frontier `held` a shake found: the whole wake `made` with it, or before any wake of ours a text for the top of the chat. */
@@ -1661,14 +1724,14 @@ function shakenText(held: Frontier, made: Entry | undefined, id: string): string
 /** What to send with the call, as a notice or a question for it says it. */
 const argsFor = (held: Frontier | undefined, sub: boolean) => (held && oversized(held) ? TEXT.argsRewrite : TEXT.args(held !== undefined && !isEmpty(held), sub));
 
-/** What a tool result adds at this size: the size once per percent of the window, a notice at `start` and each EVERY after. */
-function dueAt(tokens: number, window: number, { start, most, ceiling }: Sizes, { branch, called, held, shown, asked, unanswered }: Marks, sub: boolean, cwd: string): { size?: string; notice?: string } {
+/** What a tool result adds at this size: the size once per percent of the window, a notice at `start` and each `every` after. */
+function dueAt(tokens: number, window: number, { start, every, most, ceiling }: Sizes, { branch, called, held, shown, asked, unanswered }: Marks, sub: boolean, cwd: string): { size?: string; notice?: string } {
 	const percent = (n: number) => Math.floor((n / window) * 100);
 	const size = shown && percent(tokens) <= percent(shown.tokens) ? undefined : TEXT.size(tokens, most);
-	if (asked ? tokens < asked.tokens + EVERY : !reaches(tokens, start)) return { size };
+	if (asked ? tokens < asked.tokens + every : !reaches(tokens, start)) return { size };
 
 	const args = argsFor(held, sub);
-	const text = tokens + EVERY >= ceiling ? TEXT.last(tokens, ceiling, args, held !== undefined && !isEmpty(held)) : TEXT.notice(unanswered + 1, tokens, most, args, sub);
+	const text = tokens + every >= ceiling ? TEXT.last(tokens, ceiling, args, held !== undefined && !isEmpty(held)) : TEXT.notice(unanswered + 1, tokens, most, args, sub);
 	const said = held && !isEmpty(held) && !oversized(held) ? factsOf(branch.slice(called + 1), sub, cwd).said.filter((s) => !s.answer) : [];
 	return { size, notice: said.length > 0 ? text + TEXT.prompts(said.map((s) => s.text)) : text };
 }
@@ -1760,6 +1823,7 @@ type Api = {
 	sendMessage(message: { customType: string; content: string; display: false }, options: { deliverAs: "aside" }): void;
 	/** omp's own exports. */
 	pi: {
+		getAgentDir(): string;
 		discoverSlashCommands(options: { cwd: string }): Promise<Template[]>;
 		loadPromptTemplates(options: { cwd: string }): Promise<Template[]>;
 		expandPromptTemplate(text: string, templates: Template[]): string;
@@ -1776,7 +1840,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const warn = (ctx: Ctx, cause: string) => ctx.ui.notify(`Handoff compaction failed: ${cause}`, "warning");
 
 /** The compaction omp stores: the wake, and from where on the chat stays word for word. */
-async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own: Own | undefined, switched: boolean, unread: string[], { branch, held = emptyFrontier() }: Marks, ctx: Ctx, signal: AbortSignal) {
+async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own: Own | undefined, switched: boolean, unread: string[], { branch, held = emptyFrontier() }: Marks, most: number | undefined, ctx: Ctx, signal: AbortSignal) {
 	const { id, kind } = ctx.agent;
 	const sub = kind === "sub";
 	const { call, reply, typed, made } = own ?? {};
@@ -1794,7 +1858,7 @@ async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own
 	const shown: Omit<Wake, "compaction"> = {
 		why: call !== undefined ? "call" : reply === undefined ? "none" : typed ? "typed" : "end",
 		before: tokensBefore,
-		most: ctx.model && sizesFor(ctx.model, sub)?.most,
+		most,
 		frontier: held,
 		changes: made?.changes ?? [],
 		rewrote: made?.rewrote ?? false,
@@ -1842,8 +1906,13 @@ export default async function (pi: Api) {
 	/** The chat the rows are of. */
 	let chat: Ctx | undefined;
 	let redraw = () => {};
-	/** The sizes the tool is registered with; undefined while the model has no tool. */
-	let fitted: Sizes | undefined;
+	const settings = join(pi.pi.getAgentDir(), "extensions", "professor-handoff.json");
+	let config = DEFAULTS;
+	/** What the user was last told is wrong with his settings. */
+	let told = "";
+	const sizesOf = ({ model, agent: { kind } }: Ctx) => model && sizesFor(model, kind === "sub", config);
+	/** The model has the tool. */
+	let given = false;
 
 	/** The raw branch: in the entries omp hands a hook, a shake has emptied the calls it cut. */
 	const marksNow = (ctx: Ctx): Marks => {
@@ -1854,12 +1923,12 @@ export default async function (pi: Api) {
 	/** Gives the tool to a model that can use it and takes it from one that cannot. omp tells no extension that the model changed. */
 	const fit = async (ctx: Ctx): Promise<Sizes | undefined> => {
 		chat = ctx;
-		const sub = ctx.agent.kind === "sub";
-		const sizes = ctx.model && sizesFor(ctx.model, sub);
-		if (sizes?.start === fitted?.start && sizes?.ceiling === fitted?.ceiling) return sizes;
-		fitted = sizes;
+		const sizes = sizesOf(ctx);
+		// A changed size changes nothing the model has: its tools stay as they are cached.
+		if (given === (sizes !== undefined)) return sizes;
+		given = sizes !== undefined;
 		const others = pi.getActiveTools().filter((name) => name !== NAME);
-		if (sizes) register(sizes, sub);
+		if (sizes) register(sizes);
 		await pi.setActiveTools(sizes ? [...others, NAME] : others);
 		return sizes;
 	};
@@ -2115,17 +2184,18 @@ export default async function (pi: Api) {
 		});
 	}
 
-	const register = (sizes: Sizes, sub: boolean) =>
+	/** `first`: the sizes for a call that ends on a model without any. */
+	const register = (first: Sizes) =>
 		pi.registerTool({
 			name: NAME, label: "Handoff", loadMode: "essential", approval: "read",
-			description: sub ? `${TEXT.tool(sizes)}\n\n${TEXT.sub}` : TEXT.tool(sizes),
+			description: TEXT.tool,
 			parameters: PARAMETERS,
 			// A call that does not match the schema still runs: applyCall reads what it can.
 			lenientArgValidation: true,
 			async execute(id, args, _signal, _update, ctx) {
 				const tokens = tokensOf(ctx);
 				const { lines, unread, now, rewrote, details } = take(ctx, args, id);
-				const current = sizesNow(sizes, marksNow(ctx));
+				const current = sizesNow(sizesOf(ctx) ?? first, marksNow(ctx));
 				let outcome: Done["outcome"] = "updated";
 				if (!now && !rewrote && wanted === undefined && !reaches(tokens, current.start)) lines.push(TEXT.updated(current.start, tokens));
 				else if (installing) {
@@ -2154,11 +2224,34 @@ export default async function (pi: Api) {
 		pi.on(event, async (_event, ctx) => {
 			agent = ctx.agent.id;
 			await goBack();
+			const read = readConfig(settings);
+			config = read.config;
+			const problem = read.problems.join("; ");
+			if (problem && problem !== told) ctx.ui.notify(`Handoff sizes, ${settings}: ${problem}. The default applies.`, "warning");
+			told = problem;
 			await fit(ctx);
 			if (kit && ctx.mode === "tui") keepClicks(kit);
 			if (undrawn !== undefined) ctx.ui.notify(`Handoff rows are drawn plain: ${undrawn}`, "warning");
 			undrawn = undefined;
 		});
+
+	pi.registerCommand("handoff-sizes", {
+		description: "Show at what sizes a chat compacts, or set one: start 200k, ceiling 70%",
+		async handler(args, ctx) {
+			const [key = "", value = "", ...more] = args.trim().split(/\s+/);
+			const read = readConfig(settings);
+			if (key) {
+				const size = asSize(value);
+				if (!isSetting(key) || !size || more.length > 0) return ctx.ui.notify(`/handoff-sizes takes start or ceiling and a size: ${SIZE_FORMS}.`, "warning");
+				if (!read.raw) return ctx.ui.notify(`Not set, ${settings} cannot be read: ${read.problems.join("; ")}. Repair or delete it first.`, "warning");
+				mkdirSync(dirname(settings), { recursive: true });
+				writeFileSync(settings, `${JSON.stringify({ ...read.raw, [key]: size.text }, undefined, "\t")}\n`);
+				read.config[key] = size;
+			}
+			config = read.config;
+			ctx.ui.notify(sizesText(config, settings, ctx.model), "info");
+		},
+	});
 
 	pi.on("input", async ({ text }: { text: string }, ctx) => {
 		omps = METHOD.test(text.trim());
@@ -2225,7 +2318,7 @@ export default async function (pi: Api) {
 		if (!reaches(tokens, sizes.start) || has(now.branch.findLast((e) => e.message?.role === "assistant"), (b) => b.name === NAME)) return;
 		if (tokens >= sizes.ceiling) {
 			// A smaller context or another ceiling is a new case.
-			if (refused?.ceiling === sizes.ceiling && tokens >= refused.tokens && tokens < refused.tokens + EVERY) return;
+			if (refused?.ceiling === sizes.ceiling && tokens >= refused.tokens && tokens < refused.tokens + sizes.every) return;
 			asking?.stop.abort();
 			refused = (await install(ctx)) === undefined ? undefined : { tokens, ceiling: sizes.ceiling };
 			return;
@@ -2249,11 +2342,11 @@ export default async function (pi: Api) {
 	pi.on("session_before_compact", async ({ preparation, signal }: { preparation: Preparation; signal: AbortSignal }, ctx) => {
 		const own = installing;
 		// One started here is ours on any model: a call may have switched to one without the tool.
-		if (!own && (omps || !ctx.model || !sizesFor(ctx.model, ctx.agent.kind === "sub"))) return;
+		if (!own && (omps || !sizesOf(ctx))) return;
 		const unread = own?.unread ?? [];
 		if (!own) undo = await follow(ctx, unread);
 		try {
-			const { compaction, shown } = await inTime(signal, (stop) => compactionOf(preparation, own, own ? own.switched === true : undo !== undefined, unread, marksNow(ctx), ctx, stop));
+			const { compaction, shown } = await inTime(signal, (stop) => compactionOf(preparation, own, own ? own.switched === true : undo !== undefined, unread, marksNow(ctx), sizesOf(ctx)?.most, ctx, stop));
 			coming = shown;
 			return { compaction };
 		} catch (error) {

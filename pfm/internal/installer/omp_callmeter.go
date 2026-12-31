@@ -182,7 +182,7 @@ func (installer *engine) runCallmeterOMP(command pluginServiceCommand, launcher,
 		}
 		return installer.change(callmeterOMPRow+message+": "+line, nil)
 	}
-	argv := []string{launcher, string(pfmengine.OMP), verb, "--home", home}
+	argv := []string{launcher, pfmengine.MustLookup(pfmengine.OMP).LongName, verb, "--home", home}
 	if _, err := command.run(argv, logs, claudePluginCommandTimeout); err != nil {
 		return err
 	}

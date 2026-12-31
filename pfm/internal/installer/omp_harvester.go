@@ -38,7 +38,9 @@ func (installer *engine) wireOMPHarvester() error {
 	if installer.options.Mode != ModeUninstall {
 		root, err := installer.enabledPluginFolder(harvesterPlugin)
 		if err != nil {
-			return installer.fail(fmt.Errorf("%scannot tell which harvester Claude Code runs: %w", harvesterOMPRow, err))
+			return installer.fail(
+				fmt.Errorf("%scannot tell which harvester Claude Code runs: %w", harvesterOMPRow, err),
+			)
 		}
 		planned := slices.ContainsFunc(installer.options.ClaudePlugins, func(plugin pfmconfig.ClaudePlugin) bool {
 			return plugin.Name() == harvesterPlugin
@@ -94,7 +96,10 @@ func (installer *engine) wireHarvesterOMPAgents(folder string, agents map[string
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		failed = errors.Join(failed, installer.convergeOMPFile(filepath.Join(folder, name), ompHarvesterMark, agents[name]))
+		failed = errors.Join(
+			failed,
+			installer.convergeOMPFile(filepath.Join(folder, name), ompHarvesterMark, agents[name]),
+		)
 	}
 	return failed
 }

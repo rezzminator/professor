@@ -122,7 +122,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 - Every `catch` and `if err != nil` logs full context and handles or returns the error.
 - Validate at data entry.
-- Dependency runs one way: pfm and Professor may depend on a plugin; no plugin depends on pfm, Professor or another plugin (building flights' and harvester's agents with engine-sync, at development time alone, is allowed), the professor plugin alone calling pfm.
+- Dependency runs one way: pfm and Professor may depend on a plugin; no plugin depends on pfm, Professor or another plugin, engine-sync as a build tool excepted, the professor plugin alone calling pfm.
 - Follow the package's existing naming and structure; a new directory or pattern only when the task requires it.
 
 ## Process

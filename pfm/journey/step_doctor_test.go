@@ -48,26 +48,24 @@ var (
 // flights id the agent names and every flights skill it preloads. The rows are counted failures.
 func flightsUnfit(c *harness.Ctx, s State, lines []string) (flights, rest []string) {
 	var want []string
-	for _, dir := range []string{"global", "generated"} {
-		for _, file := range shipped(c, filepath.Join(professorClone(s), "templates", dir, "agents"), "1", "*.md") {
-			agent, text := strings.TrimSuffix(filepath.Base(file), ".md"), read(c, "cat", file)
-			var whys []string
-			for _, match := range flightsNamed.FindAllStringSubmatch(text, -1) {
-				whys = append(whys, "names "+match[1]+", which is no agent, command or skill there")
-			}
-			if match := flightsPreloaded.FindStringSubmatch(text); match != nil {
-				for _, skill := range strings.Split(match[1], ",") {
-					if skill = strings.TrimSpace(skill); strings.HasPrefix(skill, "flights:") {
-						whys = append(whys, "its preloaded skill "+skill+" has no twin")
-					}
+	for _, file := range shipped(c, filepath.Join(professorClone(s), "templates", "global", "agents"), "1", "*.md") {
+		agent, text := strings.TrimSuffix(filepath.Base(file), ".md"), read(c, "cat", file)
+		var whys []string
+		for _, match := range flightsNamed.FindAllStringSubmatch(text, -1) {
+			whys = append(whys, "names "+match[1]+", which is no agent, command or skill there")
+		}
+		if match := flightsPreloaded.FindStringSubmatch(text); match != nil {
+			for _, skill := range strings.Split(match[1], ",") {
+				if skill = strings.TrimSpace(skill); strings.HasPrefix(skill, "flights:") {
+					whys = append(whys, "its preloaded skill "+skill+" has no twin")
 				}
 			}
-			slices.Sort(whys)
-			whys = slices.Compact(whys)
-			for _, engine := range []string{"codex", "opencode"} {
-				for _, why := range whys {
-					want = append(want, "doctor: engine-sync FAIL agent-fit "+engine+" "+agent+": "+why)
-				}
+		}
+		slices.Sort(whys)
+		whys = slices.Compact(whys)
+		for _, engine := range []string{"codex", "opencode"} {
+			for _, why := range whys {
+				want = append(want, "doctor: engine-sync FAIL agent-fit "+engine+" "+agent+": "+why)
 			}
 		}
 	}

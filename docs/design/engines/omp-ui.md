@@ -8,6 +8,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [What is installed](#what-is-installed)
 - [The lines](#the-lines)
 - [The stash](#the-stash)
+- [/exit e](#exit-e)
 - [The sub-agent list](#the-sub-agent-list)
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
@@ -61,6 +62,10 @@ The account is pfm's mark of the omp account (`accountMark`, for omp's own direc
 ## The stash
 
 `Ctrl+S` sets the draft aside, images and collapsed pastes included, and the first line says so; the draft returns once the next message is sent, or on `Ctrl+S` in an empty prompt. With a draft in the prompt and one aside, they change places. With neither, `Ctrl+S` is omp's own. A set-aside draft lives as long as the omp process. omp takes the key for its Agent Hub before the composer sees it, so the extension reads it as terminal input, and only while the prompt has the keys. Without omp's screen object, found as below, `Ctrl+S` stays omp's; `Alt+A` opens the hub either way.
+
+## /exit e
+
+`/exit e` or `/exit d` ends the chat and its terminal, a running turn included; plain `/exit` stays omp's and leaves the shell. omp's `/exit` takes no word after it, so the extension takes the prompt before the model does, and has omp end with status 75 (`exitclose.CloseStatus`): the seat host closes the pane on it, and the `omp` shell function ends the shell of a pane the chat was typed into.
 
 ## The sub-agent list
 
@@ -130,4 +135,5 @@ Each is its skill's body word for word under omp's frontmatter; omp adds the wor
 - `professor-ui.ts` ↔ this page ↔ `ompUISettings`.
 - The gauge's width ↔ `pfm/internal/statusline/pulse.go`; the quota bar's 86% ↔ `quotaRowPercent` in `full_width_row.go`.
 - `ompPromptShape` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
+- `CLOSE_STATUS` in `professor-ui.ts` ↔ `exitclose.CloseStatus`.
 - `ompCommands` ↔ the names of the `ultimate` and `closeout` skills.

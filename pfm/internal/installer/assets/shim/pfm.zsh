@@ -102,7 +102,7 @@ codex() {
   return "$exit_status"
 }
 
-# omp — omp's own, but for one line: Herdr brings a restored pane's omp chat back by typing
+# omp — omp's own, closing its pane on a full close as claude does, but for one line: Herdr brings a restored pane's omp chat back by typing
 # `omp --resume={session file}` into the pane's shell. pfm runs that one: a chat pfm started returns to its
 # own seat and launch, any other is resumed by omp as typed.
 function omp() {
@@ -112,6 +112,9 @@ function omp() {
     return
   fi
   command omp "$@"
+  local exit_status=$?
+  [[ -o interactive ]] && _pfm_tui_call "$@" && _pfm_own_terminal "$exit_status"
+  return "$exit_status"
 }
 
 # pfm — the picker typed into a terminal the harness owns (a Herdr pane, a bunker pane) hands

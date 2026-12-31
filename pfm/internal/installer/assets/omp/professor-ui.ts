@@ -14,6 +14,7 @@ import { basename, dirname, join } from "node:path";
 // The parts of omp's extension API these lines read. omp ships no types an installed file can import.
 type Ctx = {
 	mode: string; hasUI: boolean;
+	abort(): void; shutdown(): void;
 	model?: { id: string; provider: string; contextWindow?: number };
 	getContextUsage(): { tokens?: number | null; contextWindow: number } | undefined;
 	/** `getCwd` rather than the context's own `cwd`, which stays at the folder the chat was in when omp made the context. */
@@ -45,7 +46,7 @@ type Chrome = { width: number; gutter: string; text: string; pad: string; box: {
 type Rows = { render(columns: number): string[]; invalidate(): void };
 type Run = (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; code: number }>;
 type Api = {
-	on(event: "session_start" | "session_switch" | "session_shutdown" | "input", handler: (event: unknown, ctx: Ctx) => void): void;
+	on(event: "session_start" | "session_switch" | "session_shutdown" | "input", handler: (event: unknown, ctx: Ctx) => unknown): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	exec: Run;
 	registerComposerShape(shape: object): void;
@@ -81,6 +82,7 @@ const LIFE_CELLS_AGENT = 10;
 const LIFE_KEPT = 4_096; // steps kept per session file; past it, neighbours merge
 const LIFE_LINE = "⎽⎼─⎻⎺"; // low to high; VS Code's terminal leaves ghosts of block elements when it repaints them
 const INDENT = 2;
+const CLOSE_STATUS = 75; // pfm closes the terminal of an engine that ends with it (exitclose.CloseStatus)
 const RESTORE_WITHIN_MS = 3_000; // how long a sent message may take to leave the prompt before a stashed draft stops waiting
 const MEDALS = ["🥇", "🥈", "🥉", "🍀"]; // pfm's marks for account 1 to 4 (config.DefaultEmoji)
 const PROMPT_SHAPE = "professor-prompt"; // the value of omp's composer.shape that pfm install sets
@@ -988,8 +990,19 @@ export default function professorUI(pi: Api): void {
 
 	pi.on("session_start", start);
 	pi.on("session_switch", start); // /new and /resume take the widgets away
-	pi.on("input", (_event, chat) => {
-		if (chat.mode === "tui") unstash(chat);
+	pi.on("input", (event, chat) => {
+		if (chat.mode !== "tui") return undefined;
+		// omp's own /exit takes no word, so this one would go to the model. It ends the chat and its terminal, a running turn too.
+		if (/^\/exit [de]$/.test((event as { text: string }).text.trim())) {
+			process.once("exit", () => {
+				process.exitCode = CLOSE_STATUS;
+			});
+			chat.abort();
+			chat.shutdown();
+			return { handled: true };
+		}
+		unstash(chat);
+		return undefined;
 	});
 	pi.on("session_shutdown", () => {
 		clearInterval(restoring);

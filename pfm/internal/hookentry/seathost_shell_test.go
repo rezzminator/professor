@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
+	"github.com/rezzminator/professor/pfm/internal/exitclose"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
@@ -38,6 +39,7 @@ func TestSeatEndKeepsShell(t *testing.T) {
 		{name: "a killed chat closes", history: "/exit", killed: true},
 		{name: "a pending end closes", history: "/exit", pending: "end"},
 		{name: "a failed engine closes", history: "/exit", status: 1},
+		{name: "an engine that asks for a full close gets it", history: "/exit", status: exitclose.CloseStatus},
 		{name: "a faulted run closes", history: "/exit", faulted: true},
 		{
 			name: "an unread recipe reads the supervisor's own config dir", history: "/exit d", noRecipe: true,

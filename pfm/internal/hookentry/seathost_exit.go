@@ -13,6 +13,7 @@ import (
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/exitclose"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/herdr"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -64,7 +65,7 @@ func seatStartWindowOpened(seat fleetdb.Seat, started time.Time) time.Time {
 // a pending end, or one whose pane Herdr is taking away (its server stopping
 // or the pane gone) was ended from outside, never a failed start.
 func seatEngineExit(ctx context.Context, exit seatExit, screen func(context.Context) (string, error)) error {
-	if exit.status == 0 || exit.status == 128+int(syscall.SIGHUP) {
+	if exit.status == 0 || exit.status == 128+int(syscall.SIGHUP) || exitclose.TerminalCloses(exit.status) {
 		return nil
 	}
 	text, err := screen(ctx)

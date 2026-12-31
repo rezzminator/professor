@@ -15,6 +15,7 @@ import (
 const (
 	ompEffortAsset    = "omp/professor-effort.ts"
 	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
+	ompArtifactsAsset = "omp/professor-artifacts.ts" // registers nothing on a machine without claude
 )
 
 // ompEffortCap lets a parent grant a sub-agent more effort than its own, which

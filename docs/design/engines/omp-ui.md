@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, harvester tools and commands
+# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -13,12 +13,13 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Where the figures come from](#where-the-figures-come-from)
 - [The effort switch](#the-effort-switch)
 - [Harvester's tools](#harvesters-tools)
+- [The artifact tool](#the-artifact-tool)
 - [The commands](#the-commands)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch and harvester's tools, which he asked for, put only the words of their `TEXT` and harvester's results before a model; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools and the artifact tool, which he asked for, put only the words of their `TEXT` and their results before a model; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -29,6 +30,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
+| artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
 | sub-agents on the 5-minute prompt cache | `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
@@ -105,6 +107,19 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 - The binary is `${HARVESTER_HOME:-~/.local/share/harvester}/bin/harvester`; without it omp gets neither tool.
 - Every agent has both, except one whose definition or caller limits its tools.
 - Checked against omp 19.9.0 and harvester 0.8.0.
+
+## The artifact tool
+
+`artifact` lists the user's artifacts on claude.ai, reads one into a file, and puts an HTML file online as a new private page or as the next version of one. claude.ai has no public interface for them, so the extension runs Claude Code, whose built-in `Artifact` tool reaches them with the user's own login there.
+
+- One `claude -p` session per call, with `CLAUDE_CODE_ARTIFACT=1`, which turns the tool on outside an interactive session. Its small model only passes the call on: the extension checks that the input is the one it sent and answers from the tool's result, never from the model's words. About 5 seconds a call.
+- `claude mcp serve` has the tool without a model but refuses every update, as it forgets that the page was read; `force` would drop the protection of a newer version, so it is never sent.
+- An update needs a page this chat has read or created, at the version it saw. A page changed since is saved to a file instead, for the change to be made again.
+- Claude Code answers a large page with its start and a file holding the whole; the extension takes the file, and strips the skeleton claude.ai puts around every page. Before it publishes over one, the small model has to read all of it, Claude Code's rule, which takes longer.
+- Not possible from omp: deleting a page and reading one somebody else made. Claude Code asks the user before either, and has nobody to ask here.
+- Left out: comments, page databases, artifact types, asset uploads and page capabilities.
+- Without `claude` on PATH omp does not get the tool.
+- Checked against omp 19.9.0 and Claude Code 2.1.358.
 
 ## The commands
 

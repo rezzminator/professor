@@ -24,7 +24,7 @@ type Ctx = {
 	ui: {
 		setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void;
 		getEditorText(): string;
-		notify(text: string, type: "warning"): void;
+		notify(text: string, type: "warning" | "info"): void;
 		onTerminalInput(handler: (data: string) => { consume: true } | undefined): () => void;
 		composer?: { addKeyHandler(handler: (key: Key) => boolean): () => void };
 		/** Shows an agent in the main view; absent in an omp without this call (19.9.0 has none). */
@@ -33,7 +33,9 @@ type Ctx = {
 };
 type AgentView = { current(): string | undefined; open(id: string): Promise<void>; close(): Promise<void> };
 /** omp's own screen, which shows an agent where the extension API has no call for it. */
-type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void>; composer?: Composer; shell?: { focused?(): unknown } };
+type Mode = { focusedAgentId?: string; focusAgentSession(id: string): Promise<void>; unfocusSession(): Promise<void>; composer?: Composer; shell?: { focused?(): unknown }; showEditorAreaDialog?(...args: unknown[]): Dialog };
+/** A dialog in the prompt's place; the `/login` one lists what it draws, its link among it. */
+type Dialog = { closed: boolean; node?: { props?(): { term?: { pieces?: { kind: string; url?: string }[] } } } };
 /** The draft with its images and collapsed pastes, which the extension API reads and writes as bare text. */
 type Composer = {
 	field: unknown; richText(): readonly unknown[]; pendingImages: readonly unknown[]; pendingImageLinks: readonly unknown[];
@@ -95,6 +97,7 @@ const BEAM_MS = 2_600; // one run of the light, end to end
 const BEAM_FRAME_MS = 66;
 const ESCAPE = /^\x1b(\[27(;1(:1)?)?u)?$/; // Esc as a plain terminal and as the kitty protocol send it
 const CTRL_S = /^(\x13|\x1b\[115;5(:[12])?u|\x1b\[27;5;115~)$/; // Ctrl+S in the same two, and in xterm's own form
+const CTRL_Y = /^(\x19|\x1b\[121;5(:[12])?u|\x1b\[27;5;121~)$/;
 const GIT_EVERY_MS = 5_000;
 const QUOTA_EVERY_MS = 120_000;
 const FILES_EVERY_MS = 2_000;
@@ -781,6 +784,45 @@ export default function professorUI(pi: Api): void {
 			close: () => screen.unfocusSession(),
 		};
 
+	/**
+	 * Copies the link `/login` shows on Ctrl+Y, and says so while it is up. omp leaves copying to the terminal's own
+	 * selection, which its fullscreen screen, the one pfm install sets, takes away.
+	 */
+	const copyLoginLinks = (chat: Ctx, on: Mode) => {
+		const show = on.showEditorAreaDialog;
+		if (typeof show !== "function") return;
+		on.showEditorAreaDialog = (...args) => {
+			const dialog = show.apply(on, args);
+			const link = () => dialog.node?.props?.().term?.pieces?.find((piece) => piece.kind === "url")?.url;
+			let shown = "";
+			const copying = chat.ui.onTerminalInput((data) => {
+				const url = shown && !dialog.closed && CTRL_Y.test(data) ? link() : undefined;
+				if (!url) return undefined;
+				import("@oh-my-pi/pi-coding-agent/utils/clipboard")
+					.then((clipboard: { copyToClipboard(text: string): Promise<void> }) => clipboard.copyToClipboard(url))
+					.then(() => chat.ui.notify("Sign-in link copied", "info"))
+					.catch((error) => chat.ui.notify(`The sign-in link was not copied: ${error}`, "warning"));
+				return { consume: true };
+			});
+			const watch = setInterval(() => {
+				if (dialog.closed || !dialog.node?.props?.().term?.pieces) { // gone, or another dialog
+					clearInterval(watch);
+					copying();
+					return;
+				}
+				const url = link();
+				if (!url || url === shown) return;
+				shown = url;
+				chat.ui.notify("Press Ctrl+Y to copy the sign-in link", "info");
+			}, 150);
+			watch.unref();
+			return dialog;
+		};
+		release.push(() => {
+			on.showEditorAreaDialog = show;
+		});
+	};
+
 	/** Takes the draft out of the prompt; the returned call puts it back. */
 	const lift = (composer: Composer): (() => void) => {
 		const [parts, images, links] = [composer.richText(), [...composer.pendingImages], [...composer.pendingImageLinks]];
@@ -820,8 +862,9 @@ export default function professorUI(pi: Api): void {
 		picked = undefined;
 		screen = findScreen(chat);
 		view = chat.ui.agentView ?? screenView(screen);
+		if (screen) copyLoginLinks(chat, screen);
 		if (!chat.ui.composer) return;
-		release = [
+		release.push(
 			chat.ui.composer.addKeyHandler((pressed) => key(chat, pressed)),
 			// omp takes Esc before any composer hook, to stop the turn: in the list it goes back to the chat, also from an agent still opening.
 			chat.ui.onTerminalInput((data) => {
@@ -836,7 +879,7 @@ export default function professorUI(pi: Api): void {
 				void show(chat, MAIN);
 				return { consume: true };
 			}),
-		];
+		);
 	};
 
 	/** Runs one background read at a time per source; a failure is logged once and leaves the last value drawn. */

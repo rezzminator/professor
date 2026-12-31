@@ -9,6 +9,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The lines](#the-lines)
 - [The stash](#the-stash)
 - [/exit e](#exit-e)
+- [The /login link](#the-login-link)
 - [The sub-agent list](#the-sub-agent-list)
 - [Opening an agent](#opening-an-agent)
 - [Where the figures come from](#where-the-figures-come-from)
@@ -66,6 +67,10 @@ The account is pfm's mark of the omp account (`accountMark`, for omp's own direc
 ## /exit e
 
 `/exit e` or `/exit d` ends the chat and its terminal, a running turn included; plain `/exit` stays omp's and leaves the shell. omp's `/exit` takes no word after it, so the extension takes the prompt before the model does, and has omp end with status 75 (`exitclose.CloseStatus`): the seat host closes the pane on it, and the `omp` shell function ends the shell of a pane the chat was typed into.
+
+## The /login link
+
+While `/login` shows its link, `Ctrl+Y` copies it, and a line above says so; nothing reaches the clipboard without the key. omp prints it bare for the terminal's own selection, which the fullscreen screen set here takes away, and a link longer than the screen opens only in part. The extension reads it from the dialog that omp's `showEditorAreaDialog` returns and copies it with omp's own clipboard code. The same fix for omp itself is on branch `fix/login-link-copy` of our fork; once an omp release has it, this part goes.
 
 ## The sub-agent list
 

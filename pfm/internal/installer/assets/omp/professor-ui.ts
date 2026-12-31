@@ -19,7 +19,7 @@ type Ctx = {
 	/** `getCwd` rather than the context's own `cwd`, which stays at the folder the chat was in when omp made the context. */
 	sessionManager: { getSessionFile(): string | undefined; getSessionId(): string; getCwd(): string };
 	/** omp's own record of which login a chat is on; absent parts leave the account out. */
-	modelRegistry?: { authStorage?: { oauth?: { identity?(provider: string, session: string): { email?: string; accountId?: string } | undefined } } };
+	modelRegistry?: { find?(provider: string, model: string): { contextWindow?: number } | undefined; authStorage?: { oauth?: { identity?(provider: string, session: string): { email?: string; accountId?: string } | undefined } } };
 	ui: {
 		setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void;
 		getEditorText(): string;
@@ -65,7 +65,7 @@ type Usage = {
 	input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number };
 	cttl?: { ephemeral1h?: number; ephemeral5m?: number };
 };
-type Entry = { type?: string; timestamp?: string; message?: { role?: string; isError?: boolean; usage?: Usage } };
+type Entry = { type?: string; timestamp?: string; model?: string; thinkingLevel?: string | null; message?: { role?: string; isError?: boolean; usage?: Usage } };
 export type UsageReport = {
 	reports?: { provider: string; limits?: { label?: string; scope?: { tier?: string }; window?: { id?: string; resetsAt?: number }; amount?: { usedFraction?: number } }[] }[];
 };
@@ -84,8 +84,7 @@ const INDENT = 2;
 const RESTORE_WITHIN_MS = 3_000; // how long a sent message may take to leave the prompt before a stashed draft stops waiting
 const MEDALS = ["🥇", "🥈", "🥉", "🍀"]; // pfm's marks for account 1 to 4 (config.DefaultEmoji)
 const PROMPT_SHAPE = "professor-prompt"; // the value of omp's composer.shape that pfm install sets
-const MAX_AGENT_ROWS = 8;
-const DONE_LINGER_MS = 60_000;
+const MAX_AGENT_ROWS = 6; // running or ended; the row under them counts the rest
 const MAIN = ""; // the chat's own row; no agent has an empty id
 const IDLE_AFTER_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -242,6 +241,10 @@ export class SessionFile {
 	cacheHit = -1;
 	cacheTtl = 0; // ms the last written cache entry lives, 0 where the provider reports none
 	cachedAt = 0;
+	answeredAt = 0;
+	context = 0; // tokens after the last answer
+	model = ""; // `provider/id`
+	effort = "";
 	life = new Life();
 	#offset = 0;
 	#rest = Buffer.alloc(0);
@@ -303,6 +306,8 @@ export class SessionFile {
 		if (at && at < this.startedAt) return; // copied in by a fork: billed to the chat it came from
 		if (at > this.lastAt) this.lastAt = at;
 		if (entry?.type === "compaction") this.spend.compactions++;
+		if (entry?.type === "model_change") this.model = entry.model ?? this.model;
+		if (entry?.type === "thinking_level_change") this.effort = entry.thinkingLevel ?? "";
 		const message = entry?.type === "message" ? entry.message : undefined;
 		if (message?.role === "toolResult") {
 			this.spend.tools++;
@@ -313,7 +318,8 @@ export class SessionFile {
 		const prompt = (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
 		this.spend.input += prompt;
 		this.spend.output += usage.output ?? 0;
-		if (prompt > 0) this.life.add(prompt + (usage.output ?? 0));
+		if (prompt > 0) this.life.add((this.context = prompt + (usage.output ?? 0)));
+		this.answeredAt = at;
 		const usd = usage.cost?.total;
 		if (typeof usd === "number") this.spend.usd += usd;
 		if (prompt > 0 && !usd) this.spend.unpriced = true;
@@ -341,6 +347,12 @@ export class SessionTree {
 			if (!file) this.#files.set(path, (file = new SessionFile(path)));
 			if (budget > 0) budget -= await file.advance(budget);
 		}
+	}
+
+	/** The files of the chat's own agents, without those its agents started. */
+	agents(): SessionFile[] {
+		const folder = this.root.slice(0, -".jsonl".length);
+		return [...this.#files.values()].filter((file) => dirname(file.path) === folder && file.answeredAt > 0 && !basename(file.path).startsWith("__"));
 	}
 
 	/** The spend of one session file and of everything below it, and how many agents that is. */
@@ -443,7 +455,22 @@ export type Agent = {
 	tools: number; doing: string; title: string; startedAt: number; endedAt: number; seenAt: number; sessionFile: string;
 };
 
-const ENDED: Record<string, true> = { completed: true, failed: true, aborted: true };
+const ENDED: Record<string, true> = { completed: true, failed: true, aborted: true, ended: true };
+
+/** Lists the agents this omp process has seen no event of, from before a restart or a reload; the first event of one says more. */
+export function restoreAgents(agents: Map<string, Agent>, files: SessionFile[], windowOf: (provider: string, model: string) => number | undefined): boolean {
+	const before = agents.size;
+	for (const file of files) {
+		const id = basename(file.path, ".jsonl");
+		if (agents.has(id)) continue;
+		const [provider, ...model] = file.model.split("/");
+		agents.set(id, {
+			id, type: "", status: "ended", model: file.model, effort: file.effort, context: file.context, window: windowOf(provider, model.join("/")) ?? 0,
+			tools: file.spend.tools, doing: "", title: "", startedAt: file.startedAt, endedAt: file.answeredAt, seenAt: file.answeredAt, sessionFile: file.path,
+		});
+	}
+	return agents.size > before;
+}
 
 export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: number): void {
 	const progress = event.progress ?? event;
@@ -474,12 +501,9 @@ export function noteAgent(agents: Map<string, Agent>, event: AgentEvent, now: nu
 	if (progress.retryState) agent.doing = "waiting to retry the model";
 }
 
-/** The rows' order: what runs, oldest first, then what just ended; `all` keeps what ended long ago, last. */
-export function shownAgents(agents: Iterable<Agent>, now: number, all = false): Agent[] {
-	const group = (a: Agent) => (!a.endedAt ? 0 : now - a.endedAt < DONE_LINGER_MS ? 1 : 2);
-	return [...agents]
-		.filter((a) => all || group(a) < 2)
-		.sort((a, b) => group(a) - group(b) || (group(a) === 2 ? b.endedAt - a.endedAt : a.startedAt - b.startedAt));
+/** The rows' order: what runs, oldest first, then what ended, latest first. */
+export function shownAgents(agents: Iterable<Agent>): Agent[] {
+	return [...agents].sort((a, b) => Number(a.endedAt > 0) - Number(b.endedAt > 0) || (a.endedAt ? b.endedAt - a.endedAt : a.startedAt - b.startedAt));
 }
 
 /** Where an arrow key leads from row `from` of `rows`: a row id, or undefined to leave the list upwards. */
@@ -540,8 +564,9 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 		return line + (say.length && width > used + 3 ? fg("borderMuted", " │ ") + fit(say, width - used - 3, fg) : "");
 	});
 	const [above, under] = [first, shown.length - first - rows.length];
-	const more = [above ? `↑ ${above} more` : "", under ? `↓ ${under} more` : ""].filter(Boolean).join(" · ");
-	if (more) lines.push(fg("dim", cut(more, width)));
+	const hidden = above + under;
+	const where = [above ? `↑ ${above}` : "", under ? `↓ ${under}` : ""].filter(Boolean).join("  ");
+	if (hidden) lines.push(fg("muted", cut(`  + ${hidden} more agent${hidden === 1 ? "" : "s"} hidden   ${where}`, width)));
 	return lines;
 }
 
@@ -549,7 +574,7 @@ export function agentRows(shown: Agent[], tree: SessionTree | undefined, width: 
 const place = (onScreen: boolean, picked: boolean): Cell =>
 	picked ? { text: "❯", tone: "accent", bold: true } : onScreen ? { text: "●", tone: "text" } : { text: "○", tone: "muted" };
 
-const ENDED_SAY: Record<string, [word: string, tone: string]> = { completed: ["done", "success"], failed: ["failed", "error"], aborted: ["stopped", "warning"] };
+const ENDED_SAY: Record<string, [word: string, tone: string]> = { completed: ["done", "success"], failed: ["failed", "error"], aborted: ["stopped", "warning"], ended: ["ended", "muted"] };
 
 function state(agent: Agent, lastEntry: number, now: number): Part {
 	const ended = agent.endedAt ? ENDED_SAY[agent.status] : undefined;
@@ -695,7 +720,7 @@ export default function professorUI(pi: Api): void {
 	let restoring: ReturnType<typeof setInterval> | undefined;
 
 	/** The rows the arrow keys walk: every agent of the chat, and the chat itself while an agent is on screen. */
-	const walk = (now: number) => [...(view?.current() ? [MAIN] : []), ...shownAgents(agents.values(), now, true).map((a) => a.id)];
+	const walk = () => [...(view?.current() ? [MAIN] : []), ...shownAgents(agents.values()).map((a) => a.id)];
 	const redraw = () => {
 		stale = true;
 		ui?.requestRender();
@@ -716,7 +741,7 @@ export default function professorUI(pi: Api): void {
 		}
 		if (picked === undefined && id !== "down") return false;
 		if (id === "down" || id === "up") {
-			const rows = walk(Date.now());
+			const rows = walk();
 			if (!rows.length) return false;
 			pick(step(rows, picked, id === "down" ? 1 : -1));
 			return true;
@@ -834,7 +859,7 @@ export default function professorUI(pi: Api): void {
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
 		const context = usage?.tokens ?? 0;
 		const percent = window ? Math.round((context * 100) / window) : 0;
-		const shown = shownAgents(agents.values(), now, picked !== undefined);
+		const shown = shownAgents(agents.values());
 		const viewed = view?.current();
 		const name = oneLine(pi.getSessionName() ?? "");
 		const cwd = ctx.sessionManager.getCwd();
@@ -911,7 +936,9 @@ export default function professorUI(pi: Api): void {
 				const file = chat.sessionManager.getSessionFile();
 				const next = file ? (tree?.root === file ? tree : new SessionTree(file)) : undefined;
 				await next?.refresh();
+				if (chat !== ctx) return; // another chat took the screen meanwhile
 				tree = next;
+				if (next && restoreAgents(agents, next.agents(), (provider, model) => chat.modelRegistry?.find?.(provider, model)?.contextWindow)) redraw();
 			});
 			read("quota", QUOTA_EVERY_MS, now, async () => {
 				report = await readQuotas(pi.exec);

@@ -8,7 +8,8 @@
 // The frontier is a custom entry of the session, the newest on the branch wins: branches, resumes and restarts follow it.
 // What happened in the chat is read from the raw branch: a shake empties the calls it cut everywhere else.
 
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { createReadStream, mkdirSync, writeFileSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -27,6 +28,8 @@ const EVERY = 25_000;
 const WINDOW_LEAST = 40_000;
 /** omp gives a hook 30 seconds, then has a model write a summary. */
 const WAKE_MS = 20_000;
+/** A model at 40 tokens a second writes 24,000 in this time, its thinking and a frontier. */
+const ASK_MS = 10 * 60_000;
 /** A frontier over this many tokens is to be rewritten. */
 const FRONTIER_MOST = 25_000;
 /** Measured on 9,256 frontier calls: a frontier is dense with paths, numbers and names. */
@@ -37,6 +40,8 @@ const SKILL_MOST = 20_000;
 const FILE_LINES = 250;
 /** Where a carried file of few, enormous lines is cut. */
 const FILE_CHARS = 40_000;
+/** What is read of a carried file, in bytes. */
+const FILE_READ = 8_000_000;
 const FILES_SHOWN = 15;
 const COMMANDS_SHOWN = 20;
 const COMMAND_CHARS = 1_000;
@@ -107,7 +112,7 @@ export const TEXT = {
 		if (n === 3) return `handoff-compaction: context ${k(tokens)}, of ${k(most)} at most, and 2 notices unanswered. Before any other call or text, call ${call}. That only a few calls are left, or that there is still room, is no reason to wait: ${open}.`;
 		return `handoff-compaction: context ${k(tokens)}, of ${k(most)} at most, and ${n - 1} notices unanswered. Stop where you are, finished or not, and call ${call}, and nothing else: all other work waits for the wake.`;
 	},
-	last: (tokens: number, ceiling: number, args: string) => `handoff-compaction: context ${k(tokens)}, the limit ${k(ceiling)}. Last notice: call handoff_compaction now, before your next reply or tool call. Without it your context is compacted at ${k(ceiling)} with no frontier from you: you wake on the recorded facts alone, and every finding, edit and open question you have not stored is gone. Send it ${args}.`,
+	last: (tokens: number, ceiling: number, args: string, held: boolean) => `handoff-compaction: context ${k(tokens)}, the limit ${k(ceiling)}. Last notice: call handoff_compaction now, before your next reply or tool call. Without it your context is compacted at ${k(ceiling)} ${held ? "with your frontier as your last call left it: you wake on that and the recorded facts" : "with no frontier from you: you wake on the recorded facts alone"}, and every finding, edit and open question you have not stored is gone. Send it ${args}.`,
 	ended: (tokens: number, args: string) => `handoff-compaction: your turn ended at ${k(tokens)}. Call handoff_compaction ${args}. Write nothing else: the user has your reply, and only the call is wanted.`,
 	sideTurn: "The user has your reply. Of the tools, only handoff_compaction runs now: call it.",
 	typed: (focus: string, args: string) => `The user typed /compact${focus ? `: ${focus}` : ""}. Call handoff_compaction with \`now\`, ${args}.`,
@@ -117,6 +122,7 @@ export const TEXT = {
 	stored: "Frontier stored. It is installed before your next request.",
 	notCompacted: (cause: string) => `Frontier stored, but nothing compacted: ${cause}. Go on with your work.`,
 	running: "Frontier stored. Another compaction was already under way: its wake may not show what this call changed.",
+	moved: "the user went to another chat or branch",
 	added: (list: string, ids: number[]) => `Added to ${list}: ${ids.map((id) => `[${id}]`).join(", ")}`,
 	removed: (list: string, id: number, text: string) => `Removed from ${list}: [${id}] ${text}`,
 	edited: (list: string, id: number, was?: string) => `Edited in ${list}: [${id}]${was === undefined ? "" : `, was: ${was}`}`,
@@ -166,8 +172,8 @@ export const TEXT = {
 	parentHead: (shown: number, all: number) => `## Your parent's messages since, oldest first (${shown} of ${all})`,
 	userHead: (shown: number, all: number) => `## The user's messages, oldest first (${shown} of ${all})`,
 	answers: " (his answers to your questions)",
-	answer: (question: string, answer: string) => `Q: ${question}\nA: ${answer}`,
-	note: (option: string, text: string) => `Note on "${option}": ${text}`,
+	answer: (question: string, answer?: string) => `Q: ${question}${answer === undefined ? "" : `\nA: ${answer}`}`,
+	note: (option: string, text: string, unchosen = false) => `Note on "${option}"${unchosen ? ", which he did not choose" : ""}: ${text}`,
 	filesHead: "## Files touched, newest first (R read, E edited, W written)",
 	commandsHead: "## Commands you ran, newest first",
 	image: (path?: string) => `(an image${path ? `: ${path}` : ""})`,
@@ -183,7 +189,12 @@ export const TEXT = {
 	more: (left: number, from: number) => `[${left} more lines not carried: read them from line ${from}]`,
 	pastEnd: (from: number, lines: number) => `line ${from} is past the end of the file, which has ${lines} lines`,
 	cut: (chars: number) => `\n[cut at ${num(chars)} characters]`,
+	pastRead: (from: number) => `line ${from} is past the first ${FILE_READ / 1_000_000} MB of the file, and no more is read here`,
+	readPart: `[of this file only the first ${FILE_READ / 1_000_000} MB were read here]`,
 	noFile: "no such file",
+	notRegular: "not a regular file",
+	asksFirst: "omp asks the user before this file is opened: read it yourself if the work needs it",
+	denied: "omp's settings forbid reading it",
 	noText: "not a text file",
 	emptyFile: "the file is empty",
 	skillsHead: "## Skills in force, as loaded",
@@ -300,12 +311,6 @@ const isEmpty = (f: Frontier) => f.next === undefined && LISTS.every((list) => f
 export const oversized = (f: Frontier) => frontierTokens(f) > FRONTIER_MOST;
 /** Whether a frontier holds its agent's task by itself. */
 export const holdsTask = (f: Frontier) => f.lists.goals.length > 0 && f.next !== undefined;
-/** The frontier after a compaction. `switched`: it was one that follows `model`, which else waits for the next. */
-export function afterCompaction(f: Frontier, switched: boolean): Frontier {
-	const { files: _files, model, ...rest } = f;
-	return { ...rest, rounds: f.rounds + 1, ...(model && !switched ? { model } : {}) };
-}
-
 const FIELDS = new Set<string>([...LISTS, "next", "places", "load_files", "keep_skills", "model", "now", "rewrite", "i"]);
 
 export type Applied = {
@@ -578,13 +583,13 @@ export function wakeText(head: string, f: Frontier, facts: string, unread: reado
 }
 
 /** Saves a frontier a rewrite replaced, whole and under its numbers, never over an earlier one; gives its `local://` name. */
-export async function saveReplaced(root: string, f: Frontier): Promise<string> {
+export function saveReplaced(root: string, f: Frontier): string {
 	const text = [...block("## Orders", itemRows(f, "orders", 0)), frontierText(f, 0)].join("\n\n");
-	await mkdir(root, { recursive: true });
+	mkdirSync(root, { recursive: true });
 	for (let n = 1; ; n++) {
 		const name = `frontier-replaced${n === 1 ? "" : `-${n}`}.md`;
 		try {
-			await writeFile(join(root, name), `${text}\n`, { flag: "wx" });
+			writeFileSync(join(root, name), `${text}\n`, { flag: "wx" });
 			return `local://${name}`;
 		} catch (error) {
 			if (codeOf(error) !== "EEXIST") throw error;
@@ -622,7 +627,7 @@ type Details = {
 	name?: string; path?: string; args?: string; prompt?: string; message?: string; fromParent?: boolean;
 	resolvedPath?: string; isDirectory?: boolean; editedPaths?: string[]; meta?: { source?: { type: string; value: string } };
 	op?: string; phases?: Phase[];
-	answers?: { name: string; question: string; answer: string }[]; notes?: { option: string; text: string }[]; timedOut?: boolean;
+	answers?: { name: string; question: string; answer: string }[]; notes?: { name: string; question: string; option: string; text: string; unchosen?: boolean }[]; timedOut?: boolean;
 };
 /** `sent`: the text omp put in the command's place, by which its message is found. */
 type Typed = { text: string; sent: string };
@@ -653,14 +658,6 @@ const skillName = (text: string) => text.trim().replace(/^\/?(skill:(\/\/)?)?/, 
 /** The branch since the user last cleared the chat. */
 const sinceClear = (branch: readonly Entry[]) => branch.slice(branch.findLastIndex((e) => e.type === "reset_boundary") + 1);
 
-/** The frontier the branch holds: its last call's, with every compaction since counted. */
-export function heldOn(branch: readonly Entry[]): Frontier | undefined {
-	return sinceClear(branch).reduce<Frontier | undefined>((held, e) => {
-		if (e.type === "custom" && e.customType === KEEP) return (e.data as Stored).frontier;
-		return held && e.type === "compaction" ? afterCompaction(held, (e.details as Made | undefined)?.own === true) : held;
-	}, undefined);
-}
-
 /** What the raw branch records, up to its last entry given. */
 export function factsOf(branch: readonly Entry[], sub: boolean, cwd: string): Facts {
 	const said: Said[] = [];
@@ -670,7 +667,8 @@ export function factsOf(branch: readonly Entry[], sub: boolean, cwd: string): Fa
 	const commands: Facts["commands"] = [];
 	const calls = new Map<string, Record<string, unknown>>();
 	let todos: Phase[] = [];
-	const typed = new Map<string, string>();
+	/** The commands whose message has not come yet. */
+	const typed: Typed[] = [];
 	let task: string | undefined;
 	const say = (e: Entry, text: string, answer?: true, to = said) => to.push({ at: e.timestamp ? CLOCK.format(new Date(e.timestamp)) : "", text, answer });
 	const touch = (path: string, tag: "R" | "E" | "W") => {
@@ -689,7 +687,7 @@ export function factsOf(branch: readonly Entry[], sub: boolean, cwd: string): Fa
 		const d = ((e.message ?? e).details ?? {}) as Details;
 		if (e.type === "session_init") task = e.task;
 		else if (e.type === "custom" && e.customType === "user_todo_edit") todos = (e.data as Details).phases ?? todos;
-		else if (e.type === "custom" && e.customType === TYPED) typed.set((e.data as Typed).sent, (e.data as Typed).text);
+		else if (e.type === "custom" && e.customType === TYPED) typed.push(e.data as Typed);
 		else if (e.type === "custom_message" && e.customType === "skill-prompt" && d.name) {
 			// omp ends the text with what the user wrote beside the skill: done with by now, and among his messages.
 			load({ name: d.name, text: textOf(e.content).replace(`\nUser: ${d.args}`, ""), path: d.path });
@@ -707,7 +705,8 @@ export function factsOf(branch: readonly Entry[], sub: boolean, cwd: string): Fa
 			if (m.parentIrc) say(e, m.parentIrc.body, undefined, parent);
 			else if (sub && m.attribution !== "user") task ??= text;
 			else if (m.attribution !== "agent" && !m.synthetic) {
-				const command = typed.get(text);
+				const at = typed.findIndex((t) => t.sent === text);
+				const command = at < 0 ? undefined : typed.splice(at, 1)[0]?.text;
 				if (command !== undefined) load({ name: skillName(command.split(/\s/, 1)[0] ?? ""), text, command: true });
 				say(e, [command ?? text, ...images].filter(Boolean).join("\n"));
 			}
@@ -722,8 +721,15 @@ export function factsOf(branch: readonly Entry[], sub: boolean, cwd: string): Fa
 			} else if (m.toolName === "edit") for (const path of d.editedPaths ?? []) touch(path, "E");
 			else if (m.toolName === "write" && typeof args.path === "string" && !/^\w+:\/\//.test(args.path)) touch(d.resolvedPath ?? args.path, "W");
 			else if (m.toolName === "todo" && d.op !== "view") todos = d.phases ?? todos;
-			else if (m.toolName === "ask" && d.answers?.length && !d.timedOut)
-				say(e, [...d.answers.map((a) => TEXT.answer(a.question, a.answer)), ...(d.notes ?? []).map((n) => TEXT.note(n.option, n.text))].join("\n"), true);
+			else if (m.toolName === "ask" && d.answers?.length && !d.timedOut) {
+				const rows = new Map(d.answers.map((a) => [a.name, [TEXT.answer(a.question, a.answer)]]));
+				for (const n of d.notes ?? []) {
+					// A card he skipped has a note and no answer.
+					const row = rows.get(n.name) ?? [TEXT.answer(n.question)];
+					rows.set(n.name, [...row, TEXT.note(n.option, n.text, n.unchosen)]);
+				}
+				say(e, [...rows.values()].flat().join("\n"), true);
+			}
 		}
 	}
 	return { said, parent, task, todos, commands: commands.reverse(), skills: [...skills.values()].reverse(), files: [...files].reverse().map(([path, tag]) => ({ path, tag })) };
@@ -787,13 +793,13 @@ function rangesOf(text: string): [number, number][] | undefined {
 	return out.sort((a, b) => a[0] - b[0]);
 }
 
-/** The lines of a file a call asked for, at most FILE_LINES of them; what lies between two ranges is named. */
-export function sliceFile(text: string, ranges?: string): { text: string } | { problem: string } {
+/** The lines of a file a call asked for, at most FILE_LINES of them; what lies between two ranges is named. `part`: `text` is only the file's start. */
+export function sliceFile(text: string, ranges?: string, part = false): { text: string } | { problem: string } {
 	if (text.includes("\0")) return { problem: TEXT.noText };
 	const lines = text.replace(/\n$/, "").split("\n");
 	if (!text.trim()) return { problem: TEXT.emptyFile };
 	const wanted = (ranges ? rangesOf(ranges) : undefined) ?? [[1, lines.length]];
-	const past = wanted.filter(([from]) => from > lines.length).map(([from]) => TEXT.pastEnd(from, lines.length));
+	const past = wanted.filter(([from]) => from > lines.length).map(([from]) => (part ? TEXT.pastRead(from) : TEXT.pastEnd(from, lines.length)));
 	const out: string[] = [];
 	let last = 0;
 	let shown = 0;
@@ -813,19 +819,47 @@ export function sliceFile(text: string, ranges?: string): { text: string } | { p
 		}
 	if (shown === 0) return { problem: past.join("; ") };
 	if (left > 0) out.push(TEXT.more(left, rest));
-	return { text: [cutAt(out.join("\n"), FILE_CHARS), ...past.map((p) => `[${p}]`)].join("\n") };
+	return { text: [cutAt(out.join("\n"), FILE_CHARS), ...past.map((p) => `[${p}]`), ...(part ? [TEXT.readPart] : [])].join("\n") };
 }
 
 /** Where `path` points: under the chat's `local://` folder when `local` gives it, the home folder, or `cwd`. */
 const pathAt = (path: string, cwd: string, local = "") =>
 	local && path.startsWith("local://") ? join(local, path.slice(8)) : resolve(cwd, path.replace(/^~(?=\/|$)/, homedir()));
 
+/**
+ * Why omp's `read` would not open the file at `path` without asking, by omp's own check of its settings, the approval
+ * mode, the user's grants and the restricted folders as they stand now; undefined where it would.
+ */
+async function refusal(path: string, ctx: Ctx): Promise<string | undefined> {
+	const [approval, grants, config] = await Promise.all(["tools/approval", "tools/approval-cache", "config/settings"].map((name) => import(`@oh-my-pi/pi-coding-agent/${name}`)));
+	const settings = config.findScopedSettings();
+	const mode = ctx.getApprovalMode();
+	const { policy } = approval.resolveApproval(
+		// The path itself, its links resolved: `local://../..` leads out of the chat's folder.
+		{ name: "read", approval: "read", approvalCacheTargets: () => [grants.approvalCacheKeyForPath(path)] },
+		{ path },
+		mode,
+		approval.resolveApprovalFromContext({ settings }).userPolicies,
+		mode === "always-ask-cached" ? grants.getApprovalGrants(settings?.getAgentDir(), ctx.sessionManager.getSessionId()) : undefined,
+		approval.approvalRestrictions(settings, ctx.cwd),
+	);
+	return policy === "allow" ? undefined : policy === "deny" ? TEXT.denied : TEXT.asksFirst;
+}
+
 /** The files a call asked to carry, as they are now; one that cannot be carried says why. */
-export function readCarried(files: readonly LoadFile[], cwd: string, local: string): Promise<Carried[]> {
+function readCarried(files: readonly LoadFile[], ctx: Ctx, local: string, signal: AbortSignal): Promise<Carried[]> {
 	return Promise.all(
 		files.map(async (file) => {
 			try {
-				return { ...file, ...sliceFile(await readFile(pathAt(file.path, cwd, local), "utf8"), file.lines) };
+				const path = pathAt(file.path, ctx.cwd, local);
+				const refused = await refusal(path, ctx);
+				if (refused !== undefined) return { ...file, problem: refused };
+				const found = await stat(path);
+				if (!found.isFile()) return { ...file, problem: TEXT.notRegular };
+				const text = (await createReadStream(path, { encoding: "utf8", end: FILE_READ - 1, signal }).toArray()).join("");
+				const part = found.size > FILE_READ;
+				// The last line of a part may be cut.
+				return { ...file, ...sliceFile(part && text.includes("\n") ? text.slice(0, text.lastIndexOf("\n")) : text, file.lines, part) };
 			} catch (error) {
 				return { ...file, problem: codeOf(error) === "ENOENT" ? TEXT.noFile : (error as Error).message };
 			}
@@ -954,7 +988,8 @@ function seenIn(list: List, { frontier, changes, rewrote }: Sight): Seen[] {
 	}
 	const live = frontier.lists[list];
 	// A rewrite numbers every item anew: one with the same text is no change to a person.
-	const same = new Set(rewrote ? gone.map((item) => plain(item.text)).filter((text) => live.some((item) => plain(item.text) === text)) : []);
+	const texts = new Set(rewrote ? live.map((item) => plain(item.text)) : []);
+	const same = new Set(gone.map((item) => plain(item.text)).filter((text) => texts.has(text)));
 	return [...live.map((item) => (same.has(plain(item.text)) ? item : { ...item, ...marks.get(item.id) })), ...gone.filter((item) => !same.has(plain(item.text)))];
 }
 function seenPlaces({ frontier, changes }: Sight): SeenPlace[] {
@@ -1532,72 +1567,103 @@ export const PARAMETERS = {
 
 /** One showing of its size to the model, with a notice or without. */
 type Shown = { tokens: number; notice?: string };
-/** The `details` of a compaction this file wrote. `own`: this file started it too. `call`: the frontier call it installed. `facts`: where in the wake the facts start, and their length. */
-type Made = { by: typeof KEEP; own: boolean; call?: string; facts: [number, number] };
+/** The `details` of a compaction this file wrote. `call`: the frontier call it installed. `facts`: where in the wake the facts start, and their length. */
+type Made = { by: typeof KEEP; call?: string; facts: [number, number] };
 
-const compactionAt = (branch: readonly Entry[]) => branch.findLastIndex((e) => e.type === "compaction");
-/** The newest shake: omp's entry of what it cut. One that cut no tool output is none: omp drops outdated file reads and images the same way, and no call of ours with them. */
-const shakeAt = (branch: readonly Entry[]) =>
-	branch.findLastIndex((e) => e.type === "custom" && e.customType === "shake-delta-v1" && (e.data as { ops: { kind: string }[] }).ops.some((op) => op.kind.startsWith("tool")));
-const has = (e: Entry, block: (b: Block) => boolean) => e.message?.role === "assistant" && Array.isArray(e.message.content) && e.message.content.some(block);
+const has = (e: Entry | undefined, block: (b: Block) => boolean) => e?.message?.role === "assistant" && Array.isArray(e.message.content) && e.message.content.some(block);
+/** The context a reply was made from, by its provider's count; 0 for any other entry. */
+const sizeOf = ({ message }: Entry) => (message?.usage ? message.usage.input + message.usage.cacheRead + message.usage.cacheWrite : 0);
 
-/** The context at the first request after a compaction, `live` starting with it. */
-function firstSize(live: readonly Entry[]): number | undefined {
-	for (const { message } of live) {
-		const size = message?.usage ? message.usage.input + message.usage.cacheRead + message.usage.cacheWrite : 0;
-		if (size > 0) return size;
+/** What a branch says to every request and tool result. An index is one into `branch`, -1 for none since the user cleared the chat. */
+type Marks = {
+	branch: readonly Entry[];
+	/** The entries looked at so far. */
+	read: number;
+	cleared: number;
+	compaction: number;
+	/** The newest frontier call. */
+	called: number;
+	/** The frontier: the last call's, with every compaction since counted. */
+	held?: Frontier;
+	/** The frontier as the newest shake found it, which may have cut the calls that changed it since the wake. */
+	cut?: Frontier;
+	/** `shakenText` of `cut`, once a request needed it. */
+	cutText?: string;
+	/** The context at the first request after the compaction. */
+	first?: number;
+	/** Of the showings since the context last became small, the newest and the newest with a notice. */
+	shown?: Shown;
+	asked?: Shown;
+	/** The notices since the newest call. */
+	unanswered: number;
+	notices: string[];
+};
+
+/** Reads what was appended to the branch since `was`. omp keeps one array for a branch as it grows and makes a new one when the user moves to another. */
+function marksOf(branch: readonly Entry[], was?: Marks): Marks {
+	const fresh = (): Marks => ({ branch, read: 0, cleared: -1, compaction: -1, called: -1, unanswered: 0, notices: [] });
+	let marks = was?.branch === branch ? was : fresh();
+	for (let i = marks.read; i < branch.length; i++) {
+		const e = branch[i] as Entry;
+		const details = e.details as Made | undefined;
+		if (e.type === "reset_boundary") marks = { ...fresh(), cleared: i };
+		else if (e.type === "compaction") {
+			Object.assign(marks, { compaction: i, cut: undefined, cutText: undefined, first: undefined, shown: undefined, asked: undefined, unanswered: 0 });
+			if (marks.held) {
+				const { files: _files, model, ...rest } = marks.held;
+				// Ours went to the model asked for; one of omp's own methods leaves that to the next.
+				marks.held = { ...rest, rounds: rest.rounds + 1, ...(model && details?.by !== KEEP ? { model } : {}) };
+			}
+		} else if (e.type === "custom" && e.customType === KEEP) Object.assign(marks, { called: i, held: (e.data as Stored).frontier, unanswered: 0 });
+		else if (e.type === "custom" && e.customType === SHOWN) {
+			const shown = e.data as Shown;
+			marks.shown = shown;
+			if (shown.notice) {
+				marks.asked = shown;
+				marks.unanswered++;
+				marks.notices.push(shown.notice);
+			}
+		}
+		// omp's entry of what a shake cut. One that cut no tool output is none: omp drops outdated file reads and images the same way, and no call of ours with them.
+		else if (e.type === "custom" && e.customType === "shake-delta-v1" && (e.data as { ops: { kind: string }[] }).ops.some((op) => op.kind.startsWith("tool"))) {
+			// Behind a wake of ours the chat shows every call but those since.
+			const from = (branch[marks.compaction]?.details as Made | undefined)?.by === KEEP ? marks.compaction : -1;
+			Object.assign(marks, { cut: marks.called > from ? marks.held : undefined, cutText: undefined, shown: undefined, asked: undefined, unanswered: 0 });
+		} else if (marks.compaction >= 0) marks.first ??= sizeOf(e) || undefined;
 	}
-	return undefined;
+	marks.read = branch.length;
+	return marks;
 }
 
 /** The sizes as they stand now: after a compaction nothing starts before EVERY more than it left, or a chat that wakes large would compact at every step. */
-function sizesNow(sizes: Sizes, live: readonly Entry[]): Sizes {
-	const at = compactionAt(live);
-	const first = at < 0 ? undefined : firstSize(live.slice(at));
+function sizesNow(sizes: Sizes, { first }: Marks): Sizes {
 	if (first === undefined) return sizes;
 	const start = Math.max(sizes.start, first + EVERY);
 	const ceiling = Math.max(sizes.ceiling, start);
 	return { start, ceiling, most: Math.max(sizes.most, Math.min(start + EVERY, ceiling)) };
 }
 
-/**
- * The frontier as the newest shake found it, which may have cut the calls that changed it since the wake: the whole
- * wake with it, or before any wake of ours a text for the top of the chat. Undefined where the chat still shows it all.
- */
-function shakenText(live: readonly Entry[], id: string): { wake: boolean; text: string } | undefined {
-	const at = compactionAt(live);
-	const shake = shakeAt(live);
-	const made = live[at];
+/** The frontier `held` a shake found: the whole wake `made` with it, or before any wake of ours a text for the top of the chat. */
+function shakenText(held: Frontier, made: Entry | undefined, id: string): string {
 	const details = made?.details as Made | undefined;
-	const wake = details?.by === KEEP;
-	if (shake <= at || !live.slice(wake ? at : 0, shake).some((e) => e.type === "custom" && e.customType === KEEP)) return undefined;
-	const held = heldOn(live.slice(0, shake)) ?? emptyFrontier();
-	if (!wake) return { wake, text: wakeText(TEXT.shown, held, "") };
+	if (details?.by !== KEEP) return wakeText(TEXT.shown, held, "");
 	const [from, length] = details.facts;
 	// The rounds as the wake counted them, before its own compaction was one.
-	return { wake, text: wakeText(TEXT.head(id, held.lists.orders.length > 0, held.next !== undefined), { ...held, rounds: held.rounds - 1 }, made?.summary?.slice(from, from + length) ?? "") };
+	return wakeText(TEXT.head(id, held.lists.orders.length > 0, held.next !== undefined), { ...held, rounds: held.rounds - 1 }, made?.summary?.slice(from, from + length) ?? "");
 }
 
 /** What to send with the call, as a notice or a question for it says it. */
 const argsFor = (held: Frontier | undefined, sub: boolean) => (held && oversized(held) ? TEXT.argsRewrite : TEXT.args(held !== undefined && !isEmpty(held), sub));
 
 /** What a tool result adds at this size: the size once per percent of the window, a notice at `start` and each EVERY after. */
-function dueAt(tokens: number, window: number, { start, most, ceiling }: Sizes, live: readonly Entry[], sub: boolean, cwd: string): { size?: string; notice?: string } {
-	// A shake makes the context small again, as a compaction does.
-	const small = Math.max(compactionAt(live), shakeAt(live));
-	const shown = live.slice(small + 1).flatMap((e) => (e.type === "custom" && e.customType === SHOWN ? [e.data as Shown] : []));
+function dueAt(tokens: number, window: number, { start, most, ceiling }: Sizes, { branch, called, held, shown, asked, unanswered }: Marks, sub: boolean, cwd: string): { size?: string; notice?: string } {
 	const percent = (n: number) => Math.floor((n / window) * 100);
-	const last = shown.at(-1);
-	const size = last && percent(tokens) <= percent(last.tokens) ? undefined : TEXT.size(tokens, most);
-	const asked = shown.findLast((s) => s.notice);
+	const size = shown && percent(tokens) <= percent(shown.tokens) ? undefined : TEXT.size(tokens, most);
 	if (tokens < (asked ? asked.tokens + EVERY : start)) return { size };
 
-	const held = heldOn(live);
-	const called = live.findLastIndex((e) => e.type === "custom" && e.customType === KEEP);
 	const args = argsFor(held, sub);
-	const unanswered = live.slice(Math.max(called, small) + 1).filter((e) => e.customType === SHOWN && (e.data as Shown).notice).length;
-	const text = tokens + EVERY >= ceiling ? TEXT.last(tokens, ceiling, args) : TEXT.notice(unanswered + 1, tokens, most, args, sub);
-	const said = held && !isEmpty(held) && !oversized(held) ? factsOf(live.slice(called + 1), sub, cwd).said.filter((s) => !s.answer) : [];
+	const text = tokens + EVERY >= ceiling ? TEXT.last(tokens, ceiling, args, held !== undefined && !isEmpty(held)) : TEXT.notice(unanswered + 1, tokens, most, args, sub);
+	const said = held && !isEmpty(held) && !oversized(held) ? factsOf(branch.slice(called + 1), sub, cwd).said.filter((s) => !s.answer) : [];
 	return { size, notice: said.length > 0 ? text + TEXT.prompts(said.map((s) => s.text)) : text };
 }
 
@@ -1616,11 +1682,14 @@ function withoutOurs(m: Message, call: string | undefined, notices: readonly str
 	return content.length > 0 ? [{ ...m, content }] : [];
 }
 
-/** `work`, or an error once WAKE_MS have passed. */
-function inTime<T>(work: Promise<T>): Promise<T> {
-	const late = Promise.withResolvers<never>();
-	const timer = setTimeout(() => late.reject(new Error(`the wake was not ready within ${WAKE_MS / 1000} seconds`)), WAKE_MS);
-	return Promise.race([work, late.promise]).finally(() => clearTimeout(timer));
+/** `work`, or an error once WAKE_MS have passed or `signal` aborts, which `work` is told. */
+function inTime<T>(signal: AbortSignal, work: (stop: AbortSignal) => Promise<T>): Promise<T> {
+	const late = new AbortController();
+	const timer = setTimeout(() => late.abort(new Error(`the wake was not ready within ${WAKE_MS / 1000} seconds`)), WAKE_MS);
+	const stop = AbortSignal.any([signal, late.signal]);
+	const stopped = Promise.withResolvers<never>();
+	stop.addEventListener("abort", () => stopped.reject(stop.reason));
+	return Promise.race([work(stop), stopped.promise]).finally(() => clearTimeout(timer));
 }
 
 /** A typed `/compact` that names one of omp's own methods. */
@@ -1642,8 +1711,11 @@ type Ctx = {
 		setStatus(key: string, text: string | undefined): void;
 		custom<T>(view: (ui: { size(): { rows: number } }, theme: Theme, keys: unknown, done: (result: T) => void) => Node, options: { overlay: true; fullscreen: true; mouse: "click" }): Promise<T>;
 	};
+	getApprovalMode(): string | undefined;
 	sessionManager: {
 		getBranch(): Entry[];
+		/** `getBranch` without the copy. Not in omp's public type. */
+		getBranchView?(): readonly Entry[];
 		getSessionId(): string;
 		/** Not in omp's public type. */
 		appendCustomMessageEntry?(type: string, content: string, display: true, details: Wake, attribution: "agent", timestamp: undefined, excludeFromContext: true): void;
@@ -1690,7 +1762,7 @@ type Api = {
 /** What a compaction installs: the frontier call `call`, or one a side turn made after the entry `reply`, from which on the chat stays. */
 type From = { call?: string; reply?: string; typed?: boolean; made?: Pick<Stored, "changes" | "rewrote"> };
 /** A compaction this file started; with neither `call` nor `reply` the model was not asked or did not answer. */
-type Own = From & { unread: string[]; built(): void; problem?: string };
+type Own = From & { unread: string[]; built(): void; problem?: string; /** The user left the branch it was started on. */ moved?: true };
 
 const tokensOf = (ctx: Ctx) => ctx.getContextUsage()?.tokens ?? 0;
 const localOf = (ctx: Ctx) => localRoot(ctx.localProtocolOptions.getArtifactsDir?.(), ctx.sessionManager.getSessionId());
@@ -1698,23 +1770,20 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const warn = (ctx: Ctx, cause: string) => ctx.ui.notify(`Handoff compaction failed: ${cause}`, "warning");
 
 /** The compaction omp stores: the wake, and from where on the chat stays word for word. */
-async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own: Own | undefined, ctx: Ctx) {
-	// The raw branch: in the entries omp hands over, a shake has emptied the calls it cut.
-	const branch = ctx.sessionManager.getBranch();
+async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own: Own | undefined, unread: string[], { branch, held = emptyFrontier() }: Marks, ctx: Ctx, signal: AbortSignal) {
 	const { id, kind } = ctx.agent;
 	const sub = kind === "sub";
 	const { call, reply, typed, made } = own ?? {};
 	const kept = reply ?? (call === undefined ? undefined : branch.findLast((e) => has(e, (b) => b.id === call))?.id) ?? firstKeptEntryId;
-	const held = heldOn(branch) ?? emptyFrontier();
 	const next = held.next !== undefined;
 	const facts = factsOf(branch.slice(0, branch.findIndex((e) => e.id === kept)), sub, ctx.cwd);
 	const head = call === undefined && reply === undefined ? TEXT.uninvited(id, tokensOf(ctx), !isEmpty(held), next, sub) : TEXT.head(id, held.lists.orders.length > 0, next);
 	const jobs = ctx.getAsyncJobSnapshot()?.running ?? [];
 	const root = localOf(ctx);
-	const [carried, local] = await Promise.all([readCarried(held.files ?? [], ctx.cwd, root), localNames(root)]);
+	const [carried, local] = await Promise.all([readCarried(held.files ?? [], ctx, root, signal), localNames(root)]);
 	const recorded = factsText(facts, held, { id, sub, jobs, carried, local });
-	const summary = wakeText(head, held, recorded, own?.unread);
-	const details: Made = { by: KEEP, own: own !== undefined, call, facts: [summary.indexOf(recorded), recorded.length] };
+	const summary = wakeText(head, held, recorded, unread);
+	const details: Made = { by: KEEP, call, facts: [summary.indexOf(recorded), recorded.length] };
 	const said = sub && facts.said.length === 0 ? facts.parent : facts.said;
 	const shown: Omit<Wake, "compaction"> = {
 		why: call !== undefined ? "call" : reply === undefined ? "none" : typed ? "typed" : "end",
@@ -1723,7 +1792,7 @@ async function compactionOf({ firstKeptEntryId, tokensBefore }: Preparation, own
 		frontier: held,
 		changes: made?.changes ?? [],
 		rewrote: made?.rewrote ?? false,
-		unread: own?.unread ?? [],
+		unread,
 		said: [keptSaid(said).length, said.length],
 		files: facts.files.map(({ path, tag }) => `${tag} ${path}`),
 		commands: facts.commands.slice(0, COMMANDS_SHOWN).map((c) => c.intent ?? shorten(oneLine(c.command), 80)),
@@ -1749,14 +1818,19 @@ export default async function (pi: Api) {
 	}
 	/** The compaction started here and not yet installed. */
 	let installing: Own | undefined;
-	/** The side turn under way that asks for the call. */
+	/** The side turn that asks for the call, from the moment it is due. */
 	let asking: { prompt: string; stop: AbortController } | undefined;
+	/** The agent this session is. An advisor's tools and those of a `/btw` report here too, each under a name of its own. */
+	let agent: string | undefined;
 	/** The focus of a `/compact` typed in a turn, until a compaction starts or the turn ends: the model's next call compacts at any size. */
 	let wanted: string | undefined;
 	/** The user's last input was a `/compact` with a method of omp's own: that compaction is omp's. */
 	let omps = false;
-	/** The size at which omp last refused the compaction at the ceiling. */
-	let refused: number | undefined;
+	/** The size at which omp last refused the compaction at the ceiling, and that ceiling. */
+	let refused: { tokens: number; ceiling: number } | undefined;
+	/** The way back from a model switch made for a compaction omp started, until that is stored. */
+	let undo: (() => Promise<void>) | undefined;
+	let marks: Marks | undefined;
 	/** What the user sees of the compaction being installed. */
 	let coming: Omit<Wake, "compaction"> | undefined;
 	/** The chat the rows are of. */
@@ -1764,6 +1838,12 @@ export default async function (pi: Api) {
 	let redraw = () => {};
 	/** The sizes the tool is registered with; undefined while the model has no tool. */
 	let fitted: Sizes | undefined;
+
+	/** The raw branch: in the entries omp hands a hook, a shake has emptied the calls it cut. */
+	const marksNow = (ctx: Ctx): Marks => {
+		marks = marksOf(ctx.sessionManager.getBranchView?.() ?? ctx.sessionManager.getBranch(), marks);
+		return marks;
+	};
 
 	/** Gives the tool to a model that can use it and takes it from one that cannot. omp tells no extension that the model changed. */
 	const fit = async (ctx: Ctx): Promise<Sizes | undefined> => {
@@ -1780,9 +1860,9 @@ export default async function (pi: Api) {
 
 	/** Moves the chat to the model a call asked for, unless the user picked another since. Gives the way back. */
 	const follow = async (ctx: Ctx, unread: string[]): Promise<(() => Promise<void>) | undefined> => {
-		const branch = ctx.sessionManager.getBranch();
+		const { branch, held } = marksNow(ctx);
 		const was = ctx.model;
-		const asked = heldOn(branch)?.model;
+		const asked = held?.model;
 		if (!was || !asked || modelId(was) !== asked.from) return undefined;
 		// omp names the level `auto` stands for; the entry says that it is `auto`.
 		const level = branch.findLast((e) => e.type === "thinking_level_change")?.configured ?? pi.getThinkingLevel();
@@ -1802,7 +1882,9 @@ export default async function (pi: Api) {
 			ctx.ui.notify(cause, "warning");
 			return undefined;
 		}
-		return () => go(was).catch((error: unknown) => ctx.ui.notify(TEXT.notSwitched(asked.from, messageOf(error)), "warning"));
+		return async () => {
+			if (ctx.model && modelId(ctx.model) === asked.id) await go(was).catch((error: unknown) => ctx.ui.notify(TEXT.notSwitched(asked.from, messageOf(error)), "warning"));
+		};
 	};
 
 	/**
@@ -1817,13 +1899,17 @@ export default async function (pi: Api) {
 		let cause: string | undefined;
 		// The old model's cache holds nothing of what the compaction leaves: this is where a switch costs least.
 		const back = await follow(ctx, unread);
+		if (own.moved) {
+			installing = undefined;
+			return TEXT.moved;
+		}
 		const settled = ctx
 			.compact({ mode: "handoff" })
 			.catch(async (error: unknown) => {
 				cause = own.problem ?? messageOf(error);
 				// Cancelled with no problem of ours: the user stopped it.
 				if (own.problem === undefined && !(error instanceof Error && error.name === "CompactionCancelledError")) warn(ctx, cause);
-				await back?.();
+				if (!own.moved) await back?.();
 			})
 			.finally(() => {
 				installing = undefined;
@@ -1836,8 +1922,8 @@ export default async function (pi: Api) {
 	};
 
 	/** Stores what a call changes, however it was made. */
-	const take = async (ctx: Ctx, args: unknown, call?: string): Promise<Applied & { details: Stored }> => {
-		const before = heldOn(ctx.sessionManager.getBranch()) ?? emptyFrontier();
+	const take = (ctx: Ctx, args: unknown, call?: string): Applied & { details: Stored } => {
+		const before = marksNow(ctx).held ?? emptyFrontier();
 		const applied = applyCall(before, args);
 		const { frontier, changes, lines, unread, rewrote, model } = applied;
 		if (model !== undefined && ctx.model) {
@@ -1854,75 +1940,88 @@ export default async function (pi: Api) {
 				unread.push(problem);
 			}
 		}
-		const details: Stored = { frontier, changes, rewrote, tokens: tokensOf(ctx), call };
-		pi.appendEntry(KEEP, details);
 		if (rewrote)
 			try {
-				lines.push(TEXT.saved(await saveReplaced(localOf(ctx), before)));
+				lines.push(TEXT.saved(saveReplaced(localOf(ctx), before)));
 			} catch (error) {
-				lines.push(TEXT.notSaved(messageOf(error)));
+				const problem = TEXT.notSaved(messageOf(error));
+				lines.push(problem);
+				// The compaction drops the call and its result: the wake says it.
+				unread.push(problem);
+				ctx.ui.notify(problem, "warning");
 			}
+		const details: Stored = { frontier, changes, rewrote, tokens: tokensOf(ctx), call };
+		pi.appendEntry(KEEP, details);
 		return { ...applied, details };
 	};
 
 	/**
 	 * Asks for the call in a side turn, which the chat does not keep, and compacts with the answer. `typed`: the focus
-	 * of the `/compact` this answers. Runs in a timer of omp's: a handler is cut off after 30 seconds.
+	 * of the `/compact` this answers. The branch it is about is settled now; the turn runs in a timer of omp's, since a
+	 * handler is cut off after 30 seconds.
 	 */
-	const ask = async (ctx: Ctx, sizes: Sizes, typed?: string): Promise<void> => {
-		const live = sinceClear(ctx.sessionManager.getBranch());
-		const leaf = live.at(-1)?.id;
-		const reply = live.findLast((e) => e.message?.role === "assistant")?.id;
+	const ask = (ctx: Ctx, sizes: Sizes, typed?: string) => {
+		const { branch, cleared, held } = marksNow(ctx);
+		const leaf = branch.at(-1)?.id;
+		const at = branch.findLastIndex((e) => e.message?.role === "assistant");
+		const reply = at > cleared ? branch[at]?.id : undefined;
 		if (leaf === undefined || reply === undefined || installing) return;
 		const tokens = tokensOf(ctx);
-		const args = argsFor(heldOn(live), false);
+		const args = argsFor(held, false);
 		const prompt = typed === undefined ? TEXT.ended(tokens, args) : TEXT.typed(typed, args);
 		const stop = new AbortController();
 		const own = { prompt, stop };
 		const owner = { sessionId: ctx.sessionManager.getSessionId(), parentId: leaf };
-		let answer: Answer | undefined;
+		// The user went to another chat or branch, or a turn of his made the call or compacted first.
+		const over = () => {
+			const now = marksNow(ctx);
+			const asked = now.branch.findLastIndex((e) => e.id === leaf);
+			return stop.signal.aborted || installing !== undefined || asked < 0 || now.compaction > asked || now.called > asked;
+		};
 		asking = own;
 		ctx.ui.setStatus(NAME, "Compacting: the model is updating its frontier");
-		try {
-			await ctx
-				.runEphemeralTurn({
-					promptText: prompt,
-					signal: stop.signal,
-					onUsage: (message) => {
-						answer = message;
-						const { api, provider, model, usage, stopReason } = message;
-						ctx.sessionManager.appendModelUsage?.({ purpose: KEEP, api, provider, model, usage, stopReason }, owner);
-					},
-				})
-				.catch((error: unknown) => {
-					if (!stop.signal.aborted) warn(ctx, messageOf(error));
-				});
-			const now = sinceClear(ctx.sessionManager.getBranch());
-			const at = now.findIndex((e) => e.id === leaf);
-			// The user went to another chat or branch, or a turn of his made the call first.
-			if (stop.signal.aborted || at < 0 || installing || now.slice(at + 1).some((e) => e.type === "compaction" || (e.type === "custom" && e.customType === KEEP))) return;
-			// A reply cut off at its token limit may hold half a call.
-			const calls = answer && !["error", "aborted", "length"].includes(answer.stopReason) ? answer.content.filter((b) => b.type === "toolCall" && b.name === NAME) : [];
-			const unread: string[] = [];
-			const made = { changes: [] as Change[], rewrote: false };
-			for (const call of calls) {
-				const taken = await take(ctx, call.arguments);
-				unread.push(...taken.unread);
-				made.changes.push(...taken.changes);
-				made.rewrote ||= taken.rewrote;
+		ctx.setTimeout(async () => {
+			const late = AbortSignal.timeout(ASK_MS);
+			let answer: Answer | undefined;
+			try {
+				if (over()) return;
+				await ctx
+					.runEphemeralTurn({
+						promptText: prompt,
+						signal: AbortSignal.any([stop.signal, late]),
+						onUsage: (message) => {
+							answer = message;
+							const { api, provider, model, usage, stopReason } = message;
+							ctx.sessionManager.appendModelUsage?.({ purpose: KEEP, api, provider, model, usage, stopReason }, owner);
+						},
+					})
+					.catch((error: unknown) => {
+						if (!stop.signal.aborted) warn(ctx, late.aborted ? `the model did not answer within ${ASK_MS / 60_000} minutes` : messageOf(error));
+					});
+				if (over()) return;
+				// A reply cut off at its token limit may hold half a call.
+				const calls = answer && !["error", "aborted", "length"].includes(answer.stopReason) ? answer.content.filter((b) => b.type === "toolCall" && b.name === NAME) : [];
+				const unread: string[] = [];
+				const made = { changes: [] as Change[], rewrote: false };
+				for (const call of calls) {
+					const taken = take(ctx, call.arguments);
+					unread.push(...taken.unread);
+					made.changes.push(...taken.changes);
+					made.rewrote ||= taken.rewrote;
+				}
+				if (calls.length > 0) {
+					await install(ctx, { reply, typed: typed !== undefined, made }, unread);
+					return;
+				}
+				if (answer && !["error", "aborted"].includes(answer.stopReason)) warn(ctx, "the model answered without the call");
+				if (typed !== undefined || tokens >= sizesNow(sizes, marksNow(ctx)).ceiling) await install(ctx);
+			} finally {
+				if (asking === own) {
+					asking = undefined;
+					ctx.ui.setStatus(NAME, undefined);
+				}
 			}
-			if (calls.length > 0) {
-				await install(ctx, { reply, typed: typed !== undefined, made }, unread);
-				return;
-			}
-			if (answer && answer.stopReason !== "error") warn(ctx, "the model answered without the call");
-			if (typed !== undefined || tokens >= sizesNow(sizes, live).ceiling) await install(ctx);
-		} finally {
-			if (asking === own) {
-				asking = undefined;
-				ctx.ui.setStatus(NAME, undefined);
-			}
-		}
+		}, 0);
 	};
 
 	/** What the user turned over by a click, each under the id of its row. */
@@ -1937,7 +2036,7 @@ export default async function (pi: Api) {
 		if (measured.get(id) === undefined) {
 			const branch = chat?.sessionManager.getBranch() ?? [];
 			const at = branch.findIndex((e) => e.id === id);
-			measured.set(id, at < 0 ? undefined : firstSize(branch.slice(at)));
+			measured.set(id, at < 0 ? undefined : branch.slice(at).map(sizeOf).find((size) => size > 0));
 		}
 		return measured.get(id);
 	};
@@ -1977,7 +2076,7 @@ export default async function (pi: Api) {
 			renderCall(args, { expanded, isPartial, cancelled }, theme) {
 				// The result's row says it all.
 				if (!isPartial && !cancelled) return undefined;
-				base ??= (chat && heldOn(chat.sessionManager.getBranch())) ?? emptyFrontier();
+				base ??= (chat && marksNow(chat).held) ?? emptyFrontier();
 				const sight = applyCall(base, args);
 				return row(WRITING, expanded, theme, (r) => r.writing(sight, cancelled === true));
 			},
@@ -2012,8 +2111,8 @@ export default async function (pi: Api) {
 			lenientArgValidation: true,
 			async execute(id, args, _signal, _update, ctx) {
 				const tokens = tokensOf(ctx);
-				const { lines, unread, now, rewrote, details } = await take(ctx, args, id);
-				const current = sizesNow(sizes, sinceClear(ctx.sessionManager.getBranch()));
+				const { lines, unread, now, rewrote, details } = take(ctx, args, id);
+				const current = sizesNow(sizes, marksNow(ctx));
 				let outcome: Done["outcome"] = "updated";
 				if (!now && !rewrote && wanted === undefined && tokens < current.start) lines.push(TEXT.updated(current.start, tokens));
 				else if (installing) {
@@ -2031,8 +2130,17 @@ export default async function (pi: Api) {
 			...rows,
 		});
 
+	/** Takes back the switch of a compaction of omp's that was not stored. */
+	const goBack = async () => {
+		const back = undo;
+		undo = undefined;
+		await back?.();
+	};
+
 	for (const event of ["session_start", "before_agent_start"])
 		pi.on(event, async (_event, ctx) => {
+			agent = ctx.agent.id;
+			await goBack();
 			await fit(ctx);
 			if (kit && ctx.mode === "tui") keepClicks(kit);
 			if (undrawn !== undefined) ctx.ui.notify(`Handoff rows are drawn plain: ${undrawn}`, "warning");
@@ -2051,17 +2159,19 @@ export default async function (pi: Api) {
 			return;
 		}
 		const typed = focus[1]?.trim() ?? "";
-		const live = sinceClear(ctx.sessionManager.getBranch());
 		const sizes = await fit(ctx);
-		// Without a reply since the last compaction there is nothing to ask about: omp says so.
-		if (!sizes || omps || !live.slice(compactionAt(live) + 1).some((e) => e.message?.role === "assistant")) return;
+		if (!sizes || omps) return;
+		const { branch, cleared, compaction, held } = marksNow(ctx);
+		const idle = ctx.isIdle();
+		// Without a reply since the last compaction there is nothing to ask about: omp says so. In a turn omp would abort it first.
+		if (idle && branch.findLastIndex((e) => e.message?.role === "assistant") <= Math.max(cleared, compaction)) return;
 		if (installing) ctx.ui.notify("A compaction is already under way.", "info");
 		else {
 			asking?.stop.abort();
-			if (ctx.isIdle()) ctx.setTimeout(() => ask(ctx, sizes, typed), 0);
+			if (idle) ask(ctx, sizes, typed);
 			else {
 				wanted = typed;
-				pi.sendMessage({ customType: KEEP, content: TEXT.typed(typed, argsFor(heldOn(live), false)), display: false }, { deliverAs: "steer" });
+				pi.sendMessage({ customType: KEEP, content: TEXT.typed(typed, argsFor(held, false)), display: false }, { deliverAs: "steer" });
 			}
 		}
 		return { handled: true };
@@ -2076,31 +2186,38 @@ export default async function (pi: Api) {
 		if (ctx.agent.kind === "sub" || ctx.mode === "print" || ctx.mode === "json" || installing || asking) return;
 		if (event.messages.findLast((m) => m.role === "assistant")?.stopReason !== "stop") return;
 		const sizes = await fit(ctx);
-		if (!sizes || (typed === undefined && tokensOf(ctx) < sizesNow(sizes, sinceClear(ctx.sessionManager.getBranch())).start)) return;
-		ctx.setTimeout(() => ask(ctx, sizes, typed), 0);
+		if (!sizes || (typed === undefined && tokensOf(ctx) < sizesNow(sizes, marksNow(ctx)).start)) return;
+		ask(ctx, sizes, typed);
 	});
 
 	for (const event of ["session_switch", "session_clear", "session_branch", "session_tree"])
 		pi.on(event, () => {
 			wanted = undefined;
+			refused = undefined;
+			undo = undefined;
 			asking?.stop.abort();
+			if (installing) installing.moved = true;
 		});
 
 	pi.on("tool_result", async (event: { toolName: string; content: Block[] }, ctx) => {
+		if (ctx.agent.id !== agent) return;
 		const fits = await fit(ctx);
-		// A side turn under way already asks for the call.
-		if (!fits || !ctx.model || installing || asking || event.toolName === NAME) return;
-		const live = sinceClear(ctx.sessionManager.getBranch());
+		if (!fits || !ctx.model || installing || event.toolName === NAME) return;
+		const now = marksNow(ctx);
 		const tokens = tokensOf(ctx);
-		const sizes = sizesNow(fits, live);
-		const step = live.findLast((e) => e.message?.role === "assistant");
+		const sizes = sizesNow(fits, now);
 		// A frontier call beside this one compacts by itself.
-		if (tokens < sizes.start || (step && has(step, (b) => b.name === NAME))) return;
+		if (tokens < sizes.start || has(now.branch.findLast((e) => e.message?.role === "assistant"), (b) => b.name === NAME)) return;
 		if (tokens >= sizes.ceiling) {
-			if (refused === undefined || tokens >= refused + EVERY) refused = (await install(ctx)) === undefined ? undefined : tokens;
+			// A smaller context or another ceiling is a new case.
+			if (refused?.ceiling === sizes.ceiling && tokens >= refused.tokens && tokens < refused.tokens + EVERY) return;
+			asking?.stop.abort();
+			refused = (await install(ctx)) === undefined ? undefined : { tokens, ceiling: sizes.ceiling };
 			return;
 		}
-		const { size, notice } = dueAt(tokens, ctx.model.contextWindow, sizes, live, ctx.agent.kind === "sub", ctx.cwd);
+		// The side turn already asks for the call.
+		if (asking) return;
+		const { size, notice } = dueAt(tokens, ctx.model.contextWindow, sizes, now, ctx.agent.kind === "sub", ctx.cwd);
 		if (!size && !notice) return;
 		pi.appendEntry(SHOWN, { tokens, notice });
 		return { ...(size ? { content: [...event.content, { type: "text", text: size }] } : {}), additionalContext: notice };
@@ -2109,17 +2226,25 @@ export default async function (pi: Api) {
 	pi.on("auto_compaction_start", () => {
 		omps = false;
 	});
+	pi.on("auto_compaction_end", async ({ result }: { result?: unknown }) => {
+		if (result === undefined) await goBack();
+	});
 
 	// Every compaction omp makes takes its summary from here, but for a method the user named, so none has a model write one.
-	pi.on("session_before_compact", async ({ preparation }: { preparation: Preparation }, ctx) => {
+	pi.on("session_before_compact", async ({ preparation, signal }: { preparation: Preparation; signal: AbortSignal }, ctx) => {
 		const own = installing;
 		// One started here is ours on any model: a call may have switched to one without the tool.
 		if (!own && (omps || !ctx.model || !sizesFor(ctx.model, ctx.agent.kind === "sub"))) return;
+		const unread = own?.unread ?? [];
+		if (!own) undo = await follow(ctx, unread);
 		try {
-			const { compaction, shown } = await inTime(compactionOf(preparation, own, ctx));
+			const { compaction, shown } = await inTime(signal, (stop) => compactionOf(preparation, own, unread, marksNow(ctx), ctx, stop));
 			coming = shown;
 			return { compaction };
 		} catch (error) {
+			await goBack();
+			// The user stopped it.
+			if (signal.aborted) return { cancel: true };
 			const problem = messageOf(error);
 			if (own) own.problem = problem;
 			warn(ctx, problem);
@@ -2133,6 +2258,7 @@ export default async function (pi: Api) {
 		const shown = coming;
 		coming = undefined;
 		if (!shown || entry.details?.by !== KEEP) return;
+		undo = undefined;
 		unmeasured = true;
 		const wake: Wake = { ...shown, compaction: entry.id, before: entry.tokensBefore, after: entry.tokensAfter };
 		// omp's own call for this keeps a row of a running turn back until the turn ends.
@@ -2143,19 +2269,21 @@ export default async function (pi: Api) {
 	pi.on("context", ({ messages: sent }: { messages: Message[] }, ctx) => {
 		const prompt = asking?.prompt;
 		const side = prompt === undefined ? -1 : sent.findIndex((m, i) => m.role === "developer" && textOf(m.content).includes(SIDE_MARK) && textOf(sent[i + 1]?.content).startsWith(prompt));
-		const branch = ctx.sessionManager.getBranch();
-		const shaken = shakenText(sinceClear(branch), ctx.agent.id);
+		const now = marksNow(ctx);
+		const entry = now.branch[now.compaction];
+		const made = entry?.details as Made | undefined;
+		const wake = made?.by === KEEP;
+		if (now.cut) now.cutText ??= shakenText(now.cut, entry, ctx.agent.id);
+		const shaken = now.cutText;
+		if (side < 0 && shaken === undefined && !wake) return undefined;
 		const messages = sent.map((m, i): Message => {
 			// omp's text there forbids the call this side turn is for. The message stays: it marks where the cached part ends.
 			if (i === side) return { ...m, content: [{ type: "text", text: TEXT.sideTurn }] };
-			return shaken?.wake && m.role === "compactionSummary" ? { ...m, summary: shaken.text } : m;
+			return wake && shaken !== undefined && m.role === "compactionSummary" ? { ...m, summary: shaken } : m;
 		});
-		if (shaken && !shaken.wake) messages.unshift({ role: "user", attribution: "agent", content: [{ type: "text", text: shaken.text }], timestamp: 0 });
-		const at = compactionAt(branch);
-		const made = branch[at]?.details as Made | undefined;
+		if (!wake && shaken !== undefined) messages.unshift({ role: "user", attribution: "agent", content: [{ type: "text", text: shaken }], timestamp: 0 });
 		const wokeAt = messages.find((m) => m.role === "compactionSummary")?.timestamp;
-		if (made?.by !== KEEP || wokeAt === undefined) return side < 0 && !shaken ? undefined : { messages };
-		const notices = branch.slice(0, at).flatMap((e) => (e.customType === SHOWN ? ((e.data as Shown).notice ?? []) : []));
-		return { messages: messages.flatMap((m) => (m.timestamp !== undefined && m.timestamp > wokeAt ? [m] : withoutOurs(m, made.call, notices))) };
+		if (!wake || wokeAt === undefined) return { messages };
+		return { messages: messages.flatMap((m) => (m.timestamp !== undefined && m.timestamp > wokeAt ? [m] : withoutOurs(m, made.call, now.notices))) };
 	});
 }

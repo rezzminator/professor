@@ -87,7 +87,7 @@ export const TEXT = {
 	/** The same for every model, size and agent: the main chat and its sub-agents read it from one cache (professor-cache.ts). */
 	tool: [
 		"handoff_compaction replaces omp's own compaction here. Your frontier, the numbered lists you write with this tool, is all you keep once a compaction drops what you have read: you wake to it and the recorded facts, and go on from its `next`, within its `orders`. Which agents and jobs still run stands in the wake alone.",
-		'You keep your own context small: every request re-sends all of it. A line such as `[Context-size: 152k of 250k]` after a tool result gives its size and the most it may reach, and means a call now compacts; before that a call only updates the frontier. When a notice asks for the call, make it between two steps, at the end of the edit or check in hand, never of the whole work: the last result saved, nothing read yet for the next, an unfinished step left in `remaining`. With `now` or `rewrite` it always compacts.',
+		'You keep your own context small: every request re-sends all of it. A line such as `[Context-size: 152k of 250k]` after a tool result gives its size and the most it may reach, and means a call now compacts; before that a call only updates the frontier. When a notice asks for the call, make it between two steps, at the end of the edit or check in hand, never of the whole work: the last result saved, nothing read yet for the next, an unfinished step left in `remaining`. With `now` or `rewrite` it always compacts. A call that compacts is the last thing you write: no text and no other call in that message. It is installed at once, and you go on from the wake.',
 		"Send only changes. Every call also removes what is finished, lifted, wrong or of no more use, edits what changed, and records the outcome of every message of the user or your parent. One fact or step an item. A long text a later step needs goes into a `local://` file, named in `places`.",
 		"A sub-agent's task message is gone once its frontier holds a goal and a next: it puts the rules in orders, in their words, and edits them when its parent changes them.",
 		'Example: {"next": "Run the gate", "done": {"add": [{"title": "Parser merge", "text": "Parser merged, 41 tests pass"}]}, "findings": {"edit": [{"id": 4, "text": "..."}]}, "remaining": {"remove": [3]}, "places": {"parser entry": "src/parse/index.ts:40 parseAll"}}',
@@ -1002,7 +1002,7 @@ type Sight = Pick<Stored, "frontier" | "changes" | "rewrote">;
 /** `key`: what a click on the line opens or closes. */
 type Line = { text: string; key?: string; act?: () => void };
 /** Whether a line is open. `changed`: what it holds was changed by the call shown. */
-type IsOpen = (key: string, kind: "row" | "list" | "item", changed: boolean) => boolean;
+type IsOpen = (key: string, kind: "list" | "item", changed: boolean) => boolean;
 type Range = [from: number, to: number];
 
 /** A frontier call as its row shows it: the `details` of its result. */
@@ -1175,14 +1175,12 @@ class Rows {
 	say(label: string, text: string, on?: Omit<Line, "text">): void {
 		this.hang(`  ${this.style("dim", label.padEnd(LABEL))}`, text, on);
 	}
-	/** A line with what fits of `lefts`, the longest first, and `right` at its end. */
-	head(key: string, name: string, lefts: string[], right: string): boolean {
-		const open = this.isOpen(key, "row", false);
-		const start = `${this.fold(open)}${this.style("toolTitle strong", name)}  `;
+	/** A row's first line: what fits of `lefts`, the longest first, and `right` at its end. */
+	head(name: string, lefts: string[], right: string): void {
+		const start = `${this.style("toolTitle strong", name)}  `;
 		const room = this.width - this.kit.visibleWidth(start) - this.kit.visibleWidth(right) - 2;
 		const left = lefts.find((text) => this.kit.visibleWidth(text) <= room) ?? "";
-		this.push(`${start}${left}${" ".repeat(Math.max(2, room - this.kit.visibleWidth(left) + 2))}${right}`, { key });
-		return open;
+		this.push(`${start}${left}${" ".repeat(Math.max(2, room - this.kit.visibleWidth(left) + 2))}${right}`);
 	}
 	/** As many names as fit in `room`, by what was done to them. */
 	names(groups: [Mark | undefined, string[]][], room: number): string {
@@ -1354,7 +1352,7 @@ class Rows {
 	call(done: Done, full: () => void): void {
 		const { frontier, outcome, sizes, tokens = 0, unread } = done;
 		const [color, word] = outcome === "updated" ? ["dim", "updated"] : outcome === "compacts" ? ["accent", "compacts"] : outcome === "running" ? ["dim", "compaction under way"] : ["warning", "not compacted"];
-		if (!this.head("", "Handoff", this.tally(done), `${this.style(color, word)}${this.style("dim", " · ")}${this.size(tokens, sizes)}`)) return;
+		this.head("Handoff", this.tally(done), `${this.style(color, word)}${this.style("dim", " · ")}${this.size(tokens, sizes)}`);
 		this.frontier(done);
 		this.rule();
 		if (typeof outcome === "object") this.say("failed", this.style("warning", clean(outcome.failed)));
@@ -1369,18 +1367,19 @@ class Rows {
 		const last = sight.changes.findLast((c) => c.list !== "next" && c.list !== "places" && c.new);
 		const name = last && "id" in last && last.new ? this.style("dim", `  ${nameOf(last.new).name}`) : "";
 		const [lists = "", all = ""] = sight.changes.length > 0 ? this.tally(sight) : [];
-		if (this.head("", "Handoff", [lists + name, lists, all], stopped ? this.style("warning", "stopped") : this.style("dim", "writing…"))) this.frontier(sight);
+		this.head("Handoff", [lists + name, lists, all], stopped ? this.style("warning", "stopped") : this.style("dim", "writing…"));
+		this.frontier(sight);
 	}
 	/** A call omp answered itself: its arguments were no JSON, or the tool was refused. */
 	failed(text: string): void {
-		if (this.head("", "Handoff", [], this.style("error", "failed"))) this.hang("  ", this.style("text", clean(text)));
-		else this.hang("  ", this.style("error", oneLine(clean(text))), {}, 1);
+		this.head("Handoff", [], this.style("error", "failed"));
+		this.hang("  ", this.style("text", clean(text)));
 	}
 	unread(lines: string[]): void {
 		for (const [i, line] of lines.entries()) this.say(i === 0 ? "not stored" : "", this.style("warning", oneLine(clean(line))));
 	}
 
-	/** A compaction. `measured`: the context at the first request after it. */
+	/** A compaction. `measured`: the context at the first request after it. After a call the frontier stands in the call's own row, just above. */
 	wake(wake: Wake, measured: number | undefined, full: () => void): void {
 		const { why, before, most, frontier } = wake;
 		const items = itemCount(frontier);
@@ -1396,15 +1395,17 @@ class Rows {
 							this.style("muted", count(items, "item")),
 						]
 					: [...this.tally(wake).map((text) => `${this.style("dim", why === "end" ? "after the reply" : "on /compact")}${dot}${text}`), ...this.tally(wake)];
-		if (!this.head("", why === "end" || why === "typed" ? "Handoff" : why === "none" ? "Woke" : "Woke with", lefts, sizes)) return;
+		this.head(why === "end" || why === "typed" ? "Handoff" : why === "none" ? "Woke" : "Woke with", lefts, sizes);
 		const now = measured ?? wake.after ?? 0;
 		const scale = Math.max(before, now, most ?? 0, 1);
 		const bar = Math.max(8, Math.min(BAR, this.width - LABEL - 2 - BAR_LEGEND));
 		const cells = (tokens: number) => Math.min(bar, Math.max(1, Math.round((tokens / scale) * bar)));
 		const upTo = Math.max(cells(now), cells(before));
 		this.say("context", `${this.style("success", "▰".repeat(cells(now)))}${this.style("borderMuted", "▰".repeat(upTo - cells(now)))}${this.style("dim", "▱".repeat(bar - upTo))}  ${this.style("success", `${k(now)} used`)}${dot}${this.style("muted", `${k(Math.max(0, before - now))} freed`)}${most && most > now ? `${dot}${this.style("dim", `${k(most - now)} left`)}` : ""}`);
-		this.frontier(wake);
-		this.rule();
+		if (why !== "call") {
+			this.frontier(wake);
+			this.rule();
+		}
 		this.unread(wake.unread);
 		if (wake.said[1] > 0) this.say("messages", this.style("text", `${wake.said[0]} of ${wake.said[1]}, whole`));
 		if (wake.files.length > 0) this.more("files", this.style("text", `${wake.files.length} touched`), wake.files);
@@ -1472,6 +1473,56 @@ function keepClicks(kit: Kit): void {
 		const { rows, hits } = cx.paint(child, Math.max(1, cx.width - 2));
 		return { rows: rows.map((row) => ` ${row}`), hits: hits?.map((hit) => ({ ...hit, col: hit.col + 1 })) };
 	});
+}
+
+/** omp's screen, as far as `keepOrder` reaches into it. */
+type Card = object;
+type Screen = {
+	pendingTools: ReadonlyMap<string, { block: Card }>;
+	shell: { transcript: { blocks(): readonly Card[]; setInsertionPoint(before: Card | undefined): void } };
+	viewSession: { sessionManager: { getBranch(): { type: string; message?: ToolResult }[] } };
+	renderSessionContext(context: { messages: ToolResult[] }, options?: { preservedLiveToolCallIds?: { has(id: string): boolean } }): void;
+};
+type ToolResult = { role: string; toolCallId?: string };
+/** omp draws the chat anew after a compaction and puts it whole above the cards of agents still at work, as if they had started after it. This leaves each card where its call stands. */
+function keepOrder(screen: Screen | undefined): void {
+	const done = Symbol.for(`${KEEP}-order`);
+	const render = screen?.renderSessionContext;
+	if (!screen || !render || done in globalThis) return;
+	Object.assign(globalThis, { [done]: true });
+	screen.renderSessionContext = function (context, options) {
+		const live = options?.preservedLiveToolCallIds;
+		if (!live) return render.call(this, context, options);
+		const { transcript } = this.shell;
+		/** What is drawn next stands below `card`. */
+		const below = (card: Card) => {
+			const blocks = transcript.blocks();
+			const at = blocks.indexOf(card);
+			if (at >= 0) transcript.setInsertionPoint(blocks[at + 1]);
+		};
+		// omp empties its own map as it starts.
+		const cards = new Map(this.pendingTools);
+		const placed = new Set<Card>();
+		// With `display.collapseCompacted` the chat drawn starts at the compaction: a card started before it stands above all of it.
+		const drawn = new Set(context.messages.map((message) => message.toolCallId));
+		const before = new Set([...cards.keys()].filter((id) => !drawn.has(id)));
+		if (before.size > 0)
+			for (const { message } of this.viewSession.sessionManager.getBranch()) {
+				const card = message?.role === "toolResult" && message.toolCallId && before.has(message.toolCallId) ? cards.get(message.toolCallId)?.block : undefined;
+				if (card) below(card);
+			}
+		// omp asks this at each call of the chat, in order, and draws no card for one it holds: what follows goes below the card that stands.
+		const has = (id: string) => {
+			if (!live.has(id)) return false;
+			const card = cards.get(id)?.block;
+			if (card && !placed.has(card)) {
+				placed.add(card);
+				below(card);
+			}
+			return true;
+		};
+		render.call(this, context, { ...options, preservedLiveToolCallIds: { has } });
+	};
 }
 
 /** The frontier on a screen of its own, as each of `calls` left it, `at` first. */
@@ -1827,6 +1878,7 @@ type Api = {
 		discoverSlashCommands(options: { cwd: string }): Promise<Template[]>;
 		loadPromptTemplates(options: { cwd: string }): Promise<Template[]>;
 		expandPromptTemplate(text: string, templates: Template[]): string;
+		InteractiveMode?: { prototype: Screen };
 	};
 };
 /** What a compaction installs: the frontier call `call`, or one a side turn made after the entry `reply`, from which on the chat stays. */
@@ -2143,7 +2195,7 @@ export default async function (pi: Api) {
 				theme,
 				(width) => {
 					turned();
-					const drawn = new Rows(ui, theme, width, (key, kind, changed) => openIn(flipped, at, key, expanded && (kind === "row" || changed)));
+					const drawn = new Rows(ui, theme, width, (key, _kind, changed) => openIn(flipped, at, key, expanded && changed));
 					draw(drawn);
 					return drawn.lines;
 				},
@@ -2230,7 +2282,10 @@ export default async function (pi: Api) {
 			if (problem && problem !== told) ctx.ui.notify(`Handoff sizes, ${settings}: ${problem}. The default applies.`, "warning");
 			told = problem;
 			await fit(ctx);
-			if (kit && ctx.mode === "tui") keepClicks(kit);
+			if (kit && ctx.mode === "tui") {
+				keepClicks(kit);
+				keepOrder(pi.pi.InteractiveMode?.prototype);
+			}
 			if (undrawn !== undefined) ctx.ui.notify(`Handoff rows are drawn plain: ${undrawn}`, "warning");
 			undrawn = undefined;
 		});

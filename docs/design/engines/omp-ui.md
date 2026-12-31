@@ -164,6 +164,8 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 - The tool's text is one constant, with no size and no word for one kind of agent in it: it is the first of the shared tools, and a changed size leaves every open chat's cache whole.
 - A turn that ends from `start` on without a call: a side turn (`ctx.runEphemeralTurn`) asks for it after the reply. A typed `/compact` takes the same way; `/compact` with a method stays omp's. When the user has begun his next turn meanwhile, the answer waits for the reply being written: a call in that reply wins and the answer is dropped, otherwise the chat compacts at that step.
 - Files a call asks to carry: only what omp's own `read` would open without asking (`tools/approval` of omp, with the settings, grants and restricted folders of that moment). Any other stands in the wake by name with the reason.
+- The call's row always shows the frontier's lists with what the call changed; a list or an item opens by click.
+- omp draws the chat anew after a compaction and puts the cards of agents still at work below it, as if they had started afterwards. `keepOrder` patches `InteractiveMode.prototype.renderSessionContext`, once per omp process, so each card stays where its call stands.
 - omp's shake empties old tool calls, the frontier's own among them. From a shake on, the `context` hook shows the frontier as it stood then, in the same request, and those bytes stay until the next shake or compaction.
 - A model whose id holds `haiku`, and a window under 40k, get no tool and no notice: omp's own compaction serves them.
 

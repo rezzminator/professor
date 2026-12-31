@@ -5,6 +5,7 @@
   check.py --prove-red ...                     either, and where the old code does not compile with a changed Go
                                                test, each changed statement broken on its own instead
   check.py [--hold N] --full                   the full gate, to its end unless --hold is given
+  check.py --here ...                          any of these on this machine, however loaded it is
   check.py supervise <folder>                  the detached half, started by run.py
 
 change.py  what changed, and digests of the checkout   plan.py    which tests, checks and proofs that brings
@@ -12,6 +13,7 @@ embeds.py  what pfm packages go:embed, and who imports them
 keep.py    verdicts that still stand                   run.py     hold, join, start and stop
 supervise.py  the detached half                          gate.py    the full gate, followed: which steps run,
               stop, stand; tree.py what a step stands on, blind.py what it cannot see, proof.py its Go packages
+machine.py this machine or GitHub's runners: no path named and this one overloaded, the tests go there
 answer.py  the one screen                              fence.py   the fence half: jobs side by side, with
 gotest.py  go test and the proof, breaks.py the proof by broken statements, base.py the reds on the base,
 checks.py  the static checks, shell.py processes and places, reds.py a gate's red tests,
@@ -34,8 +36,9 @@ import run
 import shell
 import supervise
 from answer import Answer
+from machine import away, pick
 
-USAGE = "usage: test.sh [--hold N] [--prove-red] [<path>[::<selector>]...] | test.sh [--hold N] --full"
+USAGE = "usage: test.sh [--hold N] [--here] [--prove-red] [<path>[::<selector>]...] | test.sh [--hold N] [--here] --full"
 HOLD_S = 110
 RESOLVE = r'''
 ROOT=$1; USAGE=$2; shift 2
@@ -52,8 +55,8 @@ def refuse(*lines):
 
 
 def arguments(words):
-    """(hold seconds or None, full, prove, paths)"""
-    hold, full, prove, paths = None, False, False, []
+    """(hold seconds or None, full, prove, here, paths)"""
+    hold, full, prove, here, paths = None, False, False, False, []
     while words:
         word = words.pop(0)
         if word == "--hold":
@@ -64,6 +67,8 @@ def arguments(words):
             full = True
         elif word == "--prove-red":
             prove = True
+        elif word == "--here":
+            here = True
         elif not word or word.startswith("-") or re.search(r"[*?\[]", word.partition("::")[0]) or \
                 ("::" in word and not word.partition("::")[2]):
             refuse()
@@ -71,7 +76,7 @@ def arguments(words):
             paths.append(word)
     if full and (paths or prove):
         refuse()
-    return hold if hold or full else HOLD_S, full, prove, paths
+    return hold if hold or full else HOLD_S, full, prove, here, paths
 
 
 def resolved(paths):
@@ -106,7 +111,7 @@ def main(words):
     began = time.monotonic()
     if words[:1] == ["supervise"]:
         return supervise.supervise(words[1])
-    hold, full, prove, paths = arguments(list(words))
+    hold, full, prove, here, paths = arguments(list(words))
     files, deleted = resolved(paths) if paths else ([], [])
     try:
         what = change.Change(shell.ROOT)
@@ -126,14 +131,16 @@ def main(words):
         if not everything and not what.unknown:
             print(f"NOTHING CHANGED against {what.ref} ({what.base[:12]}): no test and no check ran")
             return 0
-    name += "-prove-red" if prove else ""
+    name += ("-prove-red" if prove else "") + ("-here" if here else "")  # never joins a run on GitHub
     scratch = run.project_scratch(shell.ROOT)
     state = run.state_folder(scratch, shell.ROOT)
     os.makedirs(state, exist_ok=True)
     asked = [] if full or not paths else files
 
     def planned():
+        github, why = (False, "") if here or paths or prove else pick()
         row = {"files": asked, "about": about, "uncovered": [], "notes": [], "base": what.base if what else "",
+               "full": full, "follows": full and not github, "why": why,
                "log": os.path.join(scratch, f"{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.getpid()}.log")}
         if full:
             jobs, notes = [{"id": 0, "kind": "gate", "label": "full gate"}], []
@@ -143,19 +150,24 @@ def main(words):
                 jobs += [{**job, "id": number} for number, job in enumerate(beside, 1)]
             else:
                 notes = [f"{', '.join(plan.BESIDE_GATE)} not run: no develop to tell the changed files from"]
+            if github:
+                jobs, _ = away(shell.ROOT, jobs[1:], full)
             return {**row, "jobs": jobs, "notes": notes}
         made = plan.Plan(shell.ROOT, files, deleted, what, prove)
         if not paths:
             plugins(what, made)
             made.uncovered += what.unknown
-        return {**row, "jobs": made.jobs, "uncovered": made.uncovered, "notes": made.notes}
+        sent = away(shell.ROOT, made.jobs, full) if github else None
+        jobs, less = sent or (made.jobs, [])
+        return {**row, "jobs": jobs, "uncovered": made.uncovered, "notes": [*made.notes, *less],
+                "why": "" if github and not sent else why}
 
     def digest():
         return change.identity(shell.ROOT) if full else run.asked_digest(shell.ROOT, asked)
 
     try:
         check = run.Run(state, name)
-        events, end, note = run.attend(check, digest, planned, hold, began, follows=full)
+        events, end, note = run.attend(check, digest, planned, hold, began)
     except plan.Usage as error:
         refuse(f"test.sh: {error}")
     except change.CouldNotTell as error:

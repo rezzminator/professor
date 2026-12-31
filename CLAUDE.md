@@ -69,7 +69,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 ## Fence
 
 - `.claude/scripts/dev.sh iso {install|build|typecheck|verify|test|cover|all|status|e2e|shell} [project]`, `iso gate` or `iso {run|sim} {command…}` runs in the fence against the invoking checkout (the main one or `.worktrees/{flight}/`), mounted read-only; needs a reachable docker daemon.
-- What the branch changed: `.claude/scripts/test.sh`, no argument: formats, tests, checks and proves it; exit 3 = still running, type it again. One file or test: `.claude/scripts/test.sh <path>[::<selector>]…`; full gate: `.claude/scripts/test.sh --full`, which keeps untouched steps' verdicts and may start while files change.
+- Tests: `.claude/scripts/test.sh` for what the branch changed, `.claude/scripts/test.sh <path>[::<selector>]…` for one file or test, `.claude/scripts/test.sh --full` for everything; it runs here, or on GitHub's runners when this machine is overloaded (named paths always here); exit 3 = still running, type it again.
 - The marked `INSTALL.md` blocks and the install and update path: `PFM_FENCE_NET=shared .claude/scripts/dev.sh iso run 'bash scripts/fresh-install-test.sh'`.
 - `bash infra/fence/journey/run.sh --ci-linux|--ci-mac` runs that OS's journey and installer e2e jobs on CI from a temporary branch on origin; who and when: `.claude/rules/journey-ci-publication.md`.
 - On the host, a plugin's `make check` takes `LEAK_TERMS={absolute path to Professor's main checkout}/scripts/leak-terms.txt`: untracked, so absent in a worktree.

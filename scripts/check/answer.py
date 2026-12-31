@@ -64,7 +64,8 @@ class Answer:
         checks = sum(self.jobs[event["id"]]["kind"] in ("check", "plugin", "gate") for event in self.events)
         reds = len(self.loose) + sum(event.get("reds", 1) for event in self.red)
         ran = f"{count(sum(event.get('ran', 0) for event in tests), 'test')} in {count(len(tests), 'run')}"
-        words = [ran if tests else "no test", count(checks, "check")]
+        away = any(job["kind"] == "github" for job in self.jobs.values())
+        words = [ran if tests else "the tests on GitHub" if away else "no test", count(checks, "check")]
         ends = [f"{self.seconds:.1f} s", self.row["about"]]
         if any(job["kind"] == "gate" for job in self.jobs.values()):
             words = [f"{kept} of {steps} gate steps kept"

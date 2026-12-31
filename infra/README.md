@@ -26,6 +26,7 @@ Entry point — from the worktree checkout:
 .claude/scripts/test.sh                  # everything that differs from develop: formatted, tested, checked, new Go tests proven
 .claude/scripts/test.sh <path>...        # the same for those paths alone
 .claude/scripts/test.sh --full           # the full gate; again after an edit: only the steps it can reach
+.claude/scripts/test.sh --here ...       # on this machine even while it is overloaded; without it the tests then go to GitHub
 .claude/scripts/dev.sh iso run '<command>'  # a probe the test command does not cover
 .claude/scripts/dev.sh iso shell         # interactive shell, a fresh run
 .claude/scripts/dev.sh iso sim 'harvester --refresh --json https://example.com/'  # live traffic, real Chrome

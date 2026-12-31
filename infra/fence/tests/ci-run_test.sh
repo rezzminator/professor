@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ci-run_test.sh — infra/fence/journey/ci-run.sh (run.sh --ci-linux|--ci-mac) against a fake gh and local bare
+# ci-run_test.sh — infra/fence/journey/ci-run.sh (run.sh's --ci flags) against a fake gh and local bare
 # repositories standing in for origin and the repository .gitmodules records for one plugin, whose own origin is a
 # local copy, as in a worktree populated from the main checkout: the snapshot holds the disk, the caller's checkout
 # stays untouched, unpublished plugin commits reach the recorded repository, the dispatch names exactly the selected
@@ -23,12 +23,15 @@ case "$1 $2" in
   "auth status") exit "${FAKE_GH_AUTH:-0}" ;;
   "workflow run")
     for r in $FAKE_REMOTES; do git -C "$r" for-each-ref --format='%(objectname) %(refname)' 'refs/heads/ci-tmp/' | sed "s|^|${r##*/} |"; done >"$DISPATCH_REFS"
-    [ -n "${FAKE_GH_NO_URL:-}" ] || echo "https://github.com/acme/widget/actions/runs/4242" ;;
+    [ -n "${FAKE_GH_NO_URL:-}" ] || case "$*" in
+      *"--repo acme/plug "*) echo "https://github.com/acme/plug/actions/runs/77" ;;
+      *) echo "https://github.com/acme/widget/actions/runs/4242" ;;
+    esac ;;
   "run list") echo "https://github.com/acme/widget/actions/runs/4242" ;;
   "run view")
     if [[ " $* " == *" --log-failed "* ]]; then printf 'prepare\tRun suite\t2026-11-12T10:00:00.0000000Z --- FAIL: Journey/install\n'; exit 0; fi
     [ -z "${FAKE_GH_HOLD:-}" ] || { . "$FAKE_GH_HOLD" && shtest_hold gh; }
-    if [ -n "${FAKE_GH_HANG:-}" ]; then echo '{"status":"in_progress","conclusion":"","jobs":[]}'; else cat "$FAKE_GH_VIEW"; fi ;;
+    if [ -n "${FAKE_GH_HANG:-}" ]; then echo '{"status":"in_progress","conclusion":"","jobs":[]}'; elif [ "$3" = 77 ]; then cat "$FAKE_GH_PLUG_VIEW"; else cat "$FAKE_GH_VIEW"; fi ;;
   "run cancel") ;;
   "run download")
     while [ $# -gt 0 ]; do [ "$1" = --dir ] && d="$2"; shift; done
@@ -185,6 +188,41 @@ out="$(FAKE_GH_VIEW="$S/view-both" bash "$S/main/infra/fence/journey/run.sh" --c
 dispatched both "$S" 'journey (linux),gate (e2e),journey (macos),macos (unit),macos (e2e)'
 gone both "$S"
 
+# --ci-gate: every slice of the gate job, one at least; no journey artifact is asked for.
+view "$S/view-gate" "plan=success" "gate (unit)=success" "gate (rest)=success" "journey (linux)=skipped" "ci=failure"
+: >"$S/gh.log"
+out="$(FAKE_GH_VIEW="$S/view-gate" bash "$S/main/infra/fence/journey/run.sh" --ci-gate 2>&1)" rc=$?
+[ "$rc" = 0 ] && ! grep -q '^run download' "$S/gh.log" && ok 'gate: every slice green exits 0' || bad 'gate: exit' "$rc" "$out"
+dispatched gate "$S" gate
+view "$S/view-gate-red" "gate (unit)=success" "gate (rest)=cancelled"
+out="$(FAKE_GH_VIEW="$S/view-gate-red" bash "$S/main/infra/fence/journey/run.sh" --ci-gate 2>&1)" rc=$?
+[ "$rc" = 1 ] && grep -qx 'journey-ci: FAIL gate (rest): cancelled' <<<"$out" && ok 'gate: one slice not green exits 1 and is named' || bad 'gate: red slice' "$rc" "$out"
+view "$S/view-none" "plan=failure"
+out="$(FAKE_GH_VIEW="$S/view-none" bash "$S/main/infra/fence/journey/run.sh" --ci-gate 2>&1)" rc=$?
+[ "$rc" = 1 ] && grep -qx 'journey-ci: FAIL gate: absent' <<<"$out" && ok 'gate: a run with no slice is no pass' || bad 'gate: absent' "$rc" "$out"
+
+# --ci-plugin: beside pfm's run, and alone, when nothing of pfm is pushed or run.
+view "$S/view-plug" "check (ubuntu-latest)=success" "check (macos-15)=success"
+out="$(FAKE_GH_VIEW="$S/view-gate" FAKE_GH_PLUG_VIEW="$S/view-plug" bash "$S/main/infra/fence/journey/run.sh" --ci-gate --ci-plugin plugins/plug 2>&1)" rc=$?
+[ "$rc" = 0 ] && grep -qx 'journey-ci: job plugins/plug check (macos-15) success    812s' <<<"$out" && grep -qx 'journey-ci: job gate (unit)        success    812s' <<<"$out" &&
+  ok 'plugin beside the gate: both runs are waited for, their jobs told apart' || bad 'plugin beside the gate' "$rc" "$out"
+gone 'plugin beside the gate' "$S"
+: >"$S/hook.log"; : >"$S/gh.log"
+view "$S/view-plug-red" "check (ubuntu-latest)=success" "check (macos-15)=failure"
+out="$(FAKE_GH_PLUG_VIEW="$S/view-plug-red" bash "$S/main/infra/fence/journey/run.sh" --ci-plugin plugins/plug/ 2>&1)" rc=$?
+[ "$rc" = 1 ] && grep -qx 'journey-ci: FAIL plugins/plug check (macos-15): failure' <<<"$out" &&
+  grep -qx "journey-ci: plugins/plug check (macos-15) failed; its failed-step log $S/main/tmp/journey/ci/77/check-macos-15.log (1 lines) ends:" <<<"$out" &&
+  ok 'plugin alone: its red job is named behind its folder' || bad 'plugin alone' "$rc" "$out"
+[ ! -s "$S/hook.log" ] && [ "$(cut -d' ' -f1 "$S/dispatch-refs")" = plug.git ] &&
+  [ "$(grep '^workflow run' "$S/gh.log" | sed -E 's|ci-tmp/[^ ]+|BRANCH|')" = 'workflow run check.yml --repo acme/plug --ref BRANCH' ] &&
+  ok 'plugin alone: only the plugin is pushed and run' || bad 'plugin alone: pushed' "$(cat "$S/hook.log" "$S/dispatch-refs" "$S/gh.log")"
+gone 'plugin alone' "$S"
+: >"$S/gh.log"
+out="$(FAKE_GH_HANG=1 JOURNEY_CI_WAIT_S=0 bash "$S/main/infra/fence/journey/run.sh" --ci-gate --ci-plugin plugins/plug 2>&1)" rc=$?
+[ "$rc" = 1 ] && [ "$(grep '^run cancel' "$S/gh.log" | paste -sd '|' -)" = 'run cancel 4242 --repo acme/widget|run cancel 77 --repo acme/plug' ] &&
+  ok 'timeout: both runs are cancelled, each in its repository' || bad 'timeout of two' "rc $rc" "$out"
+gone 'timeout of two' "$S"
+
 # An interrupt cancels the run and deletes the branches; so does the wait bound.
 : >"$S/gh.log"
 # A terminal's foreground job takes INT at its default; this shell's may be ignored (the parallel gate starts
@@ -248,7 +286,9 @@ refused 'an unreadable plugin repository' "journey-ci: REFUSED cannot read what 
 git config -f "$S/main/.gitmodules" --unset submodule.plugins/plug.url
 refused 'a plugin with no recorded repository' 'journey-ci: REFUSED .gitmodules records no url for plugin plugins/plug' "${run_sh[@]}" --ci-linux
 cp "$S/gitmodules" "$S/main/.gitmodules"
-refused 'a go test flag' "journey-ci: REFUSED '-run': with --ci-linux or --ci-mac only CI flags are taken (CI runs the whole suite; go test flags and --keep are local)" \
+refused 'a plugin the checkout has not' 'journey-ci: REFUSED plugins/none is no plugin of this checkout (.gitmodules)' "${run_sh[@]}" --ci-plugin plugins/none
+refused '--ci-plugin with no folder' "journey-ci: REFUSED --ci-plugin takes a plugin's folder, plugins/{name}" "${run_sh[@]}" --ci-plugin
+refused 'a go test flag' "journey-ci: REFUSED '-run': beside a --ci flag only CI flags are taken (CI runs the whole suite; go test flags and --keep are local)" \
   "${run_sh[@]}" --ci-linux -run x
 printf '!structural-only\n' >"$S/terms-structural"
 refused 'structural-only terms' "journey-ci: REFUSED the leak gate has no private terms: $S/terms-structural is structural-only" \
@@ -293,6 +333,11 @@ out="$(FAKE_GH_VIEW="$W/view" bash "$W/wt/infra/fence/journey/run.sh" --ci-linux
 [ "$(state "$W/main/plugins/plug")" = "$before_plug" ] && ok "published pin: reading the recorded repository moves no ref of the plugin" ||
   bad 'published pin: plugin state changed' "$(diff <(echo "$before_plug") <(state "$W/main/plugins/plug"))"
 gone 'published pin' "$W"
+view "$W/view-plug" "check=success"
+out="$(FAKE_GH_PLUG_VIEW="$W/view-plug" bash "$W/wt/infra/fence/journey/run.sh" --ci-plugin plugins/plug 2>&1)" rc=$?
+[ "$rc" = 0 ] && [ ! -s "$W/plugin-scan.log" ] && [[ "$(cat "$W/dispatch-refs")" == "plug.git $pin refs/heads/ci-tmp/feature-"* ]] &&
+  ok "published pin: --ci-plugin gives it a branch to run on, with nothing new to scan" || bad 'published pin: --ci-plugin' "rc $rc" "$(cat "$W/dispatch-refs")" "$out"
+gone 'published pin with --ci-plugin' "$W"
 
 # ci.yml's plan job turns each dispatched `only` into exactly those jobs and entries.
 plan() { # plan <only>: the plan step's outputs, one per line
@@ -319,6 +364,7 @@ a pull request runs every entry||json=[] gate=GATE_ALL macos=[{"part":"unit"},{"
 --ci-linux|journey (linux),gate (e2e)|json=["build","fresh-install","macos","release","scan"] gate=[{"slice":"e2e","only":"pfm\\.e2e"}] macos=[{"part":"unit"},{"part":"e2e"}] journey=[{"os":"linux","runner":"ubuntu-latest"}]
 --ci-mac|journey (macos),macos (unit),macos (e2e)|json=["build","fresh-install","gate","release","scan"] gate=GATE_ALL macos=[{"part":"unit"},{"part":"e2e"}] journey=[{"os":"macos","runner":"macos-15"}]
 both flags|journey (linux),gate (e2e),journey (macos),macos (unit),macos (e2e)|json=["build","fresh-install","release","scan"] gate=[{"slice":"e2e","only":"pfm\\.e2e"}] macos=[{"part":"unit"},{"part":"e2e"}] journey=JOURNEY_ALL
+--ci-gate|gate|json=["build","fresh-install","journey","macos","release","scan"] gate=GATE_ALL macos=[{"part":"unit"},{"part":"e2e"}] journey=JOURNEY_ALL
 an unknown entry fails|journey (windows)|plan step failed: ::error::only names no job or matrix entry: journey (windows)
 ROWS
 

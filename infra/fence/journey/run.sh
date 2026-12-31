@@ -3,9 +3,9 @@
 # hash (machine.Dockerfile), fetches Go modules into the kept cache volumes, boots the machine with
 # systemd and no network, prepares the owner (prepare.sh) and runs the suite inside it as the owner.
 #   bash infra/fence/journey/run.sh [--keep] [go test flags…]     e.g. -run 'Journey/install/day/plain-pfm$'
-#   bash infra/fence/journey/run.sh --ci-linux|--ci-mac [--ci-linux|--ci-mac]
-# --ci-linux and --ci-mac boot no machine here: ci-run.sh runs the suite of that OS on GitHub Actions over the
-# checkout as it is on disk, from a temporary branch it pushes and deletes.
+#   bash infra/fence/journey/run.sh --ci-linux|--ci-mac|--ci-gate|--ci-plugin plugins/{name} ...
+# A --ci flag boots no machine here: ci-run.sh runs the suite of that OS, the full gate or a plugin's own check on
+# GitHub Actions over the checkout as it is on disk, from a temporary branch it pushes and deletes.
 # Prints the go test output as it comes, then budget.sh's verdict on the tree's wall time, and ends with
 # `RUN DIR: {path}`; exits with the suite's status, else the budget's.
 # Every run, green or red, is profiled and its coverage of pfm's source measured (pfm/journey's TestMain
@@ -23,7 +23,7 @@
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd -- "$HERE/../../.." && pwd -P)"
-for arg in "$@"; do case "$arg" in --ci-linux | --ci-mac) exec bash "$HERE/ci-run.sh" "$@" ;; esac; done
+for arg in "$@"; do case "$arg" in --ci-linux | --ci-mac | --ci-gate | --ci-plugin) exec bash "$HERE/ci-run.sh" "$@" ;; esac; done
 # shellcheck source=scripts/platform.sh
 . "$ROOT/scripts/platform.sh"
 # shellcheck source=infra/fence/shared.sh

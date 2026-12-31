@@ -17,6 +17,7 @@ Every build runs through `dev.sh`, every test through `test.sh`:
 .claude/scripts/test.sh                  # everything the branch changed: affected tests + static checks
 .claude/scripts/test.sh <path>...        # the affected tests + static checks (leak scan included) of those paths
 .claude/scripts/test.sh --full           # the full gate + the Markdown lint, right before the merge
+.claude/scripts/test.sh --here ...       # on this machine even while it is overloaded; without it the tests then go to GitHub
 ```
 
 - `pfm/` is the Go fleet engine (version in `pfm/go.mod`); its test commands stand in [`CLAUDE.md`](CLAUDE.md) § Fence, its testing rules in `.claude/rules/pfm-test-waits.md` and `.claude/rules/pfm-unit-test-isolation.md`.

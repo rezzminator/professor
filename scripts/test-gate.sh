@@ -82,7 +82,7 @@ export CALLS HOLD HOLDS="$T/holds" RUNS="$T/runs"
 full() { # full <arg>...: ANSWER, RC, and RAN the steps this call ran
   : >"$CALLS"
   ANSWER="$(cd "$L" && env -u PFM_DEV_FENCE -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE -u PFM_FENCE_NET \
-    -u PFM_TEST_TIMING_DIR -u PFM_TEST_ARTIFACT_DIR .claude/scripts/test.sh --full "$@" 2>&1)" && RC=0 || RC=$?
+    -u PFM_TEST_TIMING_DIR -u PFM_TEST_ARTIFACT_DIR PFM_CHECK_LOAD=0 .claude/scripts/test.sh --full "$@" 2>&1)" && RC=0 || RC=$?
   RAN="$(sed -n 's/^ran \([a-z]*\).*/\1/p' "$CALLS" | sort | paste -sd' ' -)"
 }
 is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "got:  $2" "want: $3" "$ANSWER"; fi; } # is <name> <got> <want>

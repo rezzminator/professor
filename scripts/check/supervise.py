@@ -64,8 +64,8 @@ class Supervisor:
         return self.broke or any(self.bad.values())
 
     def digest(self):
-        """What a caller of this check compares: the gate's tree, else what the command line asks about."""
-        return change.identity(self.root) if self.gated else asked_digest(self.root, self.row["files"])
+        """What a caller of this check compares: the full gate's tree, else what the command line asks about."""
+        return change.identity(self.root) if self.row["full"] else asked_digest(self.root, self.row["files"])
 
     def stamped(self, paths=None):
         """{path: change time} of the tracked and untracked files, the ones named or all."""
@@ -121,10 +121,13 @@ class Supervisor:
                     self.finished(event)
                 else:
                     left.append(job)
+            if self.row["why"] and left:
+                self.emit({"news": self.row["why"]})
             calls = [(self.plugin, job) for job in left if job["kind"] == "plugin"]
             calls += [(lambda what: gate.follow(self, what), job) for job in left if job["kind"] == "gate"]
-            fenced = [job for job in left if job["kind"] not in ("plugin", "gate")]
-            calls += [(self.fence, fenced)] if fenced else []
+            fenced = [job for job in left if job["kind"] not in ("plugin", "gate", "github")]
+            away = [(lambda job: self.github(job, fenced), job) for job in left if job["kind"] == "github"]
+            calls += away or ([(self.fence, fenced)] if fenced else [])
             threads = [threading.Thread(target=self.attempt, args=call, daemon=True) for call in calls]
             for thread in threads:
                 thread.start()
@@ -160,11 +163,14 @@ class Supervisor:
             self.loose("check", f"scripts/check broke: {type(error).__name__}: {error}")
 
     def dev(self, net, *args, more=None):
-        """One dev.sh call in the supervisor's life: its lines as they come, and its exit code last."""
+        """One dev.sh call in the supervisor's life, as `lines` gives it."""
         env = {**os.environ, "PFM_FENCE_WATCH_PIDS": str(os.getpid()), **({"PFM_FENCE_NET": net} if net else {}), **(more or {})}
-        child = subprocess.Popen([os.path.join(self.root, ".claude/scripts/dev.sh"), "iso", *args], cwd=self.root, env=env,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 encoding="utf-8", errors="replace")
+        return self.lines([os.path.join(self.root, ".claude/scripts/dev.sh"), "iso", *args], env)
+
+    def lines(self, argv, env=None):
+        """A child in the supervisor's life: its lines as they come, and its exit code last."""
+        child = subprocess.Popen(argv, cwd=self.root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
         self.children.append(child)
         for line in child.stdout:
             if not line.startswith("EVENT "):
@@ -246,6 +252,34 @@ class Supervisor:
         gap = re.search(r"^NOT RUN: (.*)", out, re.M)
         event = {"id": job["id"], "word": "FAIL" if code else "PASS", "note": gap[1] if gap else ""}
         self.finished({**event, **({"found": shell.places(out, job["folder"] + "/", job["folder"])} if code else {})})
+
+    def github(self, job, first):
+        """The tests on GitHub's runners, over the checkout as the checks here before them left it."""
+        if first:
+            self.fence(first)
+        flags = [*(["--ci-gate"] if job["gate"] else []), *(word for folder in job["plugins"] for word in ("--ci-plugin", folder))]
+        said, code, found = [], 1, []
+        for line in self.lines(["bash", os.path.join(self.root, "infra/fence/journey/ci-run.sh"), *flags]):
+            if isinstance(line, int):
+                code = line
+                continue
+            said.append(line)
+            if line.startswith("journey-ci: run https://"):
+                self.emit({"news": line.split()[2]})
+        if not code:
+            return self.finished({"id": job["id"], "word": "PASS"})
+        for part in re.split(r"^(?=journey-ci: )", "".join(said), flags=re.M):
+            head, _, rest = part.partition("\n")
+            what = head.removeprefix("journey-ci: ")
+            if what.startswith("REFUSED "):
+                found.append({"at": "", "what": what, "fix": "mend that, or run the tests on this machine: --here"})
+            elif " failed; its failed-step log" in what:
+                folder = re.match(r"plugins/\S+(?= )", what)  # a plugin's log names its files from its own root
+                where = (folder[0] + "/", folder[0]) if folder else ()
+                found += [{"at": "", "what": what.removesuffix(" ends:")}, *(shell.places(rest, *where) if rest.strip() else [])]
+            elif what.startswith("FAIL "):
+                found.append({"at": "", "what": what})
+        self.finished({"id": job["id"], "word": "FAIL", "code": code, "found": found or shell.tail("".join(said))})
 
     def end_children(self):
         for child in self.children:

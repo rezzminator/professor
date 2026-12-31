@@ -188,7 +188,7 @@ run() { # run <cwd> <arg>...: ANSWER holds stdout+stderr, RC the exit code, OUT 
   local cwd="$1" log; shift
   : >"$REC"; : >"$REC.env"
   rm -rf "/tmp/$NAME/test"
-  OUT="$(cd "$cwd" && env -u PFM_DEV_FENCE -u PFM_FENCE_NET -u PFM_FENCE_WATCH_PIDS PATH="$BIN" REC="$REC" \
+  OUT="$(cd "$cwd" && env -u PFM_DEV_FENCE -u PFM_FENCE_NET -u PFM_FENCE_WATCH_PIDS PFM_CHECK_LOAD=0 PATH="$BIN" REC="$REC" \
     RULES="$RULES" STUBLIB="$STUBLIB" "${SUT[@]}" "$@" 2>&1)" && RC=0 || RC=$?
   ANSWER="$OUT"
   log="$(sed -n 's/^log: //p' <<<"$ANSWER")"
@@ -218,7 +218,7 @@ dev_calls() { grep -c '^dev.sh ' "$REC" || true; }
 no_dev() { if [ "$(dev_calls)" = 0 ]; then ok "$1"; else bad "$1" "dev.sh was called" "$(cat "$REC")"; fi; }
 checks() { sed -n 's/^CHECK \([A-Z]*\) \([a-z-]*\).*/\2/p' <<<"$OUT" | sort -u | tr '\n' ' '; }
 
-U='usage: test.sh [--hold N] [--prove-red] [<path>[::<selector>]...] | test.sh [--hold N] --full'
+U='usage: test.sh [--hold N] [--here] [--prove-red] [<path>[::<selector>]...] | test.sh [--hold N] [--here] --full'
 GO_A=(go -C pfm test -v -count=1 -timeout 30m -exec "$R/scripts/check/testlog.sh" ./internal/a/ -run '^(TestOne|TestTwo|FuzzSeed)$')
 GO_A_PKG=(go -C pfm test -v -count=1 -timeout 30m -exec "$R/scripts/check/testlog.sh" ./internal/a/)
 GO_E=(go -C pfm test -v -count=1 -timeout 30m -tags e2e ./e2e/ -run '^(TestE2E)$')
@@ -816,6 +816,13 @@ for f in leak-check clone-check description-check shtest-clock-check; do put "sc
 put .claude/scripts/dev.sh '#!/usr/bin/env bash' 'echo "dev.sh $1 $2" >>"$CALLS"; echo $$ >"$CALLS.pid"' \
   'cd "$(dirname "$0")/../.." && PFM_DEV_FENCE=1 exec unshare --mount bash -c "${*:3}"'
 chmod +x "$L/.claude/scripts/dev.sh"
+# GitHub: its script, which says what $CALLS.github holds and exits with $CALLS.exit, and a gh logged in unless $CALLS.out is there.
+# shellcheck disable=SC2016 # as above
+put infra/fence/journey/ci-run.sh '#!/usr/bin/env bash' 'echo "ci-run $*" >>"$CALLS"; cat "$CALLS.github"' \
+  '[ ! -e "$CALLS.edit" ] || echo "// edited" >>"$(cat "$CALLS.edit")"' 'exit "$(cat "$CALLS.exit")"'
+mkdir -p "$T/gh"
+printf '#!/usr/bin/env bash\n[ ! -e "%s.out" ]\n' "$CALLS" >"$T/gh/gh"; chmod +x "$T/gh/gh"
+echo 'journey-ci: run https://github.com/acme/widget/actions/runs/7' >"$CALLS.github"; echo 0 >"$CALLS.exit"
 cp "$HERE/.claude/scripts/unit-path.sh" "$L/.claude/scripts/"
 cp -R "$HERE/scripts/check" "$L/scripts/check"
 cp "$HERE/scripts/platform.sh" "$L/scripts/"
@@ -842,7 +849,7 @@ live() { # live <arg>...: ANSWER, RC, SAID the log's lines, DEVS the fence calls
   local log before
   before="$(fence_calls)"
   ANSWER="$(cd "$L" && env -u PFM_DEV_FENCE -u PFM_DEV_REPO_GIT_DIR -u PFM_DEV_REPO_WORK_TREE -u PFM_FENCE_NET -u PFM_TEST_TIMING_DIR \
-    -u PFM_TEST_ARTIFACT_DIR CALLS="$CALLS" HOLD="$HOLD" PFM_PLUGIN_TOOLS="$T/no-plugin-tools" "${LIVE[@]}" "$@" 2>&1)" && RC=0 || RC=$?
+    -u PFM_TEST_ARTIFACT_DIR CALLS="$CALLS" HOLD="$HOLD" PFM_CHECK_LOAD="${LOAD:-0}" PATH="$T/gh:$PATH" PFM_PLUGIN_TOOLS="$T/no-plugin-tools" "${LIVE[@]}" "$@" 2>&1)" && RC=0 || RC=$?
   log="$(sed -n 's/^log: //p' <<<"$ANSWER")"; SAID=''
   [ ! -f "$log" ] || SAID="$(cat "$log")"
   DEVS=$(($(fence_calls) - before))
@@ -1005,6 +1012,62 @@ line "a changed file near its line ceiling is named with the lines left, one ove
 is "without a red" "$RC" 0
 put pfm/room.txt 'ROOM internal/user/ugly.go 1'; live
 is "an unchanged one is not" "$RC $(grep -c 'room under' <<<"$ANSWER")" "0 0"
+
+# An overloaded machine: the tests go to GitHub, after the checks that mend files; a path named and --here stay.
+sent() { sed -n 's/^ci-run //p' "$CALLS" | tail -n "${1:-1}"; }
+sends() { grep -c '^ci-run' "$CALLS" || true; }
+BUSY='this machine is overloaded \(load 9999 on [0-9]+ cores\)'
+echo 'func   TestPlain(t *testing.T) {}' >>"$L/${LIB}lib_test.go"
+LOAD=9999 live
+like "an overloaded machine sends the tests to GitHub" "VERDICT PASS · the tests on GitHub · [0-9]+ checks · .*"
+is "as the whole gate, once" "$RC $(sends) $(sent)" "0 1 --ci-gate"
+like "it says why, how to stay, and the run's address" \
+  "$BUSY, so the tests run on GitHub; --here runs them here · https://github.com/acme/widget/actions/runs/7 · formatted in place: .*"
+is "a file is formatted before it is sent" "$(tail -n 1 "$L/${LIB}lib_test.go")" 'func TestPlain(t *testing.T) {}'
+like "what only a run here gives is named" 'not covered: .*new tests not tried on the old code.*'
+if grep -q "TEST PASS $LIB" <<<"$SAID"; then bad "no test runs here" "$SAID"; else ok "no test runs here"; fi
+if grep -qxF 'plugin-ran two' <<<"$SAID"; then ok "a plugin with no check of its own on GitHub is checked here"; else bad "a plugin with no check of its own on GitHub is checked here" "$SAID"; fi
+LOAD=9999 live
+is "typed again, GitHub's verdict is kept" "$RC $(sends) $(sed -n 's/^kept from .....: //p' <<<"$ANSWER")" "0 1 everything"
+LOAD=9999 live --here
+is "--here runs them here" "$RC $(sends) $(grep -cE 'overloaded|GitHub' <<<"$ANSWER")" "0 1 0"
+echo '// a word' >>"$L/${LIB}lib.go"
+LOAD=9999 live "${LIB}lib.go"
+is "a path named runs here" "$RC $(sends)" "0 1"
+reran "its tests with it" "$LIB" yes
+touch "$CALLS.out"; echo '// a word' >>"$L/${LIB}lib.go"
+LOAD=9999 live
+is "without a login they run here" "$RC $(sends)" "0 1"
+like "and the answer says so" "$BUSY, yet the tests run here: gh is not logged in \(gh auth login\).*"
+rm "$CALLS.out"
+put plugins/p/.github/workflows/check.yml 'on: workflow_dispatch'
+LOAD=9999 live
+is "a plugin with its own check on GitHub goes along" "$RC $(sends) $(sent)" "0 2 --ci-gate --ci-plugin plugins/p"
+LOAD=9999 live --full
+is "--full goes as the gate alone" "$RC $(sends) $(sent)" "0 3 --ci-gate"
+printf '%s\n' 'journey-ci: gate (unit) failed; its failed-step log /x/gate-unit.log (2 lines) ends:' "${LIB}lib.go:3: it broke" \
+  'journey-ci: plugins/p check (ubuntu-latest) failed; its failed-step log /x/check.log (1 lines) ends:' 'a.txt:1: a bad word' \
+  'journey-ci: FAIL not every selected job succeeded' >>"$CALLS.github"
+echo 1 >"$CALLS.exit"; echo '// a word' >>"$L/${LIB}lib.go"
+LOAD=9999 live
+like "a red run on GitHub is red" "VERDICT FAIL 1 red · the tests on GitHub · .*"
+line "with the place a job's log names" "  ${LIB}lib.go:3  it broke"
+line "a plugin's from its own root" "  plugins/p/a.txt:1  a bad word"
+is "exit 1" "$RC" 1
+LOAD=9999 live
+is "and is never kept" "$RC $(sends)" "1 5"
+echo 'journey-ci: REFUSED the leak gate has no terms' >"$CALLS.github"; echo 2 >"$CALLS.exit"
+LOAD=9999 live
+line "a refusal is a red that names it" "  REFUSED the leak gate has no terms"
+line "and the way out" "    fix: mend that, or run the tests on this machine: --here"
+echo 'journey-ci: run https://github.com/acme/widget/actions/runs/7' >"$CALLS.github"; echo 0 >"$CALLS.exit"
+echo "$L/${LIB}lib.go" >"$CALLS.edit"
+LOAD=9999 live --hold 5
+like "an edit while GitHub runs is never answered with the old files' verdict" 'files changed while the check ran: it was started again.*'
+rm "$CALLS.edit"
+rm -r "$L/plugins/p/.github"
+LOAD=9999 live
+is "the files at rest are" "$RC" 0
 
 # A red test against the base: one red there too, one red there in other words, one green, one that is not there.
 OLD=pfm/internal/old/old_test.go

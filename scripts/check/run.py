@@ -128,14 +128,14 @@ class Run:
                 return
 
 
-def attend(run, digest, plan, hold, began, follows=False):
+def attend(run, digest, plan, hold, began):
     """Join, deliver or start this command line's check and wait for its end: (events, end or None, note).
-    `follows`: the supervisor itself brings its check to the tree as it is, so a change never stops it here."""
+    A row that `follows`: the supervisor itself brings its check to the tree as it is, so a change never stops it here."""
     note = ""
     while True:
         with locked(run.lock):
             now, live, accept = digest(), run.live(), run.read().get("accept", [])
-            if live and now not in accept and not follows:
+            if live and now not in accept and not run.read().get("follows"):
                 run.stop()
                 live, note = False, "files changed since the running check began: it was stopped and a new one started"
             ended = run.ended()  # a stale end nobody was given is no answer: a new run, never joined again and again
@@ -154,7 +154,8 @@ def attend(run, digest, plan, hold, began, follows=False):
                 why = shell.tail(said.read())[0]["what"]
             end = {"end": "FAIL", "stale": False, "seconds": 0}
             events += [{"loose": "check", "what": f"the check died before its end: {why}"}, end]
-        if end is None or not end["stale"] and not (follows and digest() not in run.read().get("accept", [])):
+        if end is None or not end["stale"] and not (
+                run.read().get("follows") and digest() not in run.read().get("accept", [])):
             break
         note = "files changed while the check ran: it was started again"
         if held_out(hold, began):

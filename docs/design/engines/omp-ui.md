@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat and commands
+# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat, commands and project rules
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -26,11 +26,12 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [crosschat](#crosschat)
 - [callmeter's extension](#callmeters-extension)
 - [The commands](#the-commands)
+- [The project's rules](#the-projects-rules)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; the project's rules, his ask as well, only the rules' own text and one sentence over them; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -54,6 +55,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/housekeeping` | `commands/housekeeping.md` | `pfm/internal/installer/assets/omp/housekeeping.md`, embedded |
 | `/keep-improving` | `commands/keep-improving.md` | `pfm/internal/installer/assets/omp/keep-improving.md`, embedded |
 | `/keep-improving` inside a sentence | `extensions/professor-commands.ts` | `pfm/internal/installer/assets/omp/professor-commands.ts`, embedded; `wireOMPExtension` |
+| the project's `.claude/rules/` | `extensions/professor-rules.ts` | `pfm/internal/installer/assets/omp/professor-rules.ts`, embedded; `wireOMPExtension` |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
 | `task.maxConcurrency` over the whole agent tree | `extensions/professor-agents.ts` | `pfm/internal/installer/assets/omp/professor-agents.ts`, embedded; `wireOMPExtension` |
 
@@ -302,6 +304,16 @@ omp adds the words typed after a command. `/ultimate` is its skill's body word f
 
 omp expands a command file only where the message begins with its name. `professor-commands.ts` lets the commands in its `ANYWHERE` be named inside a sentence: the whole message is then sent as what follows the command. omp takes those words apart like arguments, so quotation marks around a word fall away. A command that ends or removes something stays out of `ANYWHERE`.
 
+## The project's rules
+
+omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. `professor-rules.ts` adds a `<rules>` section to the system prompt of the chat and of every sub-agent, from the rule folders between the working folder and the home folder; of two rules with one file name the nearer counts.
+
+- A rule without `paths:` stands there whole. One with `paths:` is one line: its globs, its file, its first line.
+- `visible-to:` is kept as on Claude Code: `main` is the chat, any other name an agent's type. A rule for agents omp lacks reaches nobody.
+- A generated `AGENTS.md` may hold rules under `<!-- rule: … -->`: such a rule is not added twice, and one the agent must not see is cut from the prompt.
+- Of the global rules in `~/.claude/rules` only the two named in `GLOBAL` arrive, chosen by the owner.
+- The rules are read once per chat and folder, so a rule edited meanwhile leaves the prompt cache whole; `/pfm:reload` brings it in.
+
 ## Surfaces that stay in sync
 
 - `professor-ui.ts` ↔ this page ↔ `omp_settings.json`.
@@ -315,4 +327,5 @@ omp expands a command file only where the message begins with its name. `profess
 - `ompCommands` ↔ the name of the `ultimate` skill.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
 - `assets/omp/keep-improving.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in `professor-commands.ts`.
+- `GLOBAL` in `professor-rules.ts` ↔ the file names in `templates/global/rules/` (`TestOMPRulesReachTheModel`).
 - `assets/omp/housekeeping.md` ↔ the verdicts and options in the header of `templates/global/scripts/housekeeping.sh`.

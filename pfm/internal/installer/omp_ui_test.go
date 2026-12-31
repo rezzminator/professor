@@ -29,6 +29,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		"professor-ui.ts", "professor-effort.ts", "professor-artifacts.ts",
 		"professor-cache.ts", "professor-crosschat.ts", "professor-mouse.ts",
 		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts", "professor-commands.ts",
+		"professor-rules.ts",
 	}
 	plugin := filepath.Join(repo, "plugins", "handoff-compaction", "plugins", "handoff-compaction")
 	writeFixture(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), "{}")

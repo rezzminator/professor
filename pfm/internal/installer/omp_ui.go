@@ -23,14 +23,17 @@ const (
 	ompReloadAsset    = "omp/professor-reload.ts"
 	ompAgentsAsset    = "omp/professor-agents.ts"
 	ompCommandsAsset  = "omp/professor-commands.ts"
+	ompRulesAsset     = "omp/professor-rules.ts"
 )
 
 // wireOMPUI puts omp's settings and Professor's status lines, effort switch,
-// artifact tool, handoff compaction, mouse selection, the reload, /handoff, the agent cap and commands into every omp home in use, or
-// takes them back on uninstall. Only the switch, the tools and the cap reach the
-// model on their own, the first two with the text their TEXT holds, the cap with
-// its one refusal: the status lines only draw and open an agent the user picked,
-// and a command's text is sent when the user types it.
+// artifact tool, handoff compaction, mouse selection, the reload, /handoff, the
+// agent cap, commands and the project's rules into every omp home in use, or takes
+// them back on uninstall. Only the switch, the tools, the cap and the rules reach
+// the model on their own, the first two with the text their TEXT holds, the cap
+// with its one refusal, the rules with their own words: the status lines only draw
+// and open an agent the user picked, and a command's text is sent when the user
+// types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	failed := installer.wireOMPSettings(ctx)
 	homes := installer.ompHomesPresent()
@@ -41,7 +44,7 @@ func (installer *engine) wireOMPUI(ctx context.Context) error {
 	for _, home := range homes {
 		for _, asset := range []string{
 			ompUIAsset, ompEffortAsset, ompArtifactsAsset, ompCacheAsset, ompCrosschatAsset,
-			ompMouseAsset, ompReloadAsset, ompAgentsAsset, ompCommandsAsset,
+			ompMouseAsset, ompReloadAsset, ompAgentsAsset, ompCommandsAsset, ompRulesAsset,
 		} {
 			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
 		}

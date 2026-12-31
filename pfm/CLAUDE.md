@@ -85,6 +85,6 @@ It reads and writes the user's real chat state: a destructive operation on a liv
 
 ## Testing Rules
 
-- Before writing or running a test: read `.claude/rules/pfm-testing.md`; before writing one: `.claude/rules/pfm-test-waits.md` and, for a unit test, `.claude/rules/pfm-unit-test-isolation.md`.
+- Before writing a test: read `.claude/rules/pfm-test-waits.md` and, for a unit test, `.claude/rules/pfm-unit-test-isolation.md`.
 - Package tests sit beside every package; the end-to-end jail tests under `cmd/pfm/`.
 - Every K3 rule gets table-driven tests; every emitted shell line a golden file.

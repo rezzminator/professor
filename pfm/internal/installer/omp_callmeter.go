@@ -15,12 +15,19 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // callmeterOMPRow opens every line of the step.
 const callmeterOMPRow = "callmeter in omp: "
+
+// callmeter's verbs under its `omp` subcommand.
+const (
+	callmeterInstall   = "install"
+	callmeterUninstall = "uninstall"
+)
 
 // callmeterOMPListed is the `omp` subcommand in callmeter's help: in the list
 // of its first line or as a line of its own.
@@ -120,7 +127,8 @@ func (installer *engine) wireOMPCallmeter(ctx context.Context) error {
 	// A preview runs no launcher that would download a binary.
 	if !installer.apply && (callmeter.Root == "" || paths.ExecutableFile(callmeter.Binary) != nil) {
 		return installer.change(
-			callmeterOMPRow+"run callmeter omp "+installer.callmeterOMPVerb()+" once its binary is in place, if it has omp", nil,
+			callmeterOMPRow+"run callmeter omp "+installer.callmeterOMPVerb()+" once its binary is in place, if it has omp",
+			nil,
 		)
 	}
 	launcher := filepath.Join(callmeter.Root, "libexec", callmeterPlugin)
@@ -150,9 +158,9 @@ func (installer *engine) wireOMPCallmeter(ctx context.Context) error {
 
 func (installer *engine) callmeterOMPVerb() string {
 	if installer.options.Mode == ModeUninstall {
-		return "uninstall"
+		return callmeterUninstall
 	}
-	return "install"
+	return callmeterInstall
 }
 
 // runCallmeterOMP runs callmeter's verb on one home and tells what became of
@@ -167,14 +175,14 @@ func (installer *engine) runCallmeterOMP(command pluginServiceCommand, launcher,
 	if !installer.apply {
 		message := "create " + path
 		switch {
-		case verb == "uninstall":
+		case verb == callmeterUninstall:
 			message = "remove " + path
 		case existed:
 			message = "rewrite " + path + " when it differs"
 		}
 		return installer.change(callmeterOMPRow+message+": "+line, nil)
 	}
-	argv := []string{launcher, "omp", verb, "--home", home}
+	argv := []string{launcher, string(pfmengine.OMP), verb, "--home", home}
 	if _, err := command.run(argv, logs, claudePluginCommandTimeout); err != nil {
 		return err
 	}
@@ -182,9 +190,9 @@ func (installer *engine) runCallmeterOMP(command pluginServiceCommand, launcher,
 	switch {
 	case err != nil:
 		return err
-	case verb == "uninstall" && exists:
+	case verb == callmeterUninstall && exists:
 		installer.skip(callmeterOMPRow + "callmeter kept " + path + ": not its own file")
-	case verb == "uninstall":
+	case verb == callmeterUninstall:
 		return installer.change("remove "+path+": "+line, nil)
 	case !exists:
 		return fmt.Errorf("%s left no %s", line, path)

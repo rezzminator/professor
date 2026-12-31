@@ -75,7 +75,11 @@ func printOMPCallmeterDoctor(
 		return printRow(stdout, "doctor: omp callmeter=unknown error=%q\n", err.Error())
 	}
 	if !known {
-		fmt.Fprintf(stdout, "doctor: omp callmeter=unsupported: callmeter %s does not record omp chats\n", callmeter.Version)
+		fmt.Fprintf(
+			stdout,
+			"doctor: omp callmeter=unsupported: callmeter %s does not record omp chats\n",
+			callmeter.Version,
+		)
 		return 0
 	}
 	warnings := 0
@@ -85,8 +89,12 @@ func printOMPCallmeterDoctor(
 		case err == nil:
 			fmt.Fprintf(stdout, "doctor: omp callmeter=installed path=%s\n", path)
 		case errors.Is(err, fs.ErrNotExist):
-			warnings += printRow(stdout, "doctor: omp callmeter=missing path=%s: omp chats are not recorded — fix: %s\n",
-				path, installer.ClaudePluginRepair)
+			warnings += printRow(
+				stdout,
+				"doctor: omp callmeter=missing path=%s: omp chats are not recorded — fix: %s\n",
+				path,
+				installer.ClaudePluginRepair,
+			)
 		default:
 			warnings += printRow(stdout, "doctor: omp callmeter=unknown error=%q\n", err.Error())
 		}

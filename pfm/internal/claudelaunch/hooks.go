@@ -196,12 +196,12 @@ func StatusLineCommand(home string) string {
 // OwnStatusLine reports whether command is pfm's own status line, as launches name it now or named it
 // before, through the pfm-statusline script.
 func OwnStatusLine(command, home string) bool {
-	const script = "/.local/bin/pfm-statusline"
-	switch command {
-	case StatusLineCommand(home), home + script, "~" + script, "$HOME" + script, "${HOME}" + script:
+	if command == StatusLineCommand(home) {
 		return true
 	}
-	return false
+	root, script := strings.CutSuffix(command, "/.local/bin/pfm-statusline")
+	variable := strings.HasPrefix(root, "$") && !strings.ContainsAny(root, " /") // the home as a shell variable
+	return script && (root == home || root == "~" || variable)
 }
 
 // statusLineFor is the command a launch's statusLine runs: claude.statusLine verbatim when it names a

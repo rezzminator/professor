@@ -216,6 +216,12 @@ The plugin ships one MCP server, `headless-chrome` (tools `mcp__plugin_professor
 - It has no DevTools window, no PDF viewer and no ad blocking, and a dialog a page opens by itself or on a click is dismissed at once; one that `evaluate_script` opens gets the answer its `dialogAction` names. A Linux machine without a GPU has no WebGL.
 - Claude Code alone receives the server from this plugin. For Codex or OpenCode, register `{plugin folder}/libexec/headless-chrome` as a stdio MCP server by hand.
 
+## In omp
+
+`omp/index.ts` is the plugin's part for [omp](https://github.com/can1357/oh-my-pi), an extension. `pfm install` puts it in the `extensions/` folder of every omp home while Claude Code has this plugin enabled, and turns on the omp setting it needs, `extensionRenderers.transcriptPresenters`.
+
+It leaves out the line `Wait interrupted by message`, which omp draws when a message arrives while the model waits for a running job. Only the pause ended: the turn and the job go on. A wait that a job's own output ended keeps its card, since omp shows that output inside it. The model still reads omp's own text.
+
 ## Failures and logs
 
 Every feature fails open: an unreadable file, a malformed block or key, a loop whose type cannot be resolved, a hook that throws or overruns its budget, or any other error is logged with its context, and the listing, the call, the spawn and the rule go on as they would without the plugin; a failure that leaves an action unchecked says which. A wait a hook makes beyond its own `$` and `next` calls (the policy load, the agent list another hook started, the session end's last log write) settles at the hook's abort signal, so this plugin is never the one Claude Code ends the shared hooks worker for; the abandoned action proceeds unchecked (tool visibility writes a `hook-aborted` debug row for it).

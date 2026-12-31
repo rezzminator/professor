@@ -17,6 +17,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Selecting with the mouse](#selecting-with-the-mouse)
 - [The effort switch](#the-effort-switch)
 - [The agent cap](#the-agent-cap)
+- [The professor plugin's part](#the-professor-plugins-part)
 - [Harvester's tools](#harvesters-tools)
 - [The research agents](#the-research-agents)
 - [The artifact tool](#the-artifact-tool)
@@ -46,6 +47,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `omp/index.ts` of the harvester plugin Claude Code has enabled; `wireOMPHarvester` |
 | research agents | `agents/{rr,rr-pro,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |
+| no line for a wait a message ended | `extensions/professor-plugin.ts` | `omp/index.ts` of the professor plugin Claude Code has enabled, `plugins/professor/plugins/professor/`; `wireOMPProfessor` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | handoff compaction | `extensions/professor-handoff.ts`, which loads `extensions/professor-handoff-{hash}/` | `core/` and `omp/` of the `handoff-compaction` plugin, `plugins/handoff-compaction/plugins/handoff-compaction/`; `wireOMPHandoff` |
 | `/pfm:reload` | `extensions/professor-reload.ts` | `pfm/internal/installer/assets/omp/professor-reload.ts`, embedded; `wireOMPExtension` |
@@ -166,6 +168,14 @@ omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run 
 - An agent joins the registry only some time after it was let through. Until then it holds a launch reservation there, one of as many slots as may run; the place comes free when the agent joins, when its launch fails or when the chat that started it ends. omp runs some agents in worker threads: they reserve in the main thread's registry, so the count is one for all.
 - `task.maxConcurrency` `0` is omp's "no limit", and lifts this cap too.
 - An agent that had ended and is woken by a message counts while it runs, but is not stopped: omp fires no spawn hook for it.
+- Checked against omp 19.9.1.
+
+## The professor plugin's part
+
+`wireOMPProfessor` (`pfm/internal/installer/omp_plugin.go`) copies `omp/index.ts` from the folder of the professor plugin Claude Code has enabled, by the rules of [harvester's](#harvesters-tools): a plugin without the file changes nothing, a plugin that is gone takes it along.
+
+- A `wait` that a message ended draws nothing, where omp writes `Wait interrupted by message`. The wait's clock and jobs show as before while it waits.
+- omp marks a wait that a job's `notify` output ended the same way, and draws that output inside the wait's card after asking the extension. The extension follows the chat's messages (`message_end`, and the stored branch at a start or a switch), answers "show" for such a wait and for the next wait that takes the output over, and has omp draw the card again (`ctx.ui.refreshTranscript`).
 - Checked against omp 19.9.1.
 
 ## Harvester's tools

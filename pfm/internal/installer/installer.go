@@ -48,6 +48,7 @@
 // omp_ui.go: the settings, embedded extensions and commands every omp home gets; omp_commands.go: /ultimate, /closeout and /housekeeping.
 // omp_handoff.go: handoff compaction of every omp home, a copy of the handoff-compaction plugin's part for omp behind a loader.
 // omp_harvester.go: harvester's tools and research agents of every omp home, copies of the harvester plugin's part for omp.
+// omp_plugin.go: the professor plugin's own omp extension in every omp home, and the omp/ folder of an enabled plugin.
 // omp_callmeter.go: callmeter's own omp extension, put into every omp home and taken back by callmeter itself.
 // optional_deps.go: the record of the optional dependencies the last install found, which pfm doctor compares.
 // herdr_keys.go: pfm's Herdr keymap block (space walk, new chat in this space), adopting an identical hand-written table.
@@ -383,6 +384,7 @@ func (installer *engine) install(ctx context.Context) error {
 	installer.deferFailure(installer.wireOMPAccounts())
 	installer.deferFailure(installer.wireOMPUI(ctx))
 	installer.deferFailure(installer.wireOMPHarvester())
+	installer.deferFailure(installer.wireOMPProfessor())
 	installer.deferFailure(installer.wireOMPCallmeter(ctx))
 	installer.deferFailure(installer.wireLogDefault())
 	installer.deferFailure(installer.wireShell(false))
@@ -668,6 +670,7 @@ func (installer *engine) uninstall(ctx context.Context) error {
 	}
 	installer.deferFailure(installer.wireOMPUI(ctx))
 	installer.deferFailure(installer.wireOMPHarvester())
+	installer.deferFailure(installer.wireOMPProfessor())
 	// Before the plugin records go: they name the callmeter to run.
 	installer.deferFailure(installer.wireOMPCallmeter(ctx))
 	if err := installer.themeSyncOff(ctx); err != nil {

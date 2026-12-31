@@ -11,8 +11,6 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
-	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 const (
@@ -33,31 +31,20 @@ func (installer *engine) wireOMPHarvester() error {
 	if len(homes) == 0 {
 		return nil
 	}
+	folder, keep, err := installer.ompPluginFolder(harvesterPlugin, harvesterOMPRow)
+	if err != nil || keep {
+		return err
+	}
 	var extension []byte
 	agents := map[string][]byte{}
-	if installer.options.Mode != ModeUninstall {
-		root, err := installer.enabledPluginFolder(harvesterPlugin)
-		if err != nil {
-			return installer.fail(
-				fmt.Errorf("%scannot tell which harvester Claude Code runs: %w", harvesterOMPRow, err),
-			)
-		}
-		planned := slices.ContainsFunc(installer.options.ClaudePlugins, func(plugin pfmconfig.ClaudePlugin) bool {
-			return plugin.Name() == harvesterPlugin
-		})
-		if root == "" && planned {
-			installer.skip(harvesterOMPRow + "the plugin is not installed in Claude Code yet")
+	if folder != "" {
+		extension, agents, err = readHarvesterOMP(folder)
+		if errors.Is(err, fs.ErrNotExist) {
+			installer.skip(harvesterOMPRow + "the installed harvester has nothing for omp; a later version does")
 			return nil
 		}
-		if root != "" {
-			extension, agents, err = readHarvesterOMP(filepath.Join(root, pfmengine.MustLookup(pfmengine.OMP).LongName))
-			if errors.Is(err, fs.ErrNotExist) {
-				installer.skip(harvesterOMPRow + "the installed harvester has nothing for omp; a later version does")
-				return nil
-			}
-			if err != nil {
-				return installer.fail(fmt.Errorf("%s%w", harvesterOMPRow, err))
-			}
+		if err != nil {
+			return installer.fail(fmt.Errorf("%s%w", harvesterOMPRow, err))
 		}
 	}
 	var failed error

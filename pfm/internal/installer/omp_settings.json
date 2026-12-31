@@ -16,6 +16,10 @@
       "value": "off",
       "reason": "professor-ui.ts lists the sub-agents; omp's own list would show them twice."
     },
+    "extensionRenderers.transcriptPresenters": {
+      "value": true,
+      "reason": "Let the professor plugin's omp/index.ts leave out the line of a wait that a message ended; omp asks no extension while this is off."
+    },
     "providers.webKeyless": {
       "value": true,
       "reason": "Search the web with Parallel's free service, no key: 45 of 46 test questions right against 42 for Anthropic's hosted search, which stays the next in line. It also turns on the page reader r.jina.ai, which professor-web.ts refuses."

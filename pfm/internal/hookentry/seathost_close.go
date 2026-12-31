@@ -129,10 +129,11 @@ func closeSeat(
 			headless.Chat{Backend: current.Backend, SeatID: current.SeatID, ID: current.SessionID},
 			runtime,
 		); err != nil {
-			if herdr.ServerStopping(err) || errors.Is(err, gather.ErrHerdrPaneAbsent) {
+			if herdr.ServerStopping(err) || errors.Is(err, gather.ErrHerdrPaneAbsent) ||
+				errors.Is(err, pfmchat.ErrPaneHungUp) {
 				// Herdr is stopping and takes this pane with it, or a live server no longer lists
-				// it (it closed); macOS ends the engine before the terminal hangs up. That is
-				// restoration, as the hangup is: a scan retires the seat once this host is dead.
+				// it (it closed), or closes it now; macOS ends the engine before the terminal hangs up.
+				// That is restoration, as the hangup is: a scan retires the seat once this host is dead.
 				return 128 + int(syscall.SIGHUP)
 			}
 			fmt.Fprintf(stderr, "pfm internal seat-host: schedule ended seat: %v\n", err)

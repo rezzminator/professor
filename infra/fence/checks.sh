@@ -360,7 +360,7 @@ checks_templates_generated_agents() {
   # does: this step renders every declaration with the real binary, built
   # from the mounted source, into a jail home and Codex home (the real $HOME is
   # never read or written). Its own broken state is a red line: a declaration
-  # that cannot be read, no declaration at all, a render error, or a
+  # that cannot be read, no agent at all, a render error, or a
   # rendered count that differs from the declared count (a lookup that found
   # nothing would otherwise read as clean). The jail declares the gpt-agents
   # capability, so the opt-in declarations render too; the render without it is
@@ -439,8 +439,9 @@ checks_templates_generated_agents() {
     fail_step "agent inventory fixture is stale: python3 -I scripts/agent-source-inventory.py templates/global/agents > pfm/internal/testjail/testdata/global-agents.json"
   fi
   declared=$(grep -c . <<<"$names" || true)
-  if (( declared == 0 )); then
-    fail_step "generated agents NOT RENDERED — agent sources carry no declaration, so nothing could render"
+  # Sources without a declaration still render their Codex and OpenCode twins, whose warnings are judged below.
+  if [[ "$inventory" == "[]" ]]; then
+    fail_step "generated agents NOT RENDERED — agent sources hold no agent, so nothing could render"
     rm -rf "$jail"
     return
   fi
@@ -463,11 +464,13 @@ checks_templates_generated_agents() {
   if (( rc != 0 )); then
     cat "$out"
     while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
       if grep -qE "variant \"$name\"|(SECTION-DRIFT|SECTION-MISSING|RENAME-UNUSED|UNSET-MISSING) $name:" "$out"; then named="${named:+$named, }$name"; fi
     done <<<"$names"
     fail_step "generated agents FAILED to render (engine-sync global exit $rc; declaration named in the error: ${named:-none — read the output above})"
   else
     while IFS= read -r name; do
+      [[ -n "$name" ]] || continue # no declaration at all
       # A declaration whose rendered engines block turns Codex off (`codex: false`) has no Codex role by design.
       if [[ -L "$home/.claude/agents/$name.md" && -s "$home/.claude/agents/$name.md" ]] &&
         { [[ -f "$home/.codex/agents/$name.toml" ]] || grep -Eq '^  codex: false$' "$home/.claude/agents/$name.md"; }; then
@@ -496,6 +499,8 @@ checks_templates_generated_agents() {
     elif [[ -n "$stale" ]]; then
       printf '%s\n' "$stale"
       fail_step "generated agents: tracked templates/generated/agents differs from a fresh render — run pfm install and commit templates/generated/agents"
+    elif (( declared == 0 )); then
+      ok "the agent sources carry no declaration; every engine's agents render through engine-sync into a jail home"
     else
       ok "all $declared generated agent(s) render through engine-sync into a jail home ($(paste -sd, - <<<"$names" | sed 's/,/, /g'))"
     fi

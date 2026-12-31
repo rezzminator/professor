@@ -1,11 +1,11 @@
 # rr-pro
 
-`rr-pro` is the `rr` lead on `opus` with wider caps and the repository lane: 6 diggers a round, a ceiling of 5 rounds, 12 verification pages, `opus` at effort `medium`, and a `clone-distiller` for each repository whose code holds an answer. Every other line of its prompt is `rr.md`'s, so the run, the document, the marks and the verification rules are the family's (`rr.md` in this directory). This file holds what is its own: the caps, how the variant is built, what it costs, when a caller picks it, and what its runs measured.
+`rr-pro` is the `rr` lead on `opus` with wider caps: 6 diggers a round, a ceiling of 5 rounds, 12 verification pages, `opus` at effort `medium`. Every other line of its prompt is `rr.md`'s, so the run, the document, the marks and the verification rules are the family's (`rr.md` in this directory). This file holds what is its own: the caps, how it differs from `rr`, what it costs, when a caller picks it, and what its runs measured.
 
 ## Contents
 
 - [Identity](#identity)
-- [How the variant is built](#how-the-variant-is-built)
+- [How it differs from rr](#how-it-differs-from-rr)
 - [Cost](#cost)
 - [When a caller picks it](#when-a-caller-picks-it)
 - [What the runs measured](#what-the-runs-measured)
@@ -15,27 +15,21 @@
 
 | Field | Value |
 | --- | --- |
-| Kind | variant of `rr`, declared in `templates/global/agents/rr-pro.md` |
+| Kind | agent, harvester's `plugins/harvester/omp/agents/rr-pro.md` |
 | Model, effort | `opus`, `medium` |
-| Tools | `WebSearch, WebFetch, Read, Write, Agent, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web` (Claude Code names inherited from `rr.md`) |
-| Spawns | `sub-rr`, and `clone-distiller` for a repository sub-area |
-| Writes | the run's plan and synthesis, `plan.md` and `{slug}.md` in its run directory under the `RR-DIR:` line (`rr.md` § The document) |
-| Start hook | `rr-dir`, matcher `rr\|rr-pro\|rr-pro-max` |
+| Tools | `rr`'s |
+| Spawns | `sub-rr` |
+| Writes | the run's plan and synthesis, `plan.md` and `{slug}.md` in its run directory (`rr.md` § The document) |
 
 Description, verbatim: `rr tier 2 on opus medium`
 
-## How the variant is built
+## How it differs from rr
 
-`pfm install` renders the variant from `rr.md` through engine-sync: its frontmatter overrides `description` and pins `model: opus` and `effort: medium`, its body replaces § Budget, and `extends: [shared/repo-lane.md]` supplies § Spawning. Both sections carry their base-text hash in `pins:`:
+`rr-pro.md` is a whole file beside `rr.md` in harvester's `plugins/harvester/omp/agents/`. Three things differ: `name` and `description`, `model: opus`, and § Budget:
 
-| `rr.md` section | `rr-pro` text |
-| --- | --- |
-| § Budget | `- Diggers: at most 6 a round.` · `- Rounds: at most 5 — a safety ceiling, never a target.` · `- Verification: at most 12 source pages.` |
-| § Spawning | the shared file `shared/repo-lane.md`: `sub-rr` for the web, `clone-distiller` for a sub-area whose answer lives in a repository's code — the full text is in `clone-distiller.md`, § Who spawns it |
+`- Diggers: at most 6 a round.` · `- Rounds: at most 5 — a safety ceiling, never a target.` · `- Verification: at most 12 source pages.`
 
-- Each override carries the sha256 pin of the `rr.md` section it replaces. An edit to `rr.md`'s § Budget or § Spawning fails the render with `SECTION-DRIFT rr-pro: rr.md § {heading} changed since pinned …` until the override is reviewed and `engine-sync variants pin rr-pro` re-pins it; a renamed or deleted heading fails with `SECTION-MISSING`. The procedure's steps cite § Budget and § Spawning by name, so an override changes the caps or the lane without touching a step.
-- The fence's `templates.generated-agents` step (`infra/fence/checks.sh`, `checks_templates_generated_agents`) renders the shipped declaration and agent bodies through the built engine-sync binary, so a drifted pin fails before an install does.
-- An installed engine-sync older than `0.3.0-alpha.2` cannot compile declaration files, and `pfm install` refuses. The fix is the host mirror build, never an edit to the declaration.
+The procedure's steps cite § Budget by name, so the caps change without touching a step. An edit of the shared body goes into all three lead files.
 
 ## Cost
 
@@ -46,7 +40,7 @@ A run costs `r(d + 1) + 6` lead calls (the family's lead-call budget: one spawn 
 | Need | Agent |
 | --- | --- |
 | A map of a question, cheaply | `rr` |
-| A map where a wrong or missing fact costs something, or whose answer is partly in a repository's code | `rr-pro` |
+| A map where a wrong or missing fact costs something | `rr-pro` |
 | A map that must settle every sub-area whatever the cost | `rr-pro-max` |
 
 ## What the runs measured
@@ -62,9 +56,6 @@ Three runs on one query (how faithfully fetch-and-answer tools quote a page) set
 
 | Surface | File |
 | --- | --- |
-| The declaration | `templates/global/agents/rr-pro.md` |
-| The body it overrides | `templates/global/agents/rr.md`, § Budget and § Spawning |
-| The repository digger | `templates/global/agents/clone-distiller.md`, `docs/design/clone-distiller/clone-distiller.md` — the lane text is shared through `templates/global/agents/shared/repo-lane.md` |
-| The renderer and its tests | `plugins/engine-sync/internal/source/declarationrender.go`, `plugins/engine-sync/internal/source/declarationrender_test.go`, `plugins/engine-sync/internal/machine/globaldeclarations_test.go` |
-| The start hook's matcher | `pfm/internal/claudelaunch/hooks.go` (`HookRRDirMatcher`) |
-| The family doc | `docs/design/RR/rr.md` |
+| The agent | harvester's `plugins/harvester/omp/agents/rr-pro.md` |
+| The body it shares | `rr.md` in the same folder |
+| The family doc, with every other surface | `docs/design/RR/rr.md` |

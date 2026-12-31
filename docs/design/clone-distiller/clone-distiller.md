@@ -1,6 +1,6 @@
 # clone-distiller
 
-`clone-distiller` investigates an external repository: given its URL, a numbered batch of questions and a `Goal:` line, it clones the repository into `/tmp`, answers each question from the code (how the project does something, its patterns, where something lives, when it changed), writes a result file whose every piece of evidence is an absolute `path:line` into the clone, and returns a commit-linked finding per question. It clones and digs the history itself and hands the code questions to `flights:tracer`, pointed at the clone. Any caller may spawn it; `rr-pro` and `rr-pro-max` send their repository lane to it.
+`clone-distiller` investigates an external repository: given its URL, a numbered batch of questions and a `Goal:` line, it clones the repository into `/tmp`, answers each question from the code (how the project does something, its patterns, where something lives, when it changed), writes a result file whose every piece of evidence is an absolute `path:line` into the clone, and returns a commit-linked finding per question. It clones and digs the history itself and hands the code questions to `flights:tracer`, pointed at the clone. Any caller may spawn it.
 
 ## Contents
 
@@ -29,20 +29,14 @@
 | Spawns | one `flights:tracer`, for the code part of every question (§ Reading) |
 | Writes | its clone under `/tmp/clone-distiller/repos/`, and one result file under `{OUT-DIR}/clone-distiller/`, or `/tmp/clone-distiller/results/` with no `OUT-DIR:`; after a guard's refusal also a draft of its own, `/tmp/clone-distiller/results/{name}.draft.{random}`, until the save lands |
 | Codex sandbox | workspace-write (`engines.codex.sandbox`): the clone and the result file are writes; network inside Codex's sandbox is the engine's |
-| Start hook | none — `pfm/internal/claudelaunch/hooks.go` (`HookRRDirMatcher`) lists exact names and omits it; an RR lead passes its directory as `OUT-DIR:` in the brief |
 
 The description is the agent file's `description:`.
 
 ## Who spawns it
 
-Any caller with a question about code outside this repository: a spec writer learning how an upstream implements a feature, a foreman checking a dependency's behaviour, a research lead. The deeper RR leads reach it through the repository lane, which is not in `rr.md`'s body: the shared file `shared/repo-lane.md` puts it into the `rr-pro.md` and `rr-pro-max.md` declarations through `extends: [repo-lane]` as their override of `rr.md`'s § Spawning, whose `rr` text is `` `sub-rr` is the only agent type you spawn. `` A plain `rr` run keeps its one digger and reads a repository only as web pages. The lane costs an `opus` digger and a clone per repository, which the cheap map does not buy.
+Any caller with a question about code outside this repository: a spec writer learning how an upstream implements a feature, a foreman checking a dependency's behaviour, a research lead. The research leads of harvester (`rr`, `rr-pro`, `rr-pro-max`) do not: they read a repository as web pages ([RR](../RR/rr.md#not-part-of-the-design)), so a caller whose question is about code comes here itself.
 
-The override text, the shared file `shared/repo-lane.md` both declarations extend:
-
-- A sub-area whose answer lives in a public repository's code (how a project implements something, not what a page says about it) goes to `clone-distiller`: one digger per repository, never two on one repository in a round, counted in the round's cap. A sub-area spanning several repositories gets one `clone-distiller` per named repository: a `sub-rr` sent to read several repositories' code guessed raw file URLs that did not exist in a trial run. A later question about a repository a `clone-distiller` already dug goes to a `clone-distiller` on that repository, never to a `sub-rr`, which would re-derive it from web pages.
-- Its brief carries `Repository:`, `Ref:` when the query names one, `History: yes` when a sub-query asks how the code changed over time, the numbered sub-queries, the `Goal:` line and `OUT-DIR: {the run directory}`, so its result file lands in `{run dir}/clone-distiller/`, and no `Lens:` line: the agent's own method is the sub-area's lens, and it holds no web tool to search a lens's sources.
-- Its findings are read from the clone, not through a fetch model, so they carry no paraphrase to catch: each such fact takes its `clone-distiller` link inline in the map, counts as fetched, and is not re-fetched at VERIFY, whose pages go to web facts, `unquoted` ones first.
-- The synthesis's `Coverage` section lists each result file a `clone-distiller` returned by its path relative to the run directory, `clone-distiller/{file}`: the document may be tracked, and an absolute path would carry the machine's home directory into it.
+A question spanning several repositories gets one `clone-distiller` per repository, never two on one at once. A later question about a repository already dug goes to a `clone-distiller` on it again, never to a web reader, which would re-derive it from web pages.
 
 ## The brief it receives
 
@@ -51,7 +45,7 @@ The override text, the shared file `shared/repo-lane.md` both declarations exten
 | `Repository:` | the clone URL, `https://` or `git@` form |
 | `Ref:` | optional: a branch or tag; absent means the default branch |
 | `History:` | optional: `yes` when a question asks how the code changed over time |
-| context lines | optional: anything the caller adds; an RR lead puts its plan lines here, `{sub-area} — settled when {evidence}` |
+| context lines | optional: anything the caller adds |
 | numbered questions | each self-contained, one subject, named in full |
 | `Goal:` | what the caller wants learned or identified, and why, in one line; rabbit holes are kept when they serve it |
 | `OUT-DIR:` | optional: an absolute directory; the result file goes in its `clone-distiller/` subdirectory, else in `/tmp/clone-distiller/results/` |
@@ -93,7 +87,7 @@ The file holds:
 - per question: the finding, 2-4 sentences, then the detail (lists, commit histories) and its evidence, each `{absolute path}:{A-B}` (or `{sha12}:{path}:{A-B}` for a `git show` read) with its link beside it and the copied lines in a `~~~~` fence below;
 - `Not read`, then `Rabbit holes`.
 
-The file is for whoever opens the code after the run: the user following a claim into the clone, and `agent-investigator` auditing the dig. The caller does not need to read it; an RR lead's document lists its path.
+The file is for whoever opens the code after the run: the user following a claim into the clone, and `agent-investigator` auditing the dig. The caller does not need to read it.
 
 ## The return
 
@@ -102,9 +96,9 @@ In this order, and nothing else:
 1. `SAVED {path}`, or `NOT SAVED — {the error}`.
 2. `{url} @ {commit}`.
 3. One finding per question, under its number: its file section's opening paragraph, copied as saved, 2-4 sentences, while lists and histories stay in the file. Every claim the finding turns on carries its link, copied from the SAVE output rather than typed, and, where one line carries it, that line in backticks. A host with no link form marks the claim `clone-only`.
-4. `Rabbit holes`: every lead the code raised, each a concrete next step and why it matters: another repository (a dependency, an upstream fork) for a `clone-distiller`, a URL found in a comment or README for a `sub-rr`.
+4. `Rabbit holes`: every lead the code raised, each a concrete next step and why it matters: another repository (a dependency, an upstream fork) for a `clone-distiller`, a URL found in a comment or README for a web reader.
 
-The return carries links, not absolute paths: a caller's document cites web URLs, and a local path would carry the machine's home directory into it. The return is the digger's last message: a background notice that re-invokes it afterwards is answered with one line, `{its first line} — return unchanged`, since whatever it sends then reaches the lead as a second result.
+The return carries links, not absolute paths: a caller's document cites web URLs, and a local path would carry the machine's home directory into it. The return is the digger's last message: a background notice that re-invokes it afterwards is answered with one line, `{its first line} — return unchanged`, since whatever it sends then reaches the caller as a second result.
 
 ## Marks
 
@@ -129,7 +123,6 @@ The digger reads a stranger's repository while holding `Bash`. Its prompt treats
 | Links typed by the agent | A typed link drifted from the lines it cited (a `git show 3aebe1b^` read linked to another commit) and cost a second save; the script resolves the commit and builds the link |
 | A `blob:none` history clone | Each old file version is fetched over the network, one request at a time, the first time `git log -S` or `-p` touches it: a pickaxe over one repository's history ran past 120 s in every dig of a trial, where the `blob:limit=1m` clone answers in under a second |
 | A clone verb in the harvester | It would take `Bash` away from a reader of untrusted code and give Codex a sandbox-independent clone, at the price of engine work; the digger clones with `git` itself |
-| A lane in plain `rr` | The cheap map stays cheap; `rr-pro` and `rr-pro-max` pay for an `opus` digger and a clone by design |
 | A commit `Ref:` | Every git command that materializes an arbitrary commit — `fetch`, `remote add`, `checkout` of a commit — is blocked by the fleet's git-guard hook (`pfm/internal/hookentry/git_guard.go`, `gitGuardBlocks`); running one inside a heredoc the guard does not parse would route around it. `git clone --branch` takes a branch or tag, and the guard allows a clone into a folder outside every git repository |
 | Absolute paths in the return | A caller's document cites web URLs; the paths live in the result file |
 
@@ -139,7 +132,3 @@ The digger reads a stranger's repository while holding `Bash`. Its prompt treats
 | --- | --- |
 | The agent | `templates/global/agents/clone-distiller.md` |
 | The code reader it spawns | `plugins/flights/plugins/flights/agents/tracer.md`, whose brief contract the code call follows |
-| The lane its briefs come from | `templates/global/agents/shared/repo-lane.md`, the shared file `rr-pro` and `rr-pro-max` put in § Spawning |
-| The section the lane overrides | `templates/global/agents/rr.md`, § Spawning |
-| The renderer's gate | `scripts/check-agent-roster.test.mjs`, "the shipped variants render with zero errors with and without the gpt-agents capability" |
-| The family doc | `docs/design/RR/rr.md` |

@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -23,7 +22,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/doctor"
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
-	"github.com/rezzminator/professor/pfm/internal/hookentry"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/stale"
@@ -31,66 +29,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/testjail"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
-
-func TestRRDirEntryUsesInjectedHome(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	home := filepath.Join(root, "injected-home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"cwd": home})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := hookentry.RRDirEntry(
-		bytes.NewReader(payload),
-		&stdout,
-		&stderr,
-		&paths.MapEnv{HomeDir: home},
-	); code != 0 {
-		t.Fatalf("RRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
-	}
-	want := filepath.Join(home, ".local", "share", "pfm", "RR")
-	if got := stdout.String(); !strings.Contains(got, want) {
-		t.Fatalf("RRDirEntry stdout = %q, want injected fallback %q", got, want)
-	}
-	if stderr.Len() != 0 {
-		t.Fatalf("RRDirEntry stderr = %q, want empty", stderr.String())
-	}
-}
-
-func TestRRDirEntryReportsHomeErrorAndContinues(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]string{"cwd": root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stdout, stderr bytes.Buffer
-	if code := hookentry.RRDirEntry(
-		bytes.NewReader(payload),
-		&stdout,
-		&stderr,
-		&paths.MapEnv{HomeErr: errors.New("home unavailable")},
-	); code != 0 {
-		t.Fatalf("RRDirEntry code = %d, want fail-open 0; stderr = %q", code, stderr.String())
-	}
-	if got := stderr.String(); !strings.Contains(
-		got,
-		"pfm internal rr-dir: resolve home directory: home unavailable\n",
-	) {
-		t.Fatalf("RRDirEntry stderr = %q, want visible home error", got)
-	}
-	if got := stdout.String(); !strings.Contains(got, "RR-DIR: "+filepath.Join(root, ".professor", "RR")+" (fallback") {
-		t.Fatalf("RRDirEntry stdout = %q, want the in-project fallback for an empty home", got)
-	}
-}
 
 func TestVersion(t *testing.T) {
 	jailTest(t)

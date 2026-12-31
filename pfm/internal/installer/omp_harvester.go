@@ -12,6 +12,7 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/claudeplugin"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 const (
@@ -47,7 +48,7 @@ func (installer *engine) wireOMPHarvester() error {
 			return nil
 		}
 		if root != "" {
-			extension, agents, err = readHarvesterOMP(filepath.Join(root, "omp"))
+			extension, agents, err = readHarvesterOMP(filepath.Join(root, pfmengine.MustLookup(pfmengine.OMP).LongName))
 			if errors.Is(err, fs.ErrNotExist) {
 				installer.skip(harvesterOMPRow + "the installed harvester has nothing for omp; a later version does")
 				return nil

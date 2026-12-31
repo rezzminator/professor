@@ -1,11 +1,11 @@
 # rr-pro-max
 
-`rr-pro-max` is the `rr` lead with no round ceiling: 8 diggers a round, 16 verification pages, `opus` at effort `medium`, the repository lane `rr-pro` also carries, and digging that ends only when the map converges. Every other line of its prompt is `rr.md`'s, so the run, the document, the marks and the verification rules are the family's (`rr.md` in this directory). This file holds what is its own: the caps, the missing ceiling and what brakes a run without one, the name check it shares with the family, the cost, how it is run, and what its runs measured.
+`rr-pro-max` is the `rr` lead with no round ceiling: 8 diggers a round, 16 verification pages, `opus` at effort `medium`, and digging that ends only when the map converges. Every other line of its prompt is `rr.md`'s, so the run, the document, the marks and the verification rules are the family's (`rr.md` in this directory). This file holds what is its own: the caps, the missing ceiling and what brakes a run without one, the name check it shares with the family, the cost, how it is run, and what its runs measured.
 
 ## Contents
 
 - [Identity](#identity)
-- [How the variant is built](#how-the-variant-is-built)
+- [How it differs from rr](#how-it-differs-from-rr)
 - [No round ceiling](#no-round-ceiling)
 - [Name check](#name-check)
 - [Cost](#cost)
@@ -17,27 +17,21 @@
 
 | Field | Value |
 | --- | --- |
-| Kind | variant of `rr`, declared in `templates/global/agents/rr-pro-max.md` |
+| Kind | agent, harvester's `plugins/harvester/omp/agents/rr-pro-max.md` |
 | Model, effort | `opus`, `medium` |
-| Tools | `WebSearch, WebFetch, Read, Write, Agent, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web` — Claude Code names inherited from `rr.md`, `Read` included |
-| Spawns | `sub-rr`, and `clone-distiller` for a repository sub-area |
-| Writes | the run's plan and synthesis, `plan.md` and `{slug}.md` in its run directory under the `RR-DIR:` line (`rr.md` § The document); a taken run-directory name is found by the lead's Read of `plan.md` first (§ Name check) |
-| Start hook | `rr-dir`, matcher `rr\|rr-pro\|rr-pro-max` |
+| Tools | `rr`'s |
+| Spawns | `sub-rr` |
+| Writes | the run's plan and synthesis, `plan.md` and `{slug}.md` in its run directory (`rr.md` § The document); a taken run-directory name is found by the lead's Read of `plan.md` first (§ Name check) |
 
 Description, verbatim: `rr tier 3 on opus medium`
 
-## How the variant is built
+## How it differs from rr
 
-`pfm install` renders it from `rr.md` by the same mechanism as `rr-pro`: its frontmatter overrides `description` and pins `model: opus` and `effort: medium`, its body replaces § Budget, and `extends: [shared/repo-lane.md]` supplies § Spawning. Both sections carry their base-text hash in `pins:`:
+`rr-pro-max.md` is a whole file beside `rr.md` in harvester's `plugins/harvester/omp/agents/`. Three things differ: `name` and `description`, `model: opus`, and § Budget:
 
-| `rr.md` section | `rr-pro-max` text |
-| --- | --- |
-| § Budget | `- Diggers: at most 8 a round.` · `- Rounds: no ceiling — digging ends only on step 5's other two conditions.` · `- Verification: at most 16 source pages.` |
-| § Spawning | the shared file `shared/repo-lane.md`: `sub-rr` for the web, `clone-distiller` for a sub-area whose answer lives in a repository's code — the full text is in `clone-distiller.md`, § Who spawns it |
+`- Diggers: at most 8 a round.` · `- Rounds: no ceiling — digging ends only on step 5's other two conditions.` · `- Verification: at most 16 source pages.`
 
-- Each override carries the sha256 pin of the `rr.md` section it replaces. An edit to `rr.md`'s § Budget or § Spawning fails the render with `SECTION-DRIFT rr-pro-max: rr.md § {heading} changed since pinned …` until the override is reviewed and `engine-sync variants pin rr-pro-max` re-pins it; a renamed or deleted heading fails with `SECTION-MISSING`. The procedure's steps cite § Budget and § Spawning by name, so an override changes the caps or the lane without touching a step.
-- The fence's `templates.generated-agents` step (`infra/fence/checks.sh`, `checks_templates_generated_agents`) renders the shipped declaration and agent bodies through the built engine-sync binary, so a drifted pin fails before an install does.
-- An installed engine-sync older than `0.3.0-alpha.2` cannot compile declaration files, and `pfm install` refuses. The fix is the host mirror build, never an edit to the declaration.
+The procedure's steps cite § Budget by name, so the caps change without touching a step. An edit of the shared body goes into all three lead files.
 
 ## No round ceiling
 
@@ -50,7 +44,7 @@ Nothing else ends a run. A lead that keeps adding sub-areas, or judges each roun
 
 ## Name check
 
-All three leads hold `Read` (`rr.md` § The document). An agent that holds `Read` overwrites an unread existing file without a refusal, so the harness guards a taken run directory in no tier, and the lead checks the name itself: it Reads `{run dir}/plan.md`, takes `-2`, then `-3`, when a file comes back, and Writes `plan.md` only when the Read errors because no file exists. `rr-pro-max` therefore has the name guard the family has; its tools line is `rr.md`'s, with no `add`. Its diggers hold no `Read`, so a report path an earlier run left is refused and that digger returns `NOT SAVED` with its report inline. `rr-pro-max` itself was not run with the report reads and the check: it shares the `rr-pro` body except § Budget, whose `pins:` hash is unchanged.
+All three leads hold `Read` (`rr.md` § The document). An agent that holds `Read` overwrites an unread existing file without a refusal, so the harness guards a taken run directory in no tier, and the lead checks the name itself: it Reads `{run dir}/plan.md`, takes `-2`, then `-3`, when a file comes back, and Writes `plan.md` only when the Read errors because no file exists. `rr-pro-max` therefore has the name guard the family has; its tools line is `rr.md`'s. `rr-pro-max` itself was not run with the report reads and the check: it shares the `rr-pro` body except § Budget.
 
 ## Cost
 
@@ -58,9 +52,8 @@ A run costs `r(d + 1) + 6` lead calls; each round of 8 diggers costs 9, and `r` 
 
 ## Running it
 
-- The `rr-dir` hook's matcher is a pipe-separated list of exact names: the Claude Code hooks reference evaluates a matcher made only of letters, digits, `_`, `-`, spaces, `,` and `|` as "Exact string, or list of exact strings separated by `|` or `,`". A lead missing from `claudelaunch.HookRRDirMatcher` gets no `RR-DIR:` line and returns `NOT SAVED — no RR-DIR line arrived`. A caller can always pass the line in the brief; the brief's line wins.
 - Run it from an interactive session or as a sub-agent. A headless `claude -p` wrapper ends its process when its own turn ends, and a heavy lead waiting on its diggers dies with it, its diggers' work lost.
-- A new agent type becomes spawnable once the harness reloads its registry; a session that started before `rr-pro-max` was linked answers `Agent type 'rr-pro-max' not found` until then.
+- A new agent type becomes spawnable once the harness reloads its registry; a session that started before the plugin was installed answers `Agent type 'harvester:rr-pro-max' not found` until then.
 
 ## What the runs measured
 
@@ -75,10 +68,6 @@ Two completed runs and one orphaned run on one query (what benchmarks evaluate d
 
 | Surface | File |
 | --- | --- |
-| The declaration | `templates/global/agents/rr-pro-max.md` |
-| The body it overrides | `templates/global/agents/rr.md`, § Budget and § Spawning |
-| The repository digger | `templates/global/agents/clone-distiller.md`, `docs/design/clone-distiller/clone-distiller.md` — the lane text is shared through `templates/global/agents/shared/repo-lane.md` |
-| The renderer and its tests | `plugins/engine-sync/internal/source/declarationrender.go`, `plugins/engine-sync/internal/source/declarationrender_test.go`, `plugins/engine-sync/internal/machine/globaldeclarations_test.go` |
-| The start hook's matcher | `pfm/internal/claudelaunch/hooks.go` (`HookRRDirMatcher`) |
-| The hook's docs | `docs/design/hooks/hooks.md`, `docs/dev/pfm-surface.md` |
-| The family doc | `docs/design/RR/rr.md` |
+| The agent | harvester's `plugins/harvester/omp/agents/rr-pro-max.md` |
+| The body it shares | `rr.md` in the same folder |
+| The family doc, with every other surface | `docs/design/RR/rr.md` |

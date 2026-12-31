@@ -2,11 +2,11 @@
 {Event:UserPromptSubmit Matcher: Command:{home}/.local/bin/pfm internal hook-event UserPromptSubmit Name:UserPromptSubmit Async:false}
 {Event:SessionEnd Matcher: Command:{home}/.local/bin/pfm internal hook-event SessionEnd Name:SessionEnd Async:false}
 {Event:PreToolUse Matcher:Bash|Edit|Write|MultiEdit|NotebookEdit Command:{home}/.local/bin/pfm internal hook-event PreToolUse Name:PreToolUse Async:false}
-{Event:SubagentStart Matcher: Command:{home}/.local/bin/pfm internal hook-event SubagentStart Name:SubagentStart Async:false}
 {Event:UserPromptSubmit Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude working Name:herdr-working-prompt Async:true}
 {Event:PostToolUse Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude working Name:herdr-working-tool Async:true}
 {Event:PostToolUseFailure Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude working Name:herdr-working-tool-failure Async:true}
 {Event:PermissionRequest Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude blocked Name:herdr-blocked Async:true}
 {Event:Notification Matcher:permission_prompt|elicitation_dialog|idle_prompt|plugin_notification Command:{home}/.local/bin/pfm internal herdr-state --engine claude notification Name:herdr-notification Async:true}
 {Event:Stop Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude idle Name:herdr-idle Async:true}
+{Event:SubagentStart Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude agent-start Name:herdr-agent-start Async:false}
 {Event:SubagentStop Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude agent-stop Name:herdr-agent-stop Async:true}

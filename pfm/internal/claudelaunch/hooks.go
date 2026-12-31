@@ -12,7 +12,6 @@ import (
 
 const (
 	HookEventUserPromptSubmit = "UserPromptSubmit"
-	HookRRDirMatcher          = "rr|rr-pro|rr-pro-max"
 	// HookHerdrNotificationMatcher selects the Notification types the Herdr
 	// reporter maps (blocked on a permission or elicitation dialog or a
 	// plugin_notification, a plugin's $.ui.notify such as a picker answering
@@ -128,7 +127,6 @@ func HookJobs(home string) []Hook {
 			Command: binary + " internal pcm-guard",
 			Name:    "pcm-guard",
 		},
-		{Event: "SubagentStart", Matcher: HookRRDirMatcher, Command: binary + " internal rr-dir", Name: "rr-dir"},
 		{Event: HookEventUserPromptSubmit, Command: binary + " internal epic-inject", Name: "epic-inject"},
 		{Event: HookEventUserPromptSubmit, Command: binary + " internal command-intercept", Name: "command-intercept"},
 		{Event: HookEventUserPromptSubmit, Command: binary + " internal exit-intercept", Name: "exit-intercept"},

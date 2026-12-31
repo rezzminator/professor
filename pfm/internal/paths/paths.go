@@ -88,12 +88,6 @@ func SourceRepoPath(home string) string {
 	return filepath.Join(filepath.Join(home, ".local", "share", "pfm", "install"), sourceRepoMarkerName)
 }
 
-// HomeRRPath returns the research ledger for chats whose project root is the
-// home directory itself, so no project folder can hold it.
-func HomeRRPath(home string) string {
-	return filepath.Join(home, ".local", "share", "pfm", "RR")
-}
-
 // WriteSourceRepoMarker records exactly one normalized clone path.
 func WriteSourceRepoMarker(home, repo string) error {
 	content, err := SourceRepoMarkerContent(repo)

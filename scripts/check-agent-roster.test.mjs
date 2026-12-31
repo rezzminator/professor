@@ -1,5 +1,5 @@
 // Exercise the roster checker against mirrors and effective config from the same compiler.
-import { cpSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { cpSync, lstatSync, readdirSync } from "node:fs";
 import { before, after, test, assert, execFileSync, spawnSync, copyFileSync, existsSync, mkdirSync, mkdtempSync,
   readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, tmpdir, dirname, join, fileURLToPath } from "./node-test-helpers.mjs";
 
@@ -688,7 +688,6 @@ for (const sourceDir of [".claude/agents", "demo-child/.claude/agents"]) {
 }
 
 const CAPABILITY = 'gpt-agents';
-const otherVariants = ['rr-pro', 'rr-pro-max'];
 const renderErrors = /SECTION-DRIFT|SECTION-MISSING|RENAME-UNUSED|UNSET-MISSING|FRONTMATTER-INVALID/;
 
 // `engine-sync global` over the shipped declaration, into a jail home and Codex home: the real machine
@@ -753,19 +752,14 @@ const filesNamed = (dir, name) => {
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name));
 };
 
-test('the shipped variants render with zero errors with and without the gpt-agents capability', () => {
+test('the shipped agents render with zero errors with and without the gpt-agents capability', () => {
   for (const capabilities of [[CAPABILITY], []]) {
     const render = renderShipped(capabilities);
     const label = capabilities.length ? `--capability ${CAPABILITY}` : 'no capability';
     assert.equal(render.global.status, 0, `engine-sync global (${label}): ${render.global.out}`);
     assert.doesNotMatch(render.global.out, renderErrors, `engine-sync global (${label})`);
     assert.doesNotMatch(render.doctor.out, /SECTION-DRIFT/, `engine-sync doctor --machine (${label})`);
-    for (const name of otherVariants) {
-      assert.ok(renderedText(render, name), `${label}: ${name} was not rendered`);
-      assert.equal(realpathSync(renderedPath(render, name)),
-        join(render.home, 'source/templates/generated/agents', `${name}.md`),
-        `${label}: ${name} must be rendered into the copied source tree`);
-    }
+    assert.ok(renderedText(render, 'gitter'), `${label}: gitter was not linked`);
   }
 });
 

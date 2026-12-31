@@ -14,7 +14,8 @@
     "sourceAgentsDir": "templates/global/agents",
     "agentMarkerDir": "templates/global/agents",
     "plugins": [
-      "flights"
+      "flights",
+      "harvester"
     ]
   },
   "codex": {

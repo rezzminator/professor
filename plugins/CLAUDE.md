@@ -46,7 +46,7 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 ## Standalone
 
 - Every plugin but professor installs and works fully alone.
-- A plugin's code and every file it writes carry no Professor path, agent, policy or wording; the exceptions are credit in its README and manifest, flights, the flights family's home, whose prompts name the Professor agents and pfm verbs that family drives, and professor, which calls pfm.
+- A plugin's code and every file it writes carry no Professor path, agent, policy or wording; the exceptions are credit in its README and manifest, flights, the flights family's home, whose prompts name the Professor agents and pfm verbs that family drives, harvester, whose research agents save their runs under `.professor/RR/`, and professor, which calls pfm.
 - Professor-specific behavior enters through the plugin's own integration surface — a config file, flag, environment variable or extension hook — with a neutral default; Professor's install and project files supply Professor's values; a new option adds its `{PLUGIN}_{OPTION}` variable, read in a function-hooks plugin by a string-literal `$.env.get('NAME')`.
 
 ## Identity

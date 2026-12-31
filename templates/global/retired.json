@@ -318,6 +318,44 @@
       "match": "exact"
     },
     {
+      "name": "rr-mini",
+      "kind": "agent",
+      "successor": "harvester:rr-mini",
+      "match": "exact"
+    },
+    {
+      "name": "rr-pro",
+      "kind": "agent",
+      "successor": "harvester:rr-pro",
+      "match": "exact"
+    },
+    {
+      "name": "rr-pro-max",
+      "kind": "agent",
+      "successor": "harvester:rr-pro-max",
+      "match": "exact"
+    },
+    {
+      "name": "sub-rr",
+      "kind": "agent",
+      "successor": "harvester:sub-rr",
+      "match": "exact"
+    },
+    {
+      "name": "subagent_type: \"rr\"",
+      "kind": "agent",
+      "successor": "harvester:rr",
+      "match": "exact",
+      "probe": ".claude/agents/rr.md"
+    },
+    {
+      "name": "`rr` agent",
+      "kind": "agent",
+      "successor": "harvester:rr",
+      "match": "exact",
+      "probe": ".claude/agents/rr.md"
+    },
+    {
       "name": "sub-tracer",
       "kind": "agent",
       "successor": "flights:sub-tracer",
@@ -354,6 +392,10 @@
     {
       "name": "reload-intercept",
       "subcommand": "internal reload-intercept"
+    },
+    {
+      "name": "rr-dir",
+      "subcommand": "internal rr-dir"
     }
   ],
   "hookBinaries": [],
@@ -392,6 +434,11 @@
     "reviewer",
     "reviewer-nt",
     "reviewer-pro",
+    "rr",
+    "rr-mini",
+    "rr-pro",
+    "rr-pro-max",
+    "sub-rr",
     "sub-tracer",
     "tracer"
   ],

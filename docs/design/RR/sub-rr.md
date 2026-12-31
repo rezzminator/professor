@@ -18,14 +18,15 @@
 
 | Field | Value |
 | --- | --- |
-| Kind | original agent, `templates/global/agents/sub-rr.md`, linked by `pfm install` |
+| Kind | original agent, harvester's `plugins/harvester/omp/agents/sub-rr.md` ([rr.md](rr.md#surfaces-that-stay-in-sync)) |
 | Class | `RR-ONLY` |
 | Model, effort | `haiku`, `medium` |
-| Tools | `WebSearch, WebFetch, Write, mcp__plugin_harvester_harvester__read, mcp__plugin_harvester_harvester__search_literature, mcp__plugin_harvester_harvester__search_web` (Claude Code names) |
-| Spawns | nothing — it holds no `Agent` |
-| Writes | one file, the `Report:` path in its brief, by one `Write` as its last call; it holds no `Edit`, `Read` or `Bash` |
+| Tools | omp: `web_search, read, write`, with `harvest` and `find_works` from harvester's extension. Claude Code: `WebSearch, WebFetch, Read, Write` and harvester's three |
+| Shown to | the three leads alone: in omp harvester's extension takes its line out of every other agent's list, in Claude Code `visibility.visible-to` names them |
+| Spawns | nothing: it holds no tool for it |
+| Writes | one file, the `Report:` path in its brief, by one `Write` as its last call; it holds no `Edit` or `Bash` |
 
-Description, verbatim: `RR-ONLY searches and fetches the web — rr, rr-pro or rr-pro-max → here. Pass numbered sub-queries, each under a Lens: line, then Goal: and Report:. Returns the report path, a quoted finding per sub-query, NOT READ, then every new rabbit hole.`
+Description, verbatim: `RR-ONLY searches and fetches the web — rr, rr-pro or rr-pro-max → here. Pass numbered sub-queries, each under a Lens: line, then Goal: and Report:. Returns the report path, a quoted finding per sub-query, NOT READ, then every new rabbit hole. Never ask it for a judgment or a decision.`
 
 ## The brief it receives
 
@@ -52,7 +53,7 @@ A brief short of a part is handled in the prompt, never guessed:
 ## The fetch path
 
 1. Search and fetch. WebSearch each sub-query, at most 8 searches, the first aimed at a `sources:` item of its lens, then wider; `mcp__plugin_harvester_harvester__search_web` stands in for a WebSearch that errors. Fetch the 2-3 best sources, a `sources:` item before a page reporting on one; a source serving two sub-queries is fetched once, and a page the brief lists as already read is skipped. One aimed query, not one per listed item, keeps a lens with a long `sources:` list from multiplying the searches. `read` with `publications` for a paper, book chapter, PDF or document identifier, `search_literature` first when only a title is known; WebFetch otherwise.
-2. Retry. Every fetch that failed is fetched once more, on the same source, with the other tool, in the digger's next message before any other call, however many failed. A failed WebFetch is retried with harvester `read`, its URL in `urls`; a failed harvester read with WebFetch on the same URL, or on the identifier's landing page (`https://arxiv.org/abs/{id}`, `https://doi.org/{doi}`).
+2. Retry. Every fetch that failed is fetched once more, on the same source, with the other tool, in the digger's next message before any other call, however many failed. In omp the two tools are `harvest` and `read`. In Claude Code a failed WebFetch is retried with harvester `read`, its URL in `urls`; a failed harvester read with WebFetch on the same URL, or on the identifier's landing page (`https://arxiv.org/abs/{id}`, `https://doi.org/{doi}`).
    - A fetch failed on: an HTTP error or wall (403, 429, 5xx, forbidden, access denied, a captcha, challenge, sign-in or bot wall); an empty or encoded body, a WebFetch answer reporting a raw or compressed PDF among them; a timeout, `The tool call was interrupted` among them; a redirect notice (`REDIRECT DETECTED`); a harvester `error:` line, on any item of a read; a harvester `partial:` line with no page text after it.
    - A fetch did not fail on: a 404 or not-found answer, or a `partial:` line with page text after it, whose text is read and quotable.
    - A failed retry gets no further retry: the source goes in the report's `Sources` list with both errors and in the return's `NOT READ`, and is never cited.
@@ -93,7 +94,7 @@ The quote and source rules of the return bind the report too: a figure sits in a
 
 ## Why it writes its own report
 
-Up to eight diggers run at once. Each writes one file no other agent holds, so nothing races; the Write is its last call, so the report holds the whole dig; the lead Reads each report as its digger lands (`rr.md` § The lead reads every report). The digger holds no `Read`, so the harness refuses its Write over an existing file, and a taken path turns into `NOT SAVED` with the report inline instead of a silent overwrite. `rr.md` in this directory, § Why each digger writes its own report, weighs the alternatives.
+Up to eight diggers run at once. Each writes one file no other agent holds, so nothing races; the Write is its last call, so the report holds the whole dig; the lead Reads each report as its digger lands (`rr.md` § The lead reads every report). No report path is taken twice: each run has a directory of its own, claimed by the lead, and the lead numbers the reports. The digger held no `Read` until the family moved into the harvester plugin, so Claude Code refused a Write over an existing file; omp's `read` is its second road to a page, and the file is one for all engines. `rr.md` in this directory, § Why each digger writes its own report, weighs the alternatives.
 
 ## What the runs measured
 
@@ -110,6 +111,6 @@ Digger returns across the family's runs, counted by script over the transcripts 
 
 | Surface | File |
 | --- | --- |
-| The agent | `templates/global/agents/sub-rr.md` |
-| The briefs it receives | `templates/global/agents/rr.md`, step 2 (the lens line and the run directory) and step 4 (the `Report:` line) |
+| The agent | harvester's `plugins/harvester/omp/agents/sub-rr.md` |
+| The briefs it receives | `rr.md`, `rr-pro.md` and `rr-pro-max.md` in the same folder, step 2 (the lens line and the run directory) and step 4 (the `Report:` line) |
 | The family doc | `docs/design/RR/rr.md` |

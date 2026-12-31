@@ -1171,7 +1171,7 @@ for ga_state in missing unparseable empty invalid; do
   case "$ga_state" in
     missing) ga_want="FAILSTEP generated agents NOT RENDERED — $ga_dir is missing, so nothing was looked up" ;;
     unparseable) mkdir -p "$ga_dir"; printf -- '---\nfrom: [\n---\n' > "$ga_dir/broken.md"; ga_want='FAILSTEP generated agents NOT RENDERED — agent sources do not parse: ' ;;
-    empty) mkdir -p "$ga_dir"; printf -- '---\nname: solo\n---\n' > "$ga_dir/solo.md"; ga_fixture; ga_want='FAILSTEP generated agents NOT RENDERED — agent sources carry no declaration, so nothing could render' ;;
+    empty) mkdir -p "$ga_dir"; ga_fixture; ga_want='FAILSTEP generated agents NOT RENDERED — agent sources hold no agent, so nothing could render' ;;
     invalid) mkdir -p "$ga_dir"; printf -- '---\nfrom: []\n---\n' > "$ga_dir/broken.md"; ga_want='FAILSTEP generated agents NOT RENDERED — agent sources do not parse: ' ;;
   esac
   es_case checks_templates_generated_agents "STUB_ES_RENDER=$ga_names"
@@ -1179,6 +1179,16 @@ for ga_state in missing unparseable empty invalid; do
     ok "agent sources ($ga_state) are NOT RENDERED, red, with engine-sync never run"
   else bad "generated agents, $ga_state source" "$(cat "$MIRROR_CALLS")" "$(cat "$T/es.out")"; fi
 done
+# Agents without one declaration still render: the twins' warnings and an orphan render are judged.
+rm -rf "$ga_dir"; mkdir -p "$ga_dir"; printf -- '---\nname: solo\n---\n' > "$ga_dir/solo.md"; ga_fixture
+es_case checks_templates_generated_agents STUB_ES_RENDER=
+if [ -s "$MIRROR_CALLS" ] && grep -Fq 'the agent sources carry no declaration' "$T/es.out" && grep -Fxq 'FAILURES=0' "$T/es.out" && ga_jailed; then
+  ok 'agent sources with no declaration render and pass'
+else bad 'generated agents, no declaration' "$(cat "$MIRROR_CALLS")" "$(cat "$T/es.out")"; fi
+es_case checks_templates_generated_agents STUB_ES_RENDER= STUB_ES_UNMAPPED=1
+if grep -Fq 'FAILSTEP generated agents: engine-sync omitted the model' "$T/es.out" && grep -Fxq 'FAILURES=1' "$T/es.out" && ga_jailed; then
+  ok 'an unmapped model alias is red without a declaration too'
+else bad 'generated agents, no declaration, unmapped alias' "$(cat "$T/es.out")"; fi
 rm -rf "$ga_dir"; ga_sources; ga_fixture
 # Preserve the inventory producer's exit status and visible error class independently.
 cp "$REPO_ROOT/scripts/agent-source-inventory.py" "$T/generated-inventory.py"

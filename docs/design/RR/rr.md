@@ -2,7 +2,9 @@
 
 `rr` maps the knowledge area one query asks about. A lead opens the query, plans its sub-areas by subject with a field's lens on each, sends diggers down the rabbit holes that serve the plan, checks the facts its answer rests on against their pages, and saves a run directory: its cited synthesis and every digger's full report. This file holds the family's shared decisions and the `rr` lead's; each other member's own decisions live in its file beside this one.
 
-A change lands in this file first, then in the templates, then in every surface listed under [Surfaces that stay in sync](#surfaces-that-stay-in-sync).
+A change lands in this file first, then in the agent sources, then in every surface listed under [Surfaces that stay in sync](#surfaces-that-stay-in-sync).
+
+The agents ship with the harvester plugin. Their one source is `plugins/harvester/omp/agents/` in harvester's repository, written for omp; engine-sync makes the texts of the other engines from it (§ Surfaces that stay in sync). This file writes tools by their Claude Code names. omp's are `web_search` for WebSearch, `harvest` with `ask` for WebFetch, `harvest` without `ask` for harvester's `read`, `find_works` for `search_literature`, `task` for Agent. The names of the agents carry each engine's plugin prefix: `rr` in omp, `harvester:rr` in Claude Code.
 
 ## Contents
 
@@ -29,20 +31,18 @@ A change lands in this file first, then in the templates, then in every surface 
 | Member | Kind | Does | Runs at | Design |
 | --- | --- | --- | --- | --- |
 | `rr` | agent | The lead: opens, plans, aggregates, dispatches, verifies, synthesizes, saves; the only writer of the run's synthesis, and it holds `Read` for two paths only, its claim check and its diggers' reports | `sonnet`, effort `medium` | this file |
-| `rr-pro` | variant of `rr` | The same body on `opus` with wider caps and the repository lane set in `rr.md`'s § Budget and § Spawning by `rr-pro.md` and its shared `shared/repo-lane.md` section overrides, rendered by `pfm install` | `opus`, effort `medium` | [rr-pro.md](rr-pro.md) |
-| `rr-pro-max` | variant of `rr` | As `rr-pro`, 8 diggers a round, no round ceiling | `opus`, effort `medium` | [rr-pro-max.md](rr-pro-max.md) |
+| `rr-pro` | agent | The same body on `opus` with wider caps | `opus`, effort `medium` | [rr-pro.md](rr-pro.md) |
+| `rr-pro-max` | agent | As `rr-pro`, 8 diggers a round, no round ceiling | `opus`, effort `medium` | [rr-pro-max.md](rr-pro-max.md) |
 | `sub-rr` | agent | The digger: answers a numbered batch of sub-queries, writes its full report into the run directory, returns the report's path, findings and rabbit holes | collector (`haiku`), effort `medium` | [sub-rr.md](sub-rr.md) |
 | `rr-mini` | agent | The direct reader: the caller already knows where the data lives (a named documentation page, a repository file) and it reads that source itself, returning each fact with its URL; it spawns no sub-agent and saves no run directory | `haiku`, effort `high` | [rr-mini.md](rr-mini.md) |
-| `clone-distiller` | agent | The general repository digger, the code lane of `rr-pro` and `rr-pro-max`: clones a public repository, answers a numbered batch of sub-queries from its code, writes a result file of absolute `path:line` evidence | `opus`, effort `medium` | [clone-distiller.md](../clone-distiller/clone-distiller.md) |
-| `rr-dir` | `SubagentStart` hook | Puts the `RR-DIR:` line (the ledger directory) into the lead's context; matcher `rr\|rr-pro\|rr-pro-max` | `pfm internal rr-dir` | this file |
 
-The leads differ in their caps and in the repository lane, which sends a sub-area whose answer lives in a repository's code to `clone-distiller` ([clone-distiller.md](../clone-distiller/clone-distiller.md), § Who spawns it); every other line of the body is `rr.md`'s:
+The leads differ in their caps and their model alone; every other line of the body is the same in all three files:
 
-| Lead | Diggers a round | Round ceiling | Verification pages | Repository lane |
-| --- | --- | --- | --- | --- |
-| `rr` | 4 | 3 | 8 | no |
-| `rr-pro` | 6 | 5 | 12 | yes |
-| `rr-pro-max` | 8 | none: the convergence stops alone end the run | 16 | yes |
+| Lead | Diggers a round | Round ceiling | Verification pages |
+| --- | --- | --- | --- |
+| `rr` | 4 | 3 | 8 |
+| `rr-pro` | 6 | 5 | 12 |
+| `rr-pro-max` | 8 | none: the convergence stops alone end the run | 16 |
 
 Vocabulary, one term per concept: a rabbit hole is a link, gap or missing piece a source raises and leaves unexplained; a sub-area is one part of the knowledge area, named in the plan; a finding is a digger's answer to one sub-query; a fact is a load-bearing statement in the map; a quote is the verbatim sentence that states a fact.
 
@@ -51,7 +51,7 @@ Vocabulary, one term per concept: a rabbit hole is a link, gap or missing piece 
 1. OPEN. One message carries the WebSearch and, for a scholarly question, the harvester lookups; the next message fetches the 1-3 best starting pages. An opening read that shows the lead no page text is marked `UNREAD` and its question goes to a round-1 digger, never into the map as an absence. A failed or empty search ends the run with a one-line report.
 2. PLAN. The lead restates the query as verbs, names the fields that do that work, and splits the knowledge area by subject into 3-7 sub-areas, each with a plan line, `{sub-area} — settled when {evidence}`, and a `Lens:` line under it (§ The lens); both open every brief that owns the sub-area. The step ends with the Read check and the Write that claim the run directory (§ The document).
 3. AGGREGATE. Findings and rabbit holes, from the lead's fetches and the diggers' reports, are pooled, each sub-area is judged against its plan line (`settled` names the evidence that meets it; a digger's unsettled question or unverified inference on a part the line names makes it `partial`), and the frontier is rebuilt from the rabbit holes that serve an unsettled sub-area.
-4. DIG. One digger per unsettled sub-area, each carrying that sub-area alone under its lens, up to the lead's cap a round (§ The family); the smallest groups merge only when they outnumber the cap, so no two diggers own the same ground, every digger of the round in one message, which opens with its count line, `Round {n}: {u} unsettled sub-areas → {d} diggers (cap {c})`, `d` = min(u, c), so a merge with a seat free shows as arithmetic on the record. Every `sub-rr` brief ends with `Report: {run dir}/sub-rr/{nn}-{group-slug}.md`, `nn` counting every digger of the run in spawn order, or `Report: none — {reason}` when the run has no directory. The lead waits by ending its message, and the message answering each digger's landing Reads that digger's report (§ The lead reads every report); it acts on the round once every digger is in and every report is read or marked `UNREAD`.
+4. DIG. One digger per unsettled sub-area, each carrying that sub-area alone under its lens, up to the lead's cap a round (§ The family); the smallest groups merge only when they outnumber the cap, so no two diggers own the same ground, every digger of the round in one message, which opens with its count line, `Round {n}: {u} unsettled sub-areas → {d} diggers (cap {c})`, `d` = min(u, c), so a merge with a seat free shows as arithmetic on the record. Every `sub-rr` brief ends with `Report: {run dir}/sub-rr/{nn}-{group-slug}.md`, `nn` counting every digger of the run in spawn order, or `Report: none — {reason}` when the run has no directory. The lead waits by ending its message (in omp by calling `wait`), and the message answering each digger's landing Reads that digger's report (§ The lead reads every report); it acts on the round once every digger is in and every report is read or marked `UNREAD`.
 5. LOOP. Steps 3-4 repeat until the stop rule fires. Each round closes with a status block — one `{sub-area}: settled | partial | open — {why}` line each, then each `UNREAD` line, then `Next: round {n}` or `Digging ended: {condition}` — so the stop decision is on the record.
 6. VERIFY. One message of WebFetch checks over the facts the answer rests on.
 7. SYNTHESIZE. Answer, map, coverage (each sub-area with its lens's field and its report files relative to the run directory), verification, open rabbit holes. A report is never a source: the map cites web URLs and document identifiers only, a report's facts by the URLs it quotes.
@@ -59,21 +59,20 @@ Vocabulary, one term per concept: a rabbit hole is a link, gap or missing piece 
 
 ## The document
 
-One run produces one run directory, `{RR dir}/{slug}-{YYYY-MM-DD}/`:
+One run produces one run directory, `{RR dir}/{slug}-{YYYY-MM-DD}/`. `{RR dir}` is the absolute path on the brief's `RR-DIR:` line, else `.professor/RR` in the lead's working directory:
 
 ```text
 {run dir}/plan.md                         the lead's plan, the run's claim
 {run dir}/{slug}.md                       the lead's synthesis
 {run dir}/sub-rr/{nn}-{group-slug}.md     each digger's full report
-{run dir}/clone-distiller/{file}          each repository digger's result file (rr-pro, rr-pro-max)
 ```
 
-- One writer per file, written once. The lead writes only `plan.md` and `{slug}.md`; each `sub-rr` writes only the `Report:` path its brief names, once, as its last call; `clone-distiller` gets the run directory as its `OUT-DIR:` and its own code appends `clone-distiller/`. No two agents ever hold one path, so nothing races.
+- One writer per file, written once. The lead writes only `plan.md` and `{slug}.md`; each `sub-rr` writes only the `Report:` path its brief names, once, as its last call. No two agents ever hold one path, so nothing races.
 - The claim. At the end of PLAN the lead Reads `plan.md` (the check below), then Writes it with the heading, the `Question:` line and the plan lines; that Write claims the directory. At SAVE it Writes `{slug}.md`, a new file, with the heading, the `Question:` line and the finished synthesis; nothing ever rewrites a file. A second Write of one path would be refused: the lead ends its turn while its diggers run and is re-invoked by their notifications, and after that its own earlier Write no longer counts as a read (`File has not been read yet. Read it first before writing to it.`). A run that step 1 ended writes no plan, so its `{slug}.md` Write is the claim, run after the same Read check. A dead run leaves its plan on disk.
 - The claim is a Read check. The harness refuses a Write over an existing file the agent has not read only for an agent without the `Read` tool; an agent that holds `Read` overwrites an unread existing file without a word (tested 2026-11-27), so the harness's refusal guards a taken run directory in no tier. The lead holds `Read` in all three tiers and checks the name itself: step 2 Reads `{run dir}/plan.md`; a file coming back means the name is taken and the lead tries `-2`, then `-3`, on the directory name, each checked by the same Read; a Read erroring because no file exists means the name is free, and one Write of `plan.md` claims it; any other Read error leaves the run with no directory. `Read` opens two kinds of path alone: that check and the lead's own diggers' reports.
 - The reports are read, never cited. The lead Reads each digger's report as the digger lands (§ The lead reads every report); a report keeps everything the digger found (each fact with its quote and URL, every page fetched and what it lacked, every failed fetch), so the lead and the caller can investigate past the synthesis. A report is never a source: the map cites the URLs it quotes. `Coverage` names each sub-area's report files and the return's `Reports` line lists them, relative to the run directory, so a tracked synthesis carries no machine path.
-- Tracked and local. `plan.md` and `{slug}.md` are tracked; `sub-rr/` and `clone-distiller/` under each run directory are git-ignored, machine-local dig evidence (verbatim third-party text, paths into `/tmp` clones).
-- A failed save is loud. With no `RR-DIR:` line, an `RR-DIR-ERROR:` line, or a claim Write that fails for any reason but a taken name, the run has no directory: every brief carries `Report: none — {reason}`, each digger returns its full report inline, and the lead's return opens `NOT SAVED — {reason}` with the synthesis inline. A digger whose own Write fails returns `NOT SAVED — {the Write error}` and its full report inline; the `Reports` line marks it `NOT SAVED — {group}`.
+- Tracked or local. The project decides whether its run directories are tracked; `sub-rr/` holds verbatim third-party text and belongs in `.gitignore`. This repository ignores all of `.professor/RR/`.
+- A failed save is loud. When the Read check or the claim Write fails for any reason but a taken name, the run has no directory: every brief carries `Report: none — {reason}`, each digger returns its full report inline, and the lead's return opens `NOT SAVED — {reason}` with the synthesis inline. A digger whose own Write fails returns `NOT SAVED — {the Write error}` and its full report inline; the `Reports` line marks it `NOT SAVED — {group}`.
 
 Layout of the finished synthesis:
 
@@ -154,7 +153,6 @@ A query names a task at its surface; the fields whose practitioners settle that 
 - The lenses of one plan differ in kind, so a run reads its question through several methods instead of one method under several names.
 - A lens names methods and sources, never a voice. No brief says "act as", "write as" or "you are a {field}": a persona changes the digger's vocabulary and leaves its searches as they were (§ What the evidence says).
 - A digger owning several sub-areas (the smallest groups merged past the cap) gets each sub-area's plan line, `Lens:` line and sub-queries as one block, numbered on across the brief, so every sub-query sits under its own lens and the digger matches each one to the nearest `Lens:` line above it, with no judgment left to make.
-- The repository lane of `rr-pro` and `rr-pro-max` is its own lens: `clone-distiller`'s method (the code read at a pinned commit) is fixed by the agent, and it holds no web tool to search a lens's sources, so its brief carries no `Lens:` line (`shared/repo-lane.md`).
 - `Coverage` names each sub-area's field beside its state, so a reader sees which method settled what.
 
 ## Findings are quote-anchored
@@ -196,8 +194,6 @@ One vocabulary across the digger's return, the lead's messages and the document,
 | `DIG FAILED — {error}` | digger | The sub-query's search errored or every fetch failed |
 | `NO SUB-QUERIES — {the brief's first line}` | digger | The brief carried no numbered sub-query; no call was made, the return is this line alone |
 | `NOT READ` | digger | The return's list of every source neither tool returned page text for, with both errors, and every sub-query left `NOTHING FOUND` or `DIG FAILED`, each with its next step; `NOT READ: none` when nothing is left |
-| `CLONE FAILED — {error}` | repository digger | The repository could not be cloned; the return is this line alone |
-| `clone-only` | repository digger, lead | A code fact on a host with no commit-pinned link form, cited by its absolute path in the result file |
 | `FETCH FAILED — {error}` | collector | An order's source could not be read |
 | `PARTIAL READ — {part read}` | collector | The source was cut short before the item could be ruled out |
 | `unquoted` | digger, lead | A fact with no verbatim quote behind it, and nothing else: a quoted fact the verification did not sample carries no mark |
@@ -208,7 +204,7 @@ One vocabulary across the digger's return, the lead's messages and the document,
 | `confirmed`, `NOT ON PAGE`, `UNCHECKED — {error}` | lead | The verification verdicts; `NOT ON PAGE` is also the collector's mark for a source read that does not carry the item |
 | `NOT SAVED — {reason}` | lead, digger | The synthesis (lead) or the report (digger) was not written; its content travels inline |
 
-An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOUND`, `DIG FAILED`, `CLONE FAILED` and `FETCH FAILED` against `NOTHING FOUND`, `UNCHECKED`, `UNREAD` and `PARTIAL READ` against `NOT ON PAGE`. `NOT READ` is a list, never a mark on its items, so it breaks none of these pairs: a source on it carries both of its errors, the first fetch's and the retry's, and a sub-query on it keeps `NOTHING FOUND` or `DIG FAILED` at the head of its own finding.
+An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOUND`, `DIG FAILED`, `FETCH FAILED` against `NOTHING FOUND`, `UNCHECKED`, `UNREAD` and `PARTIAL READ` against `NOT ON PAGE`. `NOT READ` is a list, never a mark on its items, so it breaks none of these pairs: a source on it carries both of its errors, the first fetch's and the retry's, and a sub-query on it keeps `NOTHING FOUND` or `DIG FAILED` at the head of its own finding.
 
 ## Not part of the design
 
@@ -221,7 +217,8 @@ An error and an absence never share a mark: `SEARCH FAILED` against `NOTHING FOU
 | A human gate on the plan | The lead is a sub-agent and holds no way to ask; the plan is reported in `Coverage` |
 | A sub-area per field | Two diggers on one subject; the field rides as a lens inside the brief instead (§ The lens) |
 | A persona in the brief ("act as", "you are a {field}") | It changes the digger's vocabulary, not its searches or its sources |
-| Source-routing modules per domain | The harvester covers the scholarly lane and `clone-distiller` the code lane of the deeper leads; nothing measured supports more |
+| A repository lane | `rr-pro` and `rr-pro-max` sent a sub-area whose answer lives in a repository's code to `clone-distiller` until the family moved into the harvester plugin, which holds no such agent (the owner's ruling, 2026-12-31). A caller spawns `clone-distiller` itself |
+| Source-routing modules per domain | The harvester covers the scholarly lane; nothing measured supports more |
 
 ## What the evidence says
 
@@ -246,19 +243,20 @@ The rulings rest on a survey of deep-research agent implementations, and the len
 
 | Surface | File | Holds |
 | --- | --- | --- |
-| The agents | `templates/global/agents/rr.md`, `sub-rr.md`, `clone-distiller.md`, `rr-pro.md`, `rr-pro-max.md`, `shared/repo-lane.md` | The three protocols, the lens rules in `rr.md` step 2 and step 4, and the digger's side in `sub-rr.md`; the `rr-pro` and `rr-pro-max` overrides of `rr.md`'s § Budget and § Spawning, each hash-pinned, and their repository lane, the shared file `shared/repo-lane.md` |
-| The rendered variants | `templates/generated/agents/` (tracked), linked into `~/.claude/agents/` and `~/.codex/agents/` | `rr-pro` and `rr-pro-max`, re-rendered by `pfm install` (`engine-sync global`) after every edit of `rr.md` or `shared/repo-lane.md`; the fence step `templates.generated-agents` fails when the tracked files differ from a fresh render |
-| The hook | `pfm internal rr-dir`, registered by `HookJobs` in `pfm/internal/claudelaunch/hooks.go` (matcher `HookRRDirMatcher`) | The `RR-DIR:` line; its matcher names every agent rendered from `rr.md` |
-| The ignore lines | `.gitignore` | `sub-rr/` and `clone-distiller/` under each run directory stay machine-local |
+| The agents | harvester's `plugins/harvester/omp/agents/{rr,rr-pro,rr-pro-max,rr-mini,sub-rr}.md` | The one source: whole files, so an edit of the shared body goes into `rr.md`, `rr-pro.md` and `rr-pro-max.md` alike |
+| Claude Code's agents | harvester's `plugins/harvester/agents/`, made by its `scripts/agents-render.sh` (`engine-sync omp claude`) under `scripts/agents-map.json` | The same texts with Claude Code's tool names, prefixes and visibility; harvester's `make check` fails when they differ from a fresh render |
+| Codex's and OpenCode's agents | made on the machine by `engine-sync machine` from the installed plugin, `machine.plugins` in `templates/global/engine-sync.json` | The Claude Code texts, translated |
+| omp's copies | `~/.omp/agent/agents/`, copied by `pfm install` ([omp-ui.md](../engines/omp-ui.md#the-research-agents)) | The source files |
+| omp's extension | harvester's `plugins/harvester/omp/index.ts` | `harvest`, `find_works`, `ask`; `sub-rr` shown to the leads alone; omp's coding rules out of the family's prompts |
+| The ignore line | `.gitignore` | `.professor/RR/` |
 | This directory | `docs/design/RR/` | This file and one file per other member |
 
 ## Open items
 
 - A run that step 1 ended writes no `plan.md`, so a later run deriving the same name finds the name free, and its `{slug}.md` Write can replace that earlier one-line report.
 - With `-2` and `-3` both taken the prompt gives the lead no instruction (unchanged since before the Read check).
-- Reading a repository digger's saved file under `rr-pro` and `rr-pro-max` was not exercised by the bench.
 - `rr-pro-max` itself was not run with the report reads; it shares the `rr-pro` body except § Budget.
 - The lead's peak context past 11 reports is unmeasured: `rr-pro` leads have spawned 12 diggers at the median and up to 30 in one run.
 - The lens has no measured run: the next runs set the source-class share under [Measuring a run](#measuring-a-run).
-- The lead on `sonnet` at effort `medium` has no measured run: the two runs below were on `opus` at effort `low`.
+- The lead on `sonnet` at effort `medium` has one measured run, in omp (2026-12-31): 2 rounds, 7 diggers, 30 statements checked on 8 pages, 8 min 53 s, about 1.21 USD (lead 0.64, diggers 0.57). The two runs below were on `opus` at effort `low`.
 - The three numbers under [Measuring a run](#measuring-a-run) have two measured runs behind them: 13 lead calls against a budget of 13 for rounds of 4 and 2 diggers, counted before the claim Write, and one `NOT ON PAGE` in 25 facts on the other run. The next ten runs set the baseline.

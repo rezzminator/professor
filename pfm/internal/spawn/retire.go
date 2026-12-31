@@ -26,16 +26,13 @@ func RetireHerdrSeat(ctx context.Context, values paths.Values, seat fleetdb.Seat
 }
 
 // RetireHerdrSeatRecords removes a Herdr seat's durable state: its reload
-// record first, so a failure leaves the seat retryable, then its run recipe
-// and its row. The caller has settled its pane: a revive closes it
+// record first, so a failure leaves the seat retryable, then its row and run
+// recipe (fleetdb.Store.DeleteSeat). The caller has settled its pane: a revive closes it
 // (RetireHerdrSeat), an end closes it (chat's endHerdrSteps), a chat ended by
 // a plain /exit leaves it to the user's shell (the seat host).
 func RetireHerdrSeatRecords(ctx context.Context, state *fleetdb.Store, sidDir, seatID string) error {
 	if err := herdr.RemoveReloadRecord(sidDir, seatID); err != nil {
 		return fmt.Errorf("remove ended seat reload record: %w", err)
-	}
-	if err := state.DeleteSeatRun(seatID); err != nil {
-		return fmt.Errorf("remove ended seat recipe: %w", err)
 	}
 	if err := state.DeleteSeat(ctx, seatID); err != nil {
 		return fmt.Errorf("remove ended seat: %w", err)

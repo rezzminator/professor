@@ -1,15 +1,19 @@
 package fleetdb
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
+	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/sqlitedb"
@@ -108,6 +112,49 @@ func (s *Store) DeleteSeatRun(id string) error {
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("delete seat run %q: %w", id, err)
+	}
+	return nil
+}
+
+// seatRunOrphanGrace is how old a recipe with no row must be to be swept: a
+// reservation writes its recipe just before its row (spawn.ReserveHerdrSeat).
+const seatRunOrphanGrace = 10 * time.Minute
+
+// sweepSeatRuns removes the recipes a delete or a reservation that died halfway
+// left with no row.
+func (s *Store) sweepSeatRuns(ctx context.Context) error {
+	entries, err := os.ReadDir(filepath.Join(filepath.Dir(s.path), "seats"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("sweep seat runs: %w", err)
+	}
+	for _, entry := range entries {
+		id, recipe := strings.CutSuffix(entry.Name(), ".json")
+		if !recipe || !seatIDPattern.MatchString(id) {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, os.ErrNotExist) {
+			continue // Removed since the directory was read.
+		}
+		if err != nil {
+			return fmt.Errorf("sweep seat run %q: %w", id, err)
+		}
+		if clock.Real.Now().Sub(info.ModTime()) < seatRunOrphanGrace {
+			continue
+		}
+		_, found, err := s.Seat(ctx, id)
+		if err != nil {
+			return fmt.Errorf("sweep seat run %q: %w", id, err)
+		}
+		if found {
+			continue
+		}
+		if err := s.DeleteSeatRun(id); err != nil {
+			return fmt.Errorf("sweep orphaned recipe: %w", err)
+		}
 	}
 	return nil
 }

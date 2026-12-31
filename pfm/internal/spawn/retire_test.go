@@ -83,6 +83,37 @@ func TestRetireHerdrSeatClosesOnlyItsOwnPane(t *testing.T) {
 	}
 }
 
+// TestRetireHerdrSeatRecordsKeepsTheRecipeOfARowThatStays: a retirement stopped
+// before the row goes (a cancelled context here, the seat host dying with its
+// closing pane in the field) leaves the row with its recipe, which doctor reads.
+func TestRetireHerdrSeatRecordsKeepsTheRecipeOfARowThatStays(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	state := fleetdb.OpenSharedState(ctx, paths.Values{StateDB: filepath.Join(root, "pfm.db")})
+	defer func() {
+		if err := state.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := state.PutSeat(ctx, fleetdb.Seat{SeatID: "ended", Backend: "herdr", State: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.WriteSeatRun("ended", fleetdb.SeatRun{Binary: "claude", CWD: root}); err != nil {
+		t.Fatal(err)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if err := RetireHerdrSeatRecords(stopped, state, root, "ended"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("RetireHerdrSeatRecords = %v, want context.Canceled", err)
+	}
+	if _, found, err := state.Seat(ctx, "ended"); err != nil || !found {
+		t.Fatalf("seat found=%t err=%v, want the row kept", found, err)
+	}
+	if _, err := state.ReadSeatRun("ended"); err != nil {
+		t.Fatalf("kept row lost its recipe: %v", err)
+	}
+}
+
 // TestRetireHerdrSeatRecords: a retirement removes the seat's reload record, recipe
 // and row; one that cannot remove the reload record keeps the row and the
 // recipe, so the seat stays retryable.

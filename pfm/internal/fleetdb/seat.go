@@ -338,8 +338,10 @@ func (s *Store) enumerateSeats(ctx context.Context, columns string) ([]Seat, err
 	return seats, nil
 }
 
-// DeleteSeat removes a seat's address and the branch lineage keyed by its id
-// (a Herdr fork's, RecordBranchSeat); its private run file is removed separately.
+// DeleteSeat removes a seat's address, the branch lineage keyed by its id
+// (a Herdr fork's, RecordBranchSeat) and its private run file, in that order: a
+// process that dies or errs between them leaves a recipe with no row, which a
+// later delete sweeps (sweepSeatRuns), never a row with no recipe.
 func (s *Store) DeleteSeat(ctx context.Context, id string) error {
 	if s.db == nil {
 		return fmt.Errorf("delete seat %q: %w", id, s.degraded)
@@ -347,10 +349,15 @@ func (s *Store) DeleteSeat(ctx context.Context, id string) error {
 	if _, err := s.exec(ctx, "DELETE FROM seat WHERE seat_id=?", id); err != nil {
 		return fmt.Errorf("delete seat %q: %w", id, err)
 	}
+	var lineage error
 	if _, err := s.exec(ctx, "DELETE FROM meta WHERE key=?", branchSeatPrefix+id); err != nil {
-		return fmt.Errorf("delete seat %q: its branch lineage stays: %w", id, err)
+		lineage = fmt.Errorf("delete seat %q: its branch lineage stays: %w", id, err)
 	}
-	return nil
+	// An in-memory state has no recipe directory, and an id unsafe as a file name never had a recipe.
+	if sqlitedb.InMemory(s.path) || !seatIDPattern.MatchString(id) {
+		return lineage
+	}
+	return errors.Join(lineage, s.DeleteSeatRun(id), s.sweepSeatRuns(ctx))
 }
 
 func scanSeat(row interface{ Scan(...any) error }) (Seat, error) {

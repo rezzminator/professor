@@ -4,12 +4,14 @@ package fleetdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestSeatConcurrentUpdates(t *testing.T) {
@@ -49,6 +51,30 @@ func TestSeatRun(t *testing.T) {
 	}
 	if _, err := state.ReadSeatRun("missing"); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("missing run = %v", err)
+	}
+}
+
+// A recipe whose row is gone (its delete died halfway) goes with a later seat
+// delete; a fresh one may be a reservation about to write its row, and stays.
+func TestDeleteSeatSweepsOrphanedRecipes(t *testing.T) {
+	state, values := openFileTestStore(t)
+	ctx := context.Background()
+	recipe := SeatRun{Binary: "/bin/echo", CWD: values.Home}
+	old := time.Now().Add(-2 * seatRunOrphanGrace)
+	for _, id := range []string{"orphan", "kept", "fresh", "ended"} {
+		must(t, state.WriteSeatRun(id, recipe))
+		if id != "fresh" {
+			path := filepath.Join(filepath.Dir(values.StateDB), "seats", id+".json")
+			must(t, os.Chtimes(path, old, old))
+		}
+	}
+	must(t, state.PutSeat(ctx, Seat{SeatID: "kept", Backend: "herdr", State: "live"}))
+	must(t, state.DeleteSeat(ctx, "ended"))
+	for id, want := range map[string]bool{"orphan": false, "ended": false, "kept": true, "fresh": true} {
+		_, err := state.ReadSeatRun(id)
+		if got := err == nil; got != want || (!want && !errors.Is(err, os.ErrNotExist)) {
+			t.Errorf("recipe %s present=%t (%v), want %t", id, got, err, want)
+		}
 	}
 }
 

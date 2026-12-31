@@ -492,9 +492,6 @@ func (client herdrKiller) KillPane(ctx context.Context, socket, pane string) err
 			return errors.Join(warning, fmt.Errorf("write kill warning: %w", writeErr))
 		}
 	}
-	if err := client.database.Shared().DeleteSeatRun(client.seat.SeatID); err != nil {
-		return fmt.Errorf("remove closed Herdr seat recipe %s: %w", client.seat.SeatID, err)
-	}
 	if err := client.database.Shared().DeleteSeat(ctx, client.seat.SeatID); err != nil {
 		return fmt.Errorf("remove closed Herdr seat %s: %w", client.seat.SeatID, err)
 	}

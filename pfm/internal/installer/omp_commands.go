@@ -24,6 +24,12 @@ var ompCommands = []ompCommand{
 		"[repo, or what else to do]",
 		"omp/housekeeping.md",
 	},
+	{
+		"keep-improving",
+		"Improve one thing round after round, measured, until the budget or the gains run out",
+		"[what, and which way]",
+		"omp/keep-improving.md",
+	},
 }
 
 func (command ompCommand) skill() string {

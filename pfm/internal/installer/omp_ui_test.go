@@ -28,7 +28,7 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	extensions := []string{ // the embedded ones; TestOMPHandoffComesFromThePlugin holds what the loader loads
 		"professor-ui.ts", "professor-effort.ts", "professor-harvester.ts", "professor-artifacts.ts",
 		"professor-cache.ts", "professor-crosschat.ts", "professor-mouse.ts",
-		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts",
+		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts", "professor-commands.ts",
 	}
 	plugin := filepath.Join(repo, "plugins", "handoff-compaction", "plugins", "handoff-compaction")
 	writeFixture(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), "{}")

@@ -50,6 +50,8 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
 | `/housekeeping` | `commands/housekeeping.md` | `pfm/internal/installer/assets/omp/housekeeping.md`, embedded |
+| `/keep-improving` | `commands/keep-improving.md` | `pfm/internal/installer/assets/omp/keep-improving.md`, embedded |
+| `/keep-improving` inside a sentence | `extensions/professor-commands.ts` | `pfm/internal/installer/assets/omp/professor-commands.ts`, embedded; `wireOMPExtension` |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
 | `task.maxConcurrency` over the whole agent tree | `extensions/professor-agents.ts` | `pfm/internal/installer/assets/omp/professor-agents.ts`, embedded; `wireOMPExtension` |
 
@@ -279,7 +281,9 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 
 ## The commands
 
-omp adds the words typed after a command. `/ultimate` is its skill's body word for word under omp's frontmatter; the skill's own description stays out: it sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` has a text of its own, since the skill names Claude Code's tools: it asks through `ask`, preselecting nothing that acts, and ends the chat with crosschat's `end_chat` without asking first. `/housekeeping` is written for omp, which has no `gitter`: `~/.claude/scripts/housekeeping.sh` lists every leftover of a repository and its submodules with its proof and removes the proven ones, and the model settles only what the script cannot prove.
+omp adds the words typed after a command. `/ultimate` is its skill's body word for word under omp's frontmatter; the skill's own description stays out: it sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` has a text of its own, since the skill names Claude Code's tools: it asks through `ask`, preselecting nothing that acts, and ends the chat with crosschat's `end_chat` without asking first. `/housekeeping` is written for omp, which has no `gitter`: `~/.claude/scripts/housekeeping.sh` lists every leftover of a repository and its submodules with its proof and removes the proven ones, and the model settles only what the script cannot prove. `/keep-improving` is `/improve:iterative` rewritten for omp: the call is the go, the cap is set by the model, one probe a round, and it writes into the same lab folders.
+
+omp expands a command file only where the message begins with its name. `professor-commands.ts` lets the commands in its `ANYWHERE` be named inside a sentence: the whole message is then sent as what follows the command. omp takes those words apart like arguments, so quotation marks around a word fall away. A command that ends or removes something stays out of `ANYWHERE`.
 
 ## Surfaces that stay in sync
 
@@ -292,4 +296,5 @@ omp adds the words typed after a command. `/ultimate` is its skill's body word f
 - `OPENING` in `professor-newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.
 - `ompCommands` ↔ the name of the `ultimate` skill.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
+- `assets/omp/keep-improving.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in `professor-commands.ts`.
 - `assets/omp/housekeeping.md` ↔ the verdicts and options in the header of `templates/global/scripts/housekeeping.sh`.

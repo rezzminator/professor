@@ -23,6 +23,7 @@ const (
 	ompMouseAsset     = "omp/professor-mouse.ts"     // needs professor-ui.ts beside it; does nothing on an omp whose parts differ
 	ompReloadAsset    = "omp/professor-reload.ts"
 	ompAgentsAsset    = "omp/professor-agents.ts"
+	ompCommandsAsset  = "omp/professor-commands.ts"
 )
 
 // wireOMPUI puts omp's settings and Professor's status lines, effort switch,
@@ -42,7 +43,7 @@ func (installer *engine) wireOMPUI(ctx context.Context) error {
 	for _, home := range homes {
 		for _, asset := range []string{
 			ompUIAsset, ompEffortAsset, ompHarvesterAsset, ompArtifactsAsset, ompCacheAsset, ompCrosschatAsset,
-			ompMouseAsset, ompReloadAsset, ompAgentsAsset,
+			ompMouseAsset, ompReloadAsset, ompAgentsAsset, ompCommandsAsset,
 		} {
 			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
 		}

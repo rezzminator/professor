@@ -6,6 +6,7 @@
 # dev.sh also calls fence_volumes_ensure before every compose run.
 #
 #   fence_housekeeping               # the seven steps below, in order
+#   fence_housekeeping_after_run     # build-cache and cache-budget alone, as an `iso` run ends
 #   fence_volumes_ensure             # the three shared cache volumes exist
 #   fence_cache_budget_pending       # a container start removes the caches marked over budget
 #   fence_sim_volume <checkout>      # that checkout's `iso sim` harvester volume
@@ -18,9 +19,12 @@
 # scripts derive. No other
 # container, image or volume on the host is ever named to docker.
 #
-# Each step is an owner: trigger (every run of this script, at most daily where
-# stamped) and bound below. Every removal prints `fence housekeeping: removed …`
-# with what it freed where docker or du can say.
+# Each step is an owner: trigger and bound below. All seven run as a shared
+# container is created; it then lives for hours, so the two steps that bound a
+# growing cache also run as any `iso` run ends, one try per
+# PFM_FENCE_BUDGET_MINUTES ({stamp dir}/cache-budget.tried), whatever its outcome.
+# Every removal prints `fence housekeeping: removed …` with what it freed where
+# docker or du can say.
 #
 #   containers      labelled, exited: removed; labelled, running and created
 #                   more than PFM_FENCE_CONTAINER_MAX_HOURS (default 6) ago: forced
@@ -64,13 +68,17 @@
 #                   PFM_FENCE_BUILDCACHE_HOURS (default 168) h: build cache no
 #                   build has used for a week, any builder's. BuildKit's until is
 #                   last-use age and it never prunes a record a running build
-#                   holds, so an active build loop keeps its cache.
+#                   holds, so an active build loop keeps its cache. Then
+#                   `--max-used-space` PFM_FENCE_BUILDCACHE_MB (default 4000) MB,
+#                   least recently used first; cache shared with an image neither
+#                   counts nor goes. No until there: deleting a record refreshes its
+#                   parent's last use, so an age filter would free one layer a pass.
 #   cache-budget    a tool trims its cache by age only, never by size. At most
 #                   every PFM_FENCE_BUDGET_MINUTES (default 120: the Go cache can
 #                   grow 20 GB a day) every shared cache volume is sized from one
 #                   `docker system df -v` (bounded to 120 s where the host has
 #                   `timeout`) against its budget in MB — pfm-dev-gocache
-#                   PFM_FENCE_GOCACHE_MB (8000), pfm-dev-gomod PFM_FENCE_GOMOD_MB
+#                   PFM_FENCE_GOCACHE_MB (4000), pfm-dev-gomod PFM_FENCE_GOMOD_MB
 #                   (4000) and pfm-dev-lintcache PFM_FENCE_LINTCACHE_MB (2000);
 #                   journey/run.sh's pfm-journey-gocache shares the gocache budget,
 #                   and an in-use one is only marked;
@@ -78,7 +86,7 @@
 #                   budget the volume is removed — `docker volume rm`, which the
 #                   daemon refuses atomically while any container mounts it — and
 #                   the next fence run recreates it empty: one cold build. This pass
-#                   runs after a shared container starts and mounts the caches, so a
+#                   runs while a shared container mounts the caches, so a
 #                   refusal marks the volume ({stamp dir}/{volume}.over-budget) and
 #                   the next container start removes it before its `docker run`
 #                   (fence_cache_budget_pending). The shared container lives for
@@ -342,18 +350,28 @@ fence_cache_budget_pending() {
   return 0
 }
 
+# _fence_hk_freed <prune output>: its total; buildx says `Total:<tab>N`, the older builder `Total reclaimed space: N`.
+_fence_hk_freed() {
+  local total
+  total="$(sed -nE 's/^Total( reclaimed space)?:[[:space:]]*//p' <<<"$1" | tail -n 1)"
+  printf '%s\n' "${total:-an unstated amount}"
+}
+
 _fence_hk_build_cache() {
-  local hours="${PFM_FENCE_BUILDCACHE_HOURS-$(_fence_config_default PFM_FENCE_BUILDCACHE_HOURS)}" dir stamp out
+  local hours="${PFM_FENCE_BUILDCACHE_HOURS-$(_fence_config_default PFM_FENCE_BUILDCACHE_HOURS)}" dir stamp out mb
   if ! _fence_hk_posint "$hours"; then
     _fence_hk_warn build-cache "PFM_FENCE_BUILDCACHE_HOURS='$hours' is not a positive integer"
     return 1
   fi
-  hours=$((10#$hours))
+  hours=$((10#$hours)); mb=$((10#$PFM_FENCE_BUILDCACHE_MB))
   dir="$(_fence_hk_stamp_dir)"; stamp="$dir/build-cache.stamp"
   _fence_hk_stamp_fresh "$stamp" "$PFM_FENCE_BUILDCACHE_MINUTES" && return 0
   if out="$(docker builder prune -f --filter "until=${hours}h" 2>&1)"; then
-    _fence_hk_say "removed build cache unused for ${hours}h — $(grep -i 'reclaimed' <<<"$out" || echo 'Total reclaimed space: 0B')"
-    _fence_hk_stamp build-cache "$stamp"; return 0
+    _fence_hk_say "removed build cache unused for ${hours}h — $(_fence_hk_freed "$out")"
+    if out="$(docker builder prune -f --max-used-space "${mb}MB" 2>&1)"; then
+      _fence_hk_say "removed build cache over ${mb} MB — $(_fence_hk_freed "$out")"
+      _fence_hk_stamp build-cache "$stamp"; return 0
+    fi
   fi
   case "$out" in *"prune operation is already running"*) return 0 ;; esac
   _fence_hk_warn build-cache "docker builder prune: $(_fence_hk_line "$out")"
@@ -539,6 +557,7 @@ fence_housekeeping() {
   fence_config_values || return 1
   (
     set +eEu +o pipefail; trap - ERR; IFS=$' \t\n'
+    _fence_hk_stamp cache-budget "$(_fence_hk_stamp_dir)/cache-budget.tried" # a run ending meanwhile starts no second pass
     _fence_hk_containers
     _fence_hk_images
     _fence_hk_legacy_volumes
@@ -546,6 +565,20 @@ fence_housekeeping() {
     _fence_hk_build_cache
     _fence_hk_cache_budget
     _fence_hk_scratch
+  ) >&2 || :
+}
+
+# The caches grow while a shared container lives, so the end of a run checks them too.
+fence_housekeeping_after_run() {
+  fence_config_values || return 1
+  (
+    set +eEu +o pipefail; trap - ERR; IFS=$' \t\n'
+    dir="$(_fence_hk_stamp_dir)"; every=$((10#$PFM_FENCE_BUDGET_MINUTES))
+    _fence_hk_stamp_fresh "$dir/cache-budget.stamp" "$every" && exit 0
+    _fence_hk_stamp_fresh "$dir/cache-budget.tried" "$every" && exit 0
+    _fence_hk_stamp cache-budget "$dir/cache-budget.tried"
+    _fence_hk_build_cache
+    _fence_hk_cache_budget
   ) >&2 || :
 }
 

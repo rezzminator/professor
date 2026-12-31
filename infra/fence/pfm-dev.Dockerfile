@@ -74,13 +74,16 @@ COPY jscpd/ /opt/pfm-tools/jscpd/
 # A network that blocks registry.npmjs.org names its mirror in PFM_NPM_REGISTRY;
 # npm rewrites the lockfile's registry.npmjs.org URLs to it, integrity unchanged.
 ARG PFM_NPM_REGISTRY=
+# The installs' own caches go in the RUN that made them, else the image carries them: a run reads /cache.
 RUN if [ -n "$PFM_NPM_REGISTRY" ]; then export NPM_CONFIG_REGISTRY="$PFM_NPM_REGISTRY"; fi \
- && TOOLS_BIN=/usr/local/bin bash /opt/pfm-tools/tools.sh
+ && TOOLS_BIN=/usr/local/bin bash /opt/pfm-tools/tools.sh \
+ && rm -rf /root/.cache /root/go /root/.npm
 # The claude CLI the plugins' checks validate with, at the version their ci.yml pins.
 ARG CLAUDE_CODE_VERSION=2.1.355
 RUN if [ -n "$PFM_NPM_REGISTRY" ]; then export NPM_CONFIG_REGISTRY="$PFM_NPM_REGISTRY"; fi \
  && PATH="/opt/plugin-tools/bin:$PATH" npm install -g --prefix /opt/plugin-tools "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
- && PATH="/opt/plugin-tools/bin:$PATH" claude --version
+ && PATH="/opt/plugin-tools/bin:$PATH" claude --version \
+ && rm -rf /root/.npm
 WORKDIR /worktree
 # Every image built from this file, by any builder (compose, a plain
 # `docker build`), carries

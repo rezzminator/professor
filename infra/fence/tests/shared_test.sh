@@ -37,6 +37,7 @@ shtest_clean_also "/tmp/$PROJ"
 REC="$T/docker.rec"
 fence_volumes_ensure() { echo volumes >>"$REC"; }
 fence_housekeeping() { :; }
+fence_housekeeping_after_run() { :; }
 stub_docker() { # STUB_INSPECT: the inspect answer (empty = no container); STUB_RUN_RC, STUB_UPDATE_RC; $T/run.inuse (one in-use refusal), $T/exec.rcs (space list) — files, as docker runs in $( ) subshells
   { printf 'docker'; printf ' %q' "$@"; printf '\n'; } >>"$REC"
   case "$1" in
@@ -274,6 +275,15 @@ else bad "reservation during exec" "$(cat "$T/held.rec")"; fi
 if [ "$(sed 's/^docker \([a-z]*\) .*/\1/' "$REC")" = $'inspect\nexec' ]; then ok "a warm call is one inspect and one exec: reserving and releasing ask docker nothing"
 else bad "docker calls of a warm run" "$(cat "$REC")"; fi
 if [ -z "$(ls -A "$FENCE_SH_HOST/.runs")" ]; then ok "exec removes the run's host directory"; else bad "exec left a host run dir" "$(ls "$FENCE_SH_HOST/.runs")"; fi
+# The end of a run starts the cache checks, detached: a check that hangs keeps no caller.
+reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'; mkfifo "$T/checks.hold"
+fence_housekeeping_after_run() { echo 'checks started'; read -r _ <"$T/checks.hold"; }
+: >"/tmp/$PROJ/fence/housekeeping.log"
+PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec private true; rc=$?
+shtest_wait_until "the run's end starts the cache checks" grep -qx 'checks started' "/tmp/$PROJ/fence/housekeeping.log"
+if [ "$rc" = 0 ] && grep -qx 'checks started' "/tmp/$PROJ/fence/housekeeping.log"; then ok "a run in a running container starts the cache checks and does not wait for them"; else bad "run-end cache checks" "rc=$rc" "$(cat "/tmp/$PROJ/fence/housekeeping.log")"; fi
+exec {hold}<>"$T/checks.hold"; exec {hold}>&- # releases the held checks
+fence_housekeeping_after_run() { :; }
 reset; STUB_INSPECT='true 6000000000 5368709120|5368709120|4096'
 FENCE_SH_ENV=(-e PFM_FENCE_PIDS=77)
 PFM_DEV_ENGINE_SYNC_SRC="$MAIN/plugins/engine-sync" PFM_DEV_GIT_DIR_REL=worktrees/wt1 fence_shared_exec private 'true'

@@ -123,7 +123,8 @@ Each default shown is the desktop default; native differs only where the row nam
 | Steps | `PFM_FENCE_SAMPLER_READY_TICKS` (50) · int | resource-sampler readiness wait, 0.1 s ticks (5 s) |
 | Housekeeping | `PFM_FENCE_CONTAINER_MAX_HOURS` (6), `PFM_FENCE_BUILDCACHE_HOURS` (168), `PFM_FENCE_BUDGET_MINUTES` (120), `PFM_FENCE_SCRATCH_DAYS` (7) · int | forced container age; build-cache age; cache-budget check interval; scratch age |
 | Housekeeping | `PFM_FENCE_BUILDCACHE_MINUTES` (1440) · int | interval between builder-prune checks, apart from the `PFM_FENCE_BUILDCACHE_HOURS` age |
-| Housekeeping | `PFM_FENCE_GOCACHE_MB` (8000), `PFM_FENCE_GOMOD_MB` (4000), `PFM_FENCE_LINTCACHE_MB` (2000) · int | cache volume budgets; the journey Go caches share the gocache and gomod ones |
+| Housekeeping | `PFM_FENCE_BUILDCACHE_MB` (4000) · int | build-cache size limit, cache shared with an image not counted; Docker's build cache is one for the whole machine, so other projects' layers count and go too |
+| Housekeeping | `PFM_FENCE_GOCACHE_MB` (4000), `PFM_FENCE_GOMOD_MB` (4000), `PFM_FENCE_LINTCACHE_MB` (2000) · int | cache volume budgets; the journey Go caches share the gocache and gomod ones |
 | Housekeeping | `PFM_FENCE_DF_TIMEOUT_S` (120) · int | bound on `docker system df -v` |
 
 The budget rows of `infra/fence/gate-budget.yml` name these env knobs, resolved through the schema; the defaults are the pinned walls. `docker-compose.yml` reads `PFM_FENCE_COMPOSE_MEM` and `PFM_FENCE_SIM_SHM`, required set by `fence_config_init`. The start, image and exec retry loops count their attempts knob. The established `STEPS_`, `STEPPROF_` and `SAMPLER_` names stay as they are, with no `PFM_FENCE_` alias.

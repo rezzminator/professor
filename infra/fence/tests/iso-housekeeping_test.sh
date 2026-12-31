@@ -101,6 +101,7 @@ wait_housekept() { # the detached housekeeping writes `image prune` once it ran
 
 # --- a running container: entered, never started, no housekeeping ---------------------------------------
 export STUB_RUNNING=1
+mkdir -p "$T/stamp"; : >"$T/stamp/cache-budget.stamp" # the caches were sized just now: a run's end checks nothing
 for a in status "run true"; do
   # shellcheck disable=SC2086
   iso $a
@@ -114,6 +115,12 @@ calls() { sed -n 's/^\(info\|image inspect\|inspect\|compose\|exec\) .*/\1/p' "$
 PFM_FENCE_PROFILE=auto iso run true
 if [ "$RC" -eq 0 ] && [ "$(calls)" = 'info image inspect inspect exec ' ] && [ "$(wc -l <"$STUB_DOCKER_LOG" | tr -d ' ')" = 4 ]; then ok "a warm call under the auto profile makes four docker calls, one of them docker info"
 else bad "docker calls of a warm iso run" "rc=$RC $(calls)" "$OUT" "$(cat "$STUB_DOCKER_LOG")"; fi
+rm "$T/stamp/cache-budget.stamp"
+iso run true
+shtest_wait_until "the run's end sizes the caches" grep -q '^system df' "$STUB_DOCKER_LOG"
+if grep -q '^system df' "$STUB_DOCKER_LOG" && ! grep -q '^image prune' "$STUB_DOCKER_LOG"; then ok "a run in a running container sizes the caches once their last check is old"
+else bad "run-end cache checks" "$OUT" "$(cat "$STUB_DOCKER_LOG")"; fi
+: >"$T/stamp/cache-budget.stamp"
 PFM_NPM_REGISTRY=https://npm.example.invalid iso run true
 if [ "$(calls)" = 'info compose image inspect inspect exec ' ]; then ok "a changed build variable asks compose again"; else bad "compose after a changed build variable" "$(calls)"; fi
 # install alone fetches from outside, so it alone shares the container's network; every other action, and

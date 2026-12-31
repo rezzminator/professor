@@ -40,7 +40,8 @@ HK="$FX/infra/fence/housekeeping.sh"
 # a name listed in $STUB_DIR/inuse is refused by rm/volume rm the way the daemon refuses an object in use.
 # STUB_DOWN=1: every call fails · STUB_PRUNE=ok|busy|fail · STUB_DF=ok|fail ·
 # STUB_MB: the gocache size df reports ("" = none), STUB_GOMOD_MB the
-# gomod size (default 10) · STUB_VOLUME=0: no such volume · STUB_BUILDER=ok|busy|fail ·
+# gomod size (default 10) · STUB_VOLUME=0: no such volume · STUB_BUILDER=ok|busy|fail|capfail
+# (capfail: the size-limited prune alone fails) ·
 # STUB_MB_AFTER: gocache size after a trim in place · STUB_TRIM=fail: the trim container fails ·
 # $STUB_DIR/fenceimg: the local fence image `docker run` removes root-owned scratch with.
 BIN="$T/bin"
@@ -90,9 +91,10 @@ case "$1" in
     printf 'pfm-journey-gocache\t%sMB\n' "${STUB_JOURNEY_MB:-10}"
     printf 'pfm-journey-gomod\t9999MB\n' ;; # a volume no budget names, however large
   builder)
-    case "${STUB_BUILDER:-ok}" in
-      ok) echo "Total reclaimed space: 1.5GB" ;;
-      busy) echo "Error response from daemon: a prune operation is already running" >&2; return 1 ;;
+    case "${STUB_BUILDER:-ok}:$*" in
+      ok:*until=*) echo "Total reclaimed space: 1.5GB" ;;
+      ok:* | capfail:*until=*) printf 'ID\tRECLAIMABLE\tSIZE\tLAST ACCESSED\nabc\ttrue\t2.5GB\t1 hour ago\nTotal:\t2.5GB\n' ;;
+      busy:*) echo "Error response from daemon: a prune operation is already running" >&2; return 1 ;;
       *) echo "Error response from daemon: builder boom" >&2; return 1 ;;
     esac ;;
   run) # a trim in place (`--entrypoint bash`) leaves a marker: df then reports STUB_MB_AFTER
@@ -142,6 +144,7 @@ logged() { grep -qxF -- "$1" "$STUB_DOCKER_LOG"; }
 warned() { grep -q "^WARN fence housekeeping: $1 failed: " "$T/err"; }
 nowarn() { ! grep -q '^WARN' "$T/err"; }
 hk() { fence_housekeeping "$@" >"$T/out" 2>"$T/err"; }
+hk_run() { fence_housekeeping_after_run >"$T/out" 2>"$T/err"; }
 iso_ago() { date -u -d "$1 seconds ago" +%Y-%m-%dT%H:%M:%S.123456789Z; }
 
 # 1 — containers: only labelled listings feed a removal; exited go, running past
@@ -284,7 +287,7 @@ fresh; STUB_VOLUME=0 STUB_MB=250 hk
 if ! grep -q '^system df\|^volume rm pfm-dev-gocache' "$STUB_DOCKER_LOG" && nowarn; then ok "budget: an absent volume is a no-op"
 else bad "budget absent" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
-# 12 — budget: an invalid PFM_FENCE_GOCACHE_MB warns and the 8000 default applies
+# 12 — budget: an invalid PFM_FENCE_GOCACHE_MB refuses all cleanup
 fresh; PFM_FENCE_GOCACHE_MB=15G STUB_MB=250 hk; invalid_rc=$?
 if [[ $invalid_rc != 0 ]] && grep -q 'PFM_FENCE_GOCACHE_MB' "$T/err" && [[ ! -s "$STUB_DOCKER_LOG" ]]; then
   ok "budget: PFM_FENCE_GOCACHE_MB=15G is refused without sizing or removal"
@@ -503,17 +506,21 @@ r3=0; [ -d "$P/unreadable" ] && warned scratch && grep -q "$P/unreadable" "$T/er
 if [ "$r1$r2$r3" = 111 ]; then ok "scratch: a root-owned tree goes through a local fence image; with none it is kept and warns; one find cannot read whole is kept and warns"
 else bad "scratch root-owned" "via-image=$r1 no-image-warns=$r2 unreadable-kept=$r3" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
-# 20 — build cache: at most daily, last-use age 168 h by default; a concurrent
-#      prune is silent, a failure warns and leaves no stamp
+# 20 — build cache: at most daily, last-use age 168 h, then at most 4000 MB by default; a
+#      concurrent prune is silent, a failure of either warns and leaves no stamp
 BSTAMP="$PFM_FENCE_STAMP_DIR/build-cache.stamp"
 fresh; touch "$STAMP"; hk
-r1=0; logged 'builder prune -f --filter until=168h' && [ -f "$BSTAMP" ] && grep -q 'removed build cache unused for 168h — Total reclaimed space: 1.5GB' "$T/err" && nowarn && r1=1
-hk; r2=0; [ "$(grep -c '^builder prune' "$STUB_DOCKER_LOG")" = 1 ] && r2=1
+r1=0; logged 'builder prune -f --filter until=168h' && [ -f "$BSTAMP" ] && grep -q 'removed build cache unused for 168h — 1.5GB' "$T/err" && nowarn && r1=1
+logged 'builder prune -f --max-used-space 4000MB' && grep -q 'removed build cache over 4000 MB — 2.5GB' "$T/err" || r1=0
+hk; r2=0; [ "$(grep -c '^builder prune' "$STUB_DOCKER_LOG")" = 2 ] && r2=1
 fresh; touch "$STAMP"; STUB_BUILDER=fail hk; r3=0; warned build-cache && [ ! -f "$BSTAMP" ] && r3=1
 fresh; touch "$STAMP"; STUB_BUILDER=busy hk; r4=0; nowarn && r4=1
 fresh; touch "$STAMP"; PFM_FENCE_BUILDCACHE_HOURS=1w hk; invalid_rc=$?; r5=0; [[ $invalid_rc != 0 ]] && grep -q PFM_FENCE_BUILDCACHE_HOURS "$T/err" && [[ ! -s "$STUB_DOCKER_LOG" ]] && r5=1
-if [ "$r1$r2$r3$r4$r5" = 11111 ]; then ok "build cache: daily prune of cache unused for 168h; busy silent, failure warns unstamped, invalid hours refuse cleanup"
-else bad "build cache" "prune=$r1 daily=$r2 fail=$r3 busy=$r4 invalid=$r5" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
+fresh; touch "$STAMP"; STUB_BUILDER=capfail hk; r6=0; warned build-cache && [ ! -f "$BSTAMP" ] && r6=1
+fresh; touch "$STAMP"; PFM_FENCE_BUILDCACHE_MB=900 hk; r7=0; logged 'builder prune -f --max-used-space 900MB' && r7=1
+fresh; touch "$STAMP"; PFM_FENCE_BUILDCACHE_MB=4GB hk; invalid_rc=$?; r8=0; [[ $invalid_rc != 0 ]] && grep -q PFM_FENCE_BUILDCACHE_MB "$T/err" && [[ ! -s "$STUB_DOCKER_LOG" ]] && r8=1
+if [ "$r1$r2$r3$r4$r5$r6$r7$r8" = 11111111 ]; then ok "build cache: daily prune of cache unused for 168h, then down to 4000 MB; busy silent, either failure warns unstamped, invalid values refuse cleanup"
+else bad "build cache" "prune=$r1 daily=$r2 fail=$r3 busy=$r4 invalid=$r5 cap-fail=$r6 cap-override=$r7 cap-invalid=$r8" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
 # 21 — cache budget: every shared volume has one; gomod over its 4000 MB goes,
 #      the journey Go cache over the shared gocache budget (100 MB here) goes,
@@ -524,5 +531,19 @@ if logged 'volume rm pfm-dev-gomod' && logged 'volume rm pfm-journey-gocache' &&
   grep -q 'removed pfm-journey-gocache, 150 MB > 100 MB budget, freed 150 MB' "$T/err" && [ -f "$STAMP" ] && nowarn; then
   ok "cache budget: gomod over 4000 MB and journey gocache over 100 MB removed, gocache under budget kept, one sizing call"
 else bad "cache budget all volumes" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
+
+# 22 — the end of a run checks the growing caches, and only them: a cache a running container
+#      holds is trimmed in place; one try per interval, whatever its outcome
+TRIED="$PFM_FENCE_STAMP_DIR/cache-budget.tried"
+fresh; printf 'pfm-dev-gocache\n' >"$STUB_DIR/inuse"; printf 'img1\n' >"$STUB_DIR/fenceimg"; STUB_MB=250 STUB_MB_AFTER=70 hk_run
+r1=0; grep -q 'trimmed pfm-dev-gocache in place, 250 MB -> 70 MB' "$T/err" && grep -q '^builder prune' "$STUB_DOCKER_LOG" && [ -f "$STAMP" ] && nowarn && r1=1
+r2=0; grep -q '^ps\|^rm\|^image prune\|^volume ls' "$STUB_DOCKER_LOG" || r2=1
+: >"$STUB_DOCKER_LOG"; STUB_MB=250 hk_run; r3=0; [ ! -s "$STUB_DOCKER_LOG" ] && r3=1
+fresh; STUB_DF=fail STUB_MB=250 hk_run; r4=0; warned cache-budget && [ ! -f "$STAMP" ] && r4=1
+: >"$STUB_DOCKER_LOG"; STUB_MB=250 hk_run; [ ! -s "$STUB_DOCKER_LOG" ] || r4=0
+touch -d '3 hours ago' "$TRIED"; STUB_MB=250 hk_run; r5=0; logged 'volume rm pfm-dev-gocache' && r5=1
+fresh; STUB_DF=fail STUB_MB=250 hk; : >"$STUB_DOCKER_LOG"; STUB_MB=250 hk_run; r6=0; [ ! -s "$STUB_DOCKER_LOG" ] && r6=1
+if [ "$r1$r2$r3$r4$r5$r6" = 111111 ]; then ok "run end: an over-budget cache in use is trimmed in place, no container or image touched; one try per interval, a failed one repeated after it"
+else bad "run end" "trim=$r1 only-caches=$r2 fresh=$r3 failed-try-waits=$r4 retries=$r5 start-counts=$r6" "$(cat "$STUB_DOCKER_LOG")" "$(cat "$T/err")"; fi
 
 shtest_end

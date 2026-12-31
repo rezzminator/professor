@@ -45,6 +45,8 @@
 # running container uses are removed, the host run directories of dead callers (.runs/<id>, the pid
 # in the id) are reaped, then infra/fence/housekeeping.sh; its output goes to
 # /tmp/{project}/fence/housekeeping.log, rotated to housekeeping.log.1 past 1 MiB.
+# The end of every run starts its cache checks again, detached (fence_housekeeping_after_run, which
+# keeps their interval): a container in use for hours never lets a cache grow unchecked.
 # Kill: a heartbeat feeder writes to the run's stdin every 0.5 s while every pid in $$ and
 # PFM_FENCE_WATCH_PIDS lives; the caller's death closes it, and shared-run.sh kills the run's
 # namespaces on EOF (and after PFM_FENCE_HEARTBEAT_S without a beat, when set). A TERM or INT to the caller does
@@ -130,9 +132,10 @@ SAMPLER_SPIN_ITERS|10000|int|=
 PFM_FENCE_CONTAINER_MAX_HOURS|6|int|=
 PFM_FENCE_BUILDCACHE_HOURS|168|int|=
 PFM_FENCE_BUILDCACHE_MINUTES|1440|int|=
+PFM_FENCE_BUILDCACHE_MB|4000|int|=
 PFM_FENCE_BUDGET_MINUTES|120|int|=
 PFM_FENCE_SCRATCH_DAYS|7|int|=
-PFM_FENCE_GOCACHE_MB|8000|int|=
+PFM_FENCE_GOCACHE_MB|4000|int|=
 PFM_FENCE_GOMOD_MB|4000|int|=
 PFM_FENCE_LINTCACHE_MB|2000|int|=
 PFM_FENCE_DF_TIMEOUT_S|120|int|='
@@ -528,6 +531,9 @@ _fence_sh_after_start() {
   } </dev/null >>"$log" 2>&1
 }
 
+# _fence_sh_after_run: the detached cache checks of one run's end, in its own subshell.
+_fence_sh_after_run() { fence_housekeeping_after_run </dev/null >>"/tmp/$FENCE_SH_PROJECT/fence/housekeeping.log" 2>&1; }
+
 # _fence_sh_leave_old_key: when this worktree's last key (<worktree>/key) is another, this worktree
 # leaves that key's container; one no worktree uses any more is superseded (it drains, then exits).
 _fence_sh_leave_old_key() {
@@ -744,6 +750,7 @@ fence_shared_exec() {
       _fence_sh_drop_run "$hdir"; sleep "$PFM_FENCE_RETRY_S"; continue
     fi
     _fence_sh_drop_run "$hdir"
+    ( _fence_sh_after_run ) </dev/null >/dev/null 2>&1 &
     return "$rc"
   done
   return "$rc"

@@ -906,18 +906,21 @@ printf '%b\n' 'who:' '\t@id -un' 'red:' '\t@exit 7' 'where:' \
   '\t@stat -c %U "$$HOME" "$$TMPDIR" "$$GOTMPDIR"' \
   '\t@case "$$GOTMPDIR" in *pfm*) echo "GOTMPDIR names pfm";; /tmp/*) echo "GOTMPDIR neutral";; *) echo "GOTMPDIR outside /tmp";; esac' \
   '\t@mkdir ro && chmod 555 ro && { touch ro/x 2>/dev/null && echo "read-only ignored" || echo "read-only holds"; }' \
-  '\t@echo "$$GOCACHE $$GOMODCACHE"' '\t@node --version' \
+  '\t@echo "$$GOCACHE $$GOMODCACHE $$GOFLAGS"' '\t@pwd' '\t@node --version' \
   '\t@for t in strace rg claude; do command -v $$t | sed "s|.*/||"; done | paste -sd " " -' \
   'held:' '\t@cd "$$GOTMPDIR" && mkfifo wait && { cat wait >/dev/null 2>&1 & echo "$$!"; }' >"$O/plugins/u/Makefile"
 asuser() { SAID="$(bash "$O/scripts/check/plugin.sh" plugins/u "$1" 2>&1)" && RC=0 || RC=$?; } # asuser <target>
 who="$(id -un)"
 if [ "$(id -u)" = 0 ] && [ -e /.dockerenv ] && [ "${PFM_DEV_FENCE-}" = 1 ]; then
   who=plugin
-  asuser where
-  want=$'plugin\nplugin\nplugin\nGOTMPDIR neutral\nread-only holds\n/cache/go-build/plugin-check /cache/gomod/plugin-check\nv22.24.0\nstrace rg claude'
+  GOFLAGS='' asuser where
+  want=$'plugin\nplugin\nplugin\nGOTMPDIR neutral\nread-only holds\n/cache/go-build/plugin-check /cache/gomod/plugin-check -count=1\n/tmp/plugin-u\nv22.24.0\nstrace rg claude'
   if [ "$RC $SAID" = "0 $want" ]; then ok "in the fence a plugin check has an ordinary user's machine"; else bad "in the fence a plugin check has an ordinary user's machine" "rc=$RC" "$SAID"; fi
-  left="$(find /tmp -maxdepth 1 -name 'go.*')"
-  if [ -z "$left" ]; then ok "a plugin check leaves no temp mount"; else bad "a plugin check leaves no temp mount" "$left"; fi
+  left="$(find /tmp -maxdepth 1 \( -name 'go.*' -o -name 'plugin-u' \))"
+  if [ -z "$left" ]; then ok "a plugin check leaves no temp mount and no copy"; else bad "a plugin check leaves no temp mount and no copy" "$left"; fi
+  mkdir /tmp/plugin-u
+  asuser who
+  if [ "$RC $SAID" = '0 plugin' ] && rmdir /tmp/plugin-u; then ok "a plugin check beside another of the same plugin takes a folder of its own"; else bad "a plugin check beside another" "rc=$RC" "$SAID"; fi
   # A process the check left holding its temp folder keeps the mount busy: it is detached all the same.
   asuser held
   holder="$(grep -xE '[0-9]+' <<<"$SAID" || true)"

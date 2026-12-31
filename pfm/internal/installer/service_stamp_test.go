@@ -41,6 +41,10 @@ func TestServiceStampTellsWhatChanged(t *testing.T) {
 	compare("another definition", "two", true, true)
 	writeFixture(t, binary, "build two")
 	compare("another binary", "one", true, false)
+	service.followsBuild = true
+	compare("another binary, which the service follows by itself", "one", false, false)
+	compare("another definition of a service that follows the build", "two", true, true)
+	service.followsBuild = false
 
 	record := filepath.Join(managedRootForHome(home), "x.sha256")
 	must(t, installer.removeServiceStamp(service))

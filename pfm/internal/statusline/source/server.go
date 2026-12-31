@@ -10,19 +10,20 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/binwatch"
 	"github.com/rezzminator/professor/pfm/internal/clock"
-	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
 const (
 	// tick is how often the daemon looks for due keys and a reason to leave.
 	tick = time.Second
-	// lineWait bounds one connection's next request line.
-	lineWait = 5 * time.Second
+	// lineWait bounds one connection's next request line: the longest any
+	// client waits for its answer, so a stalled one holds a handover no longer.
+	lineWait = 2 * time.Second
 )
 
 // Server serves a Daemon on the user's socket. A service's server waits for
@@ -40,13 +41,19 @@ type Server struct {
 	// Reconfigured reports a config edit the daemon's sources must be rebuilt
 	// for; nil never does.
 	Reconfigured func() bool
-	Clock        clock.Clock
-	Log          io.Writer
+	// Continue makes this process the installed build, serving on the same
+	// listening socket; it returns only when that failed.
+	Continue func(listener *net.UnixListener) error
+	// Inherited is the socket such a predecessor left; nil binds one.
+	Inherited *net.UnixListener
+	Clock     clock.Clock
+	Log       io.Writer
 }
 
 // Run serves until ctx ends or the server must leave, and returns the exit
 // code: 0 when it is not wanted, binwatch.ExitReplaced when its manager or the
-// next render should start another, 1 on a failure.
+// next render should start another, 1 on a failure. A server whose binary or
+// config changed goes on as the installed build and returns only when it cannot.
 func (server Server) Run(ctx context.Context) int {
 	failed := func(err error) int {
 		server.say(err.Error())
@@ -67,16 +74,22 @@ func (server Server) Run(ctx context.Context) int {
 			server.say(fmt.Sprintf("release single-instance lock: %v", err))
 		}
 	}()
-	listener, own, err := bindSocket(server.Socket)
+	listener, own, err := server.listen()
 	if err != nil {
 		return failed(err)
 	}
 	broken := make(chan error, 1)
-	go func() { broken <- server.accept(listener) }()
-	code, err := server.watch(ctx, own, broken)
+	var conversations sync.WaitGroup
+	go func() { broken <- server.accept(listener, &conversations) }()
+	code, outdated, err := server.watch(ctx, own, broken)
 	// The fetches end while the socket still answers, so the lock is free the
 	// moment it closes: a daemon a render starts then finds no other in its way.
 	server.Daemon.Close()
+	if outdated {
+		if err := server.handOver(listener, broken, &conversations); err != nil {
+			server.say(fmt.Sprintf("cannot go on, leaving for the next daemon: %v", err))
+		}
+	}
 	// A socket another server put in this one's place is not ours to unlink.
 	listener.SetUnlinkOnClose(server.owns(own))
 	if closeErr := listener.Close(); closeErr != nil && err == nil {
@@ -112,23 +125,6 @@ func (server Server) lock(ctx context.Context) (*os.File, error) {
 	}
 }
 
-// bindSocket binds socket for its owner alone, in place of the one a dead
-// server left: the caller holds the single-instance lock.
-func bindSocket(socket string) (*net.UnixListener, os.FileInfo, error) {
-	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, nil, fmt.Errorf("remove stale socket: %w", err)
-	}
-	listener, err := deps.ListenUnixOwnerOnly(socket)
-	if err != nil {
-		return nil, nil, fmt.Errorf("listen on %s: %w", socket, err)
-	}
-	own, err := os.Lstat(socket)
-	if err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("stat own socket: %w", err), listener.Close())
-	}
-	return listener, own, nil
-}
-
 // owns reports that the socket path still names the socket this server bound.
 func (server Server) owns(own os.FileInfo) bool {
 	current, err := os.Lstat(server.Socket)
@@ -136,8 +132,10 @@ func (server Server) owns(own os.FileInfo) bool {
 }
 
 // watch ticks the daemon until ctx ends, the listener breaks or the server
-// must leave.
-func (server Server) watch(ctx context.Context, own os.FileInfo, broken <-chan error) (int, error) {
+// must leave; outdated is that the installed build should go on in its place.
+func (server Server) watch(
+	ctx context.Context, own os.FileInfo, broken <-chan error,
+) (code int, outdated bool, err error) {
 	started := server.Clock.Now()
 	ticker := server.Clock.NewTicker(tick)
 	defer ticker.Stop()
@@ -145,9 +143,9 @@ func (server Server) watch(ctx context.Context, own os.FileInfo, broken <-chan e
 	for {
 		select {
 		case <-ctx.Done():
-			return 0, nil
+			return 0, false, nil
 		case err := <-broken:
-			return 1, err
+			return 1, false, err
 		case <-ticker.C():
 		}
 		server.Daemon.Tick()
@@ -158,34 +156,34 @@ func (server Server) watch(ctx context.Context, own os.FileInfo, broken <-chan e
 		unread = err != nil
 		switch {
 		case replaced:
-			server.say("own executable was replaced by a new build; leaving so the next daemon runs it")
-			return binwatch.ExitReplaced, nil
+			server.say("own executable was replaced by a new build; going on as it")
+			return binwatch.ExitReplaced, true, nil
 		case server.Reconfigured != nil && server.Reconfigured():
-			server.say("the config changed; leaving so the next daemon reads it")
-			return binwatch.ExitReplaced, nil
+			server.say("the config changed; starting over to read it")
+			return binwatch.ExitReplaced, true, nil
 		case !server.owns(own):
 			server.say("own socket is gone; leaving so the next daemon binds it")
-			return binwatch.ExitReplaced, nil
+			return binwatch.ExitReplaced, false, nil
 		case server.Detached && server.Managed():
 			server.say("a service manages the daemon now; leaving it the socket")
-			return 0, nil
+			return 0, false, nil
 		case server.Detached && server.Daemon.Idle() && server.Clock.Now().Sub(started) >= forgetAfter:
-			return 0, nil
+			return 0, false, nil
 		}
 	}
 }
 
-// accept serves connections until the listener closes.
-func (server Server) accept(listener *net.UnixListener) error {
+// accept serves connections until the listener closes or handOver stops it.
+func (server Server) accept(listener *net.UnixListener, conversations *sync.WaitGroup) error {
 	for {
 		connection, err := listener.Accept()
-		if errors.Is(err, net.ErrClosed) {
+		if errors.Is(err, net.ErrClosed) || errors.Is(err, os.ErrDeadlineExceeded) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("accept on %s: %w", server.Socket, err)
 		}
-		go server.converse(connection)
+		conversations.Go(func() { server.converse(connection) })
 	}
 }
 

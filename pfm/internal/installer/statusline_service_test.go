@@ -13,9 +13,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/servicemanager"
 )
 
-// The status-line source daemon across its life, per service manager: install starts it, an unchanged
-// reinstall restarts nothing, a changed pfm binary restarts the running one, a restart that could not be
-// done or did not come back is retried by the next install, and uninstall removes it.
+// The status-line source daemon across its life, per service manager: install starts it, a reinstall and a
+// changed pfm binary restart nothing (the daemon goes on as the new build by itself), a changed definition
+// restarts it, a restart that could not be done or did not come back is retried by the next install, and
+// uninstall removes it.
 func TestStatuslineServiceLifecycle(t *testing.T) {
 	t.Parallel()
 	const (
@@ -77,7 +78,6 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 				"launchctl bootout " + domain + "/" + label,
 				"launchctl bootstrap " + domain + " " + definition,
 			}
-			kick := []string{"launchctl kickstart -k " + domain + "/" + label}
 
 			step("install", ModeApply, []string{enable}, load)
 			if _, err := os.Stat(definition); err != nil {
@@ -87,35 +87,23 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 			// The fake answers no path unit state, so systemd enables again, which restarts nothing.
 			step("unchanged reinstall", ModeApply, []string{enable}, nil)
 			writeFixture(t, binary, "build two, longer")
-			step("binary change", ModeApply, []string{enable, reloadUnits, restart}, kick)
-			step("unchanged after the change", ModeApply, []string{enable}, nil)
+			step("binary change", ModeApply, []string{enable}, nil)
 
-			if !systemd {
-				// A print that got no answer says nothing about the daemon: it may run the old build.
-				writeFixture(t, binary, "build two and a half")
-				runner.statuslinePrintsLost = 2 // the preflight plan asks first, then the install
-				step("binary change, state unread", ModeApply, nil, kick)
-				step("unchanged after the unread state", ModeApply, nil, nil)
-
-				// A restart that failed records nothing: the next install restarts again.
-				writeFixture(t, binary, "build two and three quarters")
-				runner.failKickstart = true
-				if _, err := run(ModeApply); err == nil ||
-					!strings.Contains(err.Error(), "launchctl kickstart -k "+domain+"/"+label) {
-					t.Fatalf("install over a failing kickstart = %v", err)
-				}
-				runner.failKickstart = false
-				step("retry after the failed restart", ModeApply, nil, kick)
-			}
+			// The definition comes with the build, so a record of another one stands in for its change.
+			stamp := filepath.Join(managedRootForHome(home), "statusline-service.sha256")
+			recorded, err := os.ReadFile(stamp)
+			must(t, err)
+			writeFixture(t, stamp, string(recorded)+" the binary an earlier install recorded")
+			step("an earlier install's record", ModeApply, []string{enable}, nil)
 
 			if systemd {
-				writeFixture(t, binary, "build three, longer still")
+				writeFixture(t, stamp, "older")
 				runner.manager = false
 				step("manager unreachable", ModeApply, nil, nil)
 				runner.manager = true
 				step("manager back", ModeApply, []string{enable, reloadUnits, restart}, nil)
 
-				writeFixture(t, binary, "build four")
+				writeFixture(t, stamp, "older")
 				runner.statuslineState = "activating"
 				_, err := run(ModeApply)
 				want := "fleet unit pfm-statusline.service is activating 3s after start — " +
@@ -127,12 +115,9 @@ func TestStatuslineServiceLifecycle(t *testing.T) {
 				step("retry", ModeApply, []string{enable, reloadUnits, restart}, nil)
 			}
 
-			stamp := filepath.Join(managedRootForHome(home), "statusline-service.sha256")
-			recorded, err := os.ReadFile(stamp)
-			must(t, err)
-			_, binaryDigest, _ := strings.Cut(string(recorded), " ")
-			writeFixture(t, stamp, "older "+binaryDigest)
+			writeFixture(t, stamp, "older")
 			step("a definition written but never loaded", ModeApply, []string{enable, reloadUnits, restart}, load)
+			step("unchanged after the load", ModeApply, []string{enable}, nil)
 
 			units := "pfm-name-sync.path pfm-name-sync.timer pfm-schedule.timer " + unit
 			// A record that cannot be removed is reported once the service is gone.

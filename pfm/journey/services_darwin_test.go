@@ -52,7 +52,7 @@ launchctl bootstrap "gui/$(id -u)" "$1"`, "sh",
 
 // serviceStarts is each of pfm's agents with the pid launchctl lists for it ("-" while it is not
 // running): an agent an install booted out and bootstrapped again runs under a new pid. The status-line
-// daemon is left out: it restarts itself when pfm's binary is swapped (statuslinePID reads it).
+// daemon is left out: statuslinePID reads it.
 func serviceStarts(c *harness.Ctx) string {
 	var rows []string
 	for _, line := range strings.Split(read(c, "launchctl", "list"), "\n") {

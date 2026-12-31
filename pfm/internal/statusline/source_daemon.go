@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"reflect"
@@ -111,6 +112,10 @@ func SourceEntry(args []string, stderr io.Writer, machine pfmconfig.Runtime, env
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log := loggedWarn(stderr)
+	inherited, err := source.InheritedListener(env)
+	if err != nil {
+		fmt.Fprintf(log, "pfm internal %s: binding a new socket: %v\n", source.Verb, err)
+	}
 	home := machine.Paths.Home
 	config := &configWatch{runtime: machine, log: log}
 	sources := daemonSources(machine.Config, home, obs.Runner(deps.RealRunner{}))
@@ -118,7 +123,11 @@ func SourceEntry(args []string, stderr io.Writer, machine pfmconfig.Runtime, env
 		Daemon: source.NewDaemon(sources, clock.Real, log), Socket: source.Socket(home),
 		Detached: *detached, Managed: sourceManaged(home, env), Replaced: image.Replaced,
 		Reconfigured: config.changed,
-		Clock:        clock.Real, Log: log,
+		Continue: func(listener *net.UnixListener) error {
+			return source.Continue(listener, image.Path, syscall.Exec)
+		},
+		Inherited: inherited,
+		Clock:     clock.Real, Log: log,
 	}.Run(ctx)
 }
 

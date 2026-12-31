@@ -111,8 +111,7 @@ func TestStatuslineSourceDaemonServesManyChatsWithOneGitAndComesBack(t *testing.
 
 // The real daemon and a config file: fifteen chats share one run of a failing
 // Codex read and of a configured command; a broken edit changes nothing, a good
-// one ends the daemon with 75 and its successor serves the new source to the
-// same readers.
+// one has the same process serve the new source to the same readers.
 func TestStatuslineSourceDaemonRunsConfiguredSourcesAndRereadsItsConfig(t *testing.T) {
 	home := testjail.ShortRoot(t)
 	ran := func(name string) int {
@@ -155,7 +154,7 @@ func TestStatuslineSourceDaemonRunsConfiguredSourcesAndRereadsItsConfig(t *testi
 		}
 		return string(body)
 	}
-	start := func() (wait func() error) {
+	start := func() (stop func()) {
 		t.Helper()
 		log, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -177,7 +176,15 @@ func TestStatuslineSourceDaemonRunsConfiguredSourcesAndRereadsItsConfig(t *testi
 		if err := log.Close(); err != nil {
 			t.Fatal(err)
 		}
-		return command.Wait
+		return func() {
+			t.Helper()
+			if err := command.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
+			}
+			if err := command.Wait(); err != nil {
+				t.Fatalf("the daemon that began left with %v, log %q", err, told())
+			}
+		}
 	}
 	readers := make([]*source.Reader, 15)
 	for index := range readers {
@@ -204,7 +211,7 @@ func TestStatuslineSourceDaemonRunsConfiguredSourcesAndRereadsItsConfig(t *testi
 		})
 	}
 	codexHome := filepath.Join(home, ".codex")
-	wait := start()
+	stop := start()
 	held("weather", "weather", `"12C"`, "")
 	held("codex-quota", codexHome, "null", "codex-quota: ")
 	if got := []int{ran("weather"), ran("codex")}; got[0] != 1 || got[1] != 1 {
@@ -218,20 +225,14 @@ func TestStatuslineSourceDaemonRunsConfiguredSourcesAndRereadsItsConfig(t *testi
 	held("weather", "weather", `"12C"`, "")
 
 	write(config(entry("weather", weather), entry("queue", queue)))
-	var exit *exec.ExitError
-	if err := wait(); !errors.As(err, &exit) || exit.ExitCode() != 75 ||
-		!strings.Contains(
-			told(),
-			"pfm internal statusline-source: the config changed; leaving so the next daemon reads it\n",
-		) {
-		t.Fatalf("after a good edit: %v, log %q; want exit 75 and its line", err, told())
-	}
-	wait = start()
 	held("queue", "queue", `"3 waiting"`, "")
 	write(config())
-	if err := wait(); !errors.As(err, &exit) || exit.ExitCode() != 75 {
-		t.Fatalf("after the sources left: %v, log %q; want exit 75", err, told())
+	held("queue", "queue", "null", "unknown source")
+	const line = "pfm internal statusline-source: the config changed; starting over to read it\n"
+	if got := strings.Count(told(), line); got != 2 {
+		t.Fatalf("two good edits logged %d times, want 2: %q", got, told())
 	}
+	stop()
 }
 
 // sourceProcessStarts is when each process a GIT_TRACE2_EVENT file names

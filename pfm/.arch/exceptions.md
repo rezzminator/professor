@@ -134,4 +134,5 @@ A baseline entry that a wave ADDED (not measured from the old tree) carries its 
 - C33 `internal/installer/omp_newchat_jail_test.go` (1): `/handoff` is TypeScript, and what it reads, keeps in its file and opens a chat with shows only when Node runs it; kept until a fake or the journey can play it.
 - C33 `internal/installer/omp_rules_jail_test.go` (2): the rules omp's model gets and the web requests omp may send are chosen in TypeScript, and both show only when Node runs it; kept until a fake or the journey can play it.
 - C33 `internal/installer/omp_ui_jail_test.go` (1): the status lines omp draws are TypeScript, and what a row says and when it is made again shows only when Node runs them; kept until a fake or the journey can play it.
+- C33 `internal/statusline/source/handover_jail_test.go` (1): the real daemon execs its replaced binary under a real unix socket while a client asks, the kernel's queue between the two images the subject; kept until a fake or the journey can play it.
 - C1 `cmd/pfm/main.go` 587 -> 594: the `omp-reload` branch of `runInternalEntry` answers professor-reload.ts, omp's `/pfm:reload`; `chatrouter.Verbs.OMPReloadEntry` does the work.

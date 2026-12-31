@@ -1,9 +1,10 @@
 // The lines professor-ui.ts draws and the command it colours in the prompt, run by omp_ui_jail_test.go. The clock and the
 // extension's timer are the test's own: a tick runs when the test calls it.
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 const { default: professorUI, nextClock, SessionFile, cachePart, agentRows, commandRange, STASH } = await import(process.env.OMP_UI);
@@ -21,10 +22,11 @@ const answer = (ago, usage, took = 0) => ({
 	type: "message", timestamp: new Date(NOW - ago + took).toISOString(), message: { role: "assistant", timestamp: NOW - ago, usage },
 });
 
-/** A chat opened on a session file that holds `entries`: `row` is its line of figures, `ask` sends a request of its own or of a sub-agent. */
+/** A chat opened on a session file that holds `entries`: `row` is its line of figures, `ask` sends a request of its own or of a sub-agent,
+ * `go` moves it to another folder. */
 async function open(entries, identity) {
 	now = NOW;
-	const cwd = await mkdtemp(join(tmpdir(), "omp-ui-"));
+	let cwd = await mkdtemp(join(tmpdir(), "omp-ui-"));
 	const file = join(cwd, "s.jsonl");
 	await writeFile(file, [{ type: "session", timestamp: new Date(NOW - 9 * HOUR).toISOString() }, ...entries].map((e) => `${JSON.stringify(e)}\n`).join(""));
 	const handlers = {};
@@ -55,7 +57,7 @@ async function open(entries, identity) {
 		await new Promise(setImmediate);
 		tick();
 	}
-	return { row, top: () => widget.render(200)[0], ask: (kind) => handlers.before_provider_request({}, { agent: { kind, id: "a" } }), close: () => handlers.session_shutdown() };
+	return { row, top: () => widget.render(200)[0], go: (folder) => (cwd = folder), tick, ask: (kind) => handlers.before_provider_request({}, { agent: { kind, id: "a" } }), close: () => handlers.session_shutdown() };
 }
 
 for (const [name, entries, want] of [
@@ -73,6 +75,47 @@ for (const [name, entries, want] of [
 		chat.close();
 	});
 }
+
+test("the git part outlives a daemon that has just started, not one that cannot read the folder", async () => {
+	const socket = join(homedir(), ".local/state/pfm/statusline-source.sock");
+	await mkdir(dirname(socket), { recursive: true });
+	let [reply, asks] = [undefined, 0];
+	const daemon = createServer((chat) => chat.once("data", () => {
+		asks++;
+		chat.end(`${JSON.stringify(reply)}\n`);
+	}));
+	await new Promise((resolve) => daemon.listen(socket, resolve));
+	const checkout = async () => {
+		const top = await mkdtemp(join(tmpdir(), "omp-git-"));
+		await mkdir(join(top, ".git"));
+		return top;
+	};
+	const chat = await open([answer(MINUTE, ONE_HOUR)]);
+	/** The rows once `given` is in them: a chat asks again only when it has taken the answer before. */
+	const shown = async (given) => {
+		reply = given;
+		for (const enough = asks + 2; asks < enough; ) {
+			now += 5 * SECOND;
+			chat.tick();
+			await new Promise(setImmediate);
+		}
+		return chat.row() + chat.top();
+	};
+	const [first, unread] = [{ value: { branch: "main", staged: 1, modified: 2 } }, { value: null, error: "" }];
+	try {
+		chat.go(await checkout());
+		assert.doesNotMatch(await shown(unread), /main/);
+		assert.match(await shown(first), /main \+1 ~2/);
+		assert.match(await shown(unread), /main \+1 ~2/);
+		assert.doesNotMatch(await shown({ value: null, error: "git: no such folder" }), /main/);
+		await shown(first);
+		chat.go(await checkout());
+		assert.doesNotMatch(await shown(unread), /main/, "another checkout");
+	} finally {
+		chat.close();
+		daemon.close();
+	}
+});
 
 test("a chat with no request yet names none, and its first one counts before the answer is written", async () => {
 	const chat = await open([]);

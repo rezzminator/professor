@@ -205,7 +205,7 @@ func (installer *engine) reloadLaunchAgentWithLabel(ctx context.Context, path, l
 
 // launchdSpawnFailed is the exit code launchd records when it could not start
 // the job at all (EX_CONFIG); pfm's own exits never use it — a daemon leaving
-// for a new binary exits binwatch.ExitReplaced.
+// for its successor exits binwatch.ExitReplaced.
 const launchdSpawnFailed = 78
 
 // launchAgentStale names why a loaded agent whose plist did not change must
@@ -215,8 +215,8 @@ const launchdSpawnFailed = 78
 // every agent runs through the stable launcher, so a rebuild changes nothing
 // launchd or Background Task Management registered, and a reload — a bootout
 // and bootstrap — would itself re-register the item. The status-line daemon
-// restarts on the new build by itself (KeepAlive relaunches it), and the
-// interval agents start the new build on their next tick. An error means the
+// goes on as the new build by itself (source.Continue), and the interval
+// agents start the new build on their next tick. An error means the
 // state could not be read, never "healthy".
 func (installer *engine) launchAgentStale(ctx context.Context, label string) (string, error) {
 	reader, ok := installer.options.Runner.(OutputRunner)

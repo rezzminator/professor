@@ -20,8 +20,8 @@ var installRow = regexp.MustCompile(`^\s+(change|warn|skip|fail|FAIL|block|BLOCK
 // stats-cache.json replaced by a plain file, as Claude's /stats does, the owner runs pfm install
 // --yes twice. Each finishes with no FAIL row; the first changes nothing but the repair, the second
 // nothing at all and refreshes no marketplace; the account's stats file is kept, and the live chat
-// still answers a turn. The status-line daemon keeps its pid across the first install and, pfm's binary
-// swapped before the second, comes back under a new one.
+// still answers a turn. The status-line daemon keeps its pid across both installs and, pfm's binary swapped
+// before the second, goes on as the swapped one under it.
 func installAgain(c *harness.Ctx, s State) State {
 	expectInstallErrors(c)
 	chat := State{Home: s.Home, Term: "again-chat"}
@@ -150,10 +150,22 @@ func installAgain(c *harness.Ctx, s State) State {
 		c.Failf("pfm's services were restarted by installs that changed none of them:\n%s\nwant as before:\n%s",
 			got, starts)
 	}
-	c.Poll("the status-line daemon to come back on the swapped binary", func() (bool, string) {
-		got := statuslinePID(c)
-		return got != "" && got != daemon, fmt.Sprintf("pid %q, before the swap %q", got, daemon)
+	installed := fileInode(c, filepath.Join(s.Home, ".local", "bin", "pfm"))
+	c.Poll("the status-line daemon to go on as the swapped binary", func() (bool, string) {
+		got := imageInodes(c, daemon)
+		return slices.Contains(
+				got,
+				installed,
+			), fmt.Sprintf(
+				"pid %s runs inodes %q, installed %s",
+				daemon,
+				got,
+				installed,
+			)
 	})
+	if got := statuslinePID(c); got != daemon {
+		c.Failf("the status-line daemon runs as pid %q on the swapped binary, want %q as before", got, daemon)
+	}
 	if got := serviceDefinitions(c); got != definitions {
 		c.Failf("pfm's service definitions after the installs and the binary swap:\n%s\nwant as before:\n%s",
 			got, definitions)
@@ -219,6 +231,12 @@ func swapBinary(c *harness.Ctx, s State) {
 	if r := c.Read("sh", "-c", `cp -p "$1" "$1.swap" && mv -f "$1.swap" "$1"`, "sh", bin); r.Code != 0 {
 		c.Failf("swapping %s for a copy exited %d: %s%s", bin, r.Code, r.Stdout, r.Stderr)
 	}
+}
+
+// fileInode is path's inode number.
+func fileInode(c *harness.Ctx, path string) string {
+	inode, _, _ := strings.Cut(strings.TrimSpace(read(c, "ls", "-i", path)), " ")
+	return inode
 }
 
 // installPlan reads pfm install's output: its change rows, its fail rows, its summary line.

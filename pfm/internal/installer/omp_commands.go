@@ -18,6 +18,7 @@ type ompCommand struct{ name, description, hint, asset string }
 var ompCommands = []ompCommand{
 	{"ultimate", "Take the named work, or the work in hand, past the model's own standard", "[work]", ""},
 	{"closeout", "Finish what is open in this chat, report, then end it", "", "omp/closeout.md"},
+	{"housekeeping", "Clear finished worktrees, branches and stashes, then land, pull or push what you say", "[repo, or what else to do]", "omp/housekeeping.md"},
 }
 
 func (command ompCommand) skill() string {

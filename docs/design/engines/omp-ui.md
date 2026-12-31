@@ -47,6 +47,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
+| `/housekeeping` | `commands/housekeeping.md` | `pfm/internal/installer/assets/omp/housekeeping.md`, embedded |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off`; messages from before a compaction stay on screen: `display.collapseCompacted` `false` | `ompUISettings` |
 
@@ -253,7 +254,7 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 
 ## The commands
 
-omp adds the words typed after a command. `/ultimate` is its skill's body word for word under omp's frontmatter; the skill's own description stays out: it sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` has a text of its own, since the skill names Claude Code's tools: it asks through `ask`, preselecting nothing that acts, and ends the chat with crosschat's `end_chat` without asking first.
+omp adds the words typed after a command. `/ultimate` is its skill's body word for word under omp's frontmatter; the skill's own description stays out: it sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` has a text of its own, since the skill names Claude Code's tools: it asks through `ask`, preselecting nothing that acts, and ends the chat with crosschat's `end_chat` without asking first. `/housekeeping` is written for omp, which has no `gitter`: `~/.claude/scripts/housekeeping.sh` lists every leftover of a repository and its submodules with its proof and removes the proven ones, and the model settles only what the script cannot prove.
 
 ## Surfaces that stay in sync
 
@@ -265,3 +266,4 @@ omp adds the words typed after a command. `/ultimate` is its skill's body word f
 - `OPENING` in `professor-newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.
 - `ompCommands` ↔ the name of the `ultimate` skill.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
+- `assets/omp/housekeeping.md` ↔ the verdicts and options in the header of `templates/global/scripts/housekeeping.sh`.

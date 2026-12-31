@@ -38,6 +38,7 @@ SCRIPT_TESTS = {
     "templates/project/scripts/format-md.sh": ("scripts/test-format-md.sh templates/project/scripts/format-md.sh",),
     "templates/project/scripts/worktree.conf": ("scripts/test-worktree.sh",),
     "templates/global/scripts/worktree.sh": ("scripts/test-worktree.sh", "scripts/test-worktree-local.sh"),
+    "templates/global/scripts/housekeeping.sh": ("scripts/test-housekeeping.sh",),
     "templates/project/scripts/alloc-ports.sh": ("scripts/test-alloc-ports.sh",),
     "infra/fence/local-env.sh": ("infra/fence/tests/fence-env_test.sh", "infra/fence/tests/iso-housekeeping_test.sh"),
     "infra/fence/mkdir-lock.sh": ("infra/fence/tests/mkdir-lock_test.sh", "infra/fence/tests/shared_test.sh",

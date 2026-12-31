@@ -683,6 +683,11 @@ checks_templates_worktree_script() {
   else
     fail_step "worktree.sh regression under this repo's settings FAILED — plugin init fallback, land, commit or the plugin proof before --force broke (see output)"
   fi
+  if bash "$REPO_ROOT/scripts/test-housekeeping.sh"; then
+    ok "housekeeping.sh judges each kind of leftover, removes only proven or named work, never work in use, and its printed lines bring it back"
+  else
+    fail_step "housekeeping.sh regression FAILED — a verdict, a refusal, a removal or a recovery line broke (see output)"
+  fi
 }
 
 checks_templates_dev_report() {

@@ -104,7 +104,7 @@ type Order = {
 	calling?: boolean;
 };
 /** What a restarted omp takes over from the one before it. */
-type Handover = Start & { home: string; draft: Draft; stash?: Draft; steering: (Queued | Message)[]; followUp: (Queued | Message)[]; at: number };
+type Handover = Start & { home: string; draft: Draft; stash?: Draft; /** The chat the stash lies with. */ from?: string; steering: (Queued | Message)[]; followUp: (Queued | Message)[]; at: number };
 /** What a trial start found out. `problem` rules the start out, `limit` is a used-up window. */
 export type Trial = { problem?: string; limit?: string; /** Tells the login of the model's provider from another. */ login?: string };
 
@@ -275,7 +275,7 @@ export async function startOMP(pi: Api, chat: Chat, start: Start): Promise<strin
 	const { agent } = screen.session;
 	const mail = [agent.peekSteeringQueue(), agent.peekFollowUpQueue()].map((queue) => queue.filter((message) => message.role !== "custom" || message.display !== false));
 	const handover: Handover = {
-		...start, home, model, effort, name: start.name ?? (fresh ? named : undefined), draft, stash: box.take,
+		...start, home, model, effort, name: start.name ?? (fresh ? named : undefined), draft, stash: box.take, from: manager.getSessionId(),
 		steering: [...queued.steering, ...mail[0]!], followUp: [...queued.followUp, ...mail[1]!], at: Date.now(),
 	};
 	let written = false;
@@ -357,7 +357,7 @@ async function arrive(pi: Api, chat: Chat): Promise<void> {
 		break;
 	}
 	if (!handover) return;
-	const { home, model, effort, draft, stash, then = [] } = handover;
+	const { home, model, effort, draft, stash, from, then = [] } = handover;
 	const problems: string[] = [];
 	const here = pi.pi.getAgentDir();
 	if ((await realpath(here)) !== (await realpath(home))) problems.push(`omp runs on ${here}, not on ${home}`);
@@ -370,7 +370,7 @@ async function arrive(pi: Api, chat: Chat): Promise<void> {
 	if (handover.name && handover.name !== pi.getSessionName()) await pi.setSessionName(handover.name);
 	const screen = findScreen<Screen>(pi, chat);
 	if (draft[0].length || draft[1].length) screen?.composer.setRichText(...draft);
-	if (stash) pi.events.emit(STASH, { give: stash });
+	if (stash) pi.events.emit(STASH, { give: stash, from });
 	void (async () => {
 		for (const until = Date.now() + READY_MS; screen && !screen.onInputCallback && Date.now() < until; ) await Bun.sleep(50);
 		await pfm("moved", chat.sessionManager.getSessionId(), here, retention(), handover.hide ?? "").catch((error) => problems.push(`pfm's lists were not told: ${reason(error)}`));

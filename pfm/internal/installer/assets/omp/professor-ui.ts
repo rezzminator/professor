@@ -6,6 +6,7 @@
 // It draws, colours the `/name` of a command in the prompt, and opens an agent the arrow keys picked. It registers no tool, command
 // or prompt and sends no message, so nothing here ever reaches the model. Every
 // colour but the agents' own (HUES) is a theme token, so the lines follow the theme `pfm` syncs.
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -59,6 +60,7 @@ type Decoration = { from: number; to: number; s: string };
 /** What omp's screen knows of the commands it runs: built-in ones and their aliases, extensions', custom, file, skill and prompt ones. */
 type Commands = {
 	isKnownSlashCommand(text: string): boolean;
+	fileSlashCommands: { has(name: string): boolean };
 	skillCommands: { has(name: string): boolean };
 	session: { promptTemplates: readonly { name: string }[] };
 };
@@ -70,7 +72,7 @@ type Theme = {
 type Chrome = { width: number; gutter: string; text: string; pad: string; box: { horizontal: string }; border(text: string): string; status?: { content: string; width: number } };
 type Rows = { render(columns: number): string[]; invalidate(): void };
 type Api = {
-	on(event: "session_start" | "session_switch" | "session_shutdown" | "input" | "agent_start" | "agent_end" | "before_provider_request", handler: (event: unknown, ctx: Ctx) => unknown): void;
+	on(event: "session_start" | "session_switch" | "session_branch" | "session_shutdown" | "input" | "agent_start" | "agent_end" | "before_provider_request", handler: (event: unknown, ctx: Ctx) => unknown): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
 	registerComposerShape(shape: object): void;
 	pi: { getAgentDir?(): string; InteractiveMode?: { prototype: { interceptInput?: (this: never, handler: unknown) => () => void } } };
@@ -122,6 +124,9 @@ const AGENT_LIGHTS = 2; // of one agent on the line at once
 const LIGHT_GAP_MS = 250; // agents' lights leave at least this far apart, or two started together would run as one
 const LIGHT_WAIT_MS = 1_300; // a light that would have to wait longer than this for its turn is left out
 export const STASH = "professor-ui:stash"; // the event that asks for the draft that was set aside, or brings one
+const NO_DRAFT: Draft = [[], [], []];
+/** Where a chat's stash lies. */
+const stashFile = (session: string) => join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "pfm/omp-stash", `${session}.json`);
 const REQUESTS = "professor-ui:requests"; // the BroadcastChannel a sub-agent's id is sent on as its request goes out
 /**
  * The agents' own colours, on a dark theme and on a light one, in the order they are given: neighbours far apart, none near
@@ -790,6 +795,12 @@ export function commandRange(text: string, commands: Commands): Decoration[] {
 	return known ? [{ from: 0, to: token.length, s: "accent" }] : [];
 }
 
+/** Whether omp, an extension or a custom command runs the text, where a command file, a skill and a prompt go to the model. */
+export function runsHere(text: string, commands: Commands): boolean {
+	const name = /^\/(\S+)/.exec(text)?.[1];
+	return name !== undefined && commands.isKnownSlashCommand(`/${name}`) && !commands.fileSlashCommands.has(name);
+}
+
 // ── the extension ───────────────────────────────────────────────────────────
 
 /** When the first clock of the rows moves next: the chat's age, what is left of its cache, the time since its last request, a quota's reset. */
@@ -890,7 +901,8 @@ export default function professorUI(pi: Api): void {
 	let release: (() => void)[] = [];
 	let screen: Mode | undefined;
 	let uncoloured = false; // omp lacks what colouring a command takes: said once
-	let stashed: Draft | undefined; // the draft that was set aside
+	let stashed: Draft | undefined; // the draft that was set aside, as it lies in the chat's stash file
+	let stashedIn: string | undefined; // the id of the chat whose file holds it
 	let restoring: ReturnType<typeof setInterval> | undefined;
 
 	/** The rows the arrow keys walk: the agents listed, and the chat itself while an agent is on screen. */
@@ -975,26 +987,59 @@ export default function professorUI(pi: Api): void {
 		});
 	};
 
-	/** Takes the draft out of the prompt. */
-	const lift = (composer: Composer): Draft => {
-		const draft: Draft = [composer.richText(), [...composer.pendingImages], [...composer.pendingImageLinks]];
-		composer.setRichText([], [], []);
-		return draft;
+	/**
+	 * Keeps the draft set aside, or none, for this chat: on disk before the prompt gives it up, since `/reload` starts this
+	 * extension anew and a restart or a crash takes the whole process. The file that held the last one goes, which may be
+	 * another chat's: omp gives a new chat its id before it says so.
+	 */
+	const setAside = (chat: Ctx, draft: Draft | undefined) => {
+		const from = stashedIn;
+		stashed = draft;
+		stashedIn = draft && chat.sessionManager.getSessionId();
+		try {
+			if (stashedIn) {
+				const file = stashFile(stashedIn);
+				mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+				writeFileSync(`${file}.tmp`, JSON.stringify(draft), { mode: 0o600 });
+				renameSync(`${file}.tmp`, file);
+			}
+			if (from && from !== stashedIn) rmSync(stashFile(from), { force: true });
+		} catch (error) {
+			chat.ui.notify(`The stash was not saved, a /reload would lose it: ${error}`, "warning");
+		}
+	};
+	/**
+	 * Finds the stash of the chat now on screen. A chat without one gets the one in hand, which so follows the user into a
+	 * new chat; a chat with its own shows that, and the one in hand stays with the chat it came from.
+	 */
+	const bringStash = (chat: Ctx) => {
+		const here = chat.sessionManager.getSessionId();
+		try {
+			stashed = JSON.parse(readFileSync(stashFile(here), "utf8")) as Draft;
+			stashedIn = here;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") chat.ui.notify(`The stash could not be read: ${error}`, "warning");
+			else if (stashed) setAside(chat, stashed);
+		}
+		redraw();
 	};
 	/** Ctrl+S sets the draft aside and, on an empty prompt, brings it back; with one of each they change places. */
 	const stash = (chat: Ctx, composer: Composer): boolean => {
 		const back = stashed;
 		const empty = chat.ui.getEditorText() === "";
 		if (empty && !back) return false; // omp's own Ctrl+S
-		stashed = empty ? undefined : lift(composer);
-		if (back) composer.setRichText(...back);
+		setAside(chat, empty ? undefined : [composer.richText(), [...composer.pendingImages], [...composer.pendingImageLinks]]);
+		composer.setRichText(...(back ?? NO_DRAFT));
 		redraw();
 		return true;
 	};
-	/** After a message is sent, the stashed draft returns once the prompt is empty. */
-	const unstash = (chat: Ctx) => {
+	/**
+	 * After a message is sent, the stashed draft returns once the prompt is empty. A command leaves it aside: omp empties
+	 * the prompt when `/reload` and others are done, seconds later, and the draft with it.
+	 */
+	const unstash = (chat: Ctx, sent: string) => {
 		clearInterval(restoring);
-		if (!stashed) return;
+		if (!stashed || (screen && runsHere(sent, screen as Commands))) return;
 		const until = Date.now() + RESTORE_WITHIN_MS;
 		restoring = setInterval(() => {
 			const empty = chat.ui.getEditorText() === "";
@@ -1002,7 +1047,7 @@ export default function professorUI(pi: Api): void {
 			clearInterval(restoring);
 			if (!empty || !stashed || !screen?.composer) return;
 			screen.composer.setRichText(...stashed);
-			stashed = undefined;
+			setAside(chat, undefined);
 			redraw();
 		}, 50);
 		restoring.unref();
@@ -1185,6 +1230,7 @@ export default function professorUI(pi: Api): void {
 		stale = true;
 		due.files = due.git = 0;
 		bindKeys(chat);
+		bringStash(chat);
 		if (!requests) {
 			requests = new BroadcastChannel(REQUESTS);
 			requests.unref();
@@ -1223,19 +1269,27 @@ export default function professorUI(pi: Api): void {
 		tick();
 	};
 
-	// A restart of omp takes the draft that was set aside along (professor-reload.ts), and hands it back.
+	// A restart of omp takes the draft that was set aside along (professor-reload.ts), also into a new chat, and hands it
+	// back, maybe before this extension has seen the chat.
 	pi.events.on(STASH, (event) => {
-		const box = event as { take?: Draft; give?: Draft };
-		if (box.give) stashed = box.give;
-		else box.take = stashed;
-		redraw();
+		const box = event as { take?: Draft; give?: Draft; from?: string };
+		if (!box.give) {
+			box.take = stashed;
+			return;
+		}
+		[stashed, stashedIn] = [box.give, box.from];
+		if (ctx) bringStash(ctx);
 	});
 	pi.on("session_start", start);
 	pi.on("session_switch", start); // /new and /resume take the widgets away
+	pi.on("session_branch", (_event, chat) => {
+		if (chat.mode === "tui" && chat.hasUI) bringStash(chat); // the branch has an id of its own
+	});
 	pi.on("input", (event, chat) => {
 		if (chat.mode !== "tui") return undefined;
+		const text = (event as { text: string }).text.trim();
 		// omp's own /exit takes no word, so this one would go to the model. It ends the chat and its terminal, a running turn too.
-		if (/^\/exit [de]$/.test((event as { text: string }).text.trim())) {
+		if (/^\/exit [de]$/.test(text)) {
 			process.once("exit", () => {
 				process.exitCode = CLOSE_STATUS;
 			});
@@ -1243,7 +1297,7 @@ export default function professorUI(pi: Api): void {
 			chat.shutdown();
 			return { handled: true };
 		}
-		unstash(chat);
+		unstash(chat, text);
 		return undefined;
 	});
 	pi.on("agent_start", () => {

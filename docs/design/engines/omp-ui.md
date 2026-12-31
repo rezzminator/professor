@@ -85,7 +85,9 @@ The account is pfm's mark of the omp account (`accountMark`, for omp's own direc
 
 ## The stash
 
-`Ctrl+S` sets the draft aside, images and collapsed pastes included, and the first line says so; the draft returns once the next message is sent, or on `Ctrl+S` in an empty prompt. With a draft in the prompt and one aside, they change places. With neither, `Ctrl+S` is omp's own. A set-aside draft lives as long as the omp process. omp takes the key for its Agent Hub before the composer sees it, so the extension reads it as terminal input, and only while the prompt has the keys. Without omp's screen object, found as below, `Ctrl+S` stays omp's; `Alt+A` opens the hub either way.
+`Ctrl+S` sets the draft aside, images and collapsed pastes included, and the first line says so; the draft returns once the next message to the model is sent, or on `Ctrl+S` in an empty prompt. A command that omp, an extension or a custom command runs leaves it aside: omp empties the prompt again when `/reload` and others are done, and a draft that had returned would go with it. With a draft in the prompt and one aside, they change places. With neither, `Ctrl+S` is omp's own. omp takes the key for its Agent Hub before the composer sees it, so the extension reads it as terminal input, and only while the prompt has the keys. Without omp's screen object, found as below, `Ctrl+S` stays omp's; `Alt+A` opens the hub either way.
+
+The stash lies in `~/.local/state/pfm/omp-stash/{session}.json`, mode 0600, written before the prompt gives the draft up and removed when the prompt has it back. So it outlasts `/reload`, which starts the extension anew, a restart, a crash and a closed window, and shows again wherever the chat is opened. It follows the user into a new chat, a branch or a resumed one; a chat that has its own keeps that, and the other stays with the chat it came from.
 
 ## Commands in the prompt
 

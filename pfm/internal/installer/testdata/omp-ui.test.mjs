@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-const { default: professorUI, nextClock, SessionFile, cachePart, agentRows, commandRange } = await import(process.env.OMP_UI);
+const { default: professorUI, nextClock, SessionFile, cachePart, agentRows, commandRange, STASH } = await import(process.env.OMP_UI);
 
 const [SECOND, MINUTE, HOUR] = [1_000, 60_000, 3_600_000];
 const NOW = Date.parse("2026-12-31T12:00:00Z");
@@ -148,6 +148,187 @@ test("an agent's type comes right after its name and outlasts its window", () =>
 	assert.match(narrow, /scout/);
 	assert.doesNotMatch(narrow, /tool|1\.0K/);
 });
+
+/** A window of omp on chat `id`, its prompt as omp's composer keeps it. `load` starts the extension, as `/reload` does again. */
+function omp(id) {
+	const prompt = {
+		field: {}, parts: [], pendingImages: [], pendingImageLinks: [],
+		richText: () => prompt.parts,
+		setRichText: (parts, images, links) => Object.assign(prompt, { parts, pendingImages: images, pendingImageLinks: links }),
+	};
+	const typed = new Set();
+	class InteractiveMode {
+		composer = prompt;
+		shell = { focused: () => prompt.field };
+		fileSlashCommands = new Set(["brief"]);
+		isKnownSlashCommand = (text) => ["/reload", "/brief"].includes(text);
+		interceptInput(handler) {
+			typed.add(handler);
+			return () => typed.delete(handler);
+		}
+	}
+	const screen = new InteractiveMode();
+	const said = [];
+	const chat = {
+		mode: "tui", hasUI: true, agent: { kind: "main", id: "main" }, getContextUsage: () => undefined,
+		sessionManager: { getSessionFile: () => undefined, getSessionId: () => id, getCwd: () => tmpdir() },
+		ui: {
+			setWidget() {}, notify: (text) => said.push(text), composer: { addKeyHandler: () => () => {} },
+			getEditorText: () => prompt.parts.join(""), onTerminalInput: (handler) => screen.interceptInput(handler),
+		},
+	};
+	let handlers = {};
+	let bus;
+	let look; // the extension's look at whether the prompt is empty, after a message
+	const window = {
+		prompt, said,
+		load({ start = true } = {}) {
+			handlers.session_shutdown?.();
+			handlers = {};
+			professorUI({
+				on: (event, handler) => (handlers[event] = handler), events: { on: (channel, handler) => channel === STASH && (bus = handler) },
+				registerComposerShape() {}, pi: { InteractiveMode }, getSessionName: () => "", getThinkingLevel: () => "", logger: { warn() {} },
+			});
+			if (start) handlers.session_start({}, chat);
+			return window;
+		},
+		write: (...parts) => prompt.setRichText(parts, [], []),
+		ctrlS: () => [...typed].some((handler) => handler("\x13")?.consume),
+		go(event, next) {
+			id = next;
+			handlers[event]?.({}, chat);
+		},
+		send(box) {
+			bus(box);
+			return box;
+		},
+		/** Sends the text; the extension's timer after it has run once. `between` happens before that. */
+		enter(text, between = () => {}) {
+			const arm = globalThis.setInterval;
+			look = undefined;
+			globalThis.setInterval = (run) => {
+				look = run;
+				return { unref() {} };
+			};
+			handlers.input({ text }, chat);
+			globalThis.setInterval = arm;
+			between();
+			look?.();
+		},
+		close: () => handlers.session_shutdown(),
+	};
+	return window;
+}
+
+for (const [name, run] of Object.entries({
+	"the stash outlasts /reload, images and pastes included, and comes back once": (window) => {
+		const draft = [["look at ", { type: "paste", text: "a\nb" }], [{ data: "aW1n", mimeType: "image/png" }], ["local://1.png"]];
+		window.load().prompt.setRichText(...draft);
+		assert.equal(window.ctrlS(), true);
+		assert.deepEqual(window.prompt.parts, []);
+		window.load();
+		assert.equal(window.ctrlS(), true);
+		assert.deepEqual([window.prompt.parts, window.prompt.pendingImages, window.prompt.pendingImageLinks], draft);
+		window.write();
+		window.load();
+		assert.equal(window.ctrlS(), false);
+	},
+	"a draft and the stash change places after /reload, and the new stash outlasts the next": (window) => {
+		window.load().write("one");
+		window.ctrlS();
+		window.load().write("two");
+		window.ctrlS();
+		assert.deepEqual(window.prompt.parts, ["one"]);
+		window.write();
+		window.load().ctrlS();
+		assert.deepEqual(window.prompt.parts, ["two"]);
+	},
+	"after /reload the stash returns once a message is sent": (window) => {
+		window.load().write("later");
+		window.ctrlS();
+		window.load().enter("hi");
+		assert.deepEqual(window.prompt.parts, ["later"]);
+		window.write();
+		assert.equal(window.load().ctrlS(), false);
+	},
+	"a command leaves the stash aside, since omp empties the prompt when it is done": (window) => {
+		window.load().write("kept");
+		window.ctrlS();
+		for (const command of ["/reload", "/reload keep"]) {
+			window.enter(command);
+			assert.deepEqual(window.prompt.parts, [], command);
+		}
+		window.enter("/brief it"); // a command file is a message
+		assert.deepEqual(window.prompt.parts, ["kept"]);
+	},
+	"the stash follows into a new chat and a branch, and /reload there keeps it": (window) => {
+		window.load().write("mine");
+		window.ctrlS();
+		window.go("session_switch", "new");
+		window.go("session_branch", "branch");
+		window.load().ctrlS();
+		assert.deepEqual(window.prompt.parts, ["mine"]);
+		window.write();
+		for (const id of ["new", "a"]) {
+			window.go("session_switch", id);
+			assert.equal(window.ctrlS(), false, id);
+		}
+	},
+	"a stash that returns while omp opens a new chat leaves no copy behind": (window) => {
+		window.load().write("once");
+		window.ctrlS();
+		window.enter("hi", () => window.go("the id alone, not yet announced", "new"));
+		assert.deepEqual(window.prompt.parts, ["once"]);
+		window.write();
+		for (const id of ["new", "a"]) {
+			window.go("session_switch", id);
+			assert.equal(window.ctrlS(), false, id);
+		}
+	},
+	"a chat with a stash of its own shows it, and the other stays where it was": (window) => {
+		window.load().write("of a");
+		window.ctrlS();
+		const other = omp("b").load();
+		other.write("of b");
+		other.ctrlS();
+		other.close();
+		window.go("session_switch", "b");
+		window.ctrlS();
+		assert.deepEqual(window.prompt.parts, ["of b"]);
+		window.write();
+		window.go("session_switch", "a");
+		window.ctrlS();
+		assert.deepEqual(window.prompt.parts, ["of a"]);
+	},
+	"a restart into a new chat brings the stash along, whichever extension starts first": (window) => {
+		window.load().write("along");
+		window.ctrlS();
+		const { take } = window.send({});
+		window.close();
+		const next = omp("next").load({ start: false });
+		next.send({ give: take, from: "a" });
+		next.go("session_start", "next");
+		next.load().ctrlS();
+		assert.deepEqual(next.prompt.parts, ["along"]);
+		next.close();
+		assert.equal(window.load().ctrlS(), false);
+	},
+	"a stash the disk refuses is said, and still comes back in this window": async (window, state) => {
+		window.load().write("kept");
+		await writeFile((process.env.XDG_STATE_HOME = join(state, "file")), ""); // no folder can be made below a file
+		window.ctrlS();
+		assert.match(window.said[0], /stash was not saved/);
+		window.ctrlS();
+		assert.deepEqual(window.prompt.parts, ["kept"]);
+	},
+})) {
+	test(name, async () => {
+		const state = (process.env.XDG_STATE_HOME = await mkdtemp(join(tmpdir(), "omp-stash-")));
+		const window = omp("a");
+		await run(window, state);
+		window.close();
+	});
+}
 
 test("only the /name of a command omp has is coloured", () => {
 	const commands = {

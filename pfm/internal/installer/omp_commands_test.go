@@ -27,3 +27,25 @@ func TestOMPCommandsKeepTheUsersOwn(t *testing.T) {
 		}
 	}
 }
+
+// TestOMPCommandTakesOverItsFormerSource: a command generated from a skill is
+// still pfm's once its text is omp's own.
+func TestOMPCommandTakesOverItsFormerSource(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	path := filepath.Join(home, "commands", "closeout.md")
+	writeFixture(t, path, "---\n"+ompCommandMark+"templates/global/skills/closeout/SKILL.md by pfm install\n---\nold\n")
+	var output bytes.Buffer
+	e := &engine{apply: true, options: Options{Mode: ModeApply, Home: home, SourceRepo: home, Stdout: &output}}
+	command := ompCommands[1]
+	if err := e.wireOMPCommand(home, command); err != nil {
+		t.Fatal(err)
+	}
+	own, err := readAsset("omp/closeout.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFixture(t, path); got != string(command.render(own)) {
+		t.Fatalf("/closeout after install:\n%s\noutput:\n%s", got, output.String())
+	}
+}

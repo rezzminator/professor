@@ -38,7 +38,8 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | handoff compaction | `extensions/professor-handoff.ts` | `pfm/internal/installer/assets/omp/professor-handoff.ts`, embedded; `wireOMPExtension` |
 | crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
-| `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
+| `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
+| `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
 | every sub-agent on the 5-minute prompt cache | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
 
@@ -182,7 +183,7 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 
 ## The commands
 
-Each is its skill's body word for word under omp's frontmatter; omp adds the words typed after the command. A skill's own description stays out: `ultimate`'s sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` names Claude Code's `AskUserQuestion`, for which omp has `ask`, and crosschat's `exit`, which omp lacks: the skill then skips that question and says so.
+omp adds the words typed after a command. `/ultimate` is its skill's body word for word under omp's frontmatter; the skill's own description stays out: it sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` has a text of its own, since the skill names Claude Code's tools: it asks through `ask`, preselecting nothing that acts, and ends the chat with crosschat's `end_chat` without asking first.
 
 ## Surfaces that stay in sync
 
@@ -190,4 +191,5 @@ Each is its skill's body word for word under omp's frontmatter; omp adds the wor
 - The gauge's width ↔ `pfm/internal/statusline/pulse.go`; the quota bar's 86% ↔ `quotaRowPercent` in `full_width_row.go`.
 - `ompPromptShape` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
 - `CLOSE_STATUS` in `professor-ui.ts` ↔ `exitclose.CloseStatus`.
-- `ompCommands` ↔ the names of the `ultimate` and `closeout` skills.
+- `ompCommands` ↔ the name of the `ultimate` skill.
+- `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.

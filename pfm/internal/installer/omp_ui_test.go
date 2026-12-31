@@ -125,9 +125,13 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		t.Fatalf("command is not the skill's body under omp's frontmatter:\n%s", got)
 	}
 	closeout := filepath.Join(home, "commands", "closeout.md")
-	got := readFixture(t, closeout)
-	if !strings.HasSuffix(got, "\n---\n"+body) || strings.Contains(got, "argument-hint") {
-		t.Fatalf("/closeout is not the skill's body under omp's frontmatter:\n%s", got)
+	own, err := readAsset("omp/closeout.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFixture(t, closeout); !strings.HasSuffix(got, "\n---\n"+string(own)) ||
+		strings.Contains(got, "argument-hint") {
+		t.Fatalf("/closeout is not omp's own text under omp's frontmatter:\n%s", got)
 	}
 	if runner.values["display.pinnedAgents"] != "full" || runner.values["statusLine.preset"] != "custom" {
 		t.Fatalf("settings after install: %v", runner.values)

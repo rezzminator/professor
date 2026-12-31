@@ -220,5 +220,6 @@ internal/ui/workbench_rows_jail_test.go 1
 internal/update/run_jail_test.go 1
 internal/update/testmain_jail_test.go 1
 internal/usagehook/fetch_jail_test.go 1
+internal/workbench/opencode_crosschat_jail_test.go 1
 internal/workbench/opencode_herdr_jail_test.go 8
 internal/workbench/opencode_seat_jail_test.go 2

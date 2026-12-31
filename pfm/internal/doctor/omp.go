@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
@@ -47,6 +48,51 @@ func printOMPStoreDoctor(stdout io.Writer, machine config.Config) int {
 	return warnings
 }
 
+// printOMPHomesDoctor prints what pfm install puts into each omp home: its ordered settings and callmeter's extension.
+func printOMPHomesDoctor(
+	ctx context.Context, stdout io.Writer, runtime config.Runtime, dependencies Dependencies,
+	claudeEnv map[string]string, claudeDirs []string,
+) int {
+	return printOMPSettingsDoctor(ctx, stdout, runtime.Config, dependencies.Runner) +
+		printOMPCallmeterDoctor(ctx, stdout, runtime, dependencies, claudeEnv, claudeDirs)
+}
+
+// printOMPSettingsDoctor says of each omp home whether it holds what omp.settings orders, and names each key that
+// does not; a value may be a credential, so none is printed. An omp.settings that orders nothing prints nothing.
+func printOMPSettingsDoctor(ctx context.Context, stdout io.Writer, machine config.Config, runner deps.Runner) int {
+	ordered := 0
+	for _, value := range machine.OMP.Settings {
+		if value != nil {
+			ordered++
+		}
+	}
+	if ordered == 0 {
+		return 0
+	}
+	warnings := 0
+	for _, home := range installer.OMPSettingsHomes(ompAccountHomes(machine)) {
+		differ, err := installer.OMPSettingsDiffer(ctx, runner, machine.OMP.Binary, home, machine.OMP.Settings)
+		switch {
+		case err != nil:
+			warnings += printRow(stdout, "doctor: omp settings=unknown home=%s error=%q\n", home, err.Error())
+		case len(differ) != 0:
+			warnings += printRow(stdout, "doctor: omp settings=differ home=%s keys=%s: not what omp.settings orders — "+
+				"fix: %s\n", home, strings.Join(differ, ","), installer.ClaudePluginRepair)
+		default:
+			fmt.Fprintf(stdout, "doctor: omp settings=ordered home=%s keys=%d\n", home, ordered)
+		}
+	}
+	return warnings
+}
+
+func ompAccountHomes(machine config.Config) []string {
+	homes := make([]string, 0, len(machine.OMPAccounts))
+	for _, account := range machine.OMPAccounts {
+		homes = append(homes, account.Home)
+	}
+	return homes
+}
+
 // printOMPCallmeterDoctor says of each omp extensions folder whether callmeter's extension, which records omp's
 // chats, is in it. A host without omp or callmeter prints nothing; a callmeter that does not know omp yet is no
 // warning, and one whose binary is not in place is the plugin's own row.
@@ -54,10 +100,7 @@ func printOMPCallmeterDoctor(
 	ctx context.Context, stdout io.Writer, runtime config.Runtime, dependencies Dependencies,
 	claudeEnv map[string]string, claudeDirs []string,
 ) int {
-	var homes []string
-	for _, account := range runtime.Config.OMPAccounts {
-		homes = append(homes, account.Home)
-	}
+	homes := ompAccountHomes(runtime.Config)
 	if len(homes) == 0 {
 		return 0
 	}

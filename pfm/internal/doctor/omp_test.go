@@ -45,6 +45,61 @@ func TestDoctorReadsTheOMPStore(t *testing.T) {
 	}
 }
 
+// ompListRunner is omp's `config list`, or its failure when listed is empty.
+type ompListRunner struct {
+	deps.Runner
+	listed string
+}
+
+func (runner *ompListRunner) Run(context.Context, []string, deps.RunOptions) (deps.RunResult, error) {
+	if runner.listed == "" {
+		return deps.RunResult{ExitCode: 1, Stderr: []byte("config is locked")}, nil
+	}
+	return deps.RunResult{Stdout: []byte(runner.listed)}, nil
+}
+
+// TestDoctorChecksOMPSettings: a home is held to omp.settings alone, the row naming keys and no value.
+func TestDoctorChecksOMPSettings(t *testing.T) {
+	home := t.TempDir()
+	ordered := map[string]any{"some.token": "abc", "tui.screen": "inline", "task.maxConcurrency": nil}
+	for _, tc := range []struct {
+		name, listed, want string
+		settings           map[string]any
+		warnings           int
+	}{
+		{name: "nothing ordered", settings: map[string]any{"tui.screen": nil}},
+		{
+			name: "held", settings: ordered, listed: `{"some.token":{"value":"abc"},"tui.screen":{"value":"inline"}}`,
+			want: "doctor: omp settings=ordered home=" + home + " keys=2\n",
+		},
+		{
+			name: "others", settings: ordered, listed: `{"some.token":{"value":"xyz"}}`, warnings: 1,
+			want: "doctor: omp settings=differ home=" + home + " keys=some.token,tui.screen: not what omp.settings " +
+				"orders — fix: run pfm install --yes\n",
+		},
+		{
+			name: "omp fails", settings: ordered, warnings: 1,
+			want: "doctor: omp settings=unknown home=" + home + " error=\"omp config list --scope=global --json in " +
+				home + ": exit 1: config is locked\"\n",
+		},
+	} {
+		machine := pfmconfig.Config{OMPAccounts: []pfmconfig.OMPAccount{{ID: 1, Home: home}}}
+		machine.OMP.Settings = tc.settings
+		var stdout bytes.Buffer
+		warnings := printOMPSettingsDoctor(t.Context(), &stdout, machine, &ompListRunner{listed: tc.listed})
+		if stdout.String() != tc.want || warnings != tc.warnings {
+			t.Errorf(
+				"%s: printed %q with %d warnings, want %q with %d",
+				tc.name,
+				stdout.String(),
+				warnings,
+				tc.want,
+				tc.warnings,
+			)
+		}
+	}
+}
+
 // helpRunner is a callmeter that prints usage.
 type helpRunner struct {
 	deps.Runner

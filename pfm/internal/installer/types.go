@@ -160,6 +160,7 @@ type Options struct {
 	// OMPHomes are the agent directories of the omp accounts, account 1's first; none wires nothing.
 	OMPHomes     []string
 	OMPBinary    string
+	OMPSettings  map[string]any // omp.settings, laid over pfm's own by wireOMPSettings; nil unset
 	ClaudeBinary string
 	// ClaudePluginsFromCheckout is claude.pluginSource checkout (pfmconfig.ClaudePrefs.PluginsFromCheckout):
 	// the Claude plugins of ours install from their local checkouts (ClaudePluginTargets).

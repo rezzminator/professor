@@ -28,16 +28,25 @@ func applyHerdrSettings(result *Config, raw json.RawMessage) error {
 // removes pfm's default; it refuses keys, Herdr's keymap, which herdr.keys
 // owns, and an array holding a table or null, which a TOML key cannot hold.
 func DecodeHerdrSettings(raw json.RawMessage) (map[string]any, error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var settings map[string]any
-	if err := decoder.Decode(&settings); err != nil || settings == nil {
-		return nil, fmt.Errorf("%s must be an object of Herdr config.toml keys", KeyHerdrSettings)
+	settings, err := decodeSettingsObject(raw, KeyHerdrSettings, "Herdr config.toml keys")
+	if err != nil {
+		return nil, err
 	}
 	if _, set := settings["keys"]; set {
 		return nil, fmt.Errorf("%s.keys is Herdr's keymap: set it in %s", KeyHerdrSettings, KeyHerdrKeys)
 	}
 	return settings, checkHerdrSettings(KeyHerdrSettings, settings)
+}
+
+// decodeSettingsObject decodes key's object, numbers kept as json.Number; holds names what is in it.
+func decodeSettingsObject(raw json.RawMessage, key, holds string) (map[string]any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var settings map[string]any
+	if err := decoder.Decode(&settings); err != nil || settings == nil {
+		return nil, fmt.Errorf("%s must be an object of %s", key, holds)
+	}
+	return settings, nil
 }
 
 func checkHerdrSettings(path string, table map[string]any) error {
@@ -107,20 +116,18 @@ func (config Config) HerdrSummary() string {
 	if config.Herdr.Settings != nil {
 		settings = config.Herdr.Settings
 	}
-	var summary string
-	for _, row := range []struct {
-		key   string
-		value any
-	}{{KeyHerdrKeys, keys}, {KeyHerdrSettings, settings}} {
-		text := "none"
-		if row.value != nil {
-			encoded, err := json.Marshal(row.value)
-			text = string(encoded)
-			if err != nil {
-				text = fmt.Sprintf("unencodable (%v)", err)
-			}
+	return config.jsonSummary(KeyHerdrKeys, keys) + config.jsonSummary(KeyHerdrSettings, settings)
+}
+
+// jsonSummary is key's `pfm config show` line: value as JSON, none for nil, and its source.
+func (config Config) jsonSummary(key string, value any) string {
+	text := "none"
+	if value != nil {
+		encoded, err := json.Marshal(value)
+		text = string(encoded)
+		if err != nil {
+			text = fmt.Sprintf("unencodable (%v)", err)
 		}
-		summary += fmt.Sprintf("config %s=%s (%s)\n", row.key, text, config.Source(row.key))
 	}
-	return summary
+	return fmt.Sprintf("config %s=%s (%s)\n", key, text, config.Source(key))
 }

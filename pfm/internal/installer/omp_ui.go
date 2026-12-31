@@ -2,89 +2,52 @@ package installer
 
 import (
 	"bytes"
-	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"reflect"
-	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
-	"github.com/rezzminator/professor/pfm/internal/deps"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 )
 
 const (
-	ompConfig         = "config" // omp's settings command
 	ompUIAsset        = "omp/professor-ui.ts"
-	ompPromptShape    = "professor-prompt" // the id professor-ui.ts registers
-	ompSettingTimeout = 20 * time.Second
-	ompFalse          = "false" // a switch of omp's, off
+	ompEffortAsset    = "omp/professor-effort.ts"
+	ompCacheAsset     = "omp/professor-cache.ts"
+	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
+	ompArtifactsAsset = "omp/professor-artifacts.ts" // registers nothing on a machine without claude
+	ompHandoffAsset   = "omp/professor-handoff.ts"
+	ompNewchatAsset   = "omp/professor-newchat.ts"   // needs professor-handoff.ts, professor-reload.ts and professor-ui.ts beside it
+	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
+	ompMouseAsset     = "omp/professor-mouse.ts"     // needs professor-ui.ts beside it; does nothing on an omp whose parts differ
+	ompReloadAsset    = "omp/professor-reload.ts"
 )
 
-// ompUISettings are omp's own settings that professor-ui.ts rests on: its prompt
-// between two rules in one colour, omp's status segments that would draw the
-// same facts twice off (the mode stays, which only omp knows), and the screen
-// omp keeps itself. On the default inline screen omp resends the whole chat to
-// the terminal each time an opened agent is left: 8.5 MB in a day-old chat.
-// Messages from before a compaction stay on screen, which omp hides by default.
-// was is the value installs before the prompt set, "" where they set none.
-var ompUISettings = []struct {
-	key, value, was string
-	withPrompt      bool
-}{
-	{key: "composer.shape", value: ompPromptShape, withPrompt: true},
-	{key: "tui.screen", value: "fullscreen", withPrompt: true},
-	{key: "statusLine.sessionAccent", value: ompFalse, withPrompt: true},
-	{key: "statusLine.preset", value: "custom"},
-	{key: "statusLine.leftSegments", value: `["mode"]`, was: `["pi","mode"]`, withPrompt: true},
-	{key: "statusLine.rightSegments", value: "[]"},
-	{key: "statusLine.contextLine", value: "off"},
-	{key: "display.pinnedAgents", value: "off"},
-	{key: "display.collapseCompacted", value: ompFalse},
-}
-
-// ompAgentCache keeps sub-agents on the 5-minute prompt cache, as Claude's are:
-// they rarely outlive it, and an hour's entry costs more to write. omp takes no
-// wildcard, so every agent it ships is named; an entry outranks the lifetime
-// the chat itself was started with.
-var ompAgentCache = ompDefault{
-	"task.agentCacheRetentionOverrides",
-	`{"init":"short","reviewer":"short","scout":"short","security-reviewer":"short","sonic":"short","task":"short"}`,
-}
-
-// wireOMPUI puts Professor's status lines, effort switch, harvester's
-// and artifact tools, handoff compaction, mouse selection, the reload, /handoff, commands and the sub-agents' cache
-// lifetime into every omp home in use, or takes them back on uninstall. Only the switch and the tools reach the
-// model on their own, with the text their TEXT holds: the status lines only draw
-// and open an agent the user picked, and a command's text is sent when the user
-// types it.
+// wireOMPUI puts omp's settings and Professor's status lines, effort switch,
+// harvester's and artifact tools, handoff compaction, mouse selection, the
+// reload, /handoff and commands into every omp home in use, or takes them back
+// on uninstall. Only the switch and the tools reach the model on their own, with
+// the text their TEXT holds: the status lines only draw and open an agent the
+// user picked, and a command's text is sent when the user types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
-	var failed error
+	failed := installer.wireOMPSettings(ctx)
 	for _, home := range installer.ompHomesPresent() {
-		failed = errors.Join(
-			failed, installer.wireOMPStatusLines(ctx, home), installer.wireOMPDefault(ctx, home, ompAgentCache),
-			installer.wireOMPEffort(ctx, home), installer.wireOMPExtension(home, ompHarvesterAsset),
-			installer.wireOMPExtension(home, ompArtifactsAsset), installer.wireOMPExtension(home, ompCacheAsset),
-			installer.wireOMPExtension(home, ompCrosschatAsset), installer.wireOMPExtension(home, ompHandoffAsset),
-			installer.wireOMPExtension(home, ompMouseAsset), installer.wireOMPExtension(home, ompReloadAsset),
-			installer.wireOMPExtension(home, ompNewchatAsset),
-			installer.wireOMPCommands(home),
-		)
+		for _, asset := range []string{
+			ompUIAsset, ompEffortAsset, ompHarvesterAsset, ompArtifactsAsset, ompCacheAsset, ompCrosschatAsset,
+			ompHandoffAsset, ompMouseAsset, ompReloadAsset, ompNewchatAsset,
+		} {
+			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
+		}
+		failed = errors.Join(failed, installer.wireOMPCommands(home))
 	}
 	return failed
 }
 
-// wireOMPStatusLines stages the extension. omp's settings are changed only in
-// the run that first creates it, those that came with the prompt in the one that
-// updates an extension from before it, and only where the user set nothing, so a
-// setting turned back later stays as the user left it.
-func (installer *engine) wireOMPStatusLines(ctx context.Context, home string) error {
-	path := filepath.Join(home, "extensions", filepath.Base(ompUIAsset))
+// wireOMPExtension stages one embedded extension, or removes it on uninstall.
+func (installer *engine) wireOMPExtension(home, asset string) error {
+	path := filepath.Join(home, "extensions", filepath.Base(asset))
 	current, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read omp extension %s: %w", path, err)
@@ -94,128 +57,17 @@ func (installer *engine) wireOMPStatusLines(ctx context.Context, home string) er
 		if !exists {
 			return nil
 		}
-		return errors.Join(
-			installer.change("remove "+path, func() error { return os.Remove(path) }),
-			installer.resetOMPUISettings(ctx, home),
-		)
+		return installer.change("remove "+path, func() error { return os.Remove(path) })
 	}
-	want, err := readAsset(ompUIAsset)
+	want, err := readAsset(asset)
 	if err != nil {
-		return fmt.Errorf("read embedded asset %s: %w", ompUIAsset, err)
+		return fmt.Errorf("read embedded asset %s: %w", asset, err)
 	}
 	if exists && bytes.Equal(current, want) {
 		installer.ok(path)
 		return nil
 	}
-	// Before the file: a failure here leaves it as it was, so the next run tries again.
-	if !exists || !bytes.Contains(current, []byte(ompPromptShape)) {
-		if err := installer.setOMPUISettings(ctx, home, exists); err != nil {
-			return err
-		}
-	}
 	return installer.change(changeDescription(path, exists), func() error {
 		return atomicfile.Write(path, want, 0o644)
 	})
-}
-
-// setOMPUISettings sets ompUISettings, in an update only those that came with the prompt.
-func (installer *engine) setOMPUISettings(ctx context.Context, home string, update bool) error {
-	set, err := installer.ompSettings(ctx, home)
-	if err != nil {
-		return err
-	}
-	for _, setting := range ompUISettings {
-		current, chosen := set[setting.key]
-		if update && !setting.withPrompt || chosen && sameOMPValue(current, setting.value) {
-			continue
-		}
-		if chosen && (setting.was == "" || !sameOMPValue(current, setting.was)) {
-			installer.skip(fmt.Sprintf("omp %s in %s: keeping your own value", setting.key, home))
-			continue
-		}
-		if err := installer.change(
-			fmt.Sprintf("set omp %s = %s in %s", setting.key, setting.value, home),
-			func() error {
-				_, err := installer.omp(ctx, home, ompConfig, "set", setting.key, setting.value)
-				return err
-			},
-		); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// resetOMPUISettings returns each setting that still holds install's value to
-// omp's default.
-func (installer *engine) resetOMPUISettings(ctx context.Context, home string) error {
-	set, err := installer.ompSettings(ctx, home)
-	if err != nil {
-		return err
-	}
-	for _, setting := range ompUISettings {
-		if !sameOMPValue(set[setting.key], setting.value) {
-			continue
-		}
-		if err := installer.change(fmt.Sprintf("reset omp %s in %s", setting.key, home), func() error {
-			_, err := installer.omp(ctx, home, ompConfig, "reset", setting.key)
-			return err
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// sameOMPValue compares a value omp printed as JSON with one install sets: a
-// bare word, a JSON list, or a map whatever the order of its keys.
-func sameOMPValue(printed json.RawMessage, value string) bool {
-	var held, want any
-	if json.Unmarshal(printed, &held) != nil {
-		return false
-	}
-	if json.Unmarshal([]byte(value), &want) != nil {
-		want = value
-	}
-	return reflect.DeepEqual(held, want)
-}
-
-// ompSettings is every setting the home's own config.yml sets, by key.
-func (installer *engine) ompSettings(ctx context.Context, home string) (map[string]json.RawMessage, error) {
-	out, err := installer.omp(ctx, home, ompConfig, "list", "--scope=global", "--json")
-	if err != nil {
-		return nil, err
-	}
-	var listed map[string]struct {
-		Value json.RawMessage `json:"value"`
-	}
-	if err := json.Unmarshal(out, &listed); err != nil {
-		return nil, fmt.Errorf("read omp's settings in %s: %w", home, err)
-	}
-	values := make(map[string]json.RawMessage, len(listed))
-	for key, setting := range listed {
-		values[key] = setting.Value
-	}
-	return values, nil
-}
-
-// omp runs omp on one home. omp writes its own config.yml, under its own lock,
-// so a chat changing a setting at the same moment loses nothing.
-func (installer *engine) omp(ctx context.Context, home string, args ...string) ([]byte, error) {
-	engine := pfmengine.MustLookup(pfmengine.OMP)
-	binary := cmp.Or(installer.options.OMPBinary, engine.Binary)
-	ctx, cancel := context.WithTimeout(ctx, ompSettingTimeout)
-	defer cancel()
-	argv := append([]string{binary}, args...)
-	result, err := installer.processRunner().Run(ctx, argv, deps.RunOptions{
-		// A profile this shell runs under would answer for its own home instead.
-		Env: append(os.Environ(), engine.HomeEnv+"="+home, "OMP_PROFILE="), Dir: home,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%v in %s: %w: %s", argv, home, err, bytes.TrimSpace(result.Stderr))
-	}
-	if result.ExitCode != 0 {
-		return nil, fmt.Errorf("%v in %s: exit %d: %s", argv, home, result.ExitCode, bytes.TrimSpace(result.Stderr))
-	}
-	return result.Stdout, nil
 }

@@ -126,7 +126,29 @@
     "binary": "opencode"
   },
   "omp": {
-    "binary": "omp"
+    "binary": "omp",
+    "settings": {
+      "composer.shape": "professor-prompt",
+      "display.collapseCompacted": false,
+      "display.pinnedAgents": "off",
+      "statusLine.contextLine": "off",
+      "statusLine.leftSegments": ["mode"],
+      "statusLine.preset": "custom",
+      "statusLine.rightSegments": [],
+      "statusLine.sessionAccent": false,
+      "task.agentCacheRetentionOverrides": {
+        "init": "short",
+        "reviewer": "short",
+        "scout": "short",
+        "security-reviewer": "short",
+        "sonic": "short",
+        "task": "short"
+      },
+      "task.capEffortAtParent": false,
+      "task.maxConcurrency": 64,
+      "task.maxRecursionDepth": 8,
+      "tui.screen": "fullscreen"
+    }
   },
   "tmux": {
     "titles": {

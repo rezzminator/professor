@@ -15,7 +15,7 @@
 // doctor_agent_tools.go: doctor.agentTools, the tools agent chats run that pfm doctor checks on a chat's PATH.
 // links.go: links and self, the SSH links to other machines' pfm and this machine's name on its own rows.
 // plugin_defaults.go: a default plugin added once to an explicit claude.plugins in the machine file by install.
-// omp.go: the omp block, omp's binary and its implicit account.
+// omp.go: the omp block, omp's binary and its accounts; omp_settings.go: omp.settings, the values pfm install orders in omp's own settings.
 // statusline.go: statusline.sources, the commands the status-line source daemon runs, and its built-in sources' names.
 package config
 
@@ -495,6 +495,7 @@ func Defaults(home string, projectRoots []string, codexHomes ...string) Config {
 		KeyChatMemoryLimitGB:                                 SourceDefault,
 		KeyHerdrKeys:                                         SourceDefault,
 		KeyHerdrSettings:                                     SourceDefault,
+		KeyOMPSettings:                                       SourceDefault,
 		"tmux.titles.enabled":                                SourceDefault,
 		"nameSync.interval":                                  SourceDefault,
 		keyDoctorIgnoreWarnings:                              SourceDefault,

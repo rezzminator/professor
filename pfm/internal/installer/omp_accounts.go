@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/paths"
@@ -140,6 +141,25 @@ func (installer *engine) linkOMPEntry(target string, link LinkState) error {
 	installer.skip(fmt.Sprintf("%s links to %s: kept, not shared with %s", link.Path, link.Target, target))
 	return nil
 }
+
+// ompHomesDistinct is homes less each whose entry is an earlier one's, by a link.
+func ompHomesDistinct(homes []string, entry string) []string {
+	var seen, distinct []string
+	for _, home := range homes {
+		path := paths.PhysicalPath(filepath.Join(home, entry))
+		if !slices.Contains(seen, path) {
+			seen, distinct = append(seen, path), append(distinct, home)
+		}
+	}
+	return distinct
+}
+
+func ompSettingsPath(home string) string {
+	return paths.PhysicalPath(filepath.Join(home, "config.yml"))
+}
+
+// OMPSettingsHomes is homes less each whose settings are an earlier one's.
+func OMPSettingsHomes(homes []string) []string { return ompHomesDistinct(homes, "config.yml") }
 
 // ompHomesPresent are the omp homes on disk: omp cannot be asked about one that
 // a preview only plans, or that an uninstall never saw made.

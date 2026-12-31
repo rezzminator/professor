@@ -149,6 +149,7 @@ func printResolvedConfig(stdout io.Writer, runtime commandRuntime) {
 	fmt.Fprint(stdout, config.InstallPingSummary())
 	fmt.Fprint(stdout, config.ChatSummary())
 	fmt.Fprint(stdout, config.HerdrSummary())
+	fmt.Fprint(stdout, config.OMPSettingsSummary())
 	fmt.Fprint(stdout, config.StatuslineSummary())
 	for index, value := range []string{runtime.Paths.StateDB, runtime.Paths.CacheDB} {
 		source := config.Source([]string{"state.db", "state.cacheDb"}[index])

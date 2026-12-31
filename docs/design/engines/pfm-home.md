@@ -27,7 +27,7 @@ Where pfm keeps its own configuration and state. Nothing here belongs to one eng
 - **Written by pfm** only at the resolved path: `pfm config init` and the installer's log-default insertion.
 - Harvester owns its separate XDG configuration; `HARVESTER_CONFIG` overrides its default path. `pfm config init` and `pfm config show` do not manage Harvester settings.
 - **Created by `pfm install`** from `example.pfm.config.json` when absent; an existing file is never overwritten. Keys a newer pfm adds are reported by `pfm doctor` as `missing key … (default …)`, not written silently.
-- **Blocks:** `accounts` (the Claude account roster: `id`, `configDir`, per-account overrides), `chat` (the birth backend, below), `herdr` (`keys`, below), `claude` (every Claude launch setting — the full list is [claude-launch.md § Config keys](claude-launch.md#config-keys)), `codex`, `opencode`, `mcp`, `tmux`, `state`.
+- **Blocks:** `accounts` (the Claude account roster: `id`, `configDir`, per-account overrides), `chat` (the birth backend, below), `herdr` (`keys`, below), `claude` (every Claude launch setting — the full list is [claude-launch.md § Config keys](claude-launch.md#config-keys)), `codex`, `opencode`, `omp` (`homes`: [omp-accounts.md](omp-accounts.md); `settings`, below), `mcp`, `tmux`, `state`.
 
 ### accounts
 
@@ -120,6 +120,26 @@ Machine-wide. Its value is Herdr's `config.toml` as JSON, an object a table, lai
 - `pfm install --yes` (`wireHerdrSettings`, with Herdr present) adds each resulting key the user's `config.toml` lacks and never changes a key it sets, a table name holding a non-table value included. A top-level key goes before the first table, a table's key under its existing header, else under a new header at the end, through the one text door `insertHerdrConfigLines` (`pfm/internal/installer/herdr_config_insert.go`), which keeps every other byte and proves each insertion by decoding the result; the shell block's `default_shell` goes through the same door. It reports `set herdr settings [key = value; …] in {path}`, or `herdr settings set in {path}`. Uninstall leaves the added keys in place.
 - Load refuses any other shape, `keys` (Herdr's keymap is `herdr.keys`), and an array holding a table or `null`, naming the path: `herdr.settings.keys is Herdr's keymap: set it in herdr.keys`, `herdr.settings.ui.rows[1] must be a string, number, boolean or array`. An integer stays a TOML integer.
 - An account entry setting `herdr` fails load as an unknown field; a project file's `herdr` is named as never read. `pfm config show` prints `config herdr.settings={json} (file)`, or `none (default)` when unset (the shipped settings then apply).
+
+### omp.settings
+
+Machine-wide. An object of omp setting key to value, the keys as `omp config list` names them, laid over pfm's shipped omp settings (`pfm/internal/installer/omp_settings.json`, a value and its reason each); `example.pfm.config.json` carries the shipped values, held equal by `TestExampleOMPSettingsAreTheDefaults` (`pfm/internal/installer/omp_settings_test.go`).
+
+```json
+{
+  "omp": {
+    "settings": {
+      "task.maxConcurrency": 16,
+      "tui.screen": null
+    }
+  }
+}
+```
+
+- A value replaces the shipped one whole, a map or a list too; `null` leaves the key to omp and to what the user sets there.
+- A key named here outranks what the user set in omp; a shipped one does not. How install writes them: [omp-ui.md](omp-ui.md#what-is-installed).
+- Load refuses any other shape: `omp.settings must be an object of omp setting keys`. Keys and values are omp's to check, and install reports each it refuses.
+- An account entry setting `omp` fails load as an unknown field; a project file's `omp` is named as never read. `pfm config show` prints `config omp.settings={json} (file)`, or `none (default)` when unset (the shipped settings then apply).
 
 ### mcp.thirdParty
 

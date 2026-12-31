@@ -262,7 +262,7 @@ func newInstallerOptions(
 		options.StateDB, options.ProcRoot = runtime.Paths.StateDB, runtime.Paths.ProcRoot
 		options.ConfigPath = runtime.Config.Path
 		options.OpenCodeConfigPath = installer.OpenCodeConfigPath(runtime.Paths.Home)
-		options.OMPBinary = runtime.Config.OMP.Binary
+		options.OMPBinary, options.OMPSettings = runtime.Config.OMP.Binary, runtime.Config.OMP.Settings
 		for _, account := range runtime.Config.OMPAccounts {
 			options.OMPHomes = append(options.OMPHomes, account.Home)
 		}

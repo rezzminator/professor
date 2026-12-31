@@ -115,6 +115,9 @@ func Keys() []KeyDefault {
 		{"codex.binary", pfmengine.MustLookup(pfmengine.Codex).Binary},
 		{"opencode.binary", pfmengine.MustLookup(pfmengine.OpenCode).Binary},
 		{"omp.binary", pfmengine.MustLookup(pfmengine.OMP).Binary},
+		// omp.settings defaults to pfm's shipped omp settings (the installer's omp_settings.json), whose
+		// test holds the example's value to them.
+		{KeyOMPSettings, nil},
 		{"tmux.titles.enabled", true},
 		{"nameSync.interval", DefaultNameSyncInterval.String()},
 		{"mcp.thirdParty", map[string]any{}},

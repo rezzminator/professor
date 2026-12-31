@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +16,8 @@ import (
 // OMPPrefs is omp's launch posture, one fleet-wide as OpenCode's is.
 type OMPPrefs struct {
 	Binary string
+	// Settings is omp.settings, nil when unset; a null leaves pfm's own value of that key unset.
+	Settings map[string]any
 }
 
 // OMP is OMPPrefs under the engine's own name, as OpenCode is.
@@ -32,6 +35,8 @@ type OMPAccount struct {
 type rawOMP struct {
 	Binary *string       `json:"binary,omitempty"`
 	Homes  *[]rawOMPHome `json:"homes,omitempty"`
+
+	Settings json.RawMessage `json:"settings,omitempty"`
 }
 
 // rawOMPHome is an account beside account 1; without a home it is omp's profile
@@ -146,6 +151,9 @@ func applyOMP(result *Config, raw *rawOMP, home string) error {
 		result.OMPAccounts = accounts
 		result.Sources[engineConfigKey(pfmengine.OMP, engineKeyHomes)] = SourceFile
 	}
+	if err := applyOMPSettings(result, raw.Settings); err != nil {
+		return err
+	}
 	if raw.Binary == nil {
 		return nil
 	}
@@ -173,6 +181,9 @@ func marshalOMP(config Config, value map[string]any) {
 			}
 		}
 		block[engineKeyHomes] = homes
+	}
+	if config.OMP.Settings != nil {
+		block["settings"] = config.OMP.Settings
 	}
 	if len(block) != 0 {
 		value[pfmengine.MustLookup(pfmengine.OMP).LongName] = block

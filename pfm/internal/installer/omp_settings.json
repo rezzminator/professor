@@ -1,0 +1,85 @@
+{
+  "settings": {
+    "composer.shape": {
+      "value": "professor-prompt",
+      "reason": "The prompt professor-ui.ts registers: between two rules, in one colour."
+    },
+    "display.collapseCompacted": {
+      "value": false,
+      "reason": "Keep the messages from before a compaction on screen, which omp hides."
+    },
+    "display.pinnedAgents": {
+      "value": "off",
+      "reason": "professor-ui.ts lists the sub-agents; omp's own list would show them twice."
+    },
+    "statusLine.contextLine": {
+      "value": "off",
+      "reason": "professor-ui.ts draws how full the context is; omp's own line would show it twice."
+    },
+    "statusLine.leftSegments": {
+      "value": ["mode"],
+      "reason": "The mode alone, which only omp knows; professor-ui.ts draws every other fact."
+    },
+    "statusLine.preset": {
+      "value": "custom",
+      "reason": "omp reads leftSegments and rightSegments only under this preset."
+    },
+    "statusLine.rightSegments": {
+      "value": [],
+      "reason": "professor-ui.ts draws these facts; omp's segments would show them twice."
+    },
+    "statusLine.sessionAccent": {
+      "value": false,
+      "reason": "Keep the prompt in the theme's one colour, not one per chat."
+    },
+    "task.agentCacheRetentionOverrides": {
+      "value": {
+        "init": "short",
+        "reviewer": "short",
+        "scout": "short",
+        "security-reviewer": "short",
+        "sonic": "short",
+        "task": "short"
+      },
+      "reason": "Keep sub-agents on the 5-minute prompt cache, as Claude Code's are: they rarely outlive it, and an hour's entry costs more to write. omp takes no wildcard, so each agent it ships is named; an entry outranks the lifetime the chat was started with."
+    },
+    "task.capEffortAtParent": {
+      "value": false,
+      "reason": "Let a parent grant a sub-agent more effort than its own through professor-effort.ts; omp lowers it to the parent's level."
+    },
+    "task.maxConcurrency": {
+      "value": 64,
+      "reason": "Lift the running sub-agent limit from omp's 32, too few for agents that each fan out their own sub-agents."
+    },
+    "task.maxRecursionDepth": {
+      "value": 8,
+      "reason": "Lift the agent nesting limit from omp's 1, too shallow for agents that spawn agents."
+    },
+    "tui.screen": {
+      "value": "fullscreen",
+      "reason": "On omp's inline screen, leaving an opened agent sends the whole chat to the terminal again: 8.5 MB in a day-old chat."
+    }
+  },
+  "beforeRecord": {
+    "composer.shape": ["professor-prompt"],
+    "display.collapseCompacted": [false],
+    "display.pinnedAgents": ["off"],
+    "statusLine.contextLine": ["off"],
+    "statusLine.leftSegments": [["mode"], ["pi", "mode"]],
+    "statusLine.preset": ["custom"],
+    "statusLine.rightSegments": [[]],
+    "statusLine.sessionAccent": [false],
+    "task.agentCacheRetentionOverrides": [
+      {
+        "init": "short",
+        "reviewer": "short",
+        "scout": "short",
+        "security-reviewer": "short",
+        "sonic": "short",
+        "task": "short"
+      }
+    ],
+    "task.capEffortAtParent": [false],
+    "tui.screen": ["fullscreen"]
+  }
+}

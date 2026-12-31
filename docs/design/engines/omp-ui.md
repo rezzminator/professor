@@ -32,13 +32,14 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 
 ## What is installed
 
-`wireOMPUI` (`pfm/internal/installer/omp_ui.go`, the effort switch in `omp_effort.go`), for the agent directory of each omp account in use:
+`wireOMPUI` (`pfm/internal/installer/omp_ui.go`), for the agent directory of each omp account in use:
 
 | Piece | Where | Source |
 | --- | --- | --- |
 | status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
 | mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
-| effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
+| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
+| effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
 | handoff compaction | `extensions/professor-handoff.ts` | `pfm/internal/installer/assets/omp/professor-handoff.ts`, embedded; `wireOMPExtension` |
@@ -48,12 +49,13 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
 | `/housekeeping` | `commands/housekeeping.md` | `pfm/internal/installer/assets/omp/housekeeping.md`, embedded |
-| tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
-| what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off`; messages from before a compaction stay on screen: `display.collapseCompacted` `false` | `ompUISettings` |
+| tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
 
-- The display settings are changed only in the run that first creates the extension, through `omp config set`, and only where the user set nothing; those that came with the prompt also once, in the update of an extension from before it. One turned back later stays as the user left it.
+- Every install brings omp's settings to the shipped file with [`omp.settings`](pfm-home.md#ompsettings) over it, through `omp config set`. A key `omp.settings` names is written always. A shipped one is written where the home has no value or still holds the one install wrote last; a value the user set in omp stays, and install says so. To keep a shipped key from being set, give it `null` in `omp.settings`: resetting it in omp alone lasts until the next install.
+- What install wrote last stands in `~/.local/state/pfm/omp-settings.json`, per `config.yml`. A home from before that file counts as install's each value named under `beforeRecord` in `omp_settings.json`, a frozen list. A key that left both the shipped file and `omp.settings` is reset where the home still holds install's value. Accounts that share one `config.yml` are written once.
+- A setting omp refuses is named and stops none of the others. `pfm doctor` prints `omp settings=differ` with the keys of `omp.settings` a home does not hold, never a value.
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
-- A sub-agent of any type writes its cache at 5 minutes; the main chat keeps the lifetime it was started with. omp's setting takes agent names alone, no wildcard, so `professor-cache.ts` rewrites the marks of each request a sub-agent sends (`before_provider_request`). The setting stays for the agents omp ships, whose own cache reckoning reads it; it is set in every run that finds none. On a ChatGPT login there is no lifetime to set: omp sends none and OpenAI reports none, which the lines show as `cache auto`.
+- A sub-agent of any type writes its cache at 5 minutes; the main chat keeps the lifetime it was started with. omp's setting takes agent names alone, no wildcard, so `professor-cache.ts` rewrites the marks of each request a sub-agent sends (`before_provider_request`). The setting stays for the agents omp ships, whose own cache reckoning reads it. On a ChatGPT login there is no lifetime to set: omp sends none and OpenAI reports none, which the lines show as `cache auto`.
 - A request to an Anthropic model starts with its tools. `professor-cache.ts` puts those the main chat and a sub-agent have with the same text first, in one order, and moves omp's mark on the tools behind the last of them: a sub-agent's first request reads them from the main chat's cache. A tool whose text differs between the two (`eval`, `wait`) stays behind the mark. A tool joins the list `SHARED` only when its text is the same in both; one that depends on the agent, the model or a setting would end the shared part.
 - A command file of these names pfm did not write is kept, on install and uninstall.
 - `pfm uninstall` removes these files and resets each setting that still holds install's value.
@@ -258,9 +260,10 @@ omp adds the words typed after a command. `/ultimate` is its skill's body word f
 
 ## Surfaces that stay in sync
 
-- `professor-ui.ts` ↔ this page ↔ `ompUISettings`.
+- `professor-ui.ts` ↔ this page ↔ `omp_settings.json`.
+- `omp_settings.json` ↔ `omp.settings` in `example.pfm.config.json` (`TestExampleOMPSettingsAreTheDefaults`).
 - The gauge's width ↔ `pfm/internal/statusline/pulse.go`; the quota bar's 86% ↔ `quotaRowPercent` in `full_width_row.go`.
-- `ompPromptShape` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
+- `composer.shape` in `omp_settings.json` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
 - `CLOSE_STATUS` in `professor-ui.ts` ↔ `exitclose.CloseStatus`.
 - `Order` in `professor-reload.ts` ↔ `OMPOrder` in `pfm/internal/chatrouter/reload_omp.go`; the socket's path in both; `TRIAL_MS` stays below `ompReloadAnswer`.
 - `OPENING` in `professor-newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.

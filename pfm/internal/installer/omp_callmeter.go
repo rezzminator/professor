@@ -76,16 +76,7 @@ func CallmeterOMPExtension(home string) string {
 }
 
 // OMPExtensionHomes is homes less each whose extensions folder is an earlier one's.
-func OMPExtensionHomes(homes []string) []string {
-	var seen, distinct []string
-	for _, home := range homes {
-		folder := paths.PhysicalPath(filepath.Join(home, "extensions"))
-		if !slices.Contains(seen, folder) {
-			seen, distinct = append(seen, folder), append(distinct, home)
-		}
-	}
-	return distinct
-}
+func OMPExtensionHomes(homes []string) []string { return ompHomesDistinct(homes, "extensions") }
 
 // wireOMPCallmeter has callmeter put its extension into every omp home, or take
 // it back on uninstall. The file is callmeter's: pfm only runs `callmeter omp

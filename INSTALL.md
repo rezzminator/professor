@@ -409,6 +409,10 @@ omp's own directory, `~/.omp/agent`, is account 1. `omp.homes` in the PFM machin
 
 Without a `home`, account N lives in omp's own profile N, `~/.omp/profiles/N/agent`, so `omp --profile N` is the same login. Every account shares account 1's chats, settings and look, so a chat can be resumed on another account. How it works: [docs/design/engines/omp-accounts.md](docs/design/engines/omp-accounts.md).
 
+### omp's settings
+
+`pfm install --yes` also sets omp's own settings: the look Professor's status lines need, agents that may start agents 8 levels deep, 64 agents at once and a few more. A value you set in omp stays. Change or add values in `omp.settings` of `pfm.config.json` (machine file only), which wins over both; `null` leaves a key to omp: `"omp": {"settings": {"task.maxConcurrency": 16, "tui.screen": null}}`. The shipped values are in `example.pfm.config.json`.
+
 ---
 
 ## Updating

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
@@ -83,6 +84,20 @@ func seedWithoutDefaultNewKeys(loaded pfmconfig.Config) ([]byte, error) {
 		reflect.DeepEqual(herdrSettingsEffective(loaded.Herdr.Settings), herdrSettingsDefault()) {
 		delete(document, pfmconfig.KeyHerdr)
 		removed = true
+	}
+	// An omp.settings laying nothing over pfm's shipped omp settings would hold them against a value the
+	// user sets in omp and against later releases' values, and a pfm before the key refuses it.
+	idle, err := ompSettingsLayNothing(loaded.OMP.Settings)
+	if err != nil {
+		return nil, err
+	}
+	if idle {
+		block, key, _ := strings.Cut(pfmconfig.KeyOMPSettings, ".")
+		dropped, err := dropSeedBlockKey(document, block, key)
+		if err != nil {
+			return nil, err
+		}
+		removed = removed || dropped
 	}
 	// doctor.agentTools at the shipped list follows later releases' list only while unset, and a pfm
 	// before the key refuses it.

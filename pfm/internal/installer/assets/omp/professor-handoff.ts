@@ -50,7 +50,7 @@ const MODELS_SHOWN = 10;
 
 const LISTS = ["orders", "goals", "decisions", "done", "remaining", "blocked", "findings"] as const;
 type List = (typeof LISTS)[number];
-/** `round`: the compactions the frontier had passed when the item was added or last edited. `title` is for the person reading the call's row, no wake carries it. */
+/** `round`: the compactions the frontier had passed when the item was added or last edited. `title` names the item in the call's row and in the wake. */
 export type Item = { id: number; text: string; round: number; title?: string; waits?: string };
 export type LoadFile = { path: string; lines?: string; why?: string };
 /** `ids`: each list's next free number. `skills`, `files` and `model` are for the next compaction; `model`: the `provider/id` to continue on, asked for while on `from`. */
@@ -392,12 +392,11 @@ export function applyCall(before: Frontier, rawArgs: unknown): Applied {
 			if (title !== undefined) item.title = title;
 			if (waits) item.waits = waits;
 			else if (waits === "") delete item.waits;
-			// The title names the item for a person: a new one alone changes nothing the model holds.
-			if (item.text !== old.text || item.waits !== old.waits) item.round = frontier.rounds;
-			else if (item.title === old.title) {
+			if (item.text === old.text && item.waits === old.waits && item.title === old.title) {
 				unread.push(TEXT.same(at, id));
 				continue;
 			}
+			item.round = frontier.rounds;
 			changes.push({ list, op: "edit", id, old, new: { ...item } });
 		}
 		lists[list] = lists[list].filter((item) => !gone.has(item.id));
@@ -560,9 +559,12 @@ export function modelsNamed(asked: string, models: readonly Model[], provider: s
 // ---- The frontier as text ----
 
 const block = (head: string, rows: readonly string[]): string[] => (rows.length > 0 ? [[head, ...rows].join("\n")] : []);
-/** A list's items, each with the compactions it has passed unchanged; `rounds` 0 shows none. */
+/** A list's items, each with the compactions it has passed unchanged; `rounds` 0 shows none. A title the text already says is not said again. */
 const itemRows = (f: Frontier, list: List, rounds = f.rounds) =>
-	f.lists[list].map((item) => `[${item.id}] ${item.text}${item.waits ? TEXT.waits(item.waits) : ""}${rounds > item.round ? TEXT.tag(rounds - item.round) : ""}`);
+	f.lists[list].map(({ id, text, title, waits, round }) => {
+		const named = title && !plain(text).includes(plain(title.replace(/…$/, ""))) ? `${title}: ` : "";
+		return `[${id}] ${named}${text}${waits ? TEXT.waits(waits) : ""}${rounds > round ? TEXT.tag(rounds - round) : ""}`;
+	});
 
 /** The frontier without its orders. */
 export function frontierText(f: Frontier, rounds = f.rounds): string {

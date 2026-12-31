@@ -65,7 +65,7 @@ func settingsLeftovers(
 func ownedStatusCommand(home string, value any) bool {
 	command, ok := value.(string)
 	return ok &&
-		(command == claudelaunch.StatusLineCommand(home) || command == home+"/.local/bin/pfm statusline" || command == "pfm statusline")
+		(claudelaunch.OwnStatusLine(command, home) || command == home+"/.local/bin/pfm statusline" || command == "pfm statusline")
 }
 
 func parseAccountDocument(raw []byte) (map[string]any, error) {

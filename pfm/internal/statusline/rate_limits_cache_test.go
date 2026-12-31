@@ -366,6 +366,12 @@ func TestARedrawOfAnUnchangedPayloadKeepsItsConfirmationTime(t *testing.T) {
 	if got := draw(later, frozen); got != start.Unix() {
 		t.Fatalf("an unchanged redraw re-stamped ts=%d, want the reading's %d", got, start.Unix())
 	}
+	// The hourly sweep goes by the file's age, so the snapshot of a chat still drawn has to look fresh.
+	info, err := os.Stat(filepath.Join(root, "rates", "acct-2.frozen.json"))
+	if err != nil || !info.ModTime().Equal(later) {
+		t.Fatalf("snapshot of a redrawn chat: %v, %v; want its mtime at %s", info, err, later)
+	}
+
 	runtime := fableRuntime(root, 2, later)
 	if _, _, found, err := usagehook.ReadStatuslineSnapshot(
 		runtime.RateLimitDir, 2, runtime.ConfigDir, later, 3*time.Minute,

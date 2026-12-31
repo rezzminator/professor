@@ -97,7 +97,7 @@ const FlagSessionID = flagSessionID
 const FlagResume = flagResume
 
 // statusLineDefault names pfm's own status line, run while claude.statusLine is unset.
-const statusLineDefault = "pfm-statusline"
+const statusLineDefault = "pfm internal statusline"
 
 const (
 	SettingsFlag       = flagSettings

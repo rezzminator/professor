@@ -96,6 +96,7 @@ func TestAccountSettingsOwnership(t *testing.T) {
 		{"bare-status-line", `{"statusLine":{"command":"pfm statusline"}}`, nil, true, []string{"statusLine"}},
 		{"absolute-status-line", fmt.Sprintf(`{"statusLine":{"command":%q}}`, home+"/.local/bin/pfm statusline"), nil, true, []string{"statusLine"}},
 		{"launch-status-line", fmt.Sprintf(`{"statusLine":{"command":%q}}`, claudelaunch.StatusLineCommand(home)), nil, true, []string{"statusLine"}},
+		{"old-script-status-line", fmt.Sprintf(`{"statusLine":{"command":%q}}`, home+"/.local/bin/pfm-statusline"), nil, true, []string{"statusLine"}},
 		{"operator-status-line", `{"statusLine":{"command":"operator-status"}}`, nil, true, []string{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

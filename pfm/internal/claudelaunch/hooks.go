@@ -187,16 +187,28 @@ func herdrCommand(binary string, event herdr.Event) string {
 	return herdr.HookCommand(binary, pfmengine.Claude, event)
 }
 
-// StatusLineCommand is pfm's own status line, the one an unset claude.statusLine runs.
+// StatusLineCommand is pfm's own status line, the one an unset claude.statusLine runs. It names pfm
+// itself: every chat runs it every few seconds, and a script between costs a second shell each time.
 func StatusLineCommand(home string) string {
-	return filepath.Join(home, ".local", "bin", "pfm-statusline")
+	return filepath.Join(home, ".local", "bin", "pfm") + " internal statusline"
 }
 
-// statusLineFor is the command a launch's statusLine runs: claude.statusLine verbatim when set, as
-// claude.binary is, else pfm's own.
-func statusLineFor(prefs pfmconfig.ClaudePrefs, home string) string {
-	if prefs.StatusLine != "" {
-		return prefs.StatusLine
+// OwnStatusLine reports whether command is pfm's own status line, as launches name it now or named it
+// before, through the pfm-statusline script.
+func OwnStatusLine(command, home string) bool {
+	const script = "/.local/bin/pfm-statusline"
+	switch command {
+	case StatusLineCommand(home), home + script, "~" + script, "$HOME" + script, "${HOME}" + script:
+		return true
 	}
-	return StatusLineCommand(home)
+	return false
+}
+
+// statusLineFor is the command a launch's statusLine runs: claude.statusLine verbatim when it names a
+// command of the user's, as claude.binary is, else pfm's own.
+func statusLineFor(prefs pfmconfig.ClaudePrefs, home string) string {
+	if prefs.StatusLine == "" || OwnStatusLine(prefs.StatusLine, home) {
+		return StatusLineCommand(home)
+	}
+	return prefs.StatusLine
 }

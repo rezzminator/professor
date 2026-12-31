@@ -38,15 +38,9 @@ func TestClaudePfmsRenderedSettingsRunPlayedHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	commands := filepath.Join(fix.recordDir, "pfm-commands")
-	script := "#!/bin/sh\nprintf '%s|%s\\n' \"$*\" \"$(cat)\" >> \"" + commands + "\"\n"
+	script := "#!/bin/sh\n[ \"$*\" = 'internal statusline' ] && exec printf 'rendered status\\n'\n" +
+		"printf '%s|%s\\n' \"$*\" \"$(cat)\" >> \"" + commands + "\"\n"
 	if err := testjail.WriteExecutable(filepath.Join(bin, "pfm"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := testjail.WriteExecutable(
-		filepath.Join(bin, "pfm-statusline"),
-		[]byte("#!/bin/sh\nprintf 'rendered status\\n'\n"),
-		0o700,
-	); err != nil {
 		t.Fatal(err)
 	}
 	launch, err := claudelaunch.Render(

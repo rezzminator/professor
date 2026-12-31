@@ -1007,7 +1007,8 @@ func (installer *engine) retire(path, reason string) error {
 // end as HOST overlays — materialized like every other embedded asset by
 // stageAssets, then symlinked at their contracted ~/.local/bin/NAME so a
 // human or a cron unit can invoke them by that one name:
-//   - pfm-statusline: the context-gauge overlay over `pfm statusline`.
+//   - pfm-statusline: the status line of chats opened before launches named pfm
+//     itself (claudelaunch.StatusLineCommand); it goes once none is open.
 //   - tmux-title-renudge: the OSC-title re-emitter the pfm-name-sync
 //     systemd/launchd trio fires on a timer.
 //

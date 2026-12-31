@@ -54,7 +54,7 @@ const KeyClaudeCostLedger = "claude.costLedger"
 const KeyClaudeGptAgents = "claude.gptAgents"
 
 // KeyClaudeStatusLine is the machine-wide command Claude Code's statusLine runs at every interactive
-// launch, verbatim; unset or empty, the launch runs pfm's own ~/.local/bin/pfm-statusline.
+// launch, verbatim; unset or empty, the launch runs pfm's own, `~/.local/bin/pfm internal statusline`.
 const KeyClaudeStatusLine = "claude.statusLine"
 
 // KeyInstallPing is the machine-wide switch of pfm's two anonymous install pings (internal/installping):

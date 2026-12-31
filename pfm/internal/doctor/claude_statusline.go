@@ -12,12 +12,12 @@ import (
 )
 
 // printClaudeStatusLineDoctor reports claude.statusLine and returns the warnings it counts. Unset, it
-// prints nothing: the launch runs pfm's own status line, whose link host_overlay checks. Set, the
+// prints nothing: the launch runs pfm's own status line, as it does for a value naming pfm's. Set, the
 // command's first word must resolve to an executable, else one warning names the key, the value and
 // the fix.
 func printClaudeStatusLineDoctor(stdout io.Writer, runtime config.Runtime, runner deps.Runner) int {
 	command := runtime.Config.Claude.StatusLine
-	if command == "" {
+	if command == "" || claudelaunch.OwnStatusLine(command, runtime.Paths.Home) {
 		return 0
 	}
 	own := claudelaunch.StatusLineCommand(runtime.Paths.Home)

@@ -1,6 +1,7 @@
 package statusline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -712,8 +713,13 @@ func recordRateLimits(
 	body, err := json.Marshal(payload)
 	if err == nil {
 		body = append(body, '\n')
-		// Synced: the reading's ts is history the next run cannot make again.
-		_ = atomicfile.Write(path, body, 0o600)
+		if held, readErr := os.ReadFile(path); readErr == nil && bytes.Equal(held, body) {
+			// Marked live for the hourly sweep, without the synced write that was half of an idle chat's.
+			_ = os.Chtimes(path, now, now)
+		} else {
+			// Synced: the reading's ts is history the next run cannot make again.
+			_ = atomicfile.Write(path, body, 0o600)
+		}
 	}
 	sweepRateLimits(runtime.RateLimitDir, now)
 }
@@ -739,7 +745,7 @@ func sweepRateLimits(dir string, now time.Time) {
 
 // unchangedSince is the confirmation a snapshot of windows carries: the ts of
 // this seat's previous snapshot when it recorded the same readings for the same
-// identity, now otherwise. The file is still rewritten each draw, so the hourly
+// identity, now otherwise. The file's mtime still moves each draw, so the hourly
 // sweep keeps a live seat's file; a reader skips it by ts once it is too old.
 func unchangedSince(
 	path string,

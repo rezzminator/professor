@@ -188,12 +188,19 @@ func TestRenderFreshInteractive(t *testing.T) {
 	// claude.statusLine unset runs pfm's own status line; set, its command verbatim, the rest unchanged.
 	custom := machine
 	custom.Claude.StatusLine = "~/.local/bin/quota-statusline --rows 2"
+	// The script launches named before is pfm's own too, however the config spells it.
+	script, tilde := machine, machine
+	script.Claude.StatusLine = home + "/.local/bin/pfm-statusline"
+	tilde.Claude.StatusLine = "~/.local/bin/pfm-statusline"
+	own := home + "/.local/bin/pfm internal statusline"
 	for _, row := range []struct {
 		name    string
 		machine pfmconfig.Config
 		command string
 	}{
-		{name: "unset", machine: machine, command: home + "/.local/bin/pfm-statusline"},
+		{name: "unset", machine: machine, command: own},
+		{name: "old script", machine: script, command: own},
+		{name: "old script under ~", machine: tilde, command: own},
 		{name: "set", machine: custom, command: "~/.local/bin/quota-statusline --rows 2"},
 	} {
 		_, rendered := renderParsed(

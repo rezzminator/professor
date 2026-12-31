@@ -24,34 +24,35 @@ func TestClaudeStatusLineDoctor(t *testing.T) {
 		warnings            int
 	}{
 		{name: "unset prints nothing"},
+		{name: "pfm's own old script prints nothing", command: "~/.local/bin/pfm-statusline", path: configPath},
 		{
 			name: "home-relative command resolves", command: "~/.local/bin/quota-statusline --rows 2", path: configPath,
 			lookup: "/srv/owner/.local/bin/quota-statusline",
 			want: "doctor: config claude.statusLine=~/.local/bin/quota-statusline --rows 2 (file) ok — the Claude " +
-				"status line runs this command (/srv/owner/.local/bin/quota-statusline), not /srv/owner/.local/bin/pfm-statusline\n",
+				"status line runs this command (/srv/owner/.local/bin/quota-statusline), not /srv/owner/.local/bin/pfm internal statusline\n",
 		},
 		{
 			name: "$HOME prefix expands", command: "$HOME/bin/status", path: configPath, lookup: "/srv/owner/bin/status",
 			want: "doctor: config claude.statusLine=$HOME/bin/status (file) ok — the Claude status line runs this " +
-				"command (/srv/owner/bin/status), not /srv/owner/.local/bin/pfm-statusline\n",
+				"command (/srv/owner/bin/status), not /srv/owner/.local/bin/pfm internal statusline\n",
 		},
 		{
 			name: "bare name on PATH", command: "status-row", path: configPath, lookup: "status-row",
 			want: "doctor: config claude.statusLine=status-row (file) ok — the Claude status line runs this command " +
-				"(/usr/bin/status-row), not /srv/owner/.local/bin/pfm-statusline\n",
+				"(/usr/bin/status-row), not /srv/owner/.local/bin/pfm internal statusline\n",
 		},
 		{
 			name: "unresolved names key, value and fix", command: "${HOME}/bin/gone -x", path: configPath,
 			lookup: "/srv/owner/bin/gone", lookupErr: notFound, warnings: 1,
 			want: "doctor: config claude.statusLine=${HOME}/bin/gone -x (file) UNRESOLVED: /srv/owner/bin/gone is not " +
 				"an executable (" + notFound.Error() + ") — fix: point claude.statusLine in /cfg/pfm.config.json at an " +
-				"executable command, or remove it to run /srv/owner/.local/bin/pfm-statusline\n",
+				"executable command, or remove it to run /srv/owner/.local/bin/pfm internal statusline\n",
 		},
 		{
 			name: "unresolved with no config path", command: "gone", lookup: "gone", lookupErr: notFound, warnings: 1,
 			want: "doctor: config claude.statusLine=gone (file) UNRESOLVED: gone is not an executable (" +
 				notFound.Error() + ") — fix: point claude.statusLine in the machine config at an executable command, " +
-				"or remove it to run /srv/owner/.local/bin/pfm-statusline\n",
+				"or remove it to run /srv/owner/.local/bin/pfm internal statusline\n",
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

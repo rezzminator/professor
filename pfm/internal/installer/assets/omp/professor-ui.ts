@@ -22,7 +22,13 @@ type Ctx = {
 	/** `getCwd` rather than the context's own `cwd`, which stays at the folder the chat was in when omp made the context. */
 	sessionManager: { getSessionFile(): string | undefined; getSessionId(): string; getCwd(): string };
 	/** omp's own record of which login a chat is on; absent parts leave the account out. */
-	modelRegistry?: { authStorage?: { oauth?: { identity?(provider: string, session: string): { email?: string; accountId?: string } | undefined } } };
+	modelRegistry?: {
+		getProviderBaseUrl?(provider: string): string | undefined;
+		authStorage?: {
+			oauth?: { identity?(provider: string, session: string): { email?: string; accountId?: string } | undefined };
+			usage?: { reports?(options: { baseUrlResolver(provider: string): string | undefined; signal: AbortSignal }): Promise<UsageReport["reports"] | null> };
+		};
+	};
 	ui: {
 		setWidget(key: string, widget: (host: Host, theme: Theme) => Rows, options: { placement: "belowEditor" }): void;
 		getEditorText(): string;
@@ -51,11 +57,9 @@ type Theme = {
 };
 type Chrome = { width: number; gutter: string; text: string; pad: string; box: { horizontal: string }; border(text: string): string; status?: { content: string; width: number } };
 type Rows = { render(columns: number): string[]; invalidate(): void };
-type Run = (command: string, args: string[], options: { timeout: number }) => Promise<{ stdout: string; code: number }>;
 type Api = {
-	on(event: "session_start" | "session_switch" | "session_shutdown" | "input" | "before_provider_request", handler: (event: unknown, ctx: Ctx) => unknown): void;
+	on(event: "session_start" | "session_switch" | "session_shutdown" | "input" | "agent_start" | "agent_end" | "before_provider_request", handler: (event: unknown, ctx: Ctx) => unknown): void;
 	events: { on(channel: string, handler: (event: unknown) => void): unknown };
-	exec: Run;
 	registerComposerShape(shape: object): void;
 	pi: { getAgentDir?(): string; InteractiveMode?: { prototype: { interceptInput?: (this: Mode, handler: unknown) => () => void } } };
 	getSessionName(): string | undefined;
@@ -119,7 +123,9 @@ const CTRL_Y = /^(\x19|\x1b\[121;5(:[12])?u|\x1b\[27;5;121~)$/;
 const GIT_EVERY_MS = 5_000;
 const QUOTA_EVERY_MS = 120_000;
 const FILES_EVERY_MS = 2_000;
-const READ_CHUNK = 1 << 20;
+const SWEEP_EVERY_MS = 30_000; // how often a quiet chat's agents' files are looked at
+const AWAKE_MS = 10_000; // how long after its last sign of work a chat counts as working
+const READ_CHUNK = 1 << 18;
 const READ_PER_PASS = 8 << 20;
 
 // ── text ────────────────────────────────────────────────────────────────────
@@ -256,6 +262,12 @@ export function addSpend(into: Spend, from: Spend): Spend {
 	return into;
 }
 
+/** For a `catch`: `value` where there is no such file. */
+const absent = <T>(value: T) => (error: NodeJS.ErrnoException): T => {
+	if (error.code === "ENOENT") return value;
+	throw error;
+};
+
 /** One session file, read on from where the last pass stopped. */
 export class SessionFile {
 	spend = noSpend();
@@ -269,19 +281,16 @@ export class SessionFile {
 	#rest = Buffer.alloc(0);
 	constructor(readonly path: string) {}
 
-	/** Reads at most `budget` bytes; the bytes it read. */
-	async advance(budget: number): Promise<number> {
-		const file = await open(this.path, "r").catch((error: NodeJS.ErrnoException) => {
-			if (error.code === "ENOENT") return undefined; // not written yet
-			throw error;
-		});
-		if (!file) return 0;
+	/** Reads at most `budget` bytes, through `chunk`; the bytes it read. */
+	async advance(budget: number, chunk: Buffer): Promise<number> {
+		const size = await stat(this.path).then((s) => s.size, absent(0)); // 0: not written yet
+		if (size === this.#offset) return 0;
+		if (size < this.#offset) this.#restart(); // rewritten in place
+		const file = await open(this.path, "r");
 		try {
-			if ((await file.stat()).size < this.#offset) this.#restart(); // rewritten in place
 			let read = 0;
 			while (read < budget) {
-				const chunk = Buffer.allocUnsafe(READ_CHUNK);
-				const { bytesRead } = await file.read(chunk, 0, READ_CHUNK, this.#offset);
+				const { bytesRead } = await file.read(chunk, 0, chunk.length, this.#offset);
 				if (!bytesRead) break;
 				this.#offset += bytesRead;
 				read += bytesRead;
@@ -349,20 +358,28 @@ export class SessionFile {
 /** A session's file and every sub-agent's under it: omp keeps an agent of `X.jsonl` as `X/{agent}.jsonl`, at any depth. */
 export class SessionTree {
 	#files = new Map<string, SessionFile>();
+	#chunk = Buffer.allocUnsafe(READ_CHUNK);
+	#sweptAt = 0;
 	constructor(readonly root: string) {}
 
 	file(path: string): SessionFile | undefined {
 		return this.#files.get(path);
 	}
 
-	async refresh(): Promise<void> {
-		const paths = [this.root, ...(await below(this.root))];
+	/** Reads what was written since the last call; whether anything was. The agents' files of a `quiet` chat wait for the next sweep. */
+	async refresh(quiet: boolean, now: number): Promise<boolean> {
+		const paths = [this.root];
+		if (!quiet || now - this.#sweptAt >= SWEEP_EVERY_MS) {
+			paths.push(...(await below(this.root)));
+			this.#sweptAt = now;
+		}
 		let budget = READ_PER_PASS;
 		for (const path of paths) {
 			let file = this.#files.get(path);
 			if (!file) this.#files.set(path, (file = new SessionFile(path)));
-			if (budget > 0) budget -= await file.advance(budget);
+			if (budget > 0) budget -= await file.advance(budget, this.#chunk);
 		}
+		return budget < READ_PER_PASS;
 	}
 
 	/** The spend of one session file and of everything below it, and how many agents that is. */
@@ -381,10 +398,7 @@ export class SessionTree {
 
 async function below(session: string): Promise<string[]> {
 	const folder = session.slice(0, -".jsonl".length);
-	const entries = await readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-		if (error.code === "ENOENT") return [];
-		throw error;
-	});
+	const entries = await readdir(folder, { withFileTypes: true }).catch(absent([]));
 	const files = entries.filter((e) => e.isFile() && e.name.endsWith(".jsonl")).map((e) => join(folder, e.name));
 	return [...files, ...(await Promise.all(files.map(below))).flat()];
 }
@@ -422,7 +436,7 @@ function askGit(top: string): Promise<Git | undefined> {
 	return promise.finally(() => socket.destroy());
 }
 
-// ── quotas, from `omp usage` ────────────────────────────────────────────────
+// ── quotas, from omp's own usage reports ────────────────────────────────────
 
 export type Quota = { label: string; percent: number; resetsAt: number };
 
@@ -444,18 +458,22 @@ export function quotas(report: UsageReport | undefined, provider: string): Quota
 	return [...found.values()];
 }
 
-async function readQuotas(run: Run): Promise<UsageReport> {
+/** What the rows read of a report; the rest names the account and stays out of the cache. */
+const REPORT_KEYS = ["reports", "provider", "limits", "label", "scope", "tier", "window", "id", "resetsAt", "amount", "usedFraction"];
+
+async function readQuotas({ modelRegistry }: Ctx): Promise<UsageReport> {
 	const home = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omp/agent");
 	const cache = join(homedir(), ".cache/professor", `omp-usage-${Bun.hash(home).toString(36)}.json`);
 	const age = await stat(cache).then((s) => Date.now() - s.mtimeMs, () => Number.POSITIVE_INFINITY);
 	if (age < QUOTA_EVERY_MS) return JSON.parse(await readFile(cache, "utf8")) as UsageReport;
-	const { stdout, code } = await run(process.execPath, ["usage", "--json", "--redact", "--no-extensions"], { timeout: 20_000 });
-	if (code !== 0) throw new Error(`omp usage exited ${code}`);
-	const report = JSON.parse(stdout) as UsageReport;
+	const reports = await modelRegistry?.authStorage?.usage?.reports?.({
+		baseUrlResolver: (provider) => modelRegistry.getProviderBaseUrl?.(provider), signal: AbortSignal.timeout(20_000),
+	});
+	if (!reports) throw new Error("omp gave no usage report");
 	await mkdir(dirname(cache), { recursive: true });
-	await writeFile(`${cache}.${process.pid}`, stdout, { mode: 0o600 });
+	await writeFile(`${cache}.${process.pid}`, JSON.stringify({ reports }, REPORT_KEYS), { mode: 0o600 });
 	await rename(`${cache}.${process.pid}`, cache);
-	return report;
+	return { reports };
 }
 
 // ── sub-agents ──────────────────────────────────────────────────────────────
@@ -680,10 +698,8 @@ export function beam(width: number, glow: Glow, now = 0, runs = false, lights: r
 	for (let cell = 0; cell < width; cell++) {
 		let hot = MAIN_LIGHT;
 		let heat = 0;
-		if (runs) {
-			const behind = main - cell;
-			heat = Math.round(HEATS * (behind < 0 ? Math.max(0, 1 + behind / 3) : Math.max(0, 1 - behind / long) ** 1.6));
-		}
+		const behind = main - cell;
+		if (runs && behind > -3 && behind < long) heat = Math.round(HEATS * (behind < 0 ? 1 + behind / 3 : (1 - behind / long) ** 1.6));
 		for (const light of lights) {
 			const behind = ((now - light.from) / BEAM_MS) * (width + short) - cell;
 			if (behind <= -3 || behind >= short) continue;
@@ -703,6 +719,18 @@ export function beam(width: number, glow: Glow, now = 0, runs = false, lights: r
 }
 
 // ── the extension ───────────────────────────────────────────────────────────
+
+/** When the first clock of the rows moves next: the chat's age, what is left of its cache, a quota's reset. */
+export function nextClock(root: SessionFile | undefined, limits: Quota[], now: number): number {
+	const step = (ms: number) => (ms >= 300_000 ? 60_000 : 1_000); // calmSpan's
+	const waits = [60_000];
+	const age = root?.startedAt ? now - root.startedAt : 0;
+	if (age) waits.push(step(age) - (age % step(age)));
+	const cached = root ? root.cachedAt + root.cacheTtl - now : 0;
+	if (cached > 0) waits.push(cached >= 60_000 ? (cached % 60_000) + 1 : ((cached - 1) % 10_000) + 1);
+	for (const { resetsAt } of limits) if (resetsAt > now) waits.push(((resetsAt - now) % step(resetsAt - now)) + 1);
+	return now + Math.min(...waits);
+}
 
 /** One quota across `width` cells: its bar takes what the label leaves. */
 export function quotaRow(quota: Quota, width: number, now: number, fg: Paint): string {
@@ -734,6 +762,9 @@ const promptShape = {
 	bottom: (cx: Chrome): string => cx.border(cx.box.horizontal.repeat(cx.width)),
 };
 
+/** Tells one theme from another: omp changes the colours of the same object and tells no widget. */
+const tintOf = (theme: Theme): string => ["borderMuted", MAIN_LIGHT, "text"].map((tone) => theme.fg(tone, "x")).join("");
+
 /** Paints a theme token or an agent's own colour. With 16 colours there are too few to give each agent one: its name stays plain. */
 const painter = (theme: Theme): Paint => (tone, text, bold) => {
 	const own = HUES[tone];
@@ -742,8 +773,8 @@ const painter = (theme: Theme): Paint => (tone, text, bold) => {
 	return `${Bun.color(own[theme.dark ? 0 : 1], theme.depth === "truecolor" ? "ansi-16m" : "ansi-256")}${said}\x1b[39m`;
 };
 
-/** The rows, where the line stands in them (-1 for none), whether an agent runs, and the colours of the line's lights. */
-type Drawing = { rows: string[]; line: number; runs: boolean; glow: Glow };
+/** The rows, where the line stands in them (-1 for none), and whether an agent runs. */
+type Drawing = { rows: string[]; line: number; runs: boolean };
 
 /**
  * Where a sub-agent's copy of the extension tells the chat's of a request. omp gives every session an event bus of its own
@@ -770,6 +801,12 @@ export default function professorUI(pi: Api): void {
 	let frames: NodeJS.Timeout | undefined;
 	let kept: Drawing | undefined;
 	let stale = true; // the rows changed: the next render makes them all, not the line alone
+	let turn = false; // the chat's own model is at work
+	let awakeUntil = 0; // the chat is quiet from then on
+	let seen = ""; // the facts the rows were last made from, and when a clock among them moves
+	let clockAt = 0;
+	let glow: Glow | undefined; // mixed from the theme's `tint`
+	let tinted = "";
 	const due = { git: 0, quota: 0, files: 0 };
 	const busy = new Set<string>();
 	let view: AgentView | undefined;
@@ -952,9 +989,13 @@ export default function professorUI(pi: Api): void {
 			});
 	};
 
+	const loginOf = (chat: Ctx) =>
+		chat.model && chat.modelRegistry?.authStorage?.oauth?.identity?.(chat.model.provider, chat.sessionManager.getSessionId());
+
 	const lines = (ctx: Ctx, theme: Theme, columns: number, now: number): Drawing => {
 		const fg = painter(theme);
-		const glow = glows(fg);
+		const tint = tintOf(theme);
+		if (tint !== tinted) [glow, tinted] = [glows(fg), tint];
 		const width = Math.max(1, columns - INDENT);
 		const usage = ctx.getContextUsage();
 		const window = usage?.contextWindow ?? ctx.model?.contextWindow ?? 0;
@@ -964,7 +1005,7 @@ export default function professorUI(pi: Api): void {
 		const shown = shownAgents(agents.values(), viewed, picked);
 		const name = oneLine(pi.getSessionName() ?? "");
 		const cwd = ctx.sessionManager.getCwd();
-		const login = ctx.model && ctx.modelRegistry?.authStorage?.oauth?.identity?.(ctx.model.provider, ctx.sessionManager.getSessionId());
+		const login = loginOf(ctx);
 		const account = [accountMark(pi.pi.getAgentDir?.() ?? ""), cut(oneLine(login?.email ?? login?.accountId ?? ""), 32)].filter(Boolean).join(" ");
 		const root = tree?.file(tree.root);
 		const spend = tree?.total(tree.root).spend;
@@ -996,7 +1037,7 @@ export default function professorUI(pi: Api): void {
 		const out = block.map((parts) => left + joinParts(parts, width, fg));
 		const span = Math.max(24, Math.floor(Math.max(...out.map(cells)) * 0.86));
 		for (const quota of quotas(report, ctx.model?.provider ?? "")) out.push(left + quotaRow(quota, Math.min(width, span), now, fg));
-		if (!shown.length && picked === undefined) return { rows: out, line: -1, runs: false, glow };
+		if (!shown.length && picked === undefined) return { rows: out, line: -1, runs: false };
 		// This chat's figures end here: the line, then the chat and its agents, one row each.
 		const row = (text: string, on: boolean) => (on ? theme.bg("selectedBg", text + " ".repeat(Math.max(0, columns - cells(text)))) : text);
 		const running = shown.filter((a) => !a.endedAt).length;
@@ -1011,7 +1052,7 @@ export default function professorUI(pi: Api): void {
 		const from = Math.max(0, shown.findIndex((a) => a.id === picked) - MAX_AGENT_ROWS + 1);
 		const at = shown.findIndex((a) => a.id === picked) - from;
 		out.push(...agentRows(shown, tree, columns, now, fg, picked, viewed).map((text, i) => row(text, picked !== undefined && picked !== MAIN && i === at)));
-		return { rows: out, line, runs: running > 0, glow };
+		return { rows: out, line, runs: running > 0 };
 	};
 
 	/** Frames come only while a light is on the line. One draws the line again and keeps every other row. */
@@ -1029,6 +1070,8 @@ export default function professorUI(pi: Api): void {
 		const [now, chat] = [Date.now(), ctx];
 		try {
 			const cwd = chat.sessionManager.getCwd();
+			if (turn || kept?.runs) awakeUntil = now + AWAKE_MS;
+			const quiet = now >= awakeUntil;
 			read("git", GIT_EVERY_MS, now, async () => {
 				if (gitFor !== cwd) [gitTop, gitFor] = [await checkoutTop(cwd), cwd];
 				git = gitTop ? await askGit(gitTop) : undefined;
@@ -1036,15 +1079,24 @@ export default function professorUI(pi: Api): void {
 			read("files", FILES_EVERY_MS, now, async () => {
 				const file = chat.sessionManager.getSessionFile();
 				const next = file ? (tree?.root === file ? tree : new SessionTree(file)) : undefined;
-				await next?.refresh();
+				if (await next?.refresh(quiet, now)) awakeUntil = Date.now() + AWAKE_MS;
 				tree = next;
 			});
 			read("quota", QUOTA_EVERY_MS, now, async () => {
-				report = await readQuotas(pi.exec);
+				report = await readQuotas(chat);
+				clockAt = 0;
 			});
 			if (!ui || !theme || !width) return;
-			const next = lines(chat, theme, width, now).rows.join("\n");
-			if (next !== drawn) redraw(); // an unchanged chat costs no repaint
+			// A quiet chat's rows are made again only when a fact or a clock in them moved.
+			const facts = JSON.stringify([cwd, chat.model?.provider, chat.model?.id, pi.getThinkingLevel(), pi.getSessionName(), loginOf(chat), view?.current(), git, tintOf(theme)]);
+			if (quiet && facts === seen && now < clockAt) return;
+			seen = facts;
+			clockAt = nextClock(tree?.file(tree.root), quotas(report, chat.model?.provider ?? ""), now);
+			const next = lines(chat, theme, width, now);
+			const text = next.rows.join("\n");
+			if (text === drawn) return; // an unchanged chat costs no repaint
+			[kept, drawn] = [next, text];
+			ui.requestRender();
 		} catch (error) {
 			const text = `professor-ui: ${error}`;
 			if (text !== failed) pi.logger.warn((failed = text));
@@ -1057,6 +1109,7 @@ export default function professorUI(pi: Api): void {
 		agents.clear();
 		lights.length = 0;
 		tree = undefined;
+		turn = false;
 		stale = true;
 		due.files = due.git = 0;
 		bindKeys(chat);
@@ -1085,7 +1138,7 @@ export default function professorUI(pi: Api): void {
 					while (lights.length && now >= lights[0].from + BEAM_MS) lights.shift();
 					const lit = kept.line >= 0 && (kept.runs || lights.length > 0);
 					animate(lit);
-					return lit ? kept.rows.with(kept.line, beam(columns, kept.glow, now, kept.runs, lights)) : kept.rows;
+					return lit ? kept.rows.with(kept.line, beam(columns, glow!, now, kept.runs, lights)) : kept.rows;
 				},
 				invalidate() {
 					drawn = "";
@@ -1114,6 +1167,12 @@ export default function professorUI(pi: Api): void {
 		unstash(chat);
 		return undefined;
 	});
+	pi.on("agent_start", () => {
+		turn = true;
+	});
+	pi.on("agent_end", () => {
+		turn = false;
+	});
 	pi.on("session_shutdown", () => {
 		clearInterval(restoring);
 		clearInterval(timer);
@@ -1134,7 +1193,9 @@ export default function professorUI(pi: Api): void {
 	});
 	for (const channel of ["task:subagent:progress", "task:subagent:lifecycle"]) {
 		pi.events.on(channel, (event) => {
-			if (ctx) noteAgent(agents, event as AgentEvent, Date.now()); // omp's own event; noteAgent reads every field as optional
+			if (!ctx) return;
+			awakeUntil = Date.now() + AWAKE_MS;
+			noteAgent(agents, event as AgentEvent, Date.now()); // omp's own event; noteAgent reads every field as optional
 		});
 	}
 }

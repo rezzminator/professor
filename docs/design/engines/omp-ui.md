@@ -97,11 +97,15 @@ The extension shows an agent through `ctx.ui.agentView` where omp has it (our pa
 | Fact | Source |
 | --- | --- |
 | an agent's state, model, effort, context, tools, current step | omp's `task:subagent:progress` and `task:subagent:lifecycle` events |
-| tokens, dollars, cache, errors, compactions | the session's own file and the files below its folder, read on from the last position every two seconds; entries older than the session's start were copied in by a fork and are not counted |
+| tokens, dollars, cache, errors, compactions | the session's own file and the files below its folder, read on from the last position every two seconds, a file that did not grow left closed; in a [quiet](#what-the-lines-cost) chat the files below the folder every 30 seconds; entries older than the session's start were copied in by a fork and are not counted |
 | branch and counts | pfm's status-line source daemon, one lookup per checkout for every chat |
-| quotas | `omp usage --json --redact`, cached in `~/.cache/professor/` for every chat of the home, two minutes |
+| quotas | omp's own usage report (`modelRegistry.authStorage.usage.reports`, what `omp usage` prints), asked for by one chat of the home every two minutes and cached for the others in `~/.cache/professor/`, figures only |
 
-An unchanged chat is not repainted. A failed read is logged once in omp's log and leaves the last value drawn.
+A failed read is logged once in omp's log and leaves the last value drawn.
+
+### What the lines cost
+
+Many chats stay open at once, so a chat costs next to nothing while nothing happens in it. It is quiet ten seconds after its last sign of work: a turn, an agent at work or a line written to a session file. Then its rows are made again only when a fact in them changed (folder, model, effort, name, login, agent on screen, branch, theme) or a clock in them moves (`nextClock`), and an unchanged row set is never repainted. In a long chat making the rows costs most, since omp counts the context over the whole branch each time it is asked for. While a light is on the line, most of a frame's cost is omp's own repaint of the screen.
 
 ## The effort switch
 

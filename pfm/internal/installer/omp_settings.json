@@ -13,8 +13,8 @@
       "reason": "professor-ui.ts lists the sub-agents; omp's own list would show them twice."
     },
     "providers.webKeyless": {
-      "value": false,
-      "reason": "Search the web with the model provider's own hosted search, as Claude Code does. On, omp asks the scraped and keyless engines first and sends a page it cannot read to r.jina.ai."
+      "value": true,
+      "reason": "Search the web with Parallel's free service, no key: 45 of 46 test questions right against 42 for Anthropic's hosted search, which stays the next in line. It also turns on the page reader r.jina.ai, which professor-web.ts refuses."
     },
     "statusLine.contextLine": {
       "value": "off",

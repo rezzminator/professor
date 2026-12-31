@@ -56,6 +56,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | `/keep-improving` | `commands/keep-improving.md` | `pfm/internal/installer/assets/omp/keep-improving.md`, embedded |
 | `/keep-improving` inside a sentence | `extensions/professor-commands.ts` | `pfm/internal/installer/assets/omp/professor-commands.ts`, embedded; `wireOMPExtension` |
 | the project's `.claude/rules/` | `extensions/professor-rules.ts` | `pfm/internal/installer/assets/omp/professor-rules.ts`, embedded; `wireOMPExtension` |
+| no page through `r.jina.ai` | `extensions/professor-web.ts` | `pfm/internal/installer/assets/omp/professor-web.ts`, embedded; `wireOMPExtension` |
 | tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
 | `task.maxConcurrency` over the whole agent tree | `extensions/professor-agents.ts` | `pfm/internal/installer/assets/omp/professor-agents.ts`, embedded; `wireOMPExtension` |
 
@@ -316,6 +317,12 @@ omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. `professor-rules.
 - Of the global rules in `~/.claude/rules` only the two named in `GLOBAL` arrive, chosen by the owner.
 - The rules are read once per chat and folder, so a rule edited meanwhile leaves the prompt cache whole; `/pfm:reload` brings it in.
 
+## Web search
+
+`providers.webKeyless` is on: `web_search` asks Parallel's free service first, without a key, then the model provider's hosted search, then omp's other free engines. Of 46 questions with known answers Parallel's results held 45, Anthropic's hosted search 42, three of its misses an outdated version (omp 19.9.1, one run each). Parallel refuses some searches sent back to back; those go to the next in line.
+
+The same switch lets omp's page reader send a page it cannot read to `r.jina.ai`. `professor-web.ts` answers every request to that host with a 403 inside omp, so the reader goes on without it. It does not reach a command run in the shell; the global rule `web-requests.md` covers that.
+
 ## Surfaces that stay in sync
 
 - `professor-ui.ts` ↔ this page ↔ `omp_settings.json`.
@@ -330,4 +337,5 @@ omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. `professor-rules.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
 - `assets/omp/keep-improving.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in `professor-commands.ts`.
 - `GLOBAL` in `professor-rules.ts` ↔ the file names in `templates/global/rules/` (`TestOMPRulesReachTheModel`).
+- `providers.webKeyless` in `omp_settings.json` ↔ `professor-web.ts`: the first is on only while the second stands.
 - `assets/omp/housekeeping.md` ↔ the verdicts and options in the header of `templates/global/scripts/housekeeping.sh`.

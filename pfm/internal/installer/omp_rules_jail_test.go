@@ -2,7 +2,7 @@
 
 package installer
 
-// Which rules of a project omp's model gets is the subject: a real Node runs professor-rules.ts.
+// What omp's model gets and what omp may send is the subject: a real Node runs professor-rules.ts and professor-web.ts.
 
 import (
 	"os"
@@ -11,11 +11,22 @@ import (
 	"testing"
 )
 
-// TestOMPRulesReachTheModel runs testdata/omp-rules.test.mjs over the asset and this clone's global rules.
-func TestOMPRulesReachTheModel(t *testing.T) {
-	command := exec.CommandContext(t.Context(), "node", "--test", filepath.Join("testdata", "omp-rules.test.mjs"))
+// runNode runs one file of testdata over the embedded assets.
+func runNode(t *testing.T, file string) {
+	t.Helper()
+	command := exec.CommandContext(t.Context(), "node", "--test", filepath.Join("testdata", file))
 	command.Env = append(os.Environ(), "TMPDIR="+t.TempDir())
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
 	}
+}
+
+// TestOMPRulesReachTheModel: the project's rules and this clone's global ones.
+func TestOMPRulesReachTheModel(t *testing.T) {
+	runNode(t, "omp-rules.test.mjs")
+}
+
+// TestOMPNeverAsksTheReaderProxy: no request of omp's reaches r.jina.ai.
+func TestOMPNeverAsksTheReaderProxy(t *testing.T) {
+	runNode(t, "omp-web.test.mjs")
 }

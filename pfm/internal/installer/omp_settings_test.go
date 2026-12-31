@@ -54,7 +54,7 @@ func TestOMPSettingsOnANewHome(t *testing.T) {
 	e, runner, _ := ompSettingsFixture(t, `{}`, "", "agent")
 	must(t, e.wireOMPSettings(t.Context()))
 	const want = `{"composer.shape":"professor-prompt","display.collapseCompacted":false,` +
-		`"display.pinnedAgents":"off","providers.webKeyless":false,"statusLine.contextLine":"off",` +
+		`"display.pinnedAgents":"off","providers.webKeyless":true,"statusLine.contextLine":"off",` +
 		`"statusLine.leftSegments":["mode"],` +
 		`"statusLine.preset":"custom","statusLine.rightSegments":[],"statusLine.sessionAccent":false,` +
 		`"task.agentCacheRetentionOverrides":{"init":"short","reviewer":"short","scout":"short",` +

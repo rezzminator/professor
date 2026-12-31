@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool and commands
+# omp's status lines, sub-agent list, effort switch, harvester tools, artifact tool, crosschat and commands
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -16,12 +16,13 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The effort switch](#the-effort-switch)
 - [Harvester's tools](#harvesters-tools)
 - [The artifact tool](#the-artifact-tool)
+- [crosschat](#crosschat)
 - [The commands](#the-commands)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools and the artifact tool, which he asked for, put only the words of their `TEXT` and their results before a model; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools and the artifact tool, which he asked for, put only the words of their `TEXT` and their results before a model; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` registers no tool, command or prompt and sends no message; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -33,6 +34,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | effort switch | `extensions/professor-effort.ts`; `config.yml`: `task.capEffortAtParent` `false` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `ompEffortCap` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
+| crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
 | `/ultimate`, `/closeout` | `commands/{name}.md` | the body of `templates/global/skills/{name}/SKILL.md` in the source clone; none without a clone |
 | every sub-agent on the 5-minute prompt cache | `extensions/professor-cache.ts`; `config.yml`: `task.agentCacheRetentionOverrides`, `short` for each agent omp ships | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `ompAgentCache` |
 | what the look rests on | `config.yml`: `composer.shape` `professor-prompt`, `tui.screen` `fullscreen`, `statusLine.sessionAccent` `false`; omp's own copies of the same facts off: `statusLine.preset` `custom`, `statusLine.leftSegments` `["mode"]`, `statusLine.rightSegments` `[]`, `statusLine.contextLine` `off`, `display.pinnedAgents` `off` | `ompUISettings` |
@@ -130,6 +132,14 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 - Left out: comments, page databases, artifact types, asset uploads and page capabilities.
 - Without `claude` on PATH omp does not get the tool.
 - Checked against omp 19.9.0 and Claude Code 2.1.358.
+
+## crosschat
+
+`professor-crosschat.ts` loads the installed crosschat's own omp extension, whose path `crosschat omp-extension` prints, so a chat opened by typing `omp` has what one crosschat starts has: the tools `chats`, `message`, `new_chat` and `end_chat`, a place in the chat list, and messages from other chats.
+
+- The words of the tools are crosschat's (`plugins/crosschat/internal/tools/model.go`), the same in every engine. A sub-agent gets none.
+- An omp crosschat started has loaded the extension already (`-e`): the second loading stays off by itself.
+- Without crosschat's binary the file does nothing.
 
 ## The commands
 

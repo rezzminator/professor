@@ -150,7 +150,7 @@ A Python script drives `ls`, `status`, `last`, `call`, `kill` and `new` through 
 
 ## MCP surface
 
-pfm serves no MCP server and runs no MCP daemon. The chat tools an engine sees are crosschat's alone, four and the same in each: `chats`, `message`, `new_chat` and `end_chat`, as `mcp__plugin_crosschat_crosschat__*` in Claude Code, `mcp__crosschat__*` in Codex, `crosschat_*` in OpenCode and by their bare names in omp. A sub-agent gets none, in any engine: crosschat's own adapters hide them (Claude Code, OpenCode, omp), or its server lists it nothing and refuses its calls (Codex). pfm and crosschat put nothing else into omp's context but the messages sent to it, and a launch that asks for a role, a workbench persona, a system prompt or a tool list is refused. The `pfm chat {verb}` commands stay and route to crosschat.
+pfm serves no MCP server and runs no MCP daemon. The chat tools an engine sees are crosschat's alone, four and the same in each: `chats`, `message`, `new_chat` and `end_chat`, as `mcp__plugin_crosschat_crosschat__*` in Claude Code, `mcp__crosschat__*` in Codex, `crosschat_*` in OpenCode and by their bare names in omp, where `pfm install` puts a loader for the omp chats crosschat does not start. A sub-agent gets none, in any engine: crosschat's own adapters hide them (Claude Code, OpenCode, omp), or its server lists it nothing and refuses its calls (Codex). pfm and crosschat put nothing else into omp's context but the messages sent to it, and a launch that asks for a role, a workbench persona, a system prompt or a tool list is refused. The `pfm chat {verb}` commands stay and route to crosschat.
 
 `pfm mcp serve --stdio --family chat` still answers, with no tools and a pointer to crosschat, only for chats opened before the upgrade.
 

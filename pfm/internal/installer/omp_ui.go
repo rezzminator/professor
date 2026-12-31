@@ -18,8 +18,7 @@ const (
 	ompCacheAsset     = "omp/professor-cache.ts"
 	ompHarvesterAsset = "omp/professor-harvester.ts" // registers nothing on a machine without harvester's binary
 	ompArtifactsAsset = "omp/professor-artifacts.ts" // registers nothing on a machine without claude
-	ompHandoffAsset   = "omp/professor-handoff.ts"
-	ompNewchatAsset   = "omp/professor-newchat.ts"   // needs professor-handoff.ts, professor-reload.ts and professor-ui.ts beside it
+	ompNewchatAsset   = "omp/professor-newchat.ts"   // needs ompHandoffLoader, professor-reload.ts and professor-ui.ts beside it
 	ompCrosschatAsset = "omp/professor-crosschat.ts" // does nothing on a machine without crosschat's binary
 	ompMouseAsset     = "omp/professor-mouse.ts"     // needs professor-ui.ts beside it; does nothing on an omp whose parts differ
 	ompReloadAsset    = "omp/professor-reload.ts"
@@ -35,14 +34,19 @@ const (
 // and a command's text is sent when the user types it.
 func (installer *engine) wireOMPUI(ctx context.Context) error {
 	failed := installer.wireOMPSettings(ctx)
-	for _, home := range installer.ompHomesPresent() {
+	homes := installer.ompHomesPresent()
+	var handoff *ompHandoffPart
+	if len(homes) != 0 && installer.options.Mode != ModeUninstall {
+		handoff = installer.ompHandoffSource(ctx)
+	}
+	for _, home := range homes {
 		for _, asset := range []string{
 			ompUIAsset, ompEffortAsset, ompHarvesterAsset, ompArtifactsAsset, ompCacheAsset, ompCrosschatAsset,
-			ompHandoffAsset, ompMouseAsset, ompReloadAsset, ompNewchatAsset, ompAgentsAsset,
+			ompMouseAsset, ompReloadAsset, ompAgentsAsset,
 		} {
 			failed = errors.Join(failed, installer.wireOMPExtension(home, asset))
 		}
-		failed = errors.Join(failed, installer.wireOMPCommands(home))
+		failed = errors.Join(failed, installer.wireOMPHandoff(home, handoff), installer.wireOMPCommands(home))
 	}
 	return failed
 }

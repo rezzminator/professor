@@ -43,7 +43,7 @@ An omp chat starts with omp's own context and nothing of Professor's: no prompt,
 | effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
 | harvester's tools | `extensions/professor-harvester.ts` | `pfm/internal/installer/assets/omp/professor-harvester.ts`, embedded; `wireOMPExtension` |
 | artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
-| handoff compaction | `extensions/professor-handoff.ts` | `pfm/internal/installer/assets/omp/professor-handoff.ts`, embedded; `wireOMPExtension` |
+| handoff compaction | `extensions/professor-handoff.ts`, which loads `extensions/professor-handoff-{hash}/` | `core/` and `omp/` of the `handoff-compaction` plugin, `plugins/handoff-compaction/plugins/handoff-compaction/`; `wireOMPHandoff` |
 | `/pfm:reload` | `extensions/professor-reload.ts` | `pfm/internal/installer/assets/omp/professor-reload.ts`, embedded; `wireOMPExtension` |
 | `/handoff` | `extensions/professor-newchat.ts` | `pfm/internal/installer/assets/omp/professor-newchat.ts`, embedded; `wireOMPExtension` |
 | crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
@@ -187,8 +187,10 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 
 ## Handoff compaction
 
-`professor-handoff.ts` is the Claude Code plugin `handoff-compaction` for omp. The model holds the frontier, an object of numbered lists, and its tool `handoff_compaction` takes only the changes to it; code builds the whole text a compacted chat wakes with. No compaction makes a model write a summary.
+Handoff compaction is one plugin, `handoff-compaction`, for both engines: its `core/` holds the rules both share, `omp/` the omp extension, `hooks/` and `src/` the Claude Code side. The model holds the frontier, an object of numbered lists, and its tool `handoff_compaction` takes only the changes to it; code builds the whole text a compacted chat wakes with. No compaction makes a model write a summary.
 
+- Installed from the plugin's checkout: `claude.pluginCheckoutRoot`, else the submodule in the source clone, which `pfm install` checks out when nobody did. `core/` and `omp/` go whole into `professor-handoff-{hash}/`, named after their content; then the loader `professor-handoff.ts` names that folder; then folders of older content go. So omp always finds a whole copy. An open chat runs on the one it has read until `/reload`.
+- Without a checkout, or with one from before `omp/`, the install warns and leaves handoff compaction and `/handoff` as they are.
 - State: the newest custom entry `professor-handoff` on the branch holds the frontier, so a branch, a resume and a restart follow it.
 - Sizes: the user sets two, `start` (125k: the first notice, and from where a call compacts) and `ceiling` (60%: compacted without a call), each in tokens (`125k`, `0.6m`) or as a share of the model's window. They stand in `{omp home}/extensions/professor-handoff.json`, one file for every omp home; `/handoff-sizes` shows and sets them, and an open chat takes a change with its next message. `sizesFor` derives the rest: a sub-agent's ceiling is halfway from `ceiling` to the full window, `start` is held at the ceiling / 1.6, a notice comes every `start` / 5, the model is told twice `start` at most, and after a compaction a chat first grows by half of `start`.
 - From `start` on a call compacts inside its turn (`ctx.compact` in the mode `handoff`, the text from `session_before_compact`) and the turn goes on. At the ceiling the extension compacts by itself with the newest messages kept. No omp setting is changed.

@@ -115,7 +115,7 @@ func (installer *engine) crosschatPluginSource(ctx context.Context) (string, err
 	}
 	source := filepath.Join(build.SourceRepo, "plugins", chatEnginePlugin, "plugins", chatEnginePlugin)
 	if !hasCrosschatLauncher(source) && uninitialisedSubmodule(build.SourceRepo, chatEnginePlugin) {
-		if err := installer.initialiseChatEngineSubmodule(ctx, build.SourceRepo); err != nil {
+		if err := installer.initialiseSubmodule(ctx, build.SourceRepo, chatEnginePlugin); err != nil {
 			return "", fmt.Errorf("%w — fix: git -C %s submodule update --init -- plugins/%s, then pfm install --yes",
 				err, build.SourceRepo, chatEnginePlugin)
 		}

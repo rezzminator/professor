@@ -49,7 +49,9 @@ runs:
             # shellcheck disable=SC2086 # one import path per word
             go -C pfm test -timeout 30m -count=1 $darwin_packages
             # Then the jail tier (*_jail_test.go), whose tagged binaries internal/testjail
-            # admits on this hosted runner: real processes, so every one runs here.
+            # admits on this hosted runner: real processes, so every one runs here. The omp home
+            # one of them installs takes handoff compaction from its submodule.
+            git submodule update --init -- plugins/handoff-compaction
             go -C pfm test -timeout 30m -count=1 -tags jail ./... ;;
           e2e)
             # The e2e pfm is built with crosschat beside it, from its submodule.

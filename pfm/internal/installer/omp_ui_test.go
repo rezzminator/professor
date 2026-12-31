@@ -25,11 +25,15 @@ func TestOMPUIRoundTrip(t *testing.T) {
 			"---\nname: "+command.name+"\ndescription: d\n---\n"+body,
 		)
 	}
-	extensions := []string{
+	extensions := []string{ // the embedded ones; TestOMPHandoffComesFromThePlugin holds what the loader loads
 		"professor-ui.ts", "professor-effort.ts", "professor-harvester.ts", "professor-artifacts.ts",
-		"professor-cache.ts", "professor-crosschat.ts", "professor-handoff.ts", "professor-mouse.ts",
+		"professor-cache.ts", "professor-crosschat.ts", "professor-mouse.ts",
 		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts",
 	}
+	plugin := filepath.Join(repo, "plugins", "handoff-compaction", "plugins", "handoff-compaction")
+	writeFixture(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), "{}")
+	writeFixture(t, filepath.Join(plugin, "core", "items.ts"), "")
+	writeFixture(t, filepath.Join(plugin, "omp", "index.ts"), "")
 
 	runner.fail = "set"
 	if err := e.wireOMPUI(t.Context()); err == nil || !strings.Contains(err.Error(), "config is locked") {
@@ -62,9 +66,12 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		t.Fatalf("/closeout is not omp's own text under omp's frontmatter:\n%s", got)
 	}
 
+	handoff := filepath.Join(home, "extensions", ompHandoffLoader)
+	readFixture(t, handoff)
+
 	e.options.Mode = ModeUninstall
 	must(t, e.wireOMPUI(t.Context()))
-	gone := []string{command, closeout}
+	gone := []string{command, closeout, handoff}
 	for _, name := range extensions {
 		gone = append(gone, filepath.Join(home, "extensions", name))
 	}

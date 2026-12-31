@@ -27,7 +27,7 @@ func (installer *engine) initChatEngineSubmodule(
 	if index < 0 {
 		return targets, nil
 	}
-	if err := installer.initialiseChatEngineSubmodule(ctx, build.SourceRepo); err != nil {
+	if err := installer.initialiseSubmodule(ctx, build.SourceRepo, chatEnginePlugin); err != nil {
 		return targets, err
 	}
 	if !installer.apply {
@@ -36,9 +36,9 @@ func (installer *engine) initChatEngineSubmodule(
 	return ClaudePluginTargets(build), nil
 }
 
-// initialiseChatEngineSubmodule checks the chat engine's submodule out in clone; a preview only says so.
-func (installer *engine) initialiseChatEngineSubmodule(ctx context.Context, clone string) error {
-	path := "plugins/" + chatEnginePlugin
+// initialiseSubmodule checks the submodule of plugin out in clone; a preview only says so.
+func (installer *engine) initialiseSubmodule(ctx context.Context, clone, plugin string) error {
+	path := "plugins/" + plugin
 	return installer.change("initialise submodule "+path+" in "+clone, func() error {
 		return installer.runClaudePluginCommand(ctx, []string{
 			"git", "-C", clone, "submodule", updateVerb, "--init", "--", path,

@@ -194,7 +194,9 @@ checks_templates_scratch_paths() {
     # Go's cwd-relative `filepath.Join("tmp", …)`; (B) a fixed-name bare
     # `/tmp/<name>` a host run shares with every other checkout. Allowed: the
     # derived `/tmp/$PROJECT/…` forms, anonymous `mktemp` templates (XXXXXX),
-    # and tmux's own `/tmp/tmux-<uid>` socket dir. Container-only code (the
+    # tmux's own `/tmp/tmux-<uid>` socket dir, and the plugin check's
+    # `/tmp/plugin-<x>`, made only in the fence, where each run has a /tmp of its
+    # own (scripts/check/plugin.sh). Container-only code (the
     # fence, the e2e docker run) and test fixtures are excluded
     # BY NAME and counted, never filtered in silence; zero code files scanned
     # is a broken scan, not a clean tree. A comment line names a path, it does
@@ -214,7 +216,7 @@ checks_templates_scratch_paths() {
         /dev/null < "$code_z" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' \
         | grep -vE '\[ -[def] "?\$\{?[A-Za-z_]+\}?/tmp/[^]]*\]' || true)
       bare=$(xargs -0 grep -nE '(^|[^A-Za-z0-9_}.-])/tmp/[A-Za-z0-9_.-]' /dev/null < "$code_z" 2>/dev/null \
-        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' | grep -vE 'XXXXXX|/tmp/tmux-' || true)
+        | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(#|//|\*)' | grep -vE 'XXXXXX|/tmp/(tmux|plugin)-' || true)
       info "scratch-path policy: $code_n code file(s) scanned; $code_skipped excluded by name (container-only fence code, the e2e docker run, test fixtures)"
       if [[ -z "$repo_local$bare" ]]; then
         ok "no tracked code writes a repo-local tmp/ or a fixed-name bare /tmp path"

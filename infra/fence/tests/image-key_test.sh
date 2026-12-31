@@ -197,6 +197,7 @@ done
 install_run="$(awk '/^RUN / { run=$0; while (run ~ /\\$/ && getline) run=run "\n" $0; if (run ~ /TOOLS_BIN=/) { sub(/^RUN /, "", run); print run; exit } }' "$FENCE/pfm-dev.Dockerfile")"
 printf '#!/usr/bin/env bash\nprintf "registry=%%s\\n" "${NPM_CONFIG_REGISTRY-}"\n' >"$T/tools.sh"
 install_run="${install_run//\/opt\/pfm-tools\/tools.sh/$T/tools.sh}"
+install_run="${install_run//\/root\//$T/root/}" # its cache clean-up never touches this machine's root
 for registry in '' https://npm.example.invalid; do
   install_out="$(unset NPM_CONFIG_REGISTRY; export PFM_NPM_REGISTRY="$registry"; bash -ec "$install_run" 2>&1)"; rc=$?
   if [ "$rc" = 0 ] && [ "$install_out" = "registry=$registry" ]; then ok "tools install uses optional registry '$registry'"

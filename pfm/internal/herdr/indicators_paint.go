@@ -86,68 +86,6 @@ func decodeIndicatorTargets(
 	return targets, skipped, nil
 }
 
-// wantedIndicators is the indicator tokens a target in status carries: none
-// for idle, and for blocked none in the blink's off-phase. known is false for
-// a status Herdr does not document, which is painted as unknown.
-func wantedIndicators(status string, blinkOn bool) (tokens map[string]string, known bool) {
-	switch status {
-	case "idle":
-		return nil, true
-	case "working":
-		return map[string]string{IndicatorWorking: GlyphWorking}, true
-	case "blocked":
-		if blinkOn {
-			return map[string]string{IndicatorBlocked: GlyphBlocked}, true
-		}
-		return nil, true
-	case agentStatusDone:
-		return map[string]string{IndicatorDone: GlyphDone}, true
-	case "unknown":
-		return map[string]string{IndicatorUnknown: GlyphUnknown}, true
-	}
-	return map[string]string{IndicatorUnknown: GlyphUnknown}, false
-}
-
-// withChatCount adds the IndicatorChats token for chats to want; none for 0.
-func withChatCount(want map[string]string, chats int) map[string]string {
-	if chats == 0 {
-		return want
-	}
-	if want == nil {
-		want = map[string]string{}
-	}
-	want[IndicatorChats] = fmt.Sprintf("%d chats", chats)
-	if chats == 1 {
-		want[IndicatorChats] = "1 chat"
-	}
-	return want
-}
-
-// indicatorPatch is the token patch that takes current to want over the
-// indicator tokens and IndicatorChats alone: a wanted token that is absent or differs is set, a
-// held one that is not wanted is cleared (nil), every other token — another
-// source's — is never named. nil when nothing differs.
-func indicatorPatch(current, want map[string]string) map[string]*string {
-	var patch map[string]*string
-	for _, token := range append(IndicatorTokens(), IndicatorChats) {
-		glyph, wanted := want[token]
-		held, has := current[token]
-		switch {
-		case wanted && (!has || held != glyph):
-			if patch == nil {
-				patch = map[string]*string{}
-			}
-			patch[token] = &glyph
-		case !wanted && has:
-			if patch == nil {
-				patch = map[string]*string{}
-			}
-			patch[token] = nil
-		}
-	}
-	return patch
-}
-
 // tokenReport is one pane.report_metadata or workspace.report_metadata request
 // carrying a token patch under IndicatorSource, without a seq (Herdr ignores
 // no report of it) and without a ttl (the token stays until the next paint).

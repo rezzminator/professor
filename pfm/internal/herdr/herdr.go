@@ -19,7 +19,8 @@
 // agent-detection override that keeps a plugin reload from ringing Herdr is
 // reload_rule.go's. Which of a reporter log's torn lines count against a time
 // window is errlog_read.go's. What a chat's tmux server knows of its Herdr
-// clients is presence_tmux.go's.
+// clients is presence_tmux.go's. The tokens of the sidebar's state marks and chat
+// counts, and the patch between two sets of them, are indicators_tokens.go's.
 package herdr
 
 import (

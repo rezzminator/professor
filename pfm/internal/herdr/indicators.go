@@ -18,37 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/filelock"
 )
 
-// The sidebar state indicators pfm paints into Herdr. Herdr's own state_icon
-// cannot blink and cannot hide its idle glyph, so pfm reports one custom
-// token per pane and per workspace, the one its Herdr agent_status maps to:
-// idle carries none, blocked carries its token only in the on-phase of the
-// blink. The user's sidebar rows name these tokens as `$pfm_working` and the
-// rest; themesync keeps each one's fg equal to the Claude theme's hue.
-const (
-	IndicatorWorking = "pfm_working"
-	IndicatorBlocked = "pfm_blocked"
-	IndicatorDone    = "pfm_done"
-	IndicatorUnknown = "pfm_unknown"
-)
-
-// The glyph each indicator token carries.
-const (
-	GlyphWorking = "●"
-	GlyphBlocked = "●"
-	GlyphDone    = "✓"
-	GlyphUnknown = "○"
-)
-
-// IndicatorChats is the workspace token holding how many chats the space has
-// open ("5 chats"); a space with none carries no token. It is no state mark,
-// so IndicatorTokens leaves it out and the theme sync never colors it.
-const IndicatorChats = "pfm_chats"
-
-// IndicatorTokens lists every indicator token, in sidebar order.
-func IndicatorTokens() []string {
-	return []string{IndicatorWorking, IndicatorBlocked, IndicatorDone, IndicatorUnknown}
-}
-
 // The Herdr plugin that runs the painter: its id in Herdr's plugin registry,
 // the report source its tokens carry, and the `pfm internal` verb its hooks
 // exec.

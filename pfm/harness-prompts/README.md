@@ -67,6 +67,12 @@ The clone holds the source parts, the generated prompts and the Claude baselines
 no copy of them. `harnessprompts.go` embeds the source parts and baselines into the binary, the
 source a host without a clone composes from.
 
+## omp
+
+omp keeps its own prompt, so it gets neither head nor tail and no generated file. `omp/professor.md` is the one text it
+takes, how the chat talks to the user: `pfm install` links `APPEND_SYSTEM.md` of each omp home to it, and omp adds it
+to the main chat's prompt alone. It is not embedded: a host without a clone gets none.
+
 ## The Claude drift baseline
 
 - `claude/baselines/harness-original-v2.1.354.md` and `claude/baselines/harness-opus-v2.1.354.md`

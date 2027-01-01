@@ -65,6 +65,63 @@ func TestOMPUIRoundTrip(t *testing.T) {
 	}
 }
 
+// TestOMPAppendedPromptIsALinkToTheClone: install links the prompt, also over a
+// copy of the same text and a link into a clone that moved, and uninstall takes
+// the link away; the user's own text, file or link, stays through both.
+func TestOMPAppendedPromptIsALinkToTheClone(t *testing.T) {
+	t.Parallel()
+	const text = "# Talking to the user\n"
+	for _, tc := range []struct {
+		name, file, link, want string // link is relative to the test's root
+		ours                   bool
+	}{
+		{name: "nothing there", want: text, ours: true},
+		{name: "a copy of the same text", file: text, want: text, ours: true},
+		{name: "a link into a clone that moved", link: "gone/" + ompAppendPart, want: text, ours: true},
+		{name: "the user's file", file: "my own words\n", want: "my own words\n"},
+		{name: "the user's link", link: "own.md", want: "linked words\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, runner, _ := ompSettingsFixture(t, `{}`, "", "agent")
+			root := e.options.Home
+			e.options.SourceRepo = filepath.Join(root, "clone")
+			source := filepath.Join(e.options.SourceRepo, filepath.FromSlash(ompAppendPart))
+			writeFixture(t, source, text)
+			writeFixture(t, filepath.Join(root, "own.md"), "linked words\n")
+			path := filepath.Join(runner.home, ompAppendName)
+			if tc.file != "" {
+				writeFixture(t, path, tc.file)
+			}
+			if tc.link != "" {
+				must(t, os.Symlink(filepath.Join(root, filepath.FromSlash(tc.link)), path))
+			}
+
+			must(t, e.wireOMPAppend(path))
+			if got := readFixture(t, path); got != tc.want {
+				t.Fatalf("installed prompt reads %q, want %q", got, tc.want)
+			}
+			if target, _ := os.Readlink(path); (target == source) != tc.ours {
+				t.Fatalf("the prompt links to %q, pfm's own: want %v", target, tc.ours)
+			}
+			changed := e.report.Changed
+			must(t, e.wireOMPAppend(path))
+			if e.report.Changed != changed {
+				t.Fatal("a second install changed the prompt again")
+			}
+
+			e.options.Mode = ModeUninstall
+			must(t, e.wireOMPAppend(path))
+			if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) != tc.ours {
+				t.Fatalf("after uninstall the prompt is %v, removed: want %v", err, tc.ours)
+			}
+			if got := readFixture(t, source); got != text {
+				t.Fatalf("uninstall changed the clone's file to %q", got)
+			}
+		})
+	}
+}
+
 // TestOMPTemplateOfTheUserStays: neither install nor uninstall touches a prompt template pfm did not write.
 func TestOMPTemplateOfTheUserStays(t *testing.T) {
 	t.Parallel()

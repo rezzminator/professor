@@ -110,7 +110,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 - Every changed line traces to the task; fix broken things you hit, unless another order has you report them; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
 - No duplication: grep for the existing rule or section and reference it; code and scripts follow the flights code rule.
 - Twins move together: a `.claude/**` change any adopter could use lands in its `templates/{project|global}/**` twin in the same pass, the commit message carrying the adopter-facing change; one only this repo wants stays local; unsure → ask.
-- Right-size and finish: the simplest thing that works, no speculative abstractions, no stubs or deferred TODOs; where correct and convenient diverge, take correct, even at re-architecting cost.
+- Right-size and finish: the simplest thing that works, no speculative abstraction, stub or deferred TODO; correct beats convenient, even at re-architecting cost.
 
 ## Engine code (Go / TS / JS / Python)
 

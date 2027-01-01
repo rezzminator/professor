@@ -49,7 +49,7 @@ Leave `## Verification` out: the main chat writes it from the checks' results.
 
 ## Revise mode
 
-Given failure lines by `SendMessage` from the main chat: change what they require and nothing else, then run step 8.
+Given written files and failure lines in your brief: change what they require and nothing else, then run step 8.
 
 ## Return
 

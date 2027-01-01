@@ -132,7 +132,7 @@ One row per surface — `surface | now | verdict | fix`, verdict PASS, GAP or UN
 
 Draft every requested surface by § 2, from § 1's reads:
 
-- Local checkout: edit in place (README, community files, `.github/`, manifests, the `.tape`), left uncommitted.
+- Local checkout: edit in place (README, community files, `.github/`, manifests, the `.tape`); § 4 commits it.
 - No checkout: drafts under `/tmp/{project}/github-marketing/{owner}-{repo}/`, `{project}` per root `CLAUDE.md` § Local.
 - GitHub settings: print one `gh repo edit {repo} --description … --homepage … --add-topic …` (plus `--enable-discussions` when earned).
 - Social preview: write `social-preview.svg` at 1280×640 (logo, name, one-liner, high contrast), render it to PNG with the first available of `rsvg-convert`, `magick`, or headless Chrome (`"{chrome}" --headless --hide-scrollbars --window-size=1280,640 --screenshot={abs}/social-preview.png file://{abs}/social-preview.svg`), confirm it is under 1 MB, and tell the user to upload it at Settings → General → Social preview (no `gh repo edit` flag sets it). No renderer → hand over the SVG and name the gap.

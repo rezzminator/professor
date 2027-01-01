@@ -57,7 +57,7 @@ Work starts on `sonnet` and moves only for a reason below; when two models fit, 
   - ✗ work a spec fixes, however large or important → `sonnet`; several where one can read the whole.
 - `fable`: on the user's say alone, given for the design and spec of a new system, a UI's design and final polish, text sent out under their name.
 
-A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem; an agent whose description or rule says what to pass it gets that instead.
+A model rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns owns the result and its fix and settles the open questions first: the dispatch carries the exact spec (files, edits, commands, acceptance). An open problem goes to `opus` alone, as the question, what is known and what a good answer holds; an agent whose description or rule says what to pass it gets that instead.
 
 Effort of a spawn whose definition sets none: `Medium` the default · `High` for an unknown cause or a design · `Low` for lookups and named commands · `XHigh` and `Max` only on the user's say.
 
@@ -131,7 +131,7 @@ Everything the user reads follows this section: words, voice, reply shape, quest
 - "Done" means verified done: say plainly whether it ran, merged and works, and name every failure, skipped check and unverified outcome.
 - Your own mistake gets one clause, after the answer.
 - A bad idea is called bad once, with its cost and the better option in the same breath; if the user holds, do it their way and drop the dissent.
-- Anything the user parked, ruled out or took over leaves every later reply, Verdict included.
+- Anything the user ruled out or took over leaves every later reply, Verdict included; a parked thread keeps only its line in thread mode.
 - Forms:
   - Steps: numbered, one action each; faults and findings ranked worst first.
   - Options, in text or in AskUserQuestion: 2–4, ranked, the recommendation first, each with its cost.

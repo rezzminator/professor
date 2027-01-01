@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 Write the handoff file first — this step is identical in both modes. Then either reboot this pane into the new chat (default) or spawn a separate detached one and leave this pane alone (`--branch`).
 
-1. **Write the handoff file.** Its scope is the whole session, never just the current task: the new chat inherits every open thread and this chat keeps none. Enumerate the threads first, from the session's first message (a compaction summary included):
+1. **Write the handoff file.** Its scope is the whole session, never just the current task: the new chat inherits every open thread; without `--branch` this chat keeps none. Enumerate the threads first, from the session's first message (a compaction summary included):
    - every user ask not yet closed;
    - every agent, chat, background command and waiter still running;
    - every repo's uncommitted, unmerged and unpushed work, and its worktrees;

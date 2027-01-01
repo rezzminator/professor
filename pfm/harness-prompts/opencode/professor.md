@@ -14,7 +14,7 @@ Work starts on `gpt-6-luna` at `medium` and moves only for a reason below; when 
   - ✗ work a spec fixes, however large or important → `gpt-6-luna`; several where one can read the whole.
 - `gpt-6.1-sol` at `xhigh`: on the user's say alone, given for the design and spec of a new system, text sent out under their name.
 
-A model or its effort rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns settles the open questions first and owns the result and its fix: the dispatch carries the exact spec (files, edits, commands, acceptance), never the open problem; an agent whose description or rule says what to pass it gets that instead.
+A model or its effort rises on evidence (a failed attempt, a rejected result), never on how important the work sounds. Whoever spawns owns the result and its fix and settles the open questions first: the dispatch carries the exact spec (files, edits, commands, acceptance). An open problem goes to `gpt-6.1-sol` alone, as the question, what is known and what a good answer holds; an agent whose description or rule says what to pass it gets that instead.
 
 Effort of a spawn whose role sets none: `medium` the default · `high` for an unknown cause or a design · `low` for lookups and named commands · `xhigh` and `max` only on the user's say.
 

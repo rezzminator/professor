@@ -85,7 +85,7 @@ Make:
 
 Look:
 
-- Where the `agent-browser` CLI is installed, through Bash: `agent-browser close --all` first, then `--session {name}` on every call, each under `timeout`: `set viewport {w} {h}`, `open file://…`, `wait`, `screenshot {path}` then a Read of the PNG, `eval`, `errors`, `console`, `click`, `mouse move`, `press`, `set media dark|light|reduced-motion`. Widths 1440, 1024 and 390, light, dark and reduced motion. Without it, any real browser the session can drive; with none, the look is reported unseen per § Deliver.
+- Where the `agent-browser` CLI is installed, through Bash: `--session {name}`, a name of your own, on every call, each under `timeout`, and `close` on that session last, never `close --all`, which ends other chats' browsers: `set viewport {w} {h}`, `open file://…`, `wait`, `screenshot {path}` then a Read of the PNG, `eval`, `errors`, `console`, `click`, `mouse move`, `press`, `set media dark|light|reduced-motion`. Widths 1440, 1024 and 390, light, dark and reduced motion. Without it, any real browser the session can drive; with none, the look is reported unseen per § Deliver.
 - Animation is judged in real time with real pointer events: a seeked frame hides a frozen keyframe and a jumped clock spikes a glow.
 - Headless Chromium renders WebGL in software: bloom, pixel ratio and frame rate there stay unverified for a real GPU. The 3D scene and its no-WebGL fallback are two paths, each looked at.
 - A local harness standing in for the target (a Design artboard served with the type's `dc-runtime.js` as `./support.js`, `/_blob/` mapped to local files) proves the page's runtime, never the editor or the viewer.

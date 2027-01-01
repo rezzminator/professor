@@ -117,8 +117,9 @@ const (
 	// starts the reload it awaits, never the ended engine again.
 	EnvSeatHostEnd = "PFM_SEAT_HOST_END"
 	// EnvStatuslineListener carries the status-line source daemon's listening
-	// socket, its descriptor number, into the installed pfm the daemon execs
-	// (source.Continue, read and cleared by source.Inherited).
+	// socket, its descriptor number, and the installed binary's stamp after a
+	// colon, into the installed pfm the daemon execs (source.Continue, read and
+	// cleared by source.InheritedListener).
 	EnvStatuslineListener = "PFM_STATUSLINE_LISTENER"
 	// EnvPromptClear carries a blocked typed prompt to the detached clear
 	// (hookentry.PromptClear): a /secret prompt holds a secret, and an argv

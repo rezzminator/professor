@@ -13,7 +13,11 @@ package binwatch
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
+	"syscall"
+
+	"github.com/rezzminator/professor/pfm/internal/filestamp"
 )
 
 // ExitReplaced is a service's exit status when its binary was replaced under
@@ -27,8 +31,11 @@ const ExitReplaced = 75
 // replaced the binary it runs.
 type Image struct {
 	// Path is the executable's path, the file an install renames a new build over.
-	Path    string
-	started os.FileInfo
+	Path string
+	// Started is the Stamp of the file the process runs. A process that execs
+	// Path hands the next image the one it saw: an install that lands before
+	// that image reads its own would else pass for the build it runs.
+	Started string
 }
 
 // OwnImage is this process's executable as it is now; call it at start.
@@ -42,11 +49,25 @@ func OwnImage() (Image, error) {
 
 // ImageAt is the executable at path as it is now.
 func ImageAt(path string) (Image, error) {
-	started, err := os.Stat(path)
+	image := Image{Path: path}
+	started, err := image.Stamp()
 	if err != nil {
 		return Image{}, fmt.Errorf("stat own executable %s: %w", path, err)
 	}
-	return Image{Path: path, started: started}, nil
+	image.Started = started
+	return image, nil
+}
+
+// Stamp is the file Path names now, as text that changes with every install.
+func (image Image) Stamp() (string, error) {
+	stamp, err := filestamp.Of(image.Path)
+	if err == nil && stamp.Absent() {
+		err = &fs.PathError{Op: "stat", Path: image.Path, Err: syscall.ENOENT}
+	}
+	if err != nil {
+		return "", err
+	}
+	return stamp.String(), nil
 }
 
 // Replaced reports whether Path no longer names the file the image started
@@ -54,10 +75,6 @@ func ImageAt(path string) (Image, error) {
 // inode; a copy over it changes size or mtime — either one is a replacement.
 // A path that cannot be read is an error, never a replacement.
 func (image Image) Replaced() (bool, error) {
-	current, err := os.Stat(image.Path)
-	if err != nil {
-		return false, err
-	}
-	return !os.SameFile(image.started, current) || current.Size() != image.started.Size() ||
-		!current.ModTime().Equal(image.started.ModTime()), nil
+	current, err := image.Stamp()
+	return err == nil && current != image.Started, err
 }

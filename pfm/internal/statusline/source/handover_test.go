@@ -35,7 +35,11 @@ func TestAnAskMadeDuringTheHandoverIsAnsweredByTheNextImage(t *testing.T) {
 			t.Errorf("exec %s %q, want /installed/pfm %q", binary, argv, os.Args)
 		}
 		name, value, _ := strings.Cut(env[len(env)-1], "=")
-		left, err := strconv.Atoi(value)
+		number, seen, _ := strings.Cut(value, ":")
+		if seen != "1:2:3:4" {
+			t.Errorf("handed over the stamp %q, want the one the daemon saw", seen)
+		}
+		left, err := strconv.Atoi(number)
 		if err != nil {
 			return err
 		}
@@ -46,9 +50,14 @@ func TestAnAskMadeDuringTheHandoverIsAnsweredByTheNextImage(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		next.Inherited, err = InheritedListener(&paths.MapEnv{Values: map[string]string{name: strconv.Itoa(copied)}})
+		next.Inherited, seen, err = InheritedListener(
+			&paths.MapEnv{Values: map[string]string{name: strconv.Itoa(copied) + ":" + seen}},
+		)
 		if err != nil {
 			return err
+		}
+		if seen != "1:2:3:4" {
+			t.Errorf("the next image reads the stamp %q, want the one handed over", seen)
 		}
 		if _, set := os.LookupEnv(name); set {
 			t.Errorf("%s is still set for the next image's children", name)
@@ -68,7 +77,7 @@ func TestAnAskMadeDuringTheHandoverIsAnsweredByTheNextImage(t *testing.T) {
 		if _, err := io.WriteString(waiting, `{"source":"git","key":"/repo"}`+"\n"); err != nil {
 			return err
 		}
-		err = Continue(listener, "/installed/pfm", exec)
+		err = Continue(listener, "/installed/pfm", "1:2:3:4", exec)
 		answer := make([]byte, len(`{"source":"git"`))
 		if _, readErr := io.ReadFull(waiting, answer); readErr != nil || string(answer) != `{"source":"git"` {
 			t.Errorf("the waiting ask got %q, %v; want its answer", answer, readErr)
@@ -107,7 +116,7 @@ func TestInheritedListenerNamesWhatIsNoSocket(t *testing.T) {
 	} {
 		t.Setenv(paths.EnvStatuslineListener, tc.value)
 		env := &paths.MapEnv{Values: map[string]string{paths.EnvStatuslineListener: tc.value}}
-		if listener, err := InheritedListener(env); listener != nil || !errors.Is(err, tc.want) {
+		if listener, _, err := InheritedListener(env); listener != nil || !errors.Is(err, tc.want) {
 			t.Errorf("InheritedListener with %q = %v, %v; want %v", tc.value, listener, err, tc.want)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,9 +64,11 @@ func bindSocket(socket string) (*net.UnixListener, os.FileInfo, error) {
 // under the same pid and arguments, and leaves it the listening socket: an ask
 // made meanwhile waits in the kernel for the new image instead of failing. The
 // single-instance lock closes with the exec, for the new image to take. It
-// returns only when that failed.
+// returns only when that failed. seen is binary's stamp (binwatch.Image.Stamp)
+// when this process decided to go on: the new image counts every later install
+// as one it still has to follow, its own exec's included.
 func Continue(
-	listener *net.UnixListener, binary string, exec func(binary string, argv, env []string) error,
+	listener *net.UnixListener, binary, seen string, exec func(binary string, argv, env []string) error,
 ) (err error) {
 	file, err := listener.File()
 	if err != nil {
@@ -75,7 +78,7 @@ func Continue(
 	if _, err := unix.FcntlInt(file.Fd(), unix.F_SETFD, 0); err != nil {
 		return fmt.Errorf("keep the listening socket open: %w", err)
 	}
-	environ := append(os.Environ(), paths.EnvStatuslineListener+"="+strconv.Itoa(int(file.Fd())))
+	environ := append(os.Environ(), paths.EnvStatuslineListener+"="+strconv.Itoa(int(file.Fd()))+":"+seen)
 	if err := exec(binary, os.Args, environ); err != nil {
 		return fmt.Errorf("run %s: %w", binary, err)
 	}
@@ -83,31 +86,33 @@ func Continue(
 }
 
 // InheritedListener is the listening socket Continue left this process, nil when it
-// was started any other way. It clears the variable naming it, which no child
+// was started any other way, and the stamp handed over with it, empty from a
+// build that handed none. It clears the variable naming it, which no child
 // and no later exec may read as its own.
-func InheritedListener(env paths.Env) (*net.UnixListener, error) {
+func InheritedListener(env paths.Env) (listener *net.UnixListener, seen string, err error) {
 	text := env.Get(paths.EnvStatuslineListener)
 	if text == "" {
-		return nil, nil
+		return nil, "", nil
 	}
 	if err := os.Unsetenv(paths.EnvStatuslineListener); err != nil {
-		return nil, fmt.Errorf("clear %s: %w", paths.EnvStatuslineListener, err)
+		return nil, "", fmt.Errorf("clear %s: %w", paths.EnvStatuslineListener, err)
 	}
-	descriptor, err := strconv.ParseUint(text, 10, 31)
+	number, seen, _ := strings.Cut(text, ":")
+	descriptor, err := strconv.ParseUint(number, 10, 31)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", paths.EnvStatuslineListener, err)
+		return nil, seen, fmt.Errorf("%s: %w", paths.EnvStatuslineListener, err)
 	}
 	file := os.NewFile(uintptr(descriptor), "inherited status-line socket")
-	listener, err := net.FileListener(file)
+	inherited, err := net.FileListener(file)
 	if err = errors.Join(err, file.Close()); err != nil {
-		return nil, fmt.Errorf("%s names descriptor %d: %w", paths.EnvStatuslineListener, descriptor, err)
+		return nil, seen, fmt.Errorf("%s names descriptor %d: %w", paths.EnvStatuslineListener, descriptor, err)
 	}
-	socket, ok := listener.(*net.UnixListener)
+	socket, ok := inherited.(*net.UnixListener)
 	if !ok {
-		return nil, errors.Join(
+		return nil, seen, errors.Join(
 			fmt.Errorf("%s names descriptor %d, no unix socket", paths.EnvStatuslineListener, descriptor),
-			listener.Close(),
+			inherited.Close(),
 		)
 	}
-	return socket, nil
+	return socket, seen, nil
 }

@@ -112,19 +112,31 @@ func SourceEntry(args []string, stderr io.Writer, machine pfmconfig.Runtime, env
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log := loggedWarn(stderr)
-	inherited, err := source.InheritedListener(env)
+	inherited, started, err := source.InheritedListener(env)
 	if err != nil {
 		fmt.Fprintf(log, "pfm internal %s: binding a new socket: %v\n", source.Verb, err)
 	}
+	if started != "" {
+		image.Started = started
+	}
+	seen := image.Started // the installed build the last look for a new one saw
 	home := machine.Paths.Home
 	config := &configWatch{runtime: machine, log: log}
 	sources := daemonSources(machine.Config, home, obs.Runner(deps.RealRunner{}))
 	return source.Server{
 		Daemon: source.NewDaemon(sources, clock.Real, log), Socket: source.Socket(home),
-		Detached: *detached, Managed: sourceManaged(home, env), Replaced: image.Replaced,
+		Detached: *detached, Managed: sourceManaged(home, env),
+		Replaced: func() (bool, error) {
+			stamp, err := image.Stamp()
+			if err != nil {
+				return false, err
+			}
+			seen = stamp
+			return stamp != image.Started, nil
+		},
 		Reconfigured: config.changed,
 		Continue: func(listener *net.UnixListener) error {
-			return source.Continue(listener, image.Path, syscall.Exec)
+			return source.Continue(listener, image.Path, seen, syscall.Exec)
 		},
 		Inherited: inherited,
 		Clock:     clock.Real, Log: log,

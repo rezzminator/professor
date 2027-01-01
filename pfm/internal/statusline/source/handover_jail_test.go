@@ -16,7 +16,8 @@ import (
 
 // A real daemon whose binary is replaced twice, as two installs do, while a
 // chat asks without a pause: no ask fails, and the process stays the same one.
-// The second replacement is one only the first new image can notice.
+// The second replacement lands while the daemon still turns into the first: the
+// new image must not take it for the build it runs.
 func TestNoAskFailsWhileTheDaemonsBinaryIsReplaced(t *testing.T) {
 	built, err := testjail.PFMBinary(filepath.Join("..", "..", ".."), t.TempDir())
 	if err != nil {
@@ -31,16 +32,12 @@ func TestNoAskFailsWhileTheDaemonsBinaryIsReplaced(t *testing.T) {
 		t.Fatalf("git init %s: %v\n%s", home, err, output)
 	}
 	binary := filepath.Join(home, "pfm")
-	install := func() {
-		t.Helper()
-		if err := testjail.WriteExecutable(binary+".new", body, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Rename(binary+".new", binary); err != nil {
+	builds := []string{binary, binary + ".1", binary + ".2"}
+	for _, build := range builds {
+		if err := testjail.WriteExecutable(build, body, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	install()
 	log := &sharedLog{}
 	daemon := exec.CommandContext(t.Context(), binary, "internal", Verb)
 	daemon.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
@@ -74,7 +71,9 @@ func TestNoAskFailsWhileTheDaemonsBinaryIsReplaced(t *testing.T) {
 		}
 	}()
 	for installs := 1; installs <= 2; installs++ {
-		install()
+		if err := os.Rename(builds[installs], binary); err != nil {
+			t.Fatal(err)
+		}
 		testwait.Until(t, "the daemon going on as the new build", func() (bool, string) {
 			return strings.Count(log.String(), "going on as it\n") == installs, log.String()
 		})

@@ -70,6 +70,8 @@ func TestLaunchAgentWritesTheRenderedPlist(t *testing.T) {
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>{home}/Library/Logs/pfm/statusline.log</string>
 	<key>StandardErrorPath</key>

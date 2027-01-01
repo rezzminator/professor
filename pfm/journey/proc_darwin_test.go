@@ -19,3 +19,15 @@ func processCwd(c *harness.Ctx, pid int) string {
 	}
 	return ""
 }
+
+// imageInodes is the inode of each file process pid runs code from, its executable among them; none when
+// it is gone.
+func imageInodes(c *harness.Ctx, pid string) []string {
+	var inodes []string
+	for _, line := range strings.Split(c.Read("lsof", "-a", "-d", "txt", "-p", pid, "-Fi").Stdout, "\n") {
+		if inode, ok := strings.CutPrefix(line, "i"); ok {
+			inodes = append(inodes, inode)
+		}
+	}
+	return inodes
+}

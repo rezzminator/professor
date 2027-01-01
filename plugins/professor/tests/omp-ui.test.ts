@@ -1,8 +1,11 @@
 // The lines the extension draws and the command it colours. The clock and the extension's timer are the test's own.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import professorUI, { nextClock, SessionFile, cachePart, agentRows, commandRange, STASH } from "../plugins/professor/omp/ui.ts";
 import type { Draft } from "../plugins/professor/omp/ui.ts";
@@ -29,8 +32,8 @@ afterEach(async () => {
 	await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-async function scratch(prefix: string): Promise<string> {
-	const cwd = await mkdtemp(join(tmpdir(), prefix));
+async function scratch(prefix: string, root = tmpdir()): Promise<string> {
+	const cwd = await mkdtemp(join(root, prefix));
 	dirs.push(cwd);
 	vi.stubEnv("HOME", cwd);
 	vi.stubEnv("USERPROFILE", cwd);
@@ -54,9 +57,12 @@ const answer = (ago: number, usage?: Usage, took = 0): Answer => ({
 	type: "message", timestamp: new Date(NOW - ago + took).toISOString(), message: { role: "assistant", timestamp: NOW - ago, usage },
 });
 
-/** A chat opened on a session file that holds `entries`: `row` is its line of figures, `ask` sends a request of its own or of a sub-agent. */
-async function open(entries: readonly Answer[], identity?: Identity) {
-	const cwd = await scratch("omp-ui-");
+/**
+ * A chat opened on a session file that holds `entries`: `row` is its line of figures, `ask` sends a request
+ * of its own or of a sub-agent, and `go` moves it to another folder.
+ */
+async function open(entries: readonly Answer[], { identity, home }: { identity?: Identity; home?: string } = {}) {
+	let cwd = home ?? await scratch("omp-ui-");
 	const file = join(cwd, "s.jsonl");
 	await writeFile(file, [{ type: "session", timestamp: new Date(NOW - 9 * HOUR).toISOString() }, ...entries].map((e) => `${JSON.stringify(e)}\n`).join(""));
 	const handlers = new Map<string, UiHandler>();
@@ -94,6 +100,7 @@ async function open(entries: readonly Answer[], identity?: Identity) {
 	}, { timeout: 10_000 });
 	return {
 		row, top: () => widget.render(200)[0]!,
+		go: (folder: string) => { cwd = folder; }, tick,
 		ask: (kind: Chat["agent"]["kind"]) => handlers.get("before_provider_request")!({}, { agent: { kind, id: "a" } } as Chat),
 		close,
 	};
@@ -114,6 +121,66 @@ for (const [name, entries, want] of [
 		chat.close();
 	});
 }
+
+test("the git part outlives a daemon that has just started, not one that cannot read the folder", async () => {
+	const home = await scratch("omp-ui-", "/tmp"); // leave room for the Unix socket beneath HOME
+	const socket = join(home, ".local/state/pfm/statusline-source.sock");
+	await mkdir(dirname(socket), { recursive: true });
+	const chat = await open([answer(MINUTE, ONE_HOUR)], { home });
+	const first = { value: { branch: "kept-branch", staged: 1, modified: 2 } };
+	const unread = { value: null, error: "" };
+	let reply: { value: typeof first.value | null; error?: string } = unread;
+	let top = "";
+	let asks = 0;
+	const daemon = createServer((connection) => {
+		connection.setEncoding("utf8");
+		let request = "";
+		const receive = (chunk: string) => {
+			request += chunk;
+			const end = request.indexOf("\n");
+			if (end === -1) return;
+			connection.off("data", receive);
+			const { key } = JSON.parse(request.slice(0, end)) as { key: string };
+			if (key === top) asks++;
+			connection.end(`${JSON.stringify(reply)}\n`);
+		};
+		connection.on("data", receive);
+	});
+	const listening = once(daemon, "listening");
+	daemon.listen(socket);
+	await listening;
+	const checkout = async () => {
+		top = await mkdtemp(join(home, "checkout-"));
+		await mkdir(join(top, ".git"));
+		chat.go(top);
+	};
+	let now = NOW;
+	/** A second ask for this checkout means the chat has taken the first answer and can draw it. */
+	const shown = async (given: typeof reply) => {
+		reply = given;
+		for (const enough = asks + 2; asks < enough; ) {
+			vi.mocked(Date.now).mockReturnValue(now += 5 * SECOND);
+			chat.tick();
+			await setImmediate();
+		}
+		return chat.top();
+	};
+	try {
+		await checkout();
+		assert.doesNotMatch(await shown(unread), /kept-branch/);
+		assert.match(await shown(first), /kept-branch \+1 ~2/);
+		assert.match(await shown(unread), /kept-branch \+1 ~2/);
+		assert.doesNotMatch(await shown({ value: null, error: "git: no such folder" }), /kept-branch/);
+		assert.match(await shown(first), /kept-branch \+1 ~2/);
+		await checkout();
+		assert.doesNotMatch(await shown(unread), /kept-branch/, "another checkout");
+	} finally {
+		chat.close();
+		const closed = once(daemon, "close");
+		daemon.close();
+		await closed;
+	}
+});
 
 test("a chat with no request yet names none, and its first one counts before the answer is written", async () => {
 	const chat = await open([]);
@@ -216,7 +283,7 @@ test("an ended agent's cache and one with no lifetime carry no mark", () => {
 
 for (const [identity, want] of [[{ email: "first.last@example.com" }, "first.last"], [{ accountId: "acct-42" }, "acct-42"]] as const) {
 	test(`the account is shown as ${want}`, async () => {
-		const chat = await open([answer(MINUTE, ONE_HOUR)], identity);
+		const chat = await open([answer(MINUTE, ONE_HOUR)], { identity });
 		assert.equal(chat.top().split(" │ ")[1], want);
 		chat.close();
 	});

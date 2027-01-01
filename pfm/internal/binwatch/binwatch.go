@@ -5,8 +5,8 @@
 // Entry points:
 //   - Image (OwnImage at start, ImageAt for a path) and Image.Replaced: the one
 //     door asking whether the executable a process started from was replaced
-//     (new inode, size or mtime); the seat-host re-execs onto the installed
-//     build on it.
+//     (new inode, size or mtime); the seat-host and the status line's source
+//     daemon re-exec onto the installed build on it.
 //   - ExitReplaced: the exit a service leaves with, for its manager to start it
 //     on the new build.
 package binwatch

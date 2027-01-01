@@ -17,14 +17,18 @@ import (
 
 // A long-running service must never stay on old code, and an unchanged install must restart
 // nothing. So install records the digests of what the running one was started
-// from (the service definition and the installed pfm binary) and restarts a
-// running daemon only when that record differs. The record is written only once
+// from (the service definition and, unless the daemon follows the build by
+// itself, the installed pfm binary) and restarts a running daemon only when
+// that record differs. The record is written only once
 // no daemon is left on old code, so a restart or a reload that could not be done
 // is retried by the next install.
 type stampedService struct {
 	unit   string // its systemd unit
 	record string // the record's file name
 	word   string // what messages call it
+	// followsBuild marks a daemon that goes on as a newly installed binary by
+	// itself: its record holds the definition's digest alone.
+	followsBuild bool
 }
 
 func (installer *engine) serviceStampPath(service stampedService) string {
@@ -33,40 +37,56 @@ func (installer *engine) serviceStampPath(service stampedService) string {
 
 // serviceStamp is what a service must be started from, as recorded.
 type serviceStamp struct {
-	text string // "{definition digest} {binary digest}"
+	text string // "{definition digest} {binary digest}", or the first alone (stampedService.followsBuild)
 	// stale is that it differs from the record; definitionStale, that the
 	// definition does: the manager may still hold the old one.
 	stale, definitionStale bool
 }
 
-// serviceStamp digests definition and the installed binary. A binary not
-// there yet counts as empty; one that cannot be read is an error, never
-// "unchanged".
+// serviceStamp digests definition and, for a service that does not follow the
+// build by itself, the installed binary.
 func (installer *engine) serviceStamp(service stampedService, definition []byte) (serviceStamp, error) {
 	definitionSum := sha256.Sum256(definition)
 	definitionDigest := hex.EncodeToString(definitionSum[:])
+	text := definitionDigest
+	if !service.followsBuild {
+		binaryDigest, err := installer.installedBinaryDigest(service)
+		if err != nil {
+			return serviceStamp{}, err
+		}
+		text += " " + binaryDigest
+	}
+	body, err := os.ReadFile(installer.serviceStampPath(service))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return serviceStamp{}, fmt.Errorf("read %s's record: %w", service.word, err)
+	}
+	recorded := string(body)
+	recordedDefinition, _, _ := strings.Cut(recorded, " ")
+	if service.followsBuild {
+		recorded = recordedDefinition // an earlier install recorded the binary too
+	}
+	return serviceStamp{
+		text: text, stale: recorded != text, definitionStale: recordedDefinition != definitionDigest,
+	}, nil
+}
+
+// installedBinaryDigest digests the pfm binary service runs. One not there yet
+// counts as empty; one that cannot be read is an error, never "unchanged".
+func (installer *engine) installedBinaryDigest(service stampedService) (string, error) {
 	digest := sha256.New()
 	path := filepath.Join(installer.options.Home, ".local", "bin", "pfm")
 	binary, err := os.Open(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		return serviceStamp{}, fmt.Errorf("read the pfm binary %s runs: %w", service.word, err)
+		return "", fmt.Errorf("read the pfm binary %s runs: %w", service.word, err)
 	default:
 		_, err = io.Copy(digest, binary)
 		if err = errors.Join(err, binary.Close()); err != nil {
-			return serviceStamp{}, fmt.Errorf("read the pfm binary %s %s runs: %w", path, service.word, err)
+			return "", fmt.Errorf("read the pfm binary %s %s runs: %w", path, service.word, err)
 		}
 	}
-	recorded, err := os.ReadFile(installer.serviceStampPath(service))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return serviceStamp{}, fmt.Errorf("read %s's record: %w", service.word, err)
-	}
-	text := definitionDigest + " " + hex.EncodeToString(digest.Sum(nil))
-	recordedDefinition, _, _ := strings.Cut(string(recorded), " ")
-	return serviceStamp{
-		text: text, stale: string(recorded) != text, definitionStale: recordedDefinition != definitionDigest,
-	}, nil
+	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 func (installer *engine) recordServiceStamp(service stampedService, stamp serviceStamp) error {
@@ -93,7 +113,7 @@ func (installer *engine) removeServiceStamp(service stampedService) error {
 }
 
 // planServiceUnit runs before the units are enabled and returns the refresh
-// to run after them: only a daemon that was running then can be on old code,
+// to run after them: only a daemon that was running then can be on what changed,
 // since enable --now starts a stopped one on the new build. A state that cannot
 // be read counts as running.
 func (installer *engine) planServiceUnit(ctx context.Context, service stampedService) func(context.Context) error {
@@ -153,7 +173,7 @@ func (installer *engine) refreshServiceUnit(
 	return installer.recordServiceStamp(service, stamp)
 }
 
-// stampedServices are the units install restarts when the pfm binary changed, those the config wants.
+// stampedServices are the units install restarts when their record differs, those the config wants.
 func (installer *engine) stampedServices() []stampedService {
 	services := []stampedService{statuslineService}
 	if installer.unitWanted(chatMemoryUnitName) {

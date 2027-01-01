@@ -9,7 +9,10 @@
   pfm as a new item and posts an advisory per build; the launcher execs pfm and
   never changes. PATH is the one service search path
   every pfm unit shares (paths.ServicePath). KeepAlive restarts the daemon on
-  any exit. The installer creates ~/Library/Logs/pfm before loading this agent.
+  any exit. ProcessType Interactive lifts the CPU and disk limits launchd puts
+  on a job that names no type: every chat's screen waits on this daemon, and
+  under load a limited one, and the git it runs, answered seconds late.
+  The installer creates ~/Library/Logs/pfm before loading this agent.
 -->
 <plist version="1.0">
 <dict>
@@ -32,6 +35,8 @@
 	<true/>
 	<key>KeepAlive</key>
 	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>__PFM_HOME__/Library/Logs/pfm/statusline.log</string>
 	<key>StandardErrorPath</key>

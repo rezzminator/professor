@@ -133,4 +133,5 @@ A baseline entry that a wave ADDED (not measured from the old tree) carries its 
 - C33 `internal/workbench/opencode_crosschat_jail_test.go` (1): the staged loader is JavaScript, and which crosschat copy it imports shows only when Node runs it; kept until a fake or the journey can play it.
 - C33 `internal/installer/omp_newchat_jail_test.go` (1): `/handoff` imports the installed compaction plugin, and what it reads, keeps and opens a chat with shows only when Node runs the staged copies; the same clone supplies the composer shape.
 - C33 `internal/installer/omp_plugin_copy_jail_test.go` (1): Node runs the staged TypeScript to show that its relative `core/` imports still work after the source changes.
+- C33 `internal/statusline/source/handover_jail_test.go` (1): the real daemon execs its replaced binary under a real unix socket while a client asks, the kernel's queue between the two images the subject; kept until a fake or the journey can play it.
 - C1 `cmd/pfm/main.go` 587 -> 594: the `omp-reload` branch of `runInternalEntry` answers the professor plugin's `/pfm:reload` in omp; `chatrouter.Verbs.OMPReloadEntry` does the work.

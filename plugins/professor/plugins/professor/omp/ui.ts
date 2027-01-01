@@ -440,8 +440,11 @@ async function checkoutTop(from: string): Promise<string | undefined> {
 	}
 }
 
-/** One lookup every chat on the machine shares, so many open chats start one git, not one each. */
-function askGit(top: string): Promise<Git | undefined> {
+/**
+ * One lookup every chat on the machine shares, so many open chats start one git, not one each. A daemon still on its first
+ * look at `top` has neither value nor error: `last` stands until it has.
+ */
+function askGit(top: string, last: Git | undefined): Promise<Git | undefined> {
 	const { promise, resolve, reject } = Promise.withResolvers<Git | undefined>();
 	const socket = connect(join(homedir(), ".local/state/pfm/statusline-source.sock"));
 	let answer = "";
@@ -454,6 +457,7 @@ function askGit(top: string): Promise<Git | undefined> {
 		if (!answer.includes("\n")) return;
 		try {
 			const { value, error } = JSON.parse(answer) as GitAnswer;
+			if (!value && !error) return resolve(last);
 			resolve(value?.branch ? { branch: value.branch, staged: value.staged, modified: value.modified, stale: Boolean(error) } : undefined);
 		} catch (error) {
 			reject(error);
@@ -1190,8 +1194,12 @@ export default function professorUI(pi: Api): void {
 			if (turn || kept?.runs) awakeUntil = now + AWAKE_MS;
 			const quiet = now >= awakeUntil;
 			read("git", GIT_EVERY_MS, now, async () => {
-				if (gitFor !== cwd) [gitTop, gitFor] = [await checkoutTop(cwd), cwd];
-				git = gitTop ? await askGit(gitTop) : undefined;
+				if (gitFor !== cwd) {
+					const top = await checkoutTop(cwd);
+					if (top !== gitTop) git = undefined;
+					[gitTop, gitFor] = [top, cwd];
+				}
+				git = gitTop ? await askGit(gitTop, git) : undefined;
 			});
 			read("files", FILES_EVERY_MS, now, async () => {
 				const file = chat.sessionManager.getSessionFile();

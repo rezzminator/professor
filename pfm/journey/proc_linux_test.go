@@ -23,3 +23,9 @@ func processCwd(c *harness.Ctx, pid int) string {
 	}
 	return strings.TrimSuffix(cwd, " (deleted)")
 }
+
+// imageInodes is the inode of the file process pid's executable was started from, replaced since or not;
+// none when it is gone.
+func imageInodes(c *harness.Ctx, pid string) []string {
+	return strings.Fields(c.Read("stat", "-L", "-c", "%i", "/proc/"+pid+"/exe").Stdout)
+}

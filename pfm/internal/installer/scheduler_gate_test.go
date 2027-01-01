@@ -42,13 +42,8 @@ type fakeRunner struct {
 	// chatMemoryState is pfm-chat-memory.service's, "" read as active.
 	chatMemoryState   string
 	statuslineEnabled bool
-	// statuslinePrintsLost is how many statusline `launchctl print` reads fail
-	// without an answer before launchctl answers again.
-	statuslinePrintsLost int
-	// failKickstart makes the statusline `launchctl kickstart` fail.
-	failKickstart bool
-	failSudo      bool
-	calls         []string
+	failSudo          bool
+	calls             []string
 }
 
 func (runner *fakeRunner) Run(_ context.Context, name string, args ...string) error {
@@ -59,15 +54,6 @@ func (runner *fakeRunner) Run(_ context.Context, name string, args ...string) er
 	}
 	if runner.restartedState != "" && call == "systemctl --user restart pfm-statusline.service" {
 		runner.statuslineState = runner.restartedState
-	}
-	if runner.statuslinePrintsLost > 0 && name == "launchctl" && args[0] == "print" &&
-		strings.HasSuffix(call, "/"+statuslineLaunchdLabel) {
-		runner.statuslinePrintsLost--
-		return errors.New("launchctl: resource temporarily unavailable")
-	}
-	if runner.failKickstart && name == "launchctl" && args[0] == "kickstart" &&
-		strings.HasSuffix(call, "/"+statuslineLaunchdLabel) {
-		return errors.New("launchctl: kickstart refused")
 	}
 	if name == "sudo" && runner.failSudo {
 		return os.ErrPermission

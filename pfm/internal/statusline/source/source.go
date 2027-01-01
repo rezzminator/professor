@@ -11,6 +11,7 @@
 // wire: one JSON Request line in, one JSON Answer line out. The other files:
 //   - daemon.go: Daemon, the values in memory: leases, single-flight, the fetch cap, TTL, backoff, forgetting.
 //   - server.go: Server, the socket, the single-instance lock and the reasons the daemon leaves.
+//   - handover.go: Continue and Inherited, the socket passed to the installed build this process goes on as.
 //   - reader.go: Reader, the asking side, told once when the daemon is down.
 //   - starter.go: Managed, whether a service runs the daemon here, and Starter, its detached start where none does.
 package source

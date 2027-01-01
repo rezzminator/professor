@@ -45,11 +45,13 @@ func testServer(t *testing.T, fake *clock.Fake) (Server, *sharedLog) {
 		Socket:   filepath.Join(testjail.ShortRoot(t), "state", "s.sock"),
 		Managed:  func() bool { return false },
 		Replaced: func() (bool, error) { return false, nil },
+		Continue: func(*net.UnixListener) error { return errors.New("no exec here") },
 	}, log
 }
 
 func TestServerLeavesWithTheCodeItsReasonCarries(t *testing.T) {
 	yes := func() bool { return true }
+	const stayed = "pfm internal statusline-source: cannot go on, leaving for the next daemon: no exec here\n"
 	for _, tc := range []struct {
 		name   string
 		change func(server *Server)
@@ -58,8 +60,8 @@ func TestServerLeavesWithTheCodeItsReasonCarries(t *testing.T) {
 		after  time.Duration
 		log    string
 	}{
-		{name: "binary replaced", change: func(s *Server) { s.Replaced = func() (bool, error) { return true, nil } }, code: 75, after: time.Second, log: "pfm internal statusline-source: own executable was replaced by a new build; leaving so the next daemon runs it\n"},
-		{name: "config changed", change: func(s *Server) { s.Reconfigured = func() bool { return true } }, code: 75, after: time.Second, log: "pfm internal statusline-source: the config changed; leaving so the next daemon reads it\n"},
+		{name: "binary replaced", change: func(s *Server) { s.Replaced = func() (bool, error) { return true, nil } }, code: 75, after: time.Second, log: "pfm internal statusline-source: own executable was replaced by a new build; going on as it\n" + stayed},
+		{name: "config changed", change: func(s *Server) { s.Reconfigured = func() bool { return true } }, code: 75, after: time.Second, log: "pfm internal statusline-source: the config changed; starting over to read it\n" + stayed},
 		{name: "socket gone", ticked: func(s Server) { _ = os.Remove(s.Socket) }, code: 75, after: time.Second, log: "pfm internal statusline-source: own socket is gone; leaving so the next daemon binds it\n"},
 		{name: "detached and a service took over", change: func(s *Server) { s.Detached, s.Managed = true, yes }, after: time.Second, log: "pfm internal statusline-source: a service manages the daemon now; leaving it the socket\n"},
 		{name: "detached and nobody asks", change: func(s *Server) { s.Detached = true }, after: forgetAfter},

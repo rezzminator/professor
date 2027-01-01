@@ -211,10 +211,10 @@ func TestMarshalClaudeKeysAddedSinceTheLastReleaseAreWrittenOnlyWhenSet(t *testi
 		{
 			"keys the user set to their defaults",
 			`{"version":2,"claude":{"costLedger":true,"pluginSource":"release",` +
-				`"plugins":["cache-live-control","handoff-compaction","thinking-harder","engine-sync"]}}`,
+				`"plugins":["handoff-compaction","thinking-harder","engine-sync","professor"]}}`,
 			map[string]any{
 				"costLedger": true, "pluginSource": "release",
-				"plugins": []any{"cache-live-control", "handoff-compaction", "thinking-harder", "engine-sync"},
+				"plugins": []any{"handoff-compaction", "thinking-harder", "engine-sync", "professor"},
 			},
 		},
 		{"an explicitly empty list", `{"version":2,"claude":{"plugins":[]}}`, map[string]any{"plugins": []any{}}},

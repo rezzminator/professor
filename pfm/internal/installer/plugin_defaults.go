@@ -48,12 +48,16 @@ func readOfferedDefaultPlugins(home string, renames map[string]string) ([]string
 			return nil, fmt.Errorf("parse the offered default plugins %s: %w", path, err)
 		}
 	}
-	for index, name := range names {
+	offered := names[:0]
+	for _, name := range names {
 		if successor, renamed := renames[name]; renamed {
-			names[index] = successor
+			name = successor
+		}
+		if !slices.Contains(offered, name) {
+			offered = append(offered, name)
 		}
 	}
-	return names, nil
+	return offered, nil
 }
 
 // defaultPluginNames is each DefaultClaudePlugins name as this host plans it:

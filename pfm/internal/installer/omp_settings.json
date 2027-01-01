@@ -2,7 +2,7 @@
   "settings": {
     "composer.shape": {
       "value": "professor-prompt",
-      "reason": "The prompt professor-ui.ts registers: between two rules, in one colour."
+      "reason": "The prompt the professor plugin's omp/ui.ts registers: between two rules, in one colour."
     },
     "dev.autoqa": {
       "value": false,
@@ -14,23 +14,23 @@
     },
     "display.pinnedAgents": {
       "value": "off",
-      "reason": "professor-ui.ts lists the sub-agents; omp's own list would show them twice."
+      "reason": "The professor plugin's omp/ui.ts lists the sub-agents; omp's own list would show them twice."
     },
     "extensionRenderers.transcriptPresenters": {
       "value": true,
-      "reason": "Let the professor plugin's omp/index.ts leave out the line of a wait that a message ended; omp asks no extension while this is off."
+      "reason": "Let the professor plugin's omp/waits.ts leave out the line of a wait that a message ended; omp asks no extension while this is off."
     },
     "providers.webKeyless": {
       "value": true,
-      "reason": "Search the web with Parallel's free service, no key: 45 of 46 test questions right against 42 for Anthropic's hosted search, which stays the next in line. It also turns on the page reader r.jina.ai, which professor-web.ts refuses."
+      "reason": "Search the web with Parallel's free service, no key: 45 of 46 test questions right against 42 for Anthropic's hosted search, which stays the next in line. It also turns on the page reader r.jina.ai, which the professor plugin's omp/web.ts refuses."
     },
     "statusLine.contextLine": {
       "value": "off",
-      "reason": "professor-ui.ts draws how full the context is; omp's own line would show it twice."
+      "reason": "The professor plugin's omp/ui.ts draws how full the context is; omp's own line would show it twice."
     },
     "statusLine.leftSegments": {
       "value": ["mode"],
-      "reason": "The mode alone, which only omp knows; professor-ui.ts draws every other fact."
+      "reason": "The mode alone, which only omp knows; the professor plugin's omp/ui.ts draws every other fact."
     },
     "statusLine.preset": {
       "value": "custom",
@@ -38,7 +38,7 @@
     },
     "statusLine.rightSegments": {
       "value": [],
-      "reason": "professor-ui.ts draws these facts; omp's segments would show them twice."
+      "reason": "The professor plugin's omp/ui.ts draws these facts; omp's segments would show them twice."
     },
     "statusLine.sessionAccent": {
       "value": false,
@@ -57,11 +57,11 @@
     },
     "task.capEffortAtParent": {
       "value": false,
-      "reason": "Let a parent grant a sub-agent more effort than its own through professor-effort.ts; omp lowers it to the parent's level."
+      "reason": "Let a parent grant a sub-agent more effort than its own through thinking-harder; omp lowers it to the parent's level."
     },
     "task.maxConcurrency": {
       "value": 64,
-      "reason": "Lift the running sub-agent limit from omp's 32, too few for agents that each fan out their own sub-agents. omp counts it for each spawning agent alone; professor-agents.ts holds it over the whole tree."
+      "reason": "Lift the running sub-agent limit from omp's 32, too few for agents that each fan out their own sub-agents. omp counts it for each spawning agent alone; the professor plugin's omp/agents.ts holds it over the whole tree."
     },
     "task.maxRecursionDepth": {
       "value": 8,

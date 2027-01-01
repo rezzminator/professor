@@ -40,7 +40,7 @@ func TestAgentOpenResumesTheAgentHere(t *testing.T) {
 			}
 			_, values := rig.recipe(t)
 			if values["CLAUDE_CONFIG_DIR"] != "{home}/.cc/"+test.account ||
-				values["CACHE_LIVE_CONTROL_MAIN_TTL"] != test.ttl {
+				values["PROFESSOR_MAIN_TTL"] != test.ttl {
 				t.Errorf("the chat starts with %v, want account %s and cache %s", values, test.account, test.ttl)
 			}
 			want := "crosschat new --attach --bin {launcher} --directory {dir} --engine claude "

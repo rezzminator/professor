@@ -1,4 +1,4 @@
-import type { EngineInterface, HookFailure, On } from 'claude-code';
+import type { EngineInterface, Hook, HookFailure, On } from 'claude-code';
 import { abortOnly, untilAborted } from '../src/abort';
 import { AgentTypes } from '../src/agent-types';
 import { createLimit, type Limit, type Rows } from '../src/bounded-calls';
@@ -391,44 +391,47 @@ export function registerRules(on: On, doors: DoorsState, started: { rules?: Rule
     return next(e);
   });
 
-  // Names the loop the next SessionStart (compact) belongs to; a vetoed or precomputed compaction fires none.
-  // Matched on a message: over an empty conversation the hook stays out, as `next(e)` there is refused ("empty messages"), and Claude Code answers as with no plugin.
-  on('session.compact', { messages: { role: ['user', 'assistant'] } }, async ($, e, next) => {
-    const key = e.agentId ?? MAIN;
-    state.compacting.push(key);
-    const result = await next(e);
-    if (result.messages === undefined || e.trigger === 'precompute') unpair(state, key);
-    return result;
-  }).catch(async ($, e, next) => {
-    const loop = e.agentId ?? MAIN;
-    const detail = { kind: next.error.kind, error: next.error.message, agentId: e.agentId };
-    if (next.called) {
-      // The replay is what the compaction beneath settled to. A rejection is the compaction's own failure (the engine's
-      // or a hook's beneath): no start follows, and Claude Code reports it.
-      let result: Awaited<ReturnType<typeof next>>;
-      try {
-        result = await next(e);
-      } catch (error) {
-        unpair(state, loop);
-        plog($, state, 'debug', 'compaction-failed', `${PLUGIN}: the compaction of loop ${loop} failed beneath ${PLUGIN} (${message(error)}); Claude Code reports it, and no start follows to pair`, 'session.compact', { ...detail, error: message(error) });
-        throw error;
-      }
-      // Settled: a throw is this feature's own, past next(e); a timeout is the compaction outrunning the hook's budget,
-      // as its code past next(e) never waits. The start a compaction that went ahead fires keeps its pairing.
-      // `?.`: the result is what this feature's own code may have failed to read.
-      const ahead = result?.messages !== undefined && e.trigger !== 'precompute';
-      if (!ahead) unpair(state, loop);
-      const after = ahead ? 'its start stays paired' : 'it fires no start to pair';
-      if (next.error.kind === 'timeout') plog($, state, 'debug', 'compaction-slow', `${PLUGIN}: the compaction of loop ${loop} outran ${PLUGIN}'s hook budget; it settled, and ${after}`, 'session.compact', detail);
-      else hookFailed($, state, 'session.compact', next.error, `the compaction of loop ${loop} settled; ${after}`, detail);
-      return result;
-    }
-    unpair(state, loop);
-    hookFailed($, state, 'session.compact', next.error, `the compaction of loop ${loop} goes on untracked`, detail);
-    return next(e);
-  });
-
   started.rules = state;
+}
+
+type CompactHook = Hook<'session.compact'>;
+
+// Names the loop the next SessionStart (compact) belongs to; a vetoed or precomputed compaction fires none.
+export async function rulesCompact(e: Parameters<CompactHook>[1], next: Parameters<CompactHook>[2], state: RulesState) {
+  const key = e.agentId ?? MAIN;
+  state.compacting.push(key);
+  const result = await next(e);
+  if (result.messages === undefined || e.trigger === 'precompute') unpair(state, key);
+  return result;
+}
+
+export async function rulesCompactFailed($: EngineInterface, e: Parameters<CompactHook>[1], next: Parameters<CompactHook>[2] & { error: HookFailure; called: boolean }, state: RulesState) {
+  const loop = e.agentId ?? MAIN;
+  const detail = { kind: next.error.kind, error: next.error.message, agentId: e.agentId };
+  if (next.called) {
+    // The replay is what the compaction beneath settled to. A rejection is the compaction's own failure (the engine's
+    // or a hook's beneath): no start follows, and Claude Code reports it.
+    let result: Awaited<ReturnType<typeof next>>;
+    try {
+      result = await next(e);
+    } catch (error) {
+      unpair(state, loop);
+      plog($, state, 'debug', 'compaction-failed', `${PLUGIN}: the compaction of loop ${loop} failed beneath ${PLUGIN} (${message(error)}); Claude Code reports it, and no start follows to pair`, 'session.compact', { ...detail, error: message(error) });
+      throw error;
+    }
+    // Settled: a throw is this feature's own, past next(e); a timeout is the compaction outrunning the hook's budget,
+    // as its code past next(e) never waits. The start a compaction that went ahead fires keeps its pairing.
+    // `?.`: the result is what this feature's own code may have failed to read.
+    const ahead = result?.messages !== undefined && e.trigger !== 'precompute';
+    if (!ahead) unpair(state, loop);
+    const after = ahead ? 'its start stays paired' : 'it fires no start to pair';
+    if (next.error.kind === 'timeout') plog($, state, 'debug', 'compaction-slow', `${PLUGIN}: the compaction of loop ${loop} outran ${PLUGIN}'s hook budget; it settled, and ${after}`, 'session.compact', detail);
+    else hookFailed($, state, 'session.compact', next.error, `the compaction of loop ${loop} settled; ${after}`, detail);
+    return result;
+  }
+  unpair(state, loop);
+  hookFailed($, state, 'session.compact', next.error, `the compaction of loop ${loop} goes on untracked`, detail);
+  return next(e);
 }
 
 /** A sub-agent's targeted rules, at its start: hooks/professor.ts's classic.SubagentStart. */

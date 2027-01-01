@@ -1,9 +1,9 @@
-import type { EngineInterface, HookFailure, On } from 'claude-code';
+import type { EngineInterface, EventName, Hook, HookFailure, MatchedHook, On, RenderElement } from 'claude-code';
 import { abortedRow, untilAborted } from '../src/abort';
 import { AgentTypes } from '../src/agent-types';
 import { createLimit, inOrder, type Limit, type Rows } from '../src/bounded-calls';
 import { VERSION } from '../src/version';
-import { levelRow, PLUGIN_LOG_HOLD_ROWS, pluginLogDir, PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
+import { levelRow, PLUGIN_LOG_HOLD_ROWS, type PluginLogQueue, type PluginLogLevel } from '../src/plugin-log';
 import { killNames, readSignal, reloadAction, reloadActivityKey, reloadAskDue, reloadAskKey, reloadKillKey, reloadRecordForgotten, RELOAD_ANSWERS, RELOAD_CUT_SHORT, RELOAD_ASK_PREFIX, RELOAD_KILL_PREFIX, RELOAD_KILL_WAITING_LINE, RELOAD_POLL_MS, RELOAD_TOOL, RELOAD_WAITING_LINE, reloadOutgrown, reloadScope, reloadSignalPath, ReloadWatch, signalText, type EngineNeed, type ReloadView } from '../src/reload';
 import { agentListFailedText, engineLoopText, failureCause, hookFailureText, missingDefinition, noReloadCommand, registrationRefused, sessionStopped, skillUnnamedText, unresolvedLoopText } from '../src/visibility-failures';
 import { readDefinition, SETS, type SetName } from '../src/visibility-frontmatter';
@@ -27,13 +27,13 @@ import {
   type ScopeFile,
 } from '../src/visibility-policy';
 import { SpawnCalls } from '../src/visibility-spawns';
-import { failureShown, hookFailureEvent, killFound, killPending, killsPending, logIo, message, PLUGIN, show, type DoorsState } from './doors';
+import { failureShown, flushLogQueue, hookFailureEvent, killFound, killPending, killsPending, logQueue, message, PLUGIN, show, type DoorsState } from './doors';
 import { workerKilled, workerNote, workerRestored } from './worker';
 
 // Tool visibility's adapter, registered from professor.ts: every decision lives in src/visibility-*.ts and the
 // plugin-wide src/reload.ts. A failure is logged with its context, and the listing, the call or the spawn goes on as
-// it was. Its rows go through its own queue (rows held across a session's start and end, as below) into the plugin's
-// log; its screen lines, the queue's own included, through the plugin's one failure screen in doors.ts.
+// it was. It holds rows across session start and end until the shared log queue takes them; its screen lines,
+// the queue's own included, go through the plugin's one failure screen in doors.ts.
 
 /** The attachments that list what a loop can use. */
 // The listings it rewrites, its prompt.attachment matcher: the visible-to rules answer nested_memory, so each keeps its own hook and budget.
@@ -44,7 +44,7 @@ const COMMAND_DEPTH = 3;
 /** How many directory levels the check of a skipped command directory descends; past it the directory counts as unread. */
 const PROBE_DEPTH = 8;
 
-type Logger = { session?: string; warning?: string };
+type Logger = { queue: PluginLogQueue; session?: string; warning?: string };
 /** `carried`: a row a final step could not write, kept for the next one; its session is unknown. */
 type Pending = { level: PluginLogLevel; event: string; msg: string; hook: string; detail?: Record<string, unknown>; at: number; carried?: boolean };
 /** `lost` counts rows dropped past the hold before the logger took them; `clockFailing` keeps the clock warning to one row per streak. */
@@ -79,16 +79,13 @@ function showOnScreen($: EngineInterface, cache: Cache, text: string, hook: stri
 
 async function loggerOf($: EngineInterface, cache: Cache, state: LogState): Promise<Logger> {
   state.logger ??= (async () => {
-    const override = await $.env.get('PLUGIN_LOG_DIR');
-    const home = await $.env.get('HOME');
-    // One queue for the whole plugin, so its failing streak is said once and one writer serializes every row.
-    cache.doors.log.queue ??= new PluginLogQueue(pluginLogDir(override, home, PLUGIN), PLUGIN, VERSION);
+    const queue = await logQueue($, cache.doors.log);
     let session: string | undefined;
     let warning: string | undefined;
     try { session = await $.session.id(); } catch (error) {
       warning = `session id unavailable: ${message(error)}; session omitted`;
     }
-    return { session, warning };
+    return { queue, session, warning };
   })();
   try {
     return await state.logger;
@@ -105,7 +102,7 @@ async function loggerOf($: EngineInterface, cache: Cache, state: LogState): Prom
 async function drainLog($: EngineInterface, cache: Cache, state: LogState, final: boolean): Promise<void> {
   if (state.pending.length === 0 && state.lost === 0 && (!final || state.logger === undefined)) return;
   const logger = await loggerOf($, cache, state);
-  const queue = cache.doors.log.queue!;
+  const { queue } = logger;
   let clock: number | undefined;
   let clockError: string | undefined;
   try { clock = await $.clock.now(); } catch (error) { clockError = message(error); }
@@ -125,8 +122,7 @@ async function drainLog($: EngineInterface, cache: Cache, state: LogState, final
   for (const item of state.pending.splice(0)) {
     queue.add(levelRow({ plugin: PLUGIN, version: VERSION, level: item.level, event: item.event, msg: item.msg, where: `hooks/visibility.ts#${item.hook}`, session: item.carried ? undefined : logger.session, detail: item.detail }, item.carried ? item.at : clock ?? item.at));
   }
-  const result = await queue.flush(logIo($));
-  if (result.screen !== undefined) showOnScreen($, cache, result.screen, 'drainLog');
+  await flushLogQueue($, cache.doors.log, queue, (line) => showOnScreen($, cache, line, 'drainLog'));
   state.failing = false;
 }
 
@@ -820,22 +816,9 @@ function hookFailed($: EngineInterface, cache: Cache, hook: string, failure: Hoo
   failureShown($, cache.doors, failure, line, hook, FILE);
 }
 
-/** Registers tool visibility's hooks on the plugin's `on`, its screen lines through `doors`; sets `started.visibility`, its
- * state for the hooks the engine takes once per plugin (session.start, session.end, classic.SubagentStart, classic.SubagentStop), which
- * hooks/professor.ts registers and runs visibilityStart, visibilityEnd and visibilityLearn from. */
+/** Registers tool visibility's private hooks; professor.ts composes the events it shares. */
 export function registerVisibility(on: On, doors: DoorsState, started: { visibility?: VisibilityState }): void {
   const cache: Cache = { missing: new Set(), types: new AgentTypes(), spawns: new SpawnCalls(), log: newLog(), logDrain: Promise.resolve(), reload: { watch: new ReloadWatch(Date.now()), watching: false, failing: false, refusedSaid: false, submitting: 0, reloading: false }, doors };
-
-  // This plugin's own row of the band (the matcher names no `plugin`, so other plugins' rows never come here): records the
-  // view on screen, which a scroll flip or a view switch asks again, for the reload watch to hold by, and draws the
-  // waiting line on the main view.
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    cache.reload.watch.seen(e.props.view);
-    const agentId = (e.props.view as ReloadView | undefined)?.agentId;
-    if (cache.reload.waiting === undefined || e.props.hasSurvey || (agentId !== undefined && agentId !== '')) return next(e);
-    const { Text } = $.ui.resolve(e) as any;
-    return Text({ children: cache.reload.waiting.line });
-  });
 
   // Unchanged modules get no session.start on reload. Invalidate after core finishes,
   // even if it fails: a partial reload may already have changed the definitions.
@@ -862,22 +845,6 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
     return next(e);
   });
 
-  // The chat's activity: a prompt submitted and a turn ended, whatever answers them.
-  // `next` answers once the prompt's turn started, or it was queued behind the running one, or it was dropped.
-  on('prompt.submit', async ($, e, next) => {
-    cache.reload.submitting += 1;
-    try {
-      await noteActivity($, cache);
-      return await next(e);
-    } finally {
-      cache.reload.submitting -= 1;
-    }
-  });
-  on('turn.complete', async ($, e, next) => {
-    await noteActivity($, cache);
-    return next(e);
-  });
-
   on('prompt.attachment', { type: LISTINGS }, async ($, e, next) => {
     const result = await next(e);
     if (result.text === null) return result;
@@ -888,38 +855,64 @@ export function registerVisibility(on: On, doors: DoorsState, started: { visibil
     return next(e);
   });
 
-  // A hook that throws or overruns its budget lets the spawn through.
-  // Only a fresh spawn is gated: a resume runs under the loop resuming it, not its parent (see src/spawns.ts).
-  on('agent.spawn', async ($, e, next) => {
-    if (e.workflow === undefined && !cache.spawns.claim(e.tool_use_id)) return next(e);
-    const deny = await checkCall($, cache, [['agents', e.subagentType]], e.parentAgentId, next.signal);
-    if (deny !== undefined) plog($, cache, 'info', 'denied', deny, 'agent.spawn');
-    return deny === undefined ? next(e) : { deny };
-  }).catch(($, e, next) => {
-    hookFailed($, cache, 'agent.spawn', next.error, `agent ${e.subagentType}, loop ${e.parentAgentId ?? MAIN}`);
-    return next(e);
-  });
-
-  // A hook that throws or overruns its budget lets the call through.
-  on('tool.call', async ($, e, next) => {
-    if (e.tool === 'Agent') cache.spawns.note(e.tool_use_id);
-    const skill = (e as { skill?: unknown }).skill;
-    const targets = callTargets(e.tool, skill);
-    if (e.tool === 'Skill' && targets.length === 1) plog($, cache, 'warning', 'skill-unnamed', skillUnnamedText(skill, e.agentId ?? MAIN), 'tool.call', { agentId: e.agentId });
-    const deny = await checkCall($, cache, targets, e.agentId, next.signal);
-    if (deny !== undefined) plog($, cache, 'info', 'denied', deny, 'tool.call');
-    if (deny !== undefined) return { deny };
-    if (e.tool !== cache.reload.tool) return next(e);
-    // An aborted check starts no new work: the reload's signal write could outlive the abort's grace.
-    return next.signal?.aborted ? { result: RELOAD_CUT_SHORT } : answerReload($, cache, (e as { scope?: unknown }).scope);
-  }).catch(($, e, next) => {
-    hookFailed($, cache, 'tool.call', next.error, `tool ${e.tool}, loop ${e.agentId ?? MAIN}`);
-    return next(e);
-  });
-
   started.visibility = cache;
   // A watch not yet started (a fresh worker's hooks can fail before its session.start) takes the ask once it runs.
   doors.kills.ask = () => cache.reload.watch.askKill(Date.now());
+}
+
+type SharedArgs<E extends EventName> = Parameters<Hook<E>>;
+type AbovePromptArgs = Parameters<MatchedHook<'ui.render', { component: 'AbovePrompt' }>>;
+
+// The band's row records the view, even when keep-warm or the engine draws it. The temporary reload line takes precedence.
+export function visibilityAbovePrompt($: EngineInterface, e: AbovePromptArgs[1], next: AbovePromptArgs[2], cache: VisibilityState) {
+  cache.reload.watch.seen(e.props.view);
+  const agentId = (e.props.view as ReloadView | undefined)?.agentId;
+  if (cache.reload.waiting === undefined || e.props.hasSurvey || (agentId !== undefined && agentId !== '')) return next(e);
+  const { Text } = $.ui.resolve(e) as unknown as { Text(props: { children: string }): RenderElement };
+  return Text({ children: cache.reload.waiting.line });
+}
+
+// `next` answers once the prompt's turn started, or it was queued or dropped.
+export async function visibilityPromptSubmit($: EngineInterface, e: SharedArgs<'prompt.submit'>[1], next: SharedArgs<'prompt.submit'>[2], cache: VisibilityState) {
+  cache.reload.submitting += 1;
+  try {
+    await noteActivity($, cache);
+    return await next(e);
+  } finally {
+    cache.reload.submitting -= 1;
+  }
+}
+
+export { noteActivity as visibilityActivity };
+
+// A hook that throws or overruns its budget lets the spawn through.
+// Only a fresh spawn is gated: a resume runs under the loop resuming it, not its parent.
+export async function visibilityAgentSpawn($: EngineInterface, e: SharedArgs<'agent.spawn'>[1], next: SharedArgs<'agent.spawn'>[2], cache: VisibilityState) {
+  if (e.workflow === undefined && !cache.spawns.claim(e.tool_use_id)) return next(e);
+  const deny = await checkCall($, cache, [['agents', e.subagentType]], e.parentAgentId, next.signal);
+  if (deny !== undefined) plog($, cache, 'info', 'denied', deny, 'agent.spawn');
+  return deny === undefined ? next(e) : { deny };
+}
+
+export async function visibilityToolCall($: EngineInterface, e: SharedArgs<'tool.call'>[1], next: SharedArgs<'tool.call'>[2], cache: VisibilityState) {
+  if (e.tool === 'Agent') cache.spawns.note(e.tool_use_id);
+  const skill = (e as { skill?: unknown }).skill;
+  const targets = callTargets(e.tool, skill);
+  if (e.tool === 'Skill' && targets.length === 1) plog($, cache, 'warning', 'skill-unnamed', skillUnnamedText(skill, e.agentId ?? MAIN), 'tool.call', { agentId: e.agentId });
+  const deny = await checkCall($, cache, targets, e.agentId, next.signal);
+  if (deny !== undefined) plog($, cache, 'info', 'denied', deny, 'tool.call');
+  if (deny !== undefined) return { deny };
+  if (e.tool !== cache.reload.tool) return next(e);
+  // An aborted check starts no new work: the reload's signal write could outlive the abort's grace.
+  return next.signal?.aborted ? { result: RELOAD_CUT_SHORT } : answerReload($, cache, (e as { scope?: unknown }).scope);
+}
+
+export function visibilityAgentSpawnFailed($: EngineInterface, e: SharedArgs<'agent.spawn'>[1], cache: VisibilityState, failure: HookFailure) {
+  hookFailed($, cache, 'agent.spawn', failure, `agent ${e.subagentType}, loop ${e.parentAgentId ?? MAIN}`);
+}
+
+export function visibilityToolCallFailed($: EngineInterface, e: SharedArgs<'tool.call'>[1], cache: VisibilityState, failure: HookFailure) {
+  hookFailed($, cache, 'tool.call', failure, `tool ${e.tool}, loop ${e.agentId ?? MAIN}`);
 }
 
 /** session.start: the policy and the missing-path suppression read again at the next use, the reload tool and watch started

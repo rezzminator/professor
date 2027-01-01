@@ -147,7 +147,7 @@ func TestPrintRetiredClaudePluginsDoctor(t *testing.T) {
 				build.FromCheckout, build.SourceRepoErr = true, errors.New(testCase.sourceErr)
 			}
 			printRetiredClaudePluginsDoctor(
-				&stdout, home, "", nil, lists, build, true, tally,
+				&stdout, &paths.MapEnv{}, home, "", nil, lists, build, true, tally,
 			)
 			want := fill.Replace(testCase.want)
 			if got := stdout.String(); got != want || tally.warnings != testCase.warnings ||

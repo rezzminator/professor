@@ -20,6 +20,8 @@ function fixture() {
   // pfm where pfm install links it, answering as a pfm build does; the doctor's PATH lacks that folder.
   mkdirSync(join(home, '.local/bin'), { recursive: true });
   writeFileSync(join(home, '.local/bin/pfm'), '#!/bin/sh\necho "pfm 9.9.9-test"\n', { mode: 0o755 });
+  mkdirSync(join(home, 'bin'));
+  writeFileSync(join(home, 'bin/node'), '#!/bin/sh\necho v22.0.0\n', { mode: 0o755 });
   return { root, home, dir: join(root, 'professor') };
 }
 
@@ -29,7 +31,8 @@ const [SHELL = '', ...SHELL_ARGS] = process.getuid?.() === 0 ? ['setpriv', '--bo
 
 function doctor(env: Record<string, string>, args: string[] = ['--since', SINCE]) {
   // pfm kills a doctor at 30 s; this bound turns a blocked doctor into a failed test.
-  const out = spawnSync(SHELL, [...SHELL_ARGS, DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
+  const path = env.HOME ? `${join(env.HOME, 'bin')}:/usr/bin:/bin` : '/usr/bin:/bin';
+  const out = spawnSync(SHELL, [...SHELL_ARGS, DOCTOR, ...args], { cwd: PLUGIN_ROOT, encoding: 'utf8', env: { PATH: path, CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT, ...env } });
   const lines = out.stdout.split('\n').filter((line) => line !== '');
   for (const line of lines) expect(line, `${DOCTOR} printed a line outside the grammar`).toMatch(GRAMMAR);
   return { code: out.status, lines, stderr: out.stderr };
@@ -44,9 +47,12 @@ const deadPid = () => {
 };
 const iso = (epoch: number) => new Date(epoch * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const tail = (home: string) => [
-  'ok runtime: /bin/sh runs the log writer and the reload signal move',
+  'ok runtime: /bin/sh runs the log writer, the reload signal move and the state retention',
   `ok pfm: ${home}/.local/bin/pfm runs (pfm 9.9.9-test)`,
   `ok reload-signal: no reload signal folder yet (${home}/.local/state/professor is made at the first signal)`,
+  'ok node: node v22.0.0 writes the session state files',
+  `ok state-dir: no session state files yet (${home}/.local/state/professor/keepwarm/sessions is made at the first write)`,
+  'ok state-files: no state files yet',
 ];
 
 suite('libexec/doctor', () => {

@@ -143,7 +143,7 @@ const (
 	// A skill the user typed as a command is kept as a custom message, the skill's text its content.
 	ompCustomMessage = "custom_message"
 	ompSkillPrompt   = "skill-prompt"
-	// What a chat opens with that took over another's work (OPENING in professor-newchat.ts): the user's
+	// What a chat opens with that took over another's work (OPENING in the professor plugin's omp/newchat.ts): the user's
 	// /handoff asked for it, and he may never write a word there.
 	ompHandoffOpening = "professor-handoff-opening"
 )

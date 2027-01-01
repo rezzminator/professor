@@ -7,10 +7,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
@@ -92,6 +94,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 			inst := pluginEngine(home, binary, first, second, runner, &out, true)
 			inst.stamp = "20261215-120000"
 			inst.options.retired = shippedRetiredPlugins(t)
+			inst.options.Env = &paths.MapEnv{}
 			if tc.checkout {
 				inst.options.ClaudePluginsFromCheckout = true
 				inst.options.SourceRepo = writeMarketplaceClone(t, []string{tc.to}, []string{tc.to})
@@ -114,7 +117,7 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 			want := options
 			if tc.ownConfig != "" {
 				configs += `,"` + tc.to + `@professor":` + tc.ownConfig
-				want = tc.ownConfig
+				want = `{"options":{"floor":"low","models":["subagent:*"]}}`
 			}
 			settingsPath := filepath.Join(first, "settings.json")
 			writeFixture(t, settingsPath, `{"enabledPlugins":{"`+tc.from+`@professor":true},"env":{"PLUGIN_LOG_DIR":"`+
@@ -267,6 +270,200 @@ func TestMigrateRenamedPluginsCarriesTheUserOver(t *testing.T) {
 	}
 }
 
+func TestMigrateCachePluginIntoProfessor(t *testing.T) {
+	const current, older, professor = "cache-live-control@professor", "cache-keepwarm@professor", "professor@professor"
+	const oldOptions = `{"mainTtl":"1h","raiseAfterExpiries":1,"resumeGuard":"warn","ttlNotice":true}`
+	const mergedOptions = `{"mainTtl":"5m","raiseAfterExpiries":1,"resumeGuard":"warn","ttlNotice":true,"summaries":"block"}`
+	for _, tc := range []struct {
+		name, plugins, oldID, env, wantEnv, wantPlugin, options, professorOptions, wantOptions string
+		oldState, newState, xdg, onlySaved                                                     bool
+	}{
+		{
+			name: "options only", plugins: `"professor"`, oldID: current, onlySaved: true,
+			options: oldOptions, wantPlugin: "professor", wantOptions: oldOptions,
+		},
+		{
+			name: "both plugins listed and configured", plugins: `"cache-live-control","professor"`, oldID: current,
+			options: oldOptions, professorOptions: `{"mainTtl":"5m","summaries":"block"}`, wantOptions: mergedOptions,
+			wantPlugin: "professor",
+		},
+		{name: "old plugin listed alone", plugins: `"cache-live-control"`, oldID: current, wantPlugin: "professor"},
+		{
+			name: "full id listed alone", plugins: `"cache-live-control@professor"`, oldID: current,
+			options: oldOptions, wantPlugin: professor, wantOptions: oldOptions,
+		},
+		{
+			name: "environment settings", plugins: `"professor"`, oldID: current, wantPlugin: "professor",
+			env: `{"CACHE_LIVE_CONTROL_RESUME_GUARD":"warn","CACHE_LIVE_CONTROL_SUBAGENT_TTL":"1h",` +
+				`"CACHE_LIVE_CONTROL_AGENTS_TTL":"5m","CACHE_LIVE_CONTROL_KEEPWARM_STATE_DIR":"custom","KEEP_ME":"1"}`,
+			wantEnv: `{"PROFESSOR_RESUME_GUARD":"warn","PROFESSOR_SUBAGENT_TTL":"1h",` +
+				`"PROFESSOR_KEEPWARM_STATE_DIR":"custom","KEEP_ME":"1"}`,
+		},
+		{name: "state folder", plugins: `"professor"`, oldID: current, wantPlugin: "professor", oldState: true},
+		{
+			name: "both state folders", plugins: `"professor"`, oldID: current, wantPlugin: "professor",
+			oldState: true, newState: true,
+		},
+		{
+			name: "older name", plugins: `"cache-keepwarm"`, oldID: older, wantPlugin: "professor",
+			options: oldOptions, wantOptions: oldOptions,
+			env:     `{"CACHE_KEEPWARM_RESUME_GUARD":"warn","CACHE_KEEPWARM_AGENTS_TTL":"1h"}`,
+			wantEnv: `{"PROFESSOR_RESUME_GUARD":"warn","PROFESSOR_SUBAGENT_TTL":"1h"}`, oldState: true, xdg: true,
+		},
+		{name: "never installed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, binary, first, second := pluginFixture(t)
+			runner := &pluginRunner{}
+			simulateClaude(t, runner)
+			var out bytes.Buffer
+			inst := pluginEngine(home, binary, first, second, runner, &out, true)
+			inst.stamp = "20261215-120000"
+			inst.options.retired = shippedRetiredPlugins(t)
+			env := &paths.MapEnv{}
+			stateRoot := filepath.Join(home, ".local", "state")
+			if tc.xdg {
+				stateRoot = filepath.Join(home, "state")
+				env.Values = map[string]string{"XDG_STATE_HOME": stateRoot}
+			}
+			inst.options.Env = env
+			oldName, _, _ := strings.Cut(tc.oldID, "@")
+			oldState := filepath.Join(stateRoot, oldName, "keepwarm", "sessions")
+			newState := filepath.Join(stateRoot, "professor", "keepwarm", "sessions")
+			if tc.oldState {
+				writeFixture(t, filepath.Join(oldState, "old-session.json"), `{"v":1}`)
+			}
+			if tc.newState {
+				writeFixture(t, filepath.Join(newState, "new-session.json"), `{"v":1,"active":true}`)
+				writeFixture(t, filepath.Join(oldState, "same-session.json"), `{"v":1,"active":false}`)
+				writeFixture(t, filepath.Join(newState, "same-session.json"), `{"v":1,"active":true}`)
+			}
+
+			configPath := filepath.Join(home, pfmconfig.FileName)
+			claude := map[string]json.RawMessage{}
+			if tc.plugins != "" {
+				claude["plugins"] = json.RawMessage(`[` + tc.plugins + `]`)
+			}
+			if tc.env != "" {
+				claude["env"] = json.RawMessage(tc.env)
+			}
+			rawConfig, err := json.Marshal(map[string]any{"version": 2, "claude": claude})
+			must(t, err)
+			writeFixture(t, configPath, string(rawConfig))
+			settingsPath := filepath.Join(first, claudeSettingsName)
+			enabled := map[string]bool{}
+			configs := map[string]json.RawMessage{}
+			var installed []string
+			if tc.oldID != "" && !tc.onlySaved {
+				enabled[tc.oldID] = true
+				installed = append(installed, tc.oldID)
+			}
+			if tc.wantPlugin == professor || tc.professorOptions != "" {
+				enabled[professor] = true
+				installed = append(installed, professor)
+			}
+			if tc.options != "" {
+				configs[tc.oldID] = json.RawMessage(`{"options":` + tc.options + `}`)
+			}
+			if tc.professorOptions != "" {
+				configs[professor] = json.RawMessage(`{"options":` + tc.professorOptions + `}`)
+			}
+			raw, err := json.Marshal(map[string]any{"enabledPlugins": enabled, "pluginConfigs": configs})
+			must(t, err)
+			writeFixture(t, settingsPath, string(raw))
+			writeInstalledPlugins(t, first, installed...)
+
+			install := func() {
+				t.Helper()
+				machine, err := pfmconfig.Load(configPath, home, nil)
+				must(t, err)
+				ConfigureClaudePlugins(&inst.options, machine)
+				inst.options.ConfigPath = configPath
+				must(t, inst.migrateRenamedPlugins())
+				mustEnsure(t, inst)
+				must(t, inst.mergeRenamedStates())
+				must(t, inst.retireClaudePlugins())
+			}
+			install()
+
+			machine, err := pfmconfig.Load(configPath, home, nil)
+			must(t, err)
+			wantNames := []string{tc.wantPlugin}
+			if tc.wantPlugin == "" {
+				wantNames = []string{
+					"handoff-compaction",
+					"thinking-harder",
+					"god-speed",
+					"engine-sync",
+					"flights",
+					"crosschat",
+					"professor",
+				}
+			}
+			wantPlugins := bareList(wantNames...)
+			if !slices.Equal(machine.Claude.Plugins, wantPlugins) ||
+				!slices.Equal(inst.options.ClaudePlugins, wantPlugins) {
+				t.Fatalf(
+					"plugins in file = %v, planned = %v; want %v",
+					machine.Claude.Plugins,
+					inst.options.ClaudePlugins,
+					wantPlugins,
+				)
+			}
+			wantEnv := map[string]string{}
+			if tc.wantEnv != "" {
+				must(t, json.Unmarshal([]byte(tc.wantEnv), &wantEnv))
+			}
+			if !maps.Equal(machine.Claude.Env, wantEnv) || !maps.Equal(inst.options.ClaudeEnv, wantEnv) {
+				t.Fatalf("env in file = %v, planned = %v; want %v", machine.Claude.Env, inst.options.ClaudeEnv, wantEnv)
+			}
+			wantEnabled := map[string]any{}
+			for _, name := range wantNames {
+				if !strings.Contains(name, "@") {
+					name += "@professor"
+				}
+				wantEnabled[name] = true
+			}
+			wantConfigs := map[string]any{}
+			if tc.wantOptions != "" {
+				wantConfigs[professor] = map[string]any{"options": decodedSettings(t, tc.wantOptions)}
+			}
+			wantSettings := map[string]any{"enabledPlugins": wantEnabled, "pluginConfigs": wantConfigs}
+			if got := decodedSettings(t, readFixture(t, settingsPath)); !reflect.DeepEqual(got, wantSettings) {
+				t.Fatalf("settings = %v, want %v\n%s", got, wantSettings, out.String())
+			}
+			if tc.oldState {
+				wantContent(t, filepath.Join(newState, "old-session.json"), `{"v":1}`)
+				if _, err := os.Lstat(filepath.Join(stateRoot, oldName)); !os.IsNotExist(err) {
+					t.Fatalf("retired plugin state directory remains: %v", err)
+				}
+			} else if !tc.newState {
+				_, err := os.Lstat(newState)
+				if !os.IsNotExist(err) {
+					t.Fatalf("state directory %s created: %v", newState, err)
+				}
+			}
+			if tc.newState {
+				wantContent(t, filepath.Join(newState, "new-session.json"), `{"v":1,"active":true}`)
+				wantContent(t, filepath.Join(newState, "same-session.json"), `{"v":1,"active":true}`)
+				backup := filepath.Join(
+					stateRoot,
+					"professor.pre-professor-20261215-120000",
+					"keepwarm",
+					"sessions",
+					"same-session.json",
+				)
+				wantContent(t, backup, `{"v":1,"active":false}`)
+			}
+			before := treeOf(t, home)
+			install()
+			if !maps.Equal(treeOf(t, home), before) {
+				t.Fatalf("second install changed the host\n%s", out.String())
+			}
+		})
+	}
+}
+
 // TestMergeRenamedDirFailsLoudly: a merge that fails prints its FAIL row and
 // counts as a failure, never only a change row and a non-zero exit.
 func TestMergeRenamedDirFailsLoudly(t *testing.T) {
@@ -278,7 +475,7 @@ func TestMergeRenamedDirFailsLoudly(t *testing.T) {
 	writeFixture(t, filepath.Join(old, "install-id"), "old-id")
 	writeFixture(t, target, "a file where the successor's folder belongs")
 
-	err := inst.mergeRenamedDir(old, target, pluginRename{"forward-compaction", "handoff-compaction"})
+	err := inst.mergeRenamedDir(old, target, pluginRename{from: "forward-compaction", to: "handoff-compaction"})
 	if err == nil {
 		t.Fatalf("mergeRenamedDir into a file = nil, want an error\n%s", out.String())
 	}

@@ -25,6 +25,7 @@
 // claude_statusline.go: the claude.statusLine row, the configured status line command and whether it resolves.
 // system_prompt_checks.go: each Claude account's system prompt mode, warned when the built fleet prompt is not injected.
 // omp.go: the omp store row, whether each account's session files can be listed and read, omp.settings and callmeter's extension.
+// opencode.go: the OpenCode store row, whether each account's session database can be read.
 package doctor
 
 import (
@@ -289,8 +290,15 @@ func Run(
 		runtime.Config.ClaudeConfigDirs()...,
 	)
 	printRetiredClaudePluginsDoctor(
-		stdout, resolved.Home, runtime.Config.Path, runtime.Config.ClaudeConfigDirs(), retiredLists, pluginBuild,
-		retiredFailures == 0, tally,
+		stdout,
+		dependencies.Env,
+		resolved.Home,
+		runtime.Config.Path,
+		runtime.Config.ClaudeConfigDirs(),
+		retiredLists,
+		pluginBuild,
+		retiredFailures == 0,
+		tally,
 	)
 	printEngineSyncHookDoctor(stdout, pluginBuild.Plugins, tally)
 	printCrosschatDoctor(ctx, stdout, dependencies, tally)
@@ -659,22 +667,6 @@ func liveCodexPanes(ctx context.Context, runtime config.Runtime) ([]gather.Probe
 		panes = append(panes, found...)
 	}
 	return panes, nil
-}
-
-func printOpenCodeStoreDoctor(ctx context.Context, stdout io.Writer, machine config.Config) int {
-	if len(machine.OpenCodeAccounts) == 0 {
-		fmt.Fprintln(stdout, "doctor: opencode store=absent")
-		return 0
-	}
-	warnings := 0
-	for _, account := range machine.OpenCodeAccounts {
-		if err := index.ProbeOpenCodeStore(ctx, account.Home); err != nil {
-			warnings += printRow(stdout, "doctor: opencode store=unhealthy account=%d error=%v\n", account.ID, err)
-			continue
-		}
-		fmt.Fprintf(stdout, "doctor: opencode store=healthy account=%d\n", account.ID)
-	}
-	return warnings
 }
 
 func printEngineDoctor(stdout io.Writer, machine config.Config) int {

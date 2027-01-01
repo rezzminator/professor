@@ -179,7 +179,7 @@ func (rig *typing) recipe(t *testing.T) (recipe chatrouter.SeatRecipe, values ma
 
 const (
 	typedSession = "44444444-4444-4444-8444-444444444444"
-	claudeEnvs   = "--env PATH --env CLAUDE_CODE_SHELL --env CLAUDE_CONFIG_DIR --env CACHE_LIVE_CONTROL_MAIN_TTL " +
+	claudeEnvs   = "--env PATH --env CLAUDE_CODE_SHELL --env CLAUDE_CONFIG_DIR --env PROFESSOR_MAIN_TTL " +
 		"--env PFM_COST_LEDGER --env PFM_STATE_DB --env PFM_SEAT_RECIPE "
 	claudeOwn = " -- --remote-control --settings {settings}"
 )
@@ -204,7 +204,7 @@ func TestATypedChatBecomesCrosschat(t *testing.T) {
 				"PATH",
 				"CLAUDE_CODE_SHELL",
 				"CLAUDE_CONFIG_DIR",
-				"CACHE_LIVE_CONTROL_MAIN_TTL",
+				"PROFESSOR_MAIN_TTL",
 				"PFM_COST_LEDGER",
 				"PFM_STATE_DB",
 			},
@@ -235,7 +235,7 @@ func TestATypedChatBecomesCrosschat(t *testing.T) {
 			name: "nothing typed", place: tmuxPlace, recipe: claudeRecipe(nil),
 			want: tmuxClaude + "--home {home}/.cc/1 --terminal tmux" + claudeOwn,
 			values: map[string]string{
-				"CLAUDE_CONFIG_DIR": "{home}/.cc/1", "CACHE_LIVE_CONTROL_MAIN_TTL": "1h",
+				"CLAUDE_CONFIG_DIR": "{home}/.cc/1", "PROFESSOR_MAIN_TTL": "1h",
 			},
 		},
 		{

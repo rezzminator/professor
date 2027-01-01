@@ -50,13 +50,13 @@ func TestOpenPickedRowAsksCrosschat(t *testing.T) {
 			name: "the gate reboots it first", row: live, reboot: true,
 			want: []string{
 				`ls {"json":true}`,
-				`reload {"bin":"{root}/seat-engine","chat":"c1","env":["CACHE_LIVE_CONTROL_MAIN_TTL=1h"],"home":"{root}/2"} +launch`,
+				`reload {"bin":"{root}/seat-engine","chat":"c1","env":["PROFESSOR_MAIN_TTL=1h"],"home":"{root}/2"} +launch`,
 				`status {"args":["` + liveID + `"],"json":true}`, `open {"args":["c1"],"json":true}`,
 			},
 		},
 		{
 			name: "the reboot key reloads now", row: live, key: true,
-			want: []string{`ls {"json":true}`, `reload {"bin":"{root}/seat-engine","chat":"c1","env":["CACHE_LIVE_CONTROL_MAIN_TTL=1h"],"force":true,"home":"{root}/1"} +launch`},
+			want: []string{`ls {"json":true}`, `reload {"bin":"{root}/seat-engine","chat":"c1","env":["PROFESSOR_MAIN_TTL=1h"],"force":true,"home":"{root}/1"} +launch`},
 		},
 		{
 			name: "a split row is not rebooted", row: compose.Row{Kind: compose.LiveSplit, Socket: "cc-1"}, key: true,

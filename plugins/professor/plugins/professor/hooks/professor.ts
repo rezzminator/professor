@@ -1,13 +1,17 @@
-import type { EngineInterface, Register } from 'claude-code';
+import type { EngineInterface, HookFailure, Register } from 'claude-code';
 import { autoUpdateRun, type AutoUpdateIo } from '../src/auto-update';
 import { Door, DOOR_TIMEOUT_MS, doorArgv, DoorThrow, readDoorAnswer } from '../src/door';
 import { drawRow, failureRow, layout, type Layout, type RowAgent } from '../src/row';
 import { clean } from '../src/text';
 import { hookFailed, message, newDoorsState, plog, PLUGIN, report, runDoor, said, show, type DoorsState } from './doors';
 import { newMenuState, registerMenu, registerMenuCommand } from './menu';
-import { registerRules, rulesSubagentStart, rulesSubagentStartFailed, type RulesState } from './rules';
-import { registerVisibility, visibilityEnd, visibilityLearn, visibilityLearnFailed, visibilityStart, visibilityStartFailed, type VisibilityState } from './visibility';
-import { abortOnly, untilAborted } from '../src/abort';
+import { registerRules, rulesCompact, rulesCompactFailed, rulesSubagentStart, rulesSubagentStartFailed, type RulesState } from './rules';
+import { registerVisibility, visibilityAbovePrompt, visibilityActivity, visibilityAgentSpawn, visibilityAgentSpawnFailed, visibilityEnd, visibilityLearn, visibilityLearnFailed, visibilityPromptSubmit, visibilityStart, visibilityStartFailed, visibilityToolCall, visibilityToolCallFailed, type VisibilityState } from './visibility';
+import { abortOnly, streamUntilAborted, untilAborted } from '../src/abort';
+import { isolate, isolateStream } from '../src/hook-chain';
+import { cacheAgentSpawn, cachePromptSubmit, cacheSessionCompact, cacheSessionEnd, cacheSessionStart, cacheState, cacheToolCall, cacheTurnComplete, cacheTurnStart, cacheTurnStep, registerCache } from './cache';
+import { keepwarmPromptSubmit, keepwarmSessionCompact, keepwarmSessionEnd, keepwarmSessionStart, keepwarmState, keepwarmSubagentStop, keepwarmToolCall, keepwarmTurnComplete, keepwarmTurnStart, keepwarmTurnStep, registerKeepwarm } from './keepwarm';
+import { keepwarmAbovePrompt, keepwarmLineFailed } from './keepwarm-look';
 
 // Thin adapter: every decision lives in src/. One hook draws the body of each
 // sub-agent's row. Drawing never waits on pfm: a row is drawn from the props
@@ -144,7 +148,25 @@ function newState(): State {
   return { ...newDoorsState(), rows: new Map(), door: new Door(), quietTicks: 0, autoUpdating: false };
 }
 
-export const register: Register = (on) => {
+function partFailed($: EngineInterface, state: State, feature: string, event: string, error: unknown): void {
+  plog($, state, 'warning', 'feature-hook-failed', `${PLUGIN}: ${feature} failed in ${event}: ${message(error)}`, 'professor.ts', { feature, event, error: message(error) });
+}
+
+// One dispatch, with TTL outermost and keep-warm inside. If a part fails
+// before next, the remaining parts still run; if after, they are not replayed.
+function cachePair<E, R, N extends ((event: E) => Promise<R>) & { signal: AbortSignal }>(
+  $: EngineInterface, state: State, event: E, next: N, name: string, cacheActive: boolean, keepActive: boolean,
+  ttl: (event: E, next: N) => Promise<R>, warm: (event: E, next: N) => Promise<R>, passAbort = false,
+): Promise<R> {
+  const afterTtl = Object.assign((passed: E): Promise<R> => keepActive
+    ? isolate(passed, next, (inner) => untilAborted(() => warm(passed, inner), next.signal), (error) => partFailed($, state, 'keep-warm', name, error), passAbort)
+    : next(passed), next);
+  return cacheActive
+    ? isolate(event, afterTtl, (inner) => untilAborted(() => ttl(event, inner), next.signal), (error) => partFailed($, state, 'cache control', name, error), passAbort)
+    : afterTtl(event);
+}
+
+export const register: Register = (on, options = {}) => {
   const state = newState();
   // A build whose API refuses the menu's hooks keeps /pfm as it was; the cause is logged at the session's start.
   let menuRefused = '';
@@ -164,6 +186,92 @@ export const register: Register = (on) => {
     registerRules(on as never, state, started);
   } catch (error) { rulesRefused = message(error); }
   const { visibility, rules } = started;
+  const cache = cacheState(options, state.log), keep = keepwarmState(options, state.log);
+  let keepActive = true;
+  let cacheRefused = '';
+  const refuseCache = (error: unknown) => { cacheRefused ||= message(error); cache.active = false; };
+  const refuseKeep = (error: unknown) => { cacheRefused ||= message(error); keepActive = false; };
+  const registerShared = (add: () => void) => {
+    try { add(); } catch (error) { refuseCache(error); refuseKeep(error); }
+  };
+  try { registerCache(on, cache); } catch (error) { refuseCache(error); }
+  try { registerKeepwarm(on, keep, () => keepActive); } catch (error) { refuseKeep(error); }
+
+  const thrown = (error: unknown): HookFailure => ({ kind: 'throw', message: message(error), budget: 0 });
+
+  registerShared(() => {
+    on('turn.start', ($, e, next) => cachePair($, state, e, next, 'turn.start', cache.active, keepActive,
+      (passed, rest) => cacheTurnStart($, passed, rest, cache), (passed, rest) => keepwarmTurnStart($, passed, rest, keep)));
+  });
+  registerShared(() => {
+    on('turn.step', async function* ($, e, next) {
+      const afterTtl = Object.assign((passed: typeof e) => keepActive
+        ? isolateStream(passed, next, (rest) => keepwarmTurnStep($, passed, rest, keep), (error) => partFailed($, state, 'keep-warm', 'turn.step', error))
+        : next(passed), next) as typeof next;
+      const steps = cache.active
+        ? isolateStream(e, afterTtl, (rest) => cacheTurnStep($, e, rest, cache), (error) => partFailed($, state, 'cache control', 'turn.step', error))
+        : afterTtl(e);
+      return yield* streamUntilAborted(steps, next.signal);
+    });
+  });
+  registerShared(() => {
+    on('prompt.submit', ($, e, next) => {
+      const core = visibility === undefined ? next : Object.assign((passed: typeof e) => isolate(passed, next,
+        (rest) => visibilityPromptSubmit($, passed, rest, visibility), (error) => partFailed($, state, 'tool visibility', 'prompt.submit', error)), next);
+      return cachePair($, state, e, core, 'prompt.submit', cache.active, keepActive, (passed, rest) => cachePromptSubmit($, passed, rest, cache),
+        (passed, rest) => keepwarmPromptSubmit($, passed, rest, keep));
+    });
+  });
+  registerShared(() => {
+    on('turn.complete', ($, e, next) => {
+      const core = visibility === undefined ? next : Object.assign((passed: typeof e) => isolate(passed, next,
+        async (rest) => { await visibilityActivity($, visibility); return rest(passed); }, (error) => partFailed($, state, 'tool visibility', 'turn.complete', error)), next);
+      return cachePair($, state, e, core, 'turn.complete', cache.active, keepActive, (passed, rest) => cacheTurnComplete($, passed, rest, cache),
+        (passed, rest) => keepwarmTurnComplete($, passed, rest, keep));
+    });
+  });
+  // The matcher keeps a plugin out of an empty conversation's compaction.
+  registerShared(() => {
+    on('session.compact', { messages: { role: ['user', 'assistant'] } }, ($, e, next) => {
+      const core = rules === undefined ? next : Object.assign((passed: typeof e) => rulesCompact(passed, next, rules), next);
+      return cachePair($, state, e, core, 'session.compact', cache.active, keepActive, (passed, rest) => cacheSessionCompact($, passed, rest, cache),
+        (passed, rest) => keepwarmSessionCompact($, passed, rest, keep));
+    }).catch(($, e, next) => rules === undefined ? next(e) : rulesCompactFailed($, e, next, rules));
+  });
+  try {
+    on('agent.spawn', ($, e, next) => {
+      const core = visibility === undefined ? next : Object.assign((passed: typeof e) => isolate(passed, next,
+        (rest) => visibilityAgentSpawn($, passed, rest, visibility), (error) => visibilityAgentSpawnFailed($, passed, visibility, thrown(error))), next);
+      return cache.active ? isolate(e, core, (rest) => untilAborted(() => cacheAgentSpawn($, e, rest, cache), next.signal),
+        (error) => partFailed($, state, 'cache control', 'agent.spawn', error), true) : core(e);
+    }).catch(($, e, next) => {
+      if (visibility !== undefined) visibilityAgentSpawnFailed($, e, visibility, next.error);
+      return next(e);
+    });
+  } catch (error) { refuseCache(error); }
+  registerShared(() => {
+    on('tool.call', ($, e, next) => {
+      const core = visibility === undefined ? next : Object.assign((passed: typeof e) => isolate(passed, next,
+        (rest) => visibilityToolCall($, passed, rest, visibility), (error) => visibilityToolCallFailed($, passed, visibility, thrown(error))), next);
+      return cachePair($, state, e, core, 'tool.call', cache.active && e.tool === 'SendMessage', keepActive, (passed, rest) => cacheToolCall($, passed, rest, cache),
+        (passed, rest) => keepwarmToolCall($, passed, rest, keep), true);
+    }).catch(($, e, next) => {
+      if (visibility !== undefined) visibilityToolCallFailed($, e, visibility, next.error);
+      return next(e);
+    });
+  });
+  try {
+    on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+      const afterVisibility = Object.assign((passed: typeof e) => keepActive ? isolate(passed, next,
+        (rest) => untilAborted(() => keepwarmAbovePrompt($, passed, rest, keep), next.signal), (error) => keepwarmLineFailed($, keep, message(error))) : next(passed), next);
+      return visibility === undefined ? afterVisibility(e) : isolate(e, afterVisibility,
+        (rest) => visibilityAbovePrompt($, e, rest, visibility), (error) => partFailed($, state, 'tool visibility', 'ui.render', error));
+    }).catch(($, e, next) => {
+      if (keepActive) keepwarmLineFailed($, keep, next.error.message ?? next.error.kind);
+      return next(e);
+    });
+  } catch (error) { refuseKeep(error); }
+
   let subagentStartRefused = '';
   // The engine takes one hook per plugin on an event without a matcher: this module registers the events the features
   // share (classic.SubagentStart, session.start, session.end), each feature's part in its own try. Here tool visibility
@@ -185,17 +293,26 @@ export const register: Register = (on) => {
 
   // classic.SubagentStop, shared too: tool visibility learns the agent's type.
   let subagentStopRefused = '';
+  let cacheStopRefused = false;
   try {
     on('classic.SubagentStop', async ($, e, next) => {
-      if (visibility !== undefined) visibilityLearn(visibility, e.agent_id, e.agent_type);
-      return next(e);
+      if (visibility !== undefined) {
+        try { visibilityLearn(visibility, e.agent_id, e.agent_type); }
+        catch (error) { visibilityLearnFailed($, visibility, e.agent_id, e.agent_type, thrown(error)); }
+      }
+      if (keepActive) {
+        try { keepwarmSubagentStop(e, keep); }
+        catch (error) { partFailed($, state, 'keep-warm', 'classic.SubagentStop', error); }
+      }
+      return keepActive ? untilAborted(() => next(e), next.signal) : next(e);
     }).catch(($, e, next) => {
       if (visibility !== undefined) visibilityLearnFailed($, visibility, e.agent_id, e.agent_type, next.error);
       else hookFailed($, state, 'classic.SubagentStop', next.error, `${PLUGIN}: classic.SubagentStop failed; agent ${e.agent_id} (${e.agent_type}) goes unlearned (${next.error.kind}: ${next.error.message ?? 'the engine gave no cause'})`, { kind: next.error.kind, error: next.error.message, agentId: e.agent_id }, 'professor.ts');
       return next(e);
     });
   } catch (error) {
-    subagentStopRefused = message(error);
+    if (keepActive) { cacheStopRefused = true; refuseKeep(error); }
+    else subagentStopRefused = message(error);
   }
 
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
@@ -215,33 +332,44 @@ export const register: Register = (on) => {
   // The menu's command and tool visibility's reload tool register side by side; one that throws leaves the other's.
   on('session.start', async ($, e, next) => {
     if (menuRefused !== '') report($, state, 'info', 'menu-refused', `${PLUGIN}: this Claude Code build refused the chat menu's hooks (${menuRefused}); /pfm runs its command`, 'register', { error: menuRefused });
+    if (cacheRefused !== '') {
+      const off = cache.active ? 'keep-warm stays off' : keepActive ? 'cache control stays off' : 'cache control and keep-warm stay off';
+      const visibilityLoss = cacheStopRefused && visibility !== undefined ? "; tool visibility learns no agent type from a sub-agent's stop" : '';
+      report($, state, 'info', 'cache-refused', `${PLUGIN}: this Claude Code build refused the cache hooks (${cacheRefused}); ${off}${visibilityLoss}`, 'register', { error: cacheRefused });
+    }
     if (visibilityRefused !== '') report($, state, 'info', 'visibility-refused', `${PLUGIN}: this Claude Code build refused tool visibility's hooks (${visibilityRefused}); every tool, skill and agent stays visible to every loop`, 'register', { error: visibilityRefused });
     if (rulesRefused !== '') report($, state, 'info', 'rules-refused', `${PLUGIN}: this Claude Code build refused the visible-to rules' hooks (${rulesRefused}); rules reach loops as Claude Code loads them`, 'register', { error: rulesRefused });
     if (subagentStopRefused !== '') report($, state, 'info', 'subagent-stop-refused', `${PLUGIN}: this Claude Code build refused the classic.SubagentStop hook (${subagentStopRefused}); tool visibility learns no agent type from a sub-agent's stop`, 'register', { error: subagentStopRefused });
     if (subagentStartRefused !== '') report($, state, 'info', 'subagent-start-refused', `${PLUGIN}: this Claude Code build refused the classic.SubagentStart hook (${subagentStartRefused}); a sub-agent starts without its targeted rules, and tool visibility learns no agent type from its start`, 'register', { error: subagentStartRefused });
-    await Promise.all([
-      menuRefused === '' ? registerMenuCommand($, state, menu) : undefined,
-      visibility === undefined ? undefined : visibilityStart($, visibility).catch((error) => visibilityStartFailed($, visibility, error)),
-    ]);
-    autoUpdateStart($, state);
-    return next(e);
+    const core = Object.assign(async (passed: typeof e) => {
+      await Promise.all([
+        menuRefused === '' ? registerMenuCommand($, state, menu).catch((error) => partFailed($, state, 'chat menu', 'session.start', error)) : undefined,
+        visibility === undefined ? undefined : visibilityStart($, visibility).catch((error) => visibilityStartFailed($, visibility, error)),
+      ]);
+      autoUpdateStart($, state);
+      return next(passed);
+    }, next);
+    return cachePair($, state, e, core, 'session.start', cache.active, keepActive, (passed, rest) => cacheSessionStart($, passed, rest, cache),
+      (passed, rest) => keepwarmSessionStart($, passed, rest, keep));
   });
 
-  // Raced against the hook's signal: at its abort the hook settles and the rows not yet written stay unwritten. Tool
-  // visibility's log first, as its last rows can still reach the plugin log; then the failure counts still pending.
-  on('session.end', async ($, e, next) => {
-    state.tick?.cancel();
-    try {
-      await untilAborted(async () => {
-        await state.kills.lines;
-        if (visibility !== undefined) await visibilityEnd($, visibility);
-        await state.log.work;
-      }, next.signal);
-    } catch (error) {
-      abortOnly(error);
-      return next(e);
-    }
-    for (const line of state.failures.drain()) show($, line);
-    return next(e);
+  // Visibility's last rows may still reach the plugin log; then show the failure counts still pending.
+  on('session.end', ($, e, next) => {
+    const core = Object.assign(async (passed: typeof e) => {
+      try {
+        state.tick?.cancel();
+        await untilAborted(async () => {
+          await state.kills.lines;
+          if (visibility !== undefined) await visibilityEnd($, visibility);
+          await state.log.work;
+        }, next.signal);
+        for (const line of state.failures.drain()) show($, line);
+      } catch (error) {
+        try { abortOnly(error); } catch { partFailed($, state, 'session cleanup', 'session.end', error); }
+      }
+      return next(passed);
+    }, next);
+    return cachePair($, state, e, core, 'session.end', cache.active, keepActive, (passed, rest) => cacheSessionEnd($, passed, rest, cache),
+      (passed, rest) => keepwarmSessionEnd($, passed, rest, keep), true);
   });
 };

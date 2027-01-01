@@ -111,7 +111,7 @@ The refusal names the right way, so the agent takes it instead of trying again. 
 | The discipline layer | Agents, commands, hooks and rules you scaffold into your own repository through an interview | [Guide](docs/guide/discipline-layer.md) · [Setup](docs/SETUP.md) |
 | Harvester | Fetches the pages that turn AI tools away, and reports a block as a block, never as an empty page | [Guide](docs/guide/plugins.md#read-what-the-web-hides-from-bots) |
 | engine-sync | Write your project rules once for Claude Code; Codex and OpenCode get generated copies, checked for drift | [Guide](docs/guide/plugins.md#one-contract-three-runtimes) |
-| Ten Claude Code plugins | Each installs on its own: compaction that keeps your facts, live prompt-cache and effort control, per-agent tool and rule visibility, a call meter | [Guide](docs/guide/plugins.md#plugins) |
+| Claude Code plugins | Compaction that keeps your facts, live prompt-cache and keep-warm in professor, effort control, per-agent tool and rule visibility, a call meter | [Guide](docs/guide/plugins.md#plugins) |
 | The rest of `pfm` | The limits tab, headless runs, token accounting, the VS Code extension | [Guide](docs/guide/fleet-cli.md) |
 
 ## Help and community

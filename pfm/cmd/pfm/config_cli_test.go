@@ -254,7 +254,7 @@ func TestConfigShowReportsClaudePlugins(t *testing.T) {
 	for _, test := range []struct{ name, content, want string }{
 		{
 			"unset", `{"version":2}`,
-			"config claude.plugins=cache-live-control,handoff-compaction,thinking-harder,god-speed,engine-sync,flights,crosschat,professor (default)",
+			"config claude.plugins=handoff-compaction,thinking-harder,god-speed,engine-sync,flights,crosschat,professor (default)",
 		},
 		{
 			"listed",

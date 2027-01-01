@@ -9,7 +9,8 @@ import (
 
 // PluginRenames is what a plugin rename changes in a machine file: Names maps a
 // retired bare plugin name to its successor's (claude.plugins), EnvPrefixes a
-// retired variable prefix to its successor's (claude.env, claude.settings.env).
+// retired variable prefix (ending in "_") or exact key to its successor's
+// (claude.env, claude.settings.env).
 type PluginRenames struct {
 	Names       map[string]string
 	EnvPrefixes map[string]string
@@ -164,32 +165,48 @@ func renameEnvObject(
 }
 
 // RenamedEnv is env with each key under a retired prefix moved to its
-// successor's prefix, the value kept; when the successor's key is set too, it
-// wins and the retired key goes. changes names each edit, label first.
+// successor's prefix, the value kept. A set successor key wins over any old
+// key, and a prefix rename wins over an older exact alias. changes names each
+// edit, label first.
 func RenamedEnv[V any](env map[string]V, prefixes map[string]string, label string) (map[string]V, []string) {
 	out := make(map[string]V, len(env))
 	var changes []string
-	for _, key := range sortedKeys(env) {
-		successor := RenamedEnvKey(key, prefixes)
-		if successor == key {
-			out[key] = env[key]
-			continue
-		}
-		if _, set := env[successor]; set {
+	move := func(key, successor string) {
+		_, set := env[successor]
+		_, moved := out[successor]
+		if set || moved {
 			changes = append(changes, label+": "+key+" dropped ("+successor+" is set)")
-			continue
+			return
 		}
 		out[successor] = env[key]
 		changes = append(changes, label+": "+key+" → "+successor)
 	}
+	var aliases []string
+	for _, key := range sortedKeys(env) {
+		successor := RenamedEnvKey(key, prefixes)
+		switch _, alias := prefixes[key]; {
+		case successor == key:
+			out[key] = env[key]
+		case alias && !strings.HasSuffix(key, "_"):
+			aliases = append(aliases, key)
+		default:
+			move(key, successor)
+		}
+	}
+	for _, key := range aliases {
+		move(key, prefixes[key])
+	}
 	return out, changes
 }
 
-// RenamedEnvKey is key under the successor of the longest retired prefix that starts it, or key when none does.
+// RenamedEnvKey renames an exact retired key or uses the longest matching retired prefix.
 func RenamedEnvKey(key string, prefixes map[string]string) string {
+	if exact, ok := prefixes[key]; ok {
+		return exact
+	}
 	longest := ""
 	for retired := range prefixes {
-		if strings.HasPrefix(key, retired) && len(retired) > len(longest) {
+		if strings.HasSuffix(retired, "_") && strings.HasPrefix(key, retired) && len(retired) > len(longest) {
 			longest = retired
 		}
 	}

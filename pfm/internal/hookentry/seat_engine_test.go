@@ -55,7 +55,7 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 	}
 	claude := chatrouter.SeatRecipe{
 		Engine: pfmengine.Claude, Binary: "claude", Name: "w1", Terminal: spawn.BackendTmux,
-		Env: []string{"CLAUDE_CONFIG_DIR", "CACHE_LIVE_CONTROL_MAIN_TTL"},
+		Env: []string{"CLAUDE_CONFIG_DIR", "PROFESSOR_MAIN_TTL"},
 	}
 	server := spawn.ChatServer{Socket: "cc-1-2-3", ChatName: "w1", Unnamed: "Claude", Width: 220, Height: 50}
 	codexServer := server
@@ -277,7 +277,7 @@ func TestSeatEngineKeepsTheChatAndBecomesItsEngine(t *testing.T) {
 			environment := map[string]string{
 				chatrouter.EnvSeatRecipe: string(raw), paths.EnvCrosschatChat: "chat-1",
 				"TMUX": filepath.Join(values.TmuxDir, socket) + ",1,0", "TMUX_PANE": "%0",
-				"CACHE_LIVE_CONTROL_MAIN_TTL": test.cache, "CODEX_HOME": filepath.Join(home, ".codex"),
+				"PROFESSOR_MAIN_TTL": test.cache, "CODEX_HOME": filepath.Join(home, ".codex"),
 				"CLAUDE_CONFIG_DIR": filepath.Join(home, ".cc", "2"),
 			}
 			switch test.raw {

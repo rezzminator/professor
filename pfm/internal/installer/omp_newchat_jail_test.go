@@ -2,42 +2,51 @@
 
 package installer
 
-// What `/handoff` reads, stores and opens a chat with is the subject: a real Node runs professor-newchat.ts.
-
 import (
-	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-// TestOMPHandoffCarriesTheWorkOver runs testdata/omp-newchat.test.mjs against an omp home installed from this clone,
-// so a plugin that no longer exports what /handoff imports fails here.
-func TestOMPHandoffCarriesTheWorkOver(t *testing.T) {
-	clone, err := filepath.Abs(filepath.Join("..", "..", ".."))
+func ompClonePlugin(t *testing.T, name string) string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", "plugins", name, "plugins", name))
 	must(t, err)
+	return root
+}
+
+// Both the shipped composer setting and /handoff depend on what the installed plugins export.
+func TestOMPHandoffCarriesTheWorkOver(t *testing.T) {
+	t.Run("composer shape", checkOMPShippedComposerShape)
+	t.Run("opens the new chat", checkOMPStagedNewchat)
+}
+
+// The staged professor plugin runs /handoff against the staged handoff-compaction loader.
+func checkOMPStagedNewchat(t *testing.T) {
+	host := newOMPPluginHost(t, "agent")
+	writeOMPPluginSeat(t, host.options.PrimaryConfigDir, map[string]string{
+		"professor":          ompClonePlugin(t, "professor"),
+		"handoff-compaction": ompClonePlugin(t, "handoff-compaction"),
+	}, map[string]bool{"professor": true, "handoff-compaction": true})
+	host.install()
 	hooks, err := filepath.Abs(filepath.Join("testdata", "ts-resolve.mjs"))
 	must(t, err)
-	root := t.TempDir()
-	home := filepath.Join(root, "agent")
-	must(t, os.MkdirAll(home, 0o700))
-	var said bytes.Buffer
-	e := &engine{apply: true, options: Options{
-		Mode: ModeApply, Home: root, SourceRepo: clone, OMPHomes: []string{home}, Stdout: &said,
-		ProcessRunner: &ompSettingsRunner{home: home, values: map[string]any{}},
-	}}
-	if err := e.wireOMPUI(t.Context()); err != nil {
-		t.Fatalf("install into a new omp home: %v\n%s", err, said.String())
-	}
-	extensions := filepath.Join(home, "extensions")
-	if _, err := os.Stat(filepath.Join(extensions, ompHandoffLoader)); err != nil {
-		t.Fatalf("no handoff compaction was staged: %v\n%s", err, said.String())
-	}
 	command := exec.CommandContext(t.Context(), "node", "--experimental-strip-types", "--import", hooks, "--test",
 		filepath.Join("testdata", "omp-newchat.test.mjs"))
-	command.Env = append(os.Environ(), "OMP_ASSETS="+extensions, "TMPDIR="+t.TempDir())
+	command.Env = append(os.Environ(), "OMP_EXTENSIONS="+host.extensions[0], "TMPDIR="+t.TempDir())
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("node: %v\n%s", err, output)
+	}
+}
+
+func checkOMPShippedComposerShape(t *testing.T) {
+	var shape string
+	must(t, json.Unmarshal(ompSettingsShipped().Settings["composer.shape"].Value, &shape))
+	source := readFixture(t, filepath.Join(ompClonePlugin(t, "professor"), "omp", "ui.ts"))
+	if shape == "" || !strings.Contains(source, `PROMPT_SHAPE = "`+shape+`"`) {
+		t.Fatalf("the professor plugin registers no prompt named %q", shape)
 	}
 }

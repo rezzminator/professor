@@ -1,4 +1,4 @@
-// reload_omp.go: the reload of an omp chat, which professor-reload.ts carries out inside that omp.
+// reload_omp.go: the reload of an omp chat, which the professor plugin carries out inside that omp.
 
 package chatrouter
 
@@ -26,10 +26,10 @@ const (
 )
 
 // errOMPSilent is an omp chat whose reload extension listens on no socket.
-var errOMPSilent = errors.New("the chat's omp has not loaded professor-reload.ts: type /reload in it, " +
+var errOMPSilent = errors.New("the chat's omp has not loaded professor-professor.ts: type /reload in it, " +
 	"after `pfm install` if that file is missing")
 
-// OMPOrder is a reload in the terms of omp's extension (Order in professor-reload.ts): an account is its home too.
+// OMPOrder is a reload in the terms of the professor plugin's omp/reload.ts: an account is its home too.
 type OMPOrder struct {
 	Account int      `json:"account,omitempty"`
 	Home    string   `json:"home,omitempty"`
@@ -59,7 +59,7 @@ func (verbs Verbs) OMPOrder(reload ReloadRequest) (OMPOrder, error) {
 	return order, nil
 }
 
-// ompReloadSocket is where the omp that shows session listens (listen in professor-reload.ts).
+// ompReloadSocket is where the omp that shows session listens (listen in the professor plugin's omp/reload.ts).
 func ompReloadSocket(values paths.Values, session string) string {
 	return filepath.Join(values.Home, ".cache", "professor", "omp-"+session+".sock")
 }

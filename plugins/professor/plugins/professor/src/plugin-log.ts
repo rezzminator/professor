@@ -342,6 +342,20 @@ async function batchDone(io: PluginLogIo, dir: string, batch: AppendBatch): Prom
   return false;
 }
 
+/** Each cache adapter's final flush stays within the session's short wall-clock budget. */
+export const END_FLUSH_MS = 500;
+
+export async function endFlush(work: Promise<unknown>, sleep: (ms: number, signal: AbortSignal) => Promise<void>, signal?: AbortSignal): Promise<string | undefined> {
+  const text = (error: unknown) => error instanceof Error ? error.message : String(error);
+  const done = work.then(() => undefined, (error: unknown) => `final flush failed: ${text(error)}`);
+  if (signal?.aborted) return undefined;
+  const stop = new AbortController();
+  const bound = sleep(END_FLUSH_MS, signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]))
+    .then(() => undefined, (error: unknown) => stop.signal.aborted || signal?.aborted ? undefined : `bound wait failed: ${text(error)}`);
+  try { return await Promise.race([done, bound]); }
+  finally { stop.abort(); }
+}
+
 /**
  * Serialized append batches. A batch that fails goes back to the front of the queue whole, unless its run was aborted
  * and the lock shows it written; past the hold the oldest rows go, and the next write that succeeds carries a
@@ -360,6 +374,7 @@ export class PluginLogQueue {
   private readonly version: string;
   constructor(dir: string | undefined, plugin: string, version: string) { this.dir = dir; this.plugin = plugin; this.version = version; }
   add(row: string): void { this.rows.push(row); }
+  get enabled(): boolean { return this.dir !== undefined; }
   get held(): number { return this.rows.length; }
   flush(io: PluginLogIo): Promise<FlushResult> {
     const pending = this.writing.then(async (): Promise<FlushResult> => {

@@ -92,11 +92,11 @@ func ClaudePluginGaps(
 	for index := range targets {
 		target := &targets[index]
 		retired := retiredPlugins[target.Name]
-		if !target.Own || len(retired) == 0 {
+		if !target.professorPlugin() || len(retired) == 0 {
 			continue
 		}
-		// Install carries the first entry to target.ID and drops them all
-		// (retireConfigs); the plugin warns on each one it leaves.
+		// Install carries missing fields and options to target.ID and
+		// drops the retired entries; the plugin warns on each one it leaves.
 		if ids := retiredConfigIDs(document, target, retired); len(ids) != 0 {
 			shown := make([]string, len(ids))
 			for position, id := range ids {
@@ -105,7 +105,7 @@ func ClaudePluginGaps(
 			gaps = append(gaps, ClaudePluginGap{
 				Problem: "pluginConfigs of " + strings.Join(shown, " and ") + " still in " + path +
 					": retired copies of " + target.ID,
-				Fix: "pfm install copies the first to " + target.ID + " when it has none, then drops them",
+				Fix: "pfm install carries missing options to " + target.ID + ", then drops the old entries",
 			})
 		}
 	}

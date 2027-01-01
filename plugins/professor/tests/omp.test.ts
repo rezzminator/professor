@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import professor, { type Block, type Entry, type Message, type Omp } from '../plugins/professor/omp/index.ts';
+import waits from '../plugins/professor/omp/waits.ts';
+import type { Block, Entry, Message, Omp } from '../plugins/professor/omp/waits.ts';
 
 /** omp with one chat: what its presenter answers for a wait, and which cards it was asked to draw again. */
 function chat(kind = 'main') {
@@ -12,7 +13,7 @@ function chat(kind = 'main') {
     ui: { refreshTranscript: (ids: readonly string[]) => void redrawn.push(...ids) },
   };
   const load = () =>
-    professor({
+    waits({
       on: (event, handler) => void handlers.set(event, handler),
       registerTranscriptPresenter: (presenter) => void (present = presenter),
     });
@@ -84,5 +85,5 @@ it('ignores job output that woke no wait', () => {
 });
 
 it('does nothing on an omp without presenters', () => {
-  professor({ on: () => { throw new Error('listens for nothing'); } });
+  waits({ on: () => { throw new Error('listens for nothing'); } });
 });

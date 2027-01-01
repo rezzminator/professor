@@ -205,6 +205,33 @@ professor: ~/.claude/rules/deploy.md: visible-to has an unknown key "only"; use 
 - A fork of the main chat inherits what the main chat was given. At a session's first start `claudeMdExcludes` is not yet known, so the main chat is given its targeted rules even where that setting excludes them.
 - Managed-policy rules are not read for `visible-to`. It is a convenience, not a security boundary: it fails open.
 
+## Prompt cache and keep-warm
+
+`/cache` shows the main chat's and sub-agents' prompt-cache TTLs, their sources, and whether their caches are warm. `/cache 5m` sets both, `/cache main 1h` sets just the main chat, and `/cache auto agents` returns sub-agents to automatic. A TTL switch does not call the model. `/cache raise`, `/cache guard`, and `/cache summaries` control auto-raise, the cold-resume guard, and progress summaries respectively; stopping summaries needs a gateway that honours the request mark.
+
+`/keepwarm` or `/keepwarm status` shows the current wait, poke count and budget. `/keepwarm on` and `/keepwarm off` override the default for this chat. While a sufficiently large chat or sub-agent waits on background work, keep-warm can submit a visible, budgeted poke before the cache expires. A line above the prompt shows the next poke or why the wait is not kept warm.
+
+Set options under `/config`, or set their environment variables before launching Claude Code. A non-blank variable takes precedence over its option.
+
+| Option | Environment variable | Default |
+| --- | --- | --- |
+| `mainTtl` | `PROFESSOR_MAIN_TTL` | Automatic |
+| `subagentTtl` | `PROFESSOR_SUBAGENT_TTL` | Automatic |
+| `ttlNotice` | `PROFESSOR_TTL_NOTICE` | `false` |
+| `raiseAfterExpiries` | `PROFESSOR_RAISE_AFTER_EXPIRIES` | Off |
+| `resumeGuard` | `PROFESSOR_RESUME_GUARD` | Off |
+| `resumeGuardMinTokens` | `PROFESSOR_RESUME_GUARD_MIN_TOKENS` | `60000` |
+| `resumeGuardPrice` | `PROFESSOR_RESUME_GUARD_PRICE` | Unset |
+| `summaries` | `PROFESSOR_SUMMARIES` | Allow |
+| `keepwarm` | `PROFESSOR_KEEPWARM` | `true` |
+| `keepwarmMinContext` | `PROFESSOR_KEEPWARM_MIN_CONTEXT` | `20000` |
+| `keepwarmMaxPokes` | `PROFESSOR_KEEPWARM_MAX_POKES` | `4` |
+| `keepwarmSubagents` | `PROFESSOR_KEEPWARM_SUBAGENTS` | `true` |
+| `keepwarmSubagentMinContext` | `PROFESSOR_KEEPWARM_SUBAGENT_MIN_CONTEXT` | `100000` |
+| `keepwarmLine` | `PROFESSOR_KEEPWARM_LINE` | `true` |
+
+The [full cache and keep-warm reference](https://github.com/rezzminator/professor/blob/main/plugins/professor/docs/cache.md) covers the commands, launch precedence, budgets, logs, and the session state read by status lines.
+
 ## The headless browser
 
 The plugin ships one MCP server, `headless-chrome` (tools `mcp__plugin_professor_headless-chrome__*`): [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) on `chrome-headless-shell`, Chrome's own windowless build, both at the versions the plugin pins. Each chat has its own browser with an empty profile: no logins, no open tabs of yours, and never a browser you installed.

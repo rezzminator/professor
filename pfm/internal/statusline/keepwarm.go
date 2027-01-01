@@ -16,7 +16,7 @@ const keepwarmOff = "off"
 // writer's start time may read before the pid counts as reused.
 const keepwarmBirthSlackMS = 2000
 
-// keepwarmRecord is the keep-warm v1 protocol (cache-live-control plugin)'s part the shield
+// keepwarmRecord is the keep-warm v1 protocol (professor plugin)'s part the shield
 // reads: the writer's identity (sessionId, pid, updatedAt) and its state. The
 // record's other fields (enabled, source, reason, pokes, nextAt,
 // protectingTokensEq) are never read here, so nothing gates on them. A quiet

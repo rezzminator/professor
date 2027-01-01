@@ -57,16 +57,51 @@ rules-dir-unlisted|WARN|make the named rules directory listable
 scope-problem|WARN|correct the named tool-visibility-controller.json
 scope-unreadable|WARN|make the named tool-visibility-controller.json readable
 skill-unnamed|WARN|
-user-tier-skipped|WARN|set HOME or CLAUDE_CONFIG_DIR for Claude Code'
+user-tier-skipped|WARN|set HOME or CLAUDE_CONFIG_DIR for Claude Code
+applying-the-starting-ttls-failed|FAIL|read the named cause; the session runs on the TTL it started with
+auto-raise-failed|WARN|
+bad-options|WARN|correct the named option or PROFESSOR_ variable; its default applies meanwhile
+building-the-ttl-notice-failed|WARN|
+command-failed|WARN|
+decision|WARN|read the row reason: poke-failed, timer-failed or inventory-unknown
+draw-failed|WARN|
+feature-hook-failed|WARN|read the named cause: that feature did not answer the hook
+keeping-launch-1h-to-the-main-chat-failed|WARN|
+marking-requests-to-stop-sub-agent-summaries-failed|WARN|
+noting-a-main-request-for-the-warm-cache-warning-failed|WARN|
+noting-a-request-for-the-resume-guard-failed|WARN|
+noting-a-turn-start-failed|WARN|
+noting-the-spawn-failed|WARN|
+reading-settings-state-failed|WARN|
+reading-the-option-variables-failed|WARN|check the environment Claude Code passes; the option defaults apply meanwhile
+registering-cache-failed|FAIL|reload the plugin (/reload-plugins) or restart the session
+restarting-the-auto-raise-count-failed|WARN|
+restore-failed|WARN|
+resume-check-failed|WARN|
+resume-refused|WARN|
+retention-failed|WARN|make the keep-warm sessions folder writable; the state-files line names what is left
+showing-toast-failed|WARN|
+stop|WARN|read the row reason: poke-failed or timer-failed (lower the host load), inventory-unknown (update Claude Code)
+store-write-failed|FAIL|check the plugin store; keep-warm loses the ledger a resumed session would restore
+sub-agent-poke-unsettled|WARN|
+sub-agent-receipt-failed|WARN|
+sub-agent-receipt-refused|WARN|
+summaries-failed|WARN|
+summaries-readback-failed|WARN|
+tool-list-failed|WARN|
+ttl-change-failed|WARN|
+unsetting-launch-handoff-failed|WARN|
+warm|WARN|a sub-agent poke failed: read the row detail
+weighing-the-wake-for-the-auto-raise-failed|WARN|'
 
 # Locks beyond `$dir/.lock`, as globs under the log folder; the professor plugin takes none.
 PLUGIN_LOCKS=''
 
 # The plugin's own checks (contract § Checks 6), printed with `say`; $LOG_DIR is the resolved log folder.
 plugin_checks() {
-  # The log writer and the reload signal's move both run /bin/sh tools.
-  if [ -x /bin/sh ]; then say ok runtime '/bin/sh runs the log writer and the reload signal move'
-  else say FAIL runtime '/bin/sh is missing: the plugin log and the reload signal cannot run' 'restore /bin/sh'; fi
+  # The log writer, the reload signal move and state retention run /bin/sh tools.
+  if [ -x /bin/sh ]; then say ok runtime '/bin/sh runs the log writer, the reload signal move and the state retention'
+  else say FAIL runtime '/bin/sh is missing: the plugin log, the reload signal and state retention cannot run' 'restore /bin/sh'; fi
 
   # pfm as the hook finds it (src/door.ts doorPrograms): by PATH, else where pfm install links it.
   pfm=$(command -v pfm 2>/dev/null) || pfm=
@@ -77,6 +112,40 @@ plugin_checks() {
   else say FAIL pfm "$pfm does not run: $(first_line "$said")" 'reinstall pfm (/pfm:update)'; fi
 
   check_reload_signal
+  check_keepwarm
+}
+
+check_keepwarm() {
+  # keep-warm's session state file writer (hooks/keepwarm-state-file.mjs) runs `node`, 20 or later.
+  if ! command -v node >/dev/null 2>&1; then say WARN node 'node is not on PATH: keep-warm writes no session state file for status lines' 'install Node.js 20 or later on the PATH Claude Code runs with'
+  elif ! v=$(node --version 2>&1); then say WARN node "could not read the node version: $(first_line "$v")"
+  else
+    major=${v#v}; major=${major%%.*}
+    if is_pid "$major" && [ "$major" -ge 20 ]; then say ok node "node $v writes the session state files"
+    else say WARN node "node $v is older than 20: keep-warm writes no session state file" 'install Node.js 20 or later on the PATH Claude Code runs with'; fi
+  fi
+
+  # Resolve the sessions folder as src/keepwarm/status.ts does: skip a blank or relative variable.
+  sd=''
+  case ${PROFESSOR_KEEPWARM_STATE_DIR:-} in /*) sd=$PROFESSOR_KEEPWARM_STATE_DIR ;; esac
+  if [ -z "$sd" ]; then case ${XDG_STATE_HOME:-} in /*) sd="${XDG_STATE_HOME%/}/$PLUGIN/keepwarm/sessions" ;; esac; fi
+  if [ -z "$sd" ]; then case ${HOME:-} in /*) sd="${HOME%/}/.local/state/$PLUGIN/keepwarm/sessions" ;; esac; fi
+  if [ -z "$sd" ]; then
+    say WARN state-dir 'could not resolve the keep-warm sessions folder: no absolute PROFESSOR_KEEPWARM_STATE_DIR, XDG_STATE_HOME or HOME' 'set an absolute HOME for Claude Code'
+    say WARN state-files 'could not read the sessions folder: none resolved'
+    return
+  fi
+  if [ ! -e "$sd" ]; then say ok state-dir "no session state files yet ($sd is made at the first write)"; say ok state-files 'no state files yet'; return; fi
+  if [ ! -d "$sd" ]; then say WARN state-dir "$sd is not a directory: status lines show no keep-warm state" "rm -f $sd"; say WARN state-files "could not read $sd: not a directory"; return; fi
+  if [ -w "$sd" ]; then say ok state-dir "$sd writable"
+  else say WARN state-dir "$sd is not writable: status lines show no keep-warm state" "chmod u+w $sd"; fi
+
+  # Session state and write leftovers older than 14 days are deleted at each session start.
+  if ! all=$(find "$sd" -maxdepth 1 -type f \( -name '????????-????-????-????-????????????.json' -o -name '.????????-????-????-????-????????????.*.tmp' \) 2>&1); then say WARN state-files "could not read $sd: $(first_line "$all")"; return; fi
+  if ! old=$(find "$sd" -maxdepth 1 -type f \( -name '????????-????-????-????-????????????.json' -o -name '.????????-????-????-????-????????????.*.tmp' \) -mmin +20160 2>&1); then say WARN state-files "could not read $sd: $(first_line "$old")"; return; fi
+  n_all=$(count_lines "$all"); n_old=$(count_lines "$old")
+  if [ "$n_old" -gt 0 ]; then say WARN state-files "$n_old of $n_all session state files in $sd are older than 14 days: retention runs at each session start" "start a session, or delete them: find $sd -maxdepth 1 -type f \\( -name '????????-????-????-????-????????????.json' -o -name '.????????-????-????-????-????????????.*.tmp' \\) -mmin +20160 -exec rm -f {} +"
+  else say ok state-files "$n_all session state files in $sd, none older than 14 days"; fi
 }
 
 # The reload signal's folder (src/reload.ts reloadSignalPath): absent is fine, present must be writable; a draft left by

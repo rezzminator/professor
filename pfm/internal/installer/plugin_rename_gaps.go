@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // PluginRenameGaps names every trace a renamed plugin's user still carries
@@ -23,7 +24,7 @@ import (
 // rename is one too. A plugin in kept, which install keeps, leaves no state
 // folder row. A file it cannot read is an error, never a clean answer.
 func PluginRenameGaps(
-	home, clone, configPath string,
+	env paths.Env, home, clone, configPath string,
 	dirs []string,
 	claudePlugins map[string][]string,
 	kept []KeptRetiredPlugin,
@@ -33,9 +34,8 @@ func PluginRenameGaps(
 	var failed error
 	// A rename with an ignored plugin on either side leaves no row.
 	skip := func(name string) bool { return slices.Contains(ignored, name) }
-	renames := slices.DeleteFunc(slices.Clone(pluginRenames), func(rename pluginRename) bool {
-		return skip(rename.from) || skip(rename.to)
-	})
+	skipRename := func(rename pluginRename) bool { return skip(rename.from) || skip(rename.to) }
+	renames := slices.DeleteFunc(slices.Clone(pluginRenames), skipRename)
 	listed := map[string][]string{}
 	for successor, ids := range claudePlugins {
 		if !skip(successor) {
@@ -49,8 +49,8 @@ func PluginRenameGaps(
 	// PluginRenameConfig maps every rename's env prefix.
 	for _, rename := range pluginRenames {
 		// A kept plugin reads its old variables only: they are no gap.
-		if !slices.Contains(renames, rename) || keepsPluginName(kept, rename.from) {
-			delete(config.EnvPrefixes, pluginEnvPrefix(rename.from))
+		if skipRename(rename) || keepsPluginName(kept, rename.from) {
+			keepRenameEnv(&config, rename.from)
 		}
 	}
 	for _, rename := range renames {
@@ -73,18 +73,26 @@ func PluginRenameGaps(
 			failed = errors.Join(failed, err)
 		}
 	}
+	roots := paths.PluginStateRoots(env, home)
 	for _, rename := range renames {
 		if keepsPluginName(kept, rename.from) {
 			continue
 		}
-		old := pluginStateDir(home, rename.from)
-		if _, err := os.Lstat(old); err == nil {
-			gaps = append(gaps, ClaudePluginGap{
-				Problem: fmt.Sprintf("%s was renamed %s but its state folder %s remains", rename.from, rename.to, old),
-				Fix:     "run pfm install --yes: it merges it into " + pluginStateDir(home, rename.to),
-			})
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			failed = errors.Join(failed, err)
+		for _, root := range roots {
+			old := filepath.Join(root, rename.from)
+			if _, err := os.Lstat(old); err == nil {
+				gaps = append(gaps, ClaudePluginGap{
+					Problem: fmt.Sprintf(
+						"%s was renamed %s but its state folder %s remains",
+						rename.from,
+						rename.to,
+						old,
+					),
+					Fix: "run pfm install --yes: it merges it into " + filepath.Join(root, rename.to),
+				})
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				failed = errors.Join(failed, err)
+			}
 		}
 	}
 	if configPath != "" {
@@ -115,12 +123,14 @@ func PluginRenameGaps(
 			}
 		})
 		for _, key := range keys {
+			successor := pfmconfig.RenamedEnvKey(key, config.EnvPrefixes)
+			fix := "rename it " + successor + " there by hand"
+			if !strings.HasPrefix(successor, pluginEnvPrefix("professor")) {
+				fix += "; the plugin honours the old name until then"
+			}
 			gaps = append(gaps, ClaudePluginGap{
 				Problem: fmt.Sprintf("%s sets %s in env, a renamed plugin's old variable", path, key),
-				Fix: fmt.Sprintf(
-					"rename it %s there by hand; the plugin honours the old name until then",
-					pfmconfig.RenamedEnvKey(key, config.EnvPrefixes),
-				),
+				Fix:     fix,
 			})
 		}
 	}

@@ -55,11 +55,11 @@ func TestClaudeSpawnRendersRegistryPayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(command.Env, "CACHE_LIVE_CONTROL_MAIN_TTL=5m") {
-		t.Fatalf("process env lacks CACHE_LIVE_CONTROL_MAIN_TTL=5m: %q", command.Env)
+	if !slices.Contains(command.Env, "PROFESSOR_MAIN_TTL=5m") {
+		t.Fatalf("process env lacks PROFESSOR_MAIN_TTL=5m: %q", command.Env)
 	}
-	if value, ok := parsed.SettingsEnv["CACHE_LIVE_CONTROL_MAIN_TTL"]; ok {
-		t.Fatalf("settings env carries CACHE_LIVE_CONTROL_MAIN_TTL=%q; a settings reload would undo /cache", value)
+	if value, ok := parsed.SettingsEnv["PROFESSOR_MAIN_TTL"]; ok {
+		t.Fatalf("settings env carries PROFESSOR_MAIN_TTL=%q; a settings reload would undo /cache", value)
 	}
 }
 

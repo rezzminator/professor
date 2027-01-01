@@ -97,9 +97,18 @@ function engine(files: Record<string, string> = FILES, options: Options = {}) {
       },
     },
     process: { run: async (argv: string[]) => { await hold.run; runs.push(argv); return { exitCode: 0, stdout: '', stderr: '' }; } },
+    clock: {
+      now: async () => 1,
+      after: (ms: number, fn: () => void) => { timers.push({ ms, fn }); return { cancel: () => {} }; },
+      sleep: (_ms: number, { signal }: { signal: AbortSignal }) => {
+        const { promise, reject } = Promise.withResolvers<never>();
+        if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        return promise;
+      },
+    },
     // Claude Code puts the plugin's name before each line.
-    clock: { after: (ms: number, fn: () => void) => { timers.push({ ms, fn }); return { cancel: () => {} }; } },
-    ui: { log: (text: string) => { screen.push(`professor: ${text}`); } },
+    ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, status: () => {}, toast: () => {} },
     agent: { list: async () => { await hold.agents; if (options.listError !== undefined) throw new Error(options.listError); return options.agents ?? []; } },
     fs: {
       exists: async (path: string) => resolve(path) in files,

@@ -54,6 +54,7 @@ function engine(files: Record<string, string>, options: Options = {}) {
   // Every read and fill of the prompt box, and every redraw asked.
   const box: string[] = [];
   const redraws: string[] = [];
+  const toasts: string[] = [];
   const stored = options.store ?? new Map<string, unknown>();
   const values = options.state ?? new Map<string, unknown>();
   const sleeps: Array<{ ms: number; resolve: () => void; reject: (error: Error) => void }> = [];
@@ -72,23 +73,39 @@ function engine(files: Record<string, string>, options: Options = {}) {
     return call();
   };
   const under = (path: string) => Object.keys(files).filter((f) => f.startsWith(`${path}/`));
+  const exported = new Map<string, string>();
   const $ = {
-    env: { get: async (name: string) => { if (options.failEnv || name === options.failEnvName) throw new Error('env unreadable'); return (options.env ?? { HOME })[name]; } },
+    env: {
+      get: async (name: string) => { if (options.failEnv || name === options.failEnvName) throw new Error('env unreadable'); return exported.get(name) ?? (options.env ?? { HOME })[name]; },
+      set: async (name: string, value: string) => { exported.set(name, value); },
+    },
+    plugin: { root: async () => '/plugin/professor' },
     session: { root: async () => { if (options.holdRoot) await options.holdRoot; if (options.failRoot) throw new Error('policy root unreadable'); return options.root ?? ROOT; }, version: async () => { if (options.build === null) throw new Error('session.version is not a function'); return { base: options.build ?? '2.1.340', version: `${options.build ?? '2.1.340'}-dev` }; }, id: async () => { if (options.failSessionId) throw new Error('session id unreadable'); return '5f0c2a'; }, info: async () => ({ state: { status: options.busy ? 'busy' : 'idle' } }) },
     store: { get: async (key: string) => stored.get(key), set: async (key: string, value: unknown) => { stored.set(key, value); return { isSet: true, version: 1 }; }, keys: async () => [...stored.keys()], delete: async (key: string) => { stored.delete(key); } },
     // Claude Code's own named values and the plugin's, held by the session past a replaced hooks worker; `plugins: null` is a build with none.
     state: {
       get: async (ref: { plugin: string; key: string }) => {
-        if (options.plugins === null) throw new Error("Cannot read properties of undefined (reading 'get')");
+        if (ref.plugin === 'engine' && options.plugins === null) throw new Error("Cannot read properties of undefined (reading 'get')");
         return ref.plugin === 'engine' ? { value: options.plugins ?? [], version: 1 } : { value: values.get(`${ref.plugin}.${ref.key}`), version: 1 };
       },
       set: async (ref: { plugin: string; key: string }, value: unknown) => { values.set(`${ref.plugin}.${ref.key}`, structuredClone(value)); return { isSet: true, version: 1 }; },
     },
     prompt: { read: async () => { box.push('read'); return { text: options.box ?? '', cursor: 0 }; }, fill: async () => { box.push('fill'); return { isFilled: true }; } },
-    clock: { now: async () => { if (options.failClock) throw new Error('clock unreadable'); return 1791991231123; }, after: (_ms: number, fn: () => void) => { timers.push(fn); return { cancel: () => {} }; }, sleep: (ms: number) => new Promise<void>((resolve, reject) => { sleeps.push({ ms, resolve, reject }); asleep(); }) },
+    clock: {
+      now: async () => { if (options.failClock) throw new Error('clock unreadable'); return 1791991231123; },
+      after: (_ms: number, fn: () => void) => { timers.push(fn); return { cancel: () => {} }; },
+      sleep: (ms: number, { signal }: { signal?: AbortSignal } = {}) => {
+        const { promise, resolve, reject } = Promise.withResolvers<void>();
+        if (signal === undefined) { sleeps.push({ ms, resolve, reject }); asleep(); }
+        else if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        return promise;
+      },
+    },
     // `mv` is the operating system's step: the stand-in file system takes it.
     process: { run: async (argv: readonly string[], init?: { timeoutMs?: number }) => {
-      if (options.runProcess) return options.runProcess(argv, init);
+      // The fixture can intercept log writes and reload signal moves, not cache-state maintenance.
+      if (options.runProcess && (argv[3] === 'plugin-log' || argv[0] === 'mv' && argv[3]?.endsWith('/reload.json'))) return options.runProcess(argv, init);
       if (argv[0] === 'mv') { files[argv[3]!] = files[argv[2]!]!; delete files[argv[2]!]; }
       return { exitCode: 0, stdout: '', stderr: '' };
     } },
@@ -126,6 +143,8 @@ function engine(files: Record<string, string>, options: Options = {}) {
     // Claude Code puts the plugin's name before each line.
     ui: {
       log: (line: string, opts?: { to?: string }) => (opts?.to === 'debug' ? debugs : logs).push(`professor: ${line}`),
+      status: () => {},
+      toast: (line: string) => { toasts.push(line); },
       invalidate: (event: string) => { redraws.push(event); },
       resolve: () => ({ Text: (props: unknown) => ({ Text: props }) }),
     },
@@ -144,6 +163,7 @@ function engine(files: Record<string, string>, options: Options = {}) {
   return {
     logs,
     debugs,
+    toasts,
     fireTimers: () => timers.splice(0).forEach((fn) => fn()),
     lists: () => lists,
     calls: () => ({ peak, total }),
@@ -1075,8 +1095,10 @@ const logRows = async (dir: string, file: string) => {
     if (error.code === 'ENOENT') return '';
     throw error;
   });
-  // The visible-to rules run beside tool visibility in the one plugin; their rows are tests/rules-adapter.test.ts's.
-  return text.trim() === '' ? [] : text.trim().split('\n').map((row) => JSON.parse(row)).filter((row) => !String(row.where).startsWith('hooks/rules.ts#'));
+  // The visible-to rules and the cache features have their own log assertions in other fixtures.
+  return text.trim() === '' ? [] : text.trim().split('\n').map((row) => JSON.parse(row)).filter((row) =>
+    !/^hooks\/(?:rules|cache|keepwarm(?:-[\w-]+)?)\.ts#/.test(String(row.where)) &&
+    !(row.event === 'feature-hook-failed' && ['cache control', 'keep-warm'].includes(row.detail?.feature)));
 };
 
 /** An engine writing its real log rows into a fresh folder, read back by level; `opts` stays live for the test to change. */
@@ -1166,51 +1188,58 @@ suite('plugin log adapter', () => {
     let called = 0;
     const next = async () => { called++; return RAN; };
     await run.startSession();
-    expect(await run.caught('tool.call', { tool: 'Bash' }, next, runaway('cache-live-control'))).toEqual(RAN);
-    expect(await run.caught('prompt.attachment', { type: 'skill_listing' }, next, runaway('cache-live-control'))).toEqual(RAN);
+    expect(await run.caught('tool.call', { tool: 'Bash' }, next, runaway('quote-reply'))).toEqual(RAN);
+    expect(await run.caught('prompt.attachment', { type: 'skill_listing' }, next, runaway('quote-reply'))).toEqual(RAN);
     expect(await run.caught('agent.spawn', { subagentType: 'kid' }, next, runaway('professor'))).toEqual(RAN);
     await run.startSession();
-    expect(await run.caught('tool.call', { tool: 'Read' }, next, runaway('cache-live-control'))).toEqual(RAN);
+    expect(await run.caught('tool.call', { tool: 'Read' }, next, runaway('quote-reply'))).toEqual(RAN);
     expect(await run.caught('tool.call', { tool: 'Read', agentId: 'w2' }, next, runaway('professor'))).toEqual(RAN);
     await run.endSession();
     expect(called).toBe(5);
     const logs = join(dir, 'professor');
     const ended = (plugin: string) => `professor: Claude Code ended its hooks worker because ${plugin} ignored its abort signal 2 times in a row; every professor hook in flight failed, each written to errors.jsonl`;
     expect((await logRows(logs, 'warnings')).map((row) => [row.event, row.where, row.msg, row.detail])).toEqual([
-      ['hooks-worker-ended', 'hooks/visibility.ts#tool.call', `${ended('cache-live-control')}; this chat reloads its plugins by itself`, { error: runaway('cache-live-control').message, culprit: 'cache-live-control' }],
+      ['hooks-worker-ended', 'hooks/visibility.ts#tool.call', `${ended('quote-reply')}; this chat reloads its plugins by itself`, { error: runaway('quote-reply').message, culprit: 'quote-reply' }],
     ]);
     expect((await logRows(logs, 'errors')).map((row) => [row.event, row.where])).toEqual([
       ['hook-cut-by-runaway', 'hooks/visibility.ts#tool.call'], ['hook-cut-by-runaway', 'hooks/visibility.ts#prompt.attachment'], ['hook-threw', 'hooks/visibility.ts#agent.spawn'],
       ['hook-cut-by-runaway', 'hooks/visibility.ts#tool.call'], ['hook-threw', 'hooks/visibility.ts#tool.call'],
     ]);
     expect(run.logs).toEqual([
-      `${ended('cache-live-control')}; this chat reloads its plugins by itself`,
+      `${ended('quote-reply')}; this chat reloads its plugins by itself`,
       `${ended('professor')}; this chat reloads its plugins by itself`,
-      'professor: 2 more failures of the same cause within 30 s, each written to errors.jsonl (cache-live-control ran away in the hooks worker)',
+      'professor: 2 more failures of the same cause within 30 s, each written to errors.jsonl (quote-reply ran away in the hooks worker)',
       'professor: 1 more failure of the same cause within 30 s, each written to errors.jsonl (professor ran away in the hooks worker)',
     ]);
   });
 
   it('keeps work unchanged, names the directory once at the third failing write in a row and re-arms after success', async () => {
-    let failed = true;
-    const { dir, run } = await logged({ [SCOPE]: '{' }, { runProcess: async (argv, init) => { if (failed) throw new Error('cannot start'); return realProcess(argv, init); } });
+    let failed = false;
+    const beforeWrite: number[] = [];
+    const { dir, run } = await logged({ [SCOPE]: '{' }, { runProcess: async (argv, init) => {
+      if (!failed) return realProcess(argv, init);
+      beforeWrite.push(notices().length);
+      throw new Error('cannot start');
+    } });
+    const notices = () => [...run.logs, ...run.toasts].filter((line) => line.includes('plugin log '));
     await run.startSession();
-    expect(await run.tool('Bash')).toEqual(RAN);
+    // Drain both features' startup rows before exercising visibility's own failure reports.
     await run.endSession();
-    expect(run.logs.filter((line) => line.includes('plugin log '))).toEqual([]);
-    await run.caught('tool.call', {}, async () => RAN);
+    const third = `professor: plugin log ${dir}/professor failed 3 times in a row: $.process.run failed: cannot start; 1 row is kept for the next write`;
+    failed = true;
+    expect(await run.caught('tool.call', {}, async () => RAN)).toEqual(RAN);
     await run.endSession();
-    const third = (held: number) => `professor: plugin log ${dir}/professor failed 3 times in a row: $.process.run failed: cannot start; ${held} rows are kept for the next write`;
-    expect(run.logs.filter((line) => line.includes('plugin log '))).toEqual([third(2)]);
+    expect(beforeWrite.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(notices()).toEqual([third]);
     failed = false;
     await run.caught('tool.call', {}, async () => RAN);
     await run.endSession();
+    beforeWrite.length = 0;
     failed = true;
-    for (let i = 0; i < 2; i++) {
-      await run.caught('agent.spawn', {}, async () => RAN);
-      await run.endSession();
-    }
-    expect(run.logs.filter((line) => line.includes('plugin log '))).toEqual([third(2), third(2)]);
+    await run.caught('agent.spawn', {}, async () => RAN);
+    await run.endSession();
+    expect(beforeWrite.slice(0, 3)).toEqual([1, 1, 1]);
+    expect(notices()).toEqual([third, third]);
   });
 
   it.each([
@@ -1224,8 +1253,9 @@ suite('plugin log adapter', () => {
       expect((await run.spawn('scope-child')).deny).toBeDefined();
       await run.endSession();
     }
-    expect(run.logs.some((line) => /is not available/.test(line))).toBe(false);
-    expect(run.logs.filter((line) => line.includes('plugin log '))).toHaveLength(1);
+    const screen = [...run.logs, ...run.toasts];
+    expect(screen.some((line) => /is not available/.test(line))).toBe(false);
+    expect(screen.filter((line) => line.includes('plugin log '))).toHaveLength(1);
   });
 
   it('names the no-home failure explicitly', async () => {
@@ -1233,7 +1263,7 @@ suite('plugin log adapter', () => {
     await run.startSession();
     expect(await run.tool('Bash')).toEqual(RAN);
     await run.endSession();
-    expect(run.logs.filter((line) => line.includes('plugin log off: no PLUGIN_LOG_DIR and no HOME'))).toHaveLength(1);
+    expect([...run.logs, ...run.toasts].filter((line) => line.includes('plugin log off:'))).toEqual(['keep-warm: plugin log off: no PLUGIN_LOG_DIR and no HOME']);
   });
 
   it('keeps a session-id warning off screen with the log active', async () => {

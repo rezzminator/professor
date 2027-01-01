@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/rezzminator/professor/pfm/internal/installer"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
@@ -31,8 +32,14 @@ func checkRetiredLists(stdout io.Writer, lists retired.Lists, err error) (retire
 // (installer.PluginRenameGaps, pfm.config.json at configPath among them), and
 // last for each new default plugin (printDefaultClaudePluginsDoctor).
 func printRetiredClaudePluginsDoctor(
-	stdout io.Writer, home, configPath string, dirs []string, lists retired.Lists, build installer.ClaudePluginBuild,
-	listsRead bool, tally *doctorTally,
+	stdout io.Writer,
+	env paths.Env,
+	home, configPath string,
+	dirs []string,
+	lists retired.Lists,
+	build installer.ClaudePluginBuild,
+	listsRead bool,
+	tally *doctorTally,
 ) {
 	build, marketErr := build.WithMarketplacePlugins()
 	gaps, err := installer.RetiredClaudePluginGaps(
@@ -48,7 +55,7 @@ func printRetiredClaudePluginsDoctor(
 		}
 	}
 	printClaudePluginGaps(stdout, gaps, tally, func(installer.ClaudePluginGap) bool { return false })
-	renameGaps, err := installer.PluginRenameGaps(home, build.SourceRepo, configPath, dirs, lists.ClaudePlugins,
+	renameGaps, err := installer.PluginRenameGaps(env, home, build.SourceRepo, configPath, dirs, lists.ClaudePlugins,
 		installer.StayingRetiredClaudePlugins(home, dirs, lists.ClaudePlugins, build), tally.ignored...)
 	if err != nil {
 		tally.failures += printRow(

@@ -47,13 +47,19 @@ async function until(what: string, met: () => boolean): Promise<void> {
   throw new Error(`never happened: ${what}`);
 }
 
-function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false, { refuse = () => false, logHangs = false }: { refuse?: (name: string) => boolean; logHangs?: boolean } = {}) {
+function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), home = '/u', cwdGone = false, {
+  refuse = () => false, logHangs = false, failCommand, failScreen = false,
+}: { refuse?: (key: string) => boolean; logHangs?: boolean; failCommand?: string; failScreen?: boolean } = {}) {
   // Every hook of an event and filter, in registration order: each one's next runs the one after it, as the engine chains a plugin's hooks.
   const hooks = new Map<string, Hook[]>();
   const catches = new Map<string, Hook>();
   /** Each registration, in order: its event and its filter, or none. */
   const filters: Array<[string, unknown]> = [];
   const screen: string[] = [];
+  const commands: string[] = [];
+  const tools: string[] = [];
+  const env = new Map<string, string>([['HOME', home]]);
+  const envWrites: Array<[string, string | undefined]> = [];
   const doorRuns: string[][] = [];
   /** The working directory each pfm door run asked for. */
   const doorCwds: Array<string | undefined> = [];
@@ -77,20 +83,38 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
         return { cancel: () => { timer.cancelled = true; } };
       },
     },
-    env: { get: async (name: string) => ({ HOME: home } as Record<string, string>)[name] },
+    env: {
+      get: async (name: string) => env.get(name),
+      set: async (name: string, value: string | undefined) => {
+        envWrites.push([name, value]);
+        if (value === undefined) env.delete(name);
+        else env.set(name, value);
+      },
+    },
     store: { get: async () => undefined, set: async () => ({ isSet: true, version: 1 }), keys: async () => [], delete: async () => {} },
+    state: { get: async () => ({ value: undefined }), set: async () => ({ isSet: true }) },
+    plugin: { root: '/plugin/professor' },
+    command: { register: async ({ name }: { name: string }) => {
+      if (failCommand === name) throw new Error(`cannot register ${name}`);
+      commands.push(name);
+    } },
+    tool: { register: async ({ name }: { name: string }) => { tools.push(name); return { tool: name }; } },
+    agent: { list: async () => [] },
     session: { id: async () => 'sess-1', cwd: async () => SESSION_CWD, info: async () => ({ transcriptPath: TRANSCRIPT }) },
     process: {
       run: async (argv: string[], options?: { cwd?: string }) => {
         if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { doorRuns.push(argv); doorCwds.push(options?.cwd); return pfm(argv); }
-        logRuns.push(argv);
-        logCwds.push(options?.cwd);
-        if (logHangs) return new Promise<Run>(() => {});
+        if (argv[3] === 'plugin-log') {
+          logRuns.push(argv);
+          logCwds.push(options?.cwd);
+          if (logHangs) return new Promise<Run>(() => {});
+        }
         return { exitCode: 0, stdout: '', stderr: '' };
       },
     },
     // No level file and no lock yet: the writer rotates nothing and finds no batch of its own.
     fs: {
+      exists: async () => false,
       stat: async (path: string) => {
         if (path === SESSION_CWD && !cwdGone) return { size: 4096 };
         throw new Error(`$.fs.stat(${path}) failed: ENOENT`);
@@ -98,11 +122,18 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
       read: async (path: string) => { throw new Error(`$.fs.read(${path}) failed: ENOENT`); },
     },
     // Claude Code puts the plugin's name before each line.
-    ui: { log: (text: string) => { screen.push(`professor: ${text}`); }, invalidate: (event: string) => { redraws.push(event); }, resolve: () => ({ Text: (props: unknown) => props }) },
+    ui: {
+      log: (text: string, options?: { to?: string }) => {
+        if (failScreen) throw new Error('screen unavailable');
+        if (options?.to !== 'debug') screen.push(`professor: ${text}`);
+      },
+      toast: (text: string) => { screen.push(text); }, status: () => {},
+      invalidate: (event: string) => { redraws.push(event); }, resolve: () => ({ Text: (props: unknown) => props }),
+    },
   };
   const on = (name: string, filterOrHook: unknown, maybeHook?: Hook) => {
-    if (refuse(name)) throw new Error(`on(${name}) is not available in this build`);
     const key = maybeHook ? `${name} ${JSON.stringify(filterOrHook)}` : name;
+    if (refuse(key)) throw new Error(`on(${name}) is not available in this build`);
     hooks.set(key, [...(hooks.get(key) ?? []), (maybeHook ?? filterOrHook) as Hook]);
     filters.push(maybeHook ? [name, filterOrHook] : [name, undefined]);
     return { catch: (handler: Hook) => { catches.set(key, handler); } };
@@ -123,7 +154,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
   /** The body the hook answers for `agent`'s row. */
   const draw = async (agent: RowAgent, rowIds: string[], columns: number | undefined): Promise<string> => (await dispatch(ROW, $, event(agent, rowIds, columns), pass())).props.body;
   return {
-    clock, filters, screen, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw,
+    clock, filters, screen, commands, tools, envWrites, doorRuns, doorCwds, logCwds, redraws, sleeps, timers, afters, draw,
     /** Every row of the four-agent list, asked at once, as the terminal shows them. */
     drawList: async (columns: number) => (await Promise.all(AGENTS.map((agent) => draw(agent, IDS, columns)))).map(plain),
     /** The body the hook's catch answers after the hook threw `error`. */
@@ -133,7 +164,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
     caughtAt: (key: string, e: unknown, error: { kind: string; message?: string }): Promise<unknown> =>
       catches.get(key)!($, e, Object.assign(async (event: unknown) => event, { signal: new AbortController().signal, error: { ...error, budget: 100 } })),
     end: async (signal?: AbortSignal) => { await dispatch('session.end', $, {}, Object.assign(async () => ({}), { signal })); },
-    start: async () => { await dispatch('session.start', $, { source: 'startup' }, async () => ({})); },
+    start: (next = async () => ({})) => dispatch('session.start', $, { source: 'startup' }, Object.assign(next, { signal: new AbortController().signal })),
     /** Settles the log the way session end does, then every row written, without its time. */
     rows: async () => {
       await dispatch('session.end', $, {}, async () => ({}));
@@ -156,15 +187,18 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run = () => ok(ANSWER), 
 describe('the agent list', () => {
   it('asks pfm once for every row of a list and draws each from its answer, to the same cells', async () => {
     const eng = engine();
-    // The menu's, tool visibility's, the visible-to rules' and the plugin's own: Claude Code takes one hook per plugin on an
-    // event without a matcher, so the events the features share are registered once, by hooks/professor.ts.
+    // Claude Code takes one hook per plugin on an event without a matcher, so the events the menu, visibility,
+    // rules, cache and keep-warm share are registered once, by hooks/professor.ts.
     expect(eng.filters).toEqual([
       ['ui.render', { component: 'Pane', requestId: 'pfm-menu' }], ['ui.message', undefined], ['ui.scroll', undefined], ['ui.close', { id: 'pfm-menu' }],
       ['ui.key', { component: 'Prompt', key: 'return' }], ['command.run', { command: 'chats' }], ['command.run', { command: 'pfm' }],
-      ['ui.render', { component: 'AbovePrompt' }], ['command.run', { command: 'reload-plugins' }],
-      ['classic.SessionStart', { source: ['clear', 'resume', 'fork'] }], ['prompt.submit', undefined], ['turn.complete', undefined],
-      ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }], ['agent.spawn', undefined], ['tool.call', undefined],
-      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }], ['session.compact', { messages: { role: ['user', 'assistant'] } }],
+      ['command.run', { command: 'reload-plugins' }], ['classic.SessionStart', { source: ['clear', 'resume', 'fork'] }],
+      ['prompt.attachment', { type: ['agent_listing_delta', 'skill_listing', 'mcp_instructions_delta', 'deferred_tools_delta'] }],
+      ['classic.SessionStart', undefined], ['prompt.context', undefined], ['prompt.attachment', { type: 'nested_memory' }],
+      ['command.run', { command: 'cache' }], ['session.receive', undefined], ['ui.render', { component: 'Placed' }], ['ui.render', { component: 'CommandOutput' }],
+      ['classic.Stop', undefined], ['classic.PostModelSwitch', undefined], ['command.run', { command: 'keepwarm' }],
+      ['turn.start', undefined], ['turn.step', undefined], ['prompt.submit', undefined], ['turn.complete', undefined],
+      ['session.compact', { messages: { role: ['user', 'assistant'] } }], ['agent.spawn', undefined], ['tool.call', undefined], ['ui.render', { component: 'AbovePrompt' }],
       ['classic.SubagentStart', undefined], ['classic.SubagentStop', undefined], ['ui.render', { component: 'AgentRow' }], ['session.start', undefined], ['session.end', undefined],
     ]);
     expect(await eng.drawList(80)).toEqual([
@@ -412,7 +446,7 @@ describe('hooks of every feature failing for one cause', () => {
 describe('a feature this build refuses', () => {
   const info = (event: string, msg: string, error: string) => ({ dir: LOGS, file: 'info.jsonl', row: { plugin: 'professor', version: VERSION, level: 'info', event, msg, where: 'hooks/professor.ts#register', session: 'sess-1', detail: { error } } });
   it.each([
-    ['tool.call', info('visibility-refused', "professor: this Claude Code build refused tool visibility's hooks (on(tool.call) is not available in this build); every tool, skill and agent stays visible to every loop", 'on(tool.call) is not available in this build')],
+    ['command.run {"command":"reload-plugins"}', info('visibility-refused', "professor: this Claude Code build refused tool visibility's hooks (on(command.run) is not available in this build); every tool, skill and agent stays visible to every loop", 'on(command.run) is not available in this build')],
     ['prompt.context', info('rules-refused', "professor: this Claude Code build refused the visible-to rules' hooks (on(prompt.context) is not available in this build); rules reach loops as Claude Code loads them", 'on(prompt.context) is not available in this build')],
   ])('keeps the other features when %s is refused, and logs the refused one at the session start', async (event, row) => {
     const eng = engine(() => ok(ANSWER), '/u', false, { refuse: (name) => name === event });
@@ -426,11 +460,53 @@ describe('a feature this build refuses', () => {
     expect((await eng.rows()).filter((written) => written.row.where === 'hooks/professor.ts#register')).toEqual([row]);
   });
 
+  it('leaves the menu and visibility tool running when a cache hook both parts need is refused', async () => {
+    const eng = engine(undefined, '/u', false, { refuse: (name) => name === 'turn.step' });
+    await eng.start();
+    expect(eng.commands).toEqual(['chats']);
+    expect(eng.tools).toEqual(['reload_plugins']);
+    expect(eng.envWrites).toEqual([]);
+    const cause = 'on(turn.step) is not available in this build';
+    expect((await eng.rows()).filter((written) => written.row.where === 'hooks/professor.ts#register')).toEqual([
+      info('cache-refused', `professor: this Claude Code build refused the cache hooks (${cause}); cache control and keep-warm stay off`, cause),
+    ]);
+  });
+
+  it('reports a refused sub-agent stop hook once and leaves TTL control and visibility running', async () => {
+    const eng = engine(undefined, '/u', false, { refuse: (name) => name === 'classic.SubagentStop' });
+    await eng.start();
+    expect(eng.commands).toEqual(['chats', 'cache']);
+    expect(eng.tools).toEqual(['reload_plugins']);
+    const cause = 'on(classic.SubagentStop) is not available in this build';
+    expect((await eng.rows()).filter((written) => written.row.where === 'hooks/professor.ts#register')).toEqual([
+      info('cache-refused', `professor: this Claude Code build refused the cache hooks (${cause}); keep-warm stays off; tool visibility learns no agent type from a sub-agent's stop`, cause),
+    ]);
+  });
+
   it('logs no refusal when every feature registers', async () => {
     const eng = engine();
     await eng.start();
-    expect(eng.filters.filter(([name]) => name === 'tool.call' || name === 'prompt.context')).toEqual([['tool.call', undefined], ['prompt.context', undefined]]);
+    expect(eng.commands).toEqual(['keepwarm', 'chats', 'cache']);
+    expect(eng.filters.filter(([name]) => name === 'prompt.context' || name === 'tool.call')).toEqual([['prompt.context', undefined], ['tool.call', undefined]]);
     expect((await eng.rows()).filter((written) => written.row.where === 'hooks/professor.ts#register')).toEqual([]);
+  });
+});
+
+describe('the shared session start', () => {
+  it.each([
+    ['keepwarm', false, ['chats', 'cache'], 'keep-warm', 'cannot register keepwarm'],
+    ['cache', true, ['keepwarm', 'chats'], 'cache control', 'screen unavailable'],
+  ] as const)('runs the other features and starts the session once when %s throws', async (failCommand, failScreen, commands, feature, error) => {
+    const eng = engine(undefined, '/u', false, { failCommand, failScreen });
+    const answer = { sessionId: 'started' };
+    let starts = 0;
+    expect(await eng.start(async () => { starts++; return answer; })).toBe(answer);
+    expect(starts).toBe(1);
+    expect(eng.commands).toEqual(commands);
+    expect(eng.tools).toEqual(['reload_plugins']);
+    expect((await eng.rows()).filter(({ row }) => row.event === 'feature-hook-failed').map(({ row }) => row.detail)).toEqual([
+      { feature, event: 'session.start', error },
+    ]);
   });
 });
 

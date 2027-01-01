@@ -93,16 +93,16 @@ func alphaPluginEngine(
 func ownID(name string) string { return name + "@professor" }
 
 func TestClaudePluginTargets(t *testing.T) {
+	const missingName = "handoff-compaction"
 	table := testPlugins
 	home := t.TempDir()
 	root := t.TempDir()
+	partial := t.TempDir()
 	for _, p := range table {
 		writePluginCheckout(t, root, p.Name)
-	}
-	partial := t.TempDir()
-	present := []int{0, 2, 3, 4, 5, 6, 7}
-	for _, index := range present {
-		writePluginCheckout(t, partial, table[index].Name)
+		if p.Name != missingName {
+			writePluginCheckout(t, partial, p.Name)
+		}
 	}
 	// github is a release target; with a fallback, an -alpha one with no
 	// checkout, which has no source: one professor marketplace has one source.
@@ -139,11 +139,14 @@ func TestClaudePluginTargets(t *testing.T) {
 	from := func(root string) func(testPlugin) ClaudePluginTarget {
 		return func(p testPlugin) ClaudePluginTarget { return local(p, root) }
 	}
-	// allBut is from(root) with the plugin at index 1 falling back to github.
+	// allBut is from(root) with the missing checkout instead reporting why.
 	allBut := func(root, fallback string) []ClaudePluginTarget {
-		targets := each(from(root))
-		targets[1] = github(table[1], fallback)
-		return targets
+		return each(func(p testPlugin) ClaudePluginTarget {
+			if p.Name == missingName {
+				return github(p, fallback)
+			}
+			return local(p, root)
+		})
 	}
 	installOnly := func(target ClaudePluginTarget) ClaudePluginTarget {
 		target.InstallOnly = true
@@ -154,24 +157,25 @@ func TestClaudePluginTargets(t *testing.T) {
 	writePluginCheckout(t, root, extra.Name)
 	missing := filepath.Join(
 		partial,
-		table[1].Name,
+		missingName,
 		"plugins",
-		table[1].Name,
+		missingName,
 		".claude-plugin",
 		"plugin.json",
 	)
 	// A source clone holds every plugin checkout under its plugins/ directory.
 	clone := t.TempDir()
 	cloneRoot := filepath.Join(clone, "plugins")
+	partialClone := t.TempDir()
+	partialCloneRoot := filepath.Join(partialClone, "plugins")
 	for _, p := range table {
 		writePluginCheckout(t, cloneRoot, p.Name)
-	}
-	partialClone := t.TempDir()
-	for _, index := range present {
-		writePluginCheckout(t, filepath.Join(partialClone, "plugins"), table[index].Name)
+		if p.Name != missingName {
+			writePluginCheckout(t, partialCloneRoot, p.Name)
+		}
 	}
 	cloneMissing := filepath.Join(
-		partialClone, "plugins", table[1].Name, "plugins", table[1].Name, ".claude-plugin", "plugin.json",
+		partialCloneRoot, missingName, "plugins", missingName, ".claude-plugin", "plugin.json",
 	)
 	unresolved := errors.New("recorded source repository /gone is not a directory")
 	for _, test := range []struct {
@@ -193,7 +197,7 @@ func TestClaudePluginTargets(t *testing.T) {
 		}, each(from(root))},
 		{"a source clone missing a checkout", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepo: partialClone, Plugins: defaults,
-		}, allBut(filepath.Join(partialClone, "plugins"), "no checkout at "+cloneMissing+
+		}, allBut(partialCloneRoot, "no checkout at "+cloneMissing+
 			" (the source clone's plugins/; claude.pluginCheckoutRoot unset)")},
 		{"an unresolved source clone leaves the copy undecided", ClaudePluginBuild{
 			FromCheckout: true, Home: home, SourceRepoErr: unresolved, Plugins: defaults[:1],
@@ -394,63 +398,47 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 		fromCheckout bool
 		withRoot     bool
 		fromClone    bool
-		checkouts    []int
-		local        []bool
+		hasCheckouts bool
+		missing      string
 		reason       func(root, home string, p testPlugin) string
-		// uninitialised lists the plugins the clone's .gitmodules registers with
-		// an empty directory: a submodule never initialised.
-		uninitialised []int
-		// renamed: each uninitialised plugin replaces one still on the host.
+		// uninitialised registers the missing plugin in the clone's .gitmodules.
+		uninitialised bool
+		// renamed: the missing plugin replaces one still on the host.
 		renamed bool
 	}{
 		{
-			"checkout source without the key or a clone at the default path", true, false, false, nil,
-			[]bool{false, false, false, false, false, false, false, false},
-			func(_, home string, p testPlugin) string {
+			name: "checkout source without the key or a clone at the default path", fromCheckout: true,
+			reason: func(_, home string, p testPlugin) string {
 				return "no checkout at " + filepath.Join(home, ".professor", "plugins", p.Name, "plugins", p.Name,
 					".claude-plugin", "plugin.json") + " (the source clone's plugins/; claude.pluginCheckoutRoot unset)"
 			},
-			nil,
-			false,
 		},
 		{
-			"checkout source without the key installs from the source clone", true, false, true,
-			[]int{0, 1, 2, 3, 4, 5, 6, 7},
-			[]bool{true, true, true, true, true, true, true, true},
-			nil,
-			nil,
-			false,
+			name:         "checkout source without the key installs from the source clone",
+			fromCheckout: true, fromClone: true, hasCheckouts: true,
 		},
 		{
-			"checkout source from the source clone with a submodule never initialised", true, false, true,
-			[]int{0, 2, 3, 4, 5, 6, 7},
-			[]bool{true, false, true, true, true, true, true, true},
-			func(root, _ string, p testPlugin) string {
+			name:         "checkout source from the source clone with a submodule never initialised",
+			fromCheckout: true, fromClone: true, hasCheckouts: true, missing: "handoff-compaction", uninitialised: true,
+			reason: func(root, _ string, p testPlugin) string {
 				return "submodule plugins/" + p.Name + " is not initialised in " + root +
 					": run git submodule update --init plugins/" + p.Name + " there"
 			},
-			[]int{1},
-			false,
 		},
 		{
 			name:         "checkout source from the source clone with a renamed plugin's submodule never initialised",
-			fromCheckout: true, fromClone: true, renamed: true,
-			checkouts:     []int{0, 2, 3, 4, 5, 6, 7},
-			local:         []bool{true, false, true, true, true, true, true, true},
-			uninitialised: []int{1},
+			fromCheckout: true, fromClone: true, hasCheckouts: true, missing: "handoff-compaction",
+			uninitialised: true, renamed: true,
 		},
 		{
-			"checkout source with a checkout missing", true, true, false,
-			[]int{0, 2, 3, 4, 5, 6, 7},
-			[]bool{true, false, true, true, true, true, true, true},
-			func(root, _ string, p testPlugin) string {
+			name:         "checkout source with a checkout missing",
+			fromCheckout: true, withRoot: true, hasCheckouts: true, missing: "handoff-compaction",
+			reason: func(root, _ string, p testPlugin) string {
 				return "no checkout at " + filepath.Join(root, p.Name, "plugins", p.Name, ".claude-plugin", "plugin.json") +
 					" (claude.pluginCheckoutRoot)"
 			},
-			nil,
-			false,
 		},
-		{"release", false, true, false, []int{0, 1, 2, 3, 4, 5, 6, 7}, []bool{false, false, false, false, false, false, false, false}, nil, nil, false},
+		{name: "release", withRoot: true, hasCheckouts: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -458,19 +446,18 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 			if test.fromClone {
 				checkoutRoot = filepath.Join(root, "plugins")
 			}
-			for _, index := range test.checkouts {
-				writePluginCheckout(t, checkoutRoot, testPlugins[index].Name)
+			var gitmodules strings.Builder
+			for _, p := range testPlugins {
+				if test.hasCheckouts && p.Name != test.missing {
+					writePluginCheckout(t, checkoutRoot, p.Name)
+				}
+				if test.uninitialised {
+					fmt.Fprintf(&gitmodules, "[submodule %q]\n\tpath = plugins/%s\n", p.Name, p.Name)
+				}
 			}
-			gitmodules := ""
-			for _, index := range append(slices.Clone(test.checkouts), test.uninitialised...) {
-				name := testPlugins[index].Name
-				gitmodules += "[submodule \"" + name + "\"]\n\tpath = plugins/" + name + "\n"
-			}
-			for _, index := range test.uninitialised {
-				must(t, os.MkdirAll(filepath.Join(checkoutRoot, testPlugins[index].Name), 0o755))
-			}
-			if test.uninitialised != nil {
-				writeFixture(t, filepath.Join(root, ".gitmodules"), gitmodules)
+			if test.uninitialised {
+				must(t, os.MkdirAll(filepath.Join(checkoutRoot, test.missing), 0o755))
+				writeFixture(t, filepath.Join(root, ".gitmodules"), gitmodules.String())
 			}
 			configured := root
 			if !test.withRoot {
@@ -482,11 +469,9 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 				inst.options.SourceRepo = root
 			}
 			if test.renamed {
-				successors := map[string][]string{}
-				for _, index := range test.uninitialised {
-					successors[testPlugins[index].Name] = []string{"former@professor"}
+				inst.options.retired = &retired.Lists{
+					ClaudePlugins: map[string][]string{test.missing: {"former@professor"}},
 				}
-				inst.options.retired = &retired.Lists{ClaudePlugins: successors}
 				writeInstalledPlugins(t, first, "former@professor")
 			}
 			simulateClaude(t, runner)
@@ -495,9 +480,9 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 				t.Fatalf("ensureClaudePlugins with the former plugin still on the host: %v\n%s", err, out.String())
 			}
 			var want []pluginCall
-			for index, p := range testPlugins {
+			for _, p := range testPlugins {
 				switch {
-				case test.renamed && slices.Contains(test.uninitialised, index):
+				case test.renamed && p.Name == test.missing:
 					row := "  warn    claude plugin " + p.Name + " is not installed with claude.pluginSource checkout: submodule " +
 						"plugins/" + p.Name + " is not initialised in " + root + ": run git submodule update --init plugins/" +
 						p.Name + " there — check the plugin out where named, or set claude.pluginCheckoutRoot, then run " +
@@ -505,7 +490,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 					if !slices.Contains(strings.Split(out.String(), "\n"), row) {
 						t.Fatalf("output lacks the row %q:\n%s", row, out.String())
 					}
-				case test.local[index]:
+				case test.fromCheckout && test.hasCheckouts && p.Name != test.missing:
 					want = append(
 						want,
 						pluginCall{
@@ -527,7 +512,7 @@ func TestEnsureClaudePluginsFromCheckoutWithoutACheckout(t *testing.T) {
 					)
 				}
 			}
-			if err != nil && (!test.fromCheckout || !slices.Contains(test.local, false)) {
+			if err != nil && (!test.fromCheckout || test.hasCheckouts && test.missing == "") {
 				t.Fatalf("ensureClaudePlugins: %v\n%s", err, out.String())
 			}
 			if fmt.Sprint(runner.calls) != fmt.Sprint(want) {

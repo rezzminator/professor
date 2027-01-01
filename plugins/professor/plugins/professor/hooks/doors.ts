@@ -3,7 +3,7 @@ import { DOOR_TIMEOUT_MS, doorPrograms, doorThrown, DoorThrow, type DoorResult }
 import { FAILURE_WINDOW_MS, FailureScreen, message, culpritOf, runawayCulprit, type FailureCause, type KillCause, type KillOutcome } from '../src/failure-screen';
 import { killNames, reloadAskKey, reloadKillKey, reloadKillRepeated, RELOAD_KILL_SAME_MS, RELOAD_KILL_WINDOW_MS } from '../src/reload';
 import { VERSION } from '../src/version';
-import { levelRow, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, pluginLogDir, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
+import { levelRow, PLUGIN_LOG_HOLD_ROWS, PluginLogQueue, pluginLogDir, type FlushResult, type PluginLogIo, type PluginLogLevel } from '../src/plugin-log';
 
 // The hooks' doors to the engine: the plugin log (one row per distinct problem, errors on screen too) and pfm (by the
 // program that last ran, else by PATH and then where `pfm install` links it), and the one failure screen every feature's
@@ -25,8 +25,16 @@ export type Kills = { ask?: () => void; lines: Promise<void>; answers: Map<strin
  * rather than being cut short inside its append, which would write its rows twice. */
 const PLUGIN_LOG_TIMEOUT_MS = 15_000;
 
-/** `held`: rows built while no queue could be made, written by the first that can, oldest first. */
-export type LogState = { work: Promise<void>; queue?: PluginLogQueue; session?: Promise<string | undefined>; held: string[]; failing: boolean };
+/** The plugin's one queue. `held`: door rows built while no queue could be made, written oldest first. */
+export type LogState = {
+  work: Promise<void>;
+  queue?: Promise<PluginLogQueue>;
+  session?: Promise<string | undefined>;
+  held: string[];
+  failing: boolean;
+  // undefined leaves the status alone; null clears it.
+  onFlush?: (result: FlushResult, enabled: boolean) => string | null | undefined;
+};
 
 export { message };
 
@@ -56,10 +64,9 @@ export function logWrite($: EngineInterface, state: DoorsState, level: PluginLog
     log.held.push(levelRow({ plugin: PLUGIN, version: VERSION, level, event, msg, where: `hooks/${file}#${hook}`, session: await log.session, detail }, at));
     // shortcut: past the hold the oldest held row goes uncounted; count it if a queue ever stays unmakeable for long.
     if (log.held.length > PLUGIN_LOG_HOLD_ROWS) log.held.shift();
-    log.queue ??= new PluginLogQueue(pluginLogDir(await $.env.get('PLUGIN_LOG_DIR'), await $.env.get('HOME'), PLUGIN), PLUGIN, VERSION);
-    for (const row of log.held.splice(0)) log.queue.add(row);
-    const result = await log.queue.flush(logIo($));
-    if (result.screen !== undefined) show($, result.screen);
+    const queue = await logQueue($, log);
+    for (const row of log.held.splice(0)) queue.add(row);
+    await flushLogQueue($, log, queue);
     log.failing = false;
   }).catch((error) => {
     const held = log.held.length;
@@ -68,8 +75,27 @@ export function logWrite($: EngineInterface, state: DoorsState, level: PluginLog
   });
 }
 
+// Share initialization too: features starting together never open competing queues.
+export function logQueue($: EngineInterface, log: LogState): Promise<PluginLogQueue> {
+  return log.queue ??= (async () => {
+    return new PluginLogQueue(pluginLogDir(await $.env.get('PLUGIN_LOG_DIR'), await $.env.get('HOME'), PLUGIN), PLUGIN, VERSION);
+  })().catch((error: unknown) => { log.queue = undefined; throw error; });
+}
+
+// Announce through the caller's existing screen door; keep-warm sees loss and recovery even when another caller wrote.
+export async function flushLogQueue($: EngineInterface, log: LogState, queue: PluginLogQueue, announce?: (line: string) => void): Promise<void> {
+  const result = await queue.flush(logIo($));
+  const status = log.onFlush?.(result, queue.enabled);
+  if (result.screen !== undefined) {
+    if (announce === undefined) show($, result.screen); else announce(result.screen);
+  }
+  if (status !== undefined) {
+    try { $.ui.status(status ?? undefined); } catch { /* The warning is still in /keepwarm status. */ }
+  }
+}
+
 // The plugin log's host doors; the writer runs from pluginLogCwd() (`/`), so a removed session directory never fails the spawn.
-export function logIo($: EngineInterface): PluginLogIo {
+function logIo($: EngineInterface): PluginLogIo {
   return {
     run: async (argv, cwd) => {
       try { return await $.process.run(argv, cwd === undefined ? { timeoutMs: PLUGIN_LOG_TIMEOUT_MS } : { cwd, timeoutMs: PLUGIN_LOG_TIMEOUT_MS }); }

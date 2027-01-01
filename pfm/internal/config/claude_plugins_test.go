@@ -23,7 +23,6 @@ func TestClaudePluginsKey(t *testing.T) {
 			name:    "absent key keeps the defaults",
 			content: `{"version":2}`,
 			want: []ClaudePlugin{
-				{ID: "cache-live-control"},
 				{ID: "handoff-compaction"},
 				{ID: "thinking-harder"},
 				{ID: "god-speed"},

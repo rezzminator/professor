@@ -149,7 +149,7 @@ func Render(request Request, machine pfmconfig.Config) (Launch, error) {
 	} else if request.Account != 0 && len(machine.Accounts) > 0 {
 		return Launch{}, fmt.Errorf("account %d is not in the configured roster", request.Account)
 	}
-	result.Env = append(result.Env, envCacheLiveControlMainTTL+"="+promptCacheTTL(result.Cache1H))
+	result.Env = append(result.Env, envProfessorMainTTL+"="+promptCacheTTL(result.Cache1H))
 	shellEnv, loginPATH := requestShellEnv(request)
 	result.Env, result.LoginPATH = append(result.Env, shellEnv...), loginPATH
 	costLedgerPlan(request, prefs.CostLedger, &result)
@@ -227,7 +227,7 @@ const (
 )
 
 // PromptCacheEnv is a launch's environment entry for the prompt cache word 1h or 5m (promptCacheTTL).
-func PromptCacheEnv(ttl string) string { return envCacheLiveControlMainTTL + "=" + ttl }
+func PromptCacheEnv(ttl string) string { return envProfessorMainTTL + "=" + ttl }
 
 // PromptCacheAsked is the cache mode Claude Code's own variables in given ask for, true for 1h, nil for none.
 func PromptCacheAsked(given func(name string) string) *bool {
@@ -242,7 +242,7 @@ func PromptCacheAsked(given func(name string) string) *bool {
 }
 
 // promptCacheTTL is the main chat's starting prompt-cache TTL word, handed to
-// the cache-live-control plugin as CACHE_LIVE_CONTROL_MAIN_TTL. The plugin sets
+// the professor plugin as PROFESSOR_MAIN_TTL. The plugin sets
 // Claude Code's own TTL variables and owns every TTL, main chat and sub-agents,
 // from then on; pfm writes no Claude Code TTL variable itself. Render carries
 // the handoff in the process environment, never the settings env block: Claude

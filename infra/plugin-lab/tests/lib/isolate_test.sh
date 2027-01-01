@@ -20,7 +20,7 @@ expect_lacks 'no token in the env' "$lines" lab-canary-7f3e
 
 # L6: settings render
 store=$T/store; mkdir -p "$store/plugins"
-printf '{"version":2,"plugins":{"handoff-compaction@elsewhere":[],"handoff-compaction@professor":[],"cache-live-control@professor":[]}}' > "$store/plugins/installed_plugins.json"
+printf '{"version":2,"plugins":{"handoff-compaction@elsewhere":[],"handoff-compaction@professor":[],"professor@professor":[]}}' > "$store/plugins/installed_plugins.json"
 mapfile -t ids < <(lab_installed_ids "$store" handoff-compaction)
 expect_eq 'live ids of the plugin under test' "${ids[*]}" 'handoff-compaction@elsewhere handoff-compaction@professor'
 LAB_OPTIONS='{"floor":"bogus"}'; LAB_ALLOW=(Read mcp__handoff-compaction__look_back); LAB_DENY=(Bash Grep); LAB_LAB=$LAB_DIR

@@ -74,13 +74,14 @@ func TestClaudeEnvKey(t *testing.T) {
 		},
 		{
 			name:    "a variable the launch sets from claude.cache1h",
-			content: `{"version":2,"claude":{"env":{"CACHE_LIVE_CONTROL_MAIN_TTL":"1h"}}}`,
-			err:     `claude.env.CACHE_LIVE_CONTROL_MAIN_TTL is set on every launch from claude.cache1h: set that key instead`,
+			content: `{"version":2,"claude":{"env":{"PROFESSOR_MAIN_TTL":"1h"}}}`,
+			err:     `claude.env.PROFESSOR_MAIN_TTL is set on every launch from claude.cache1h: set that key instead`,
 		},
 		{
-			name:    "a variable the launch discards as inherited state",
-			content: `{"version":2,"claude":{"env":{"CACHE_LIVE_CONTROL_AGENTS_TTL":"1h"}}}`,
-			err:     `claude.env.CACHE_LIVE_CONTROL_AGENTS_TTL is discarded on every launch as inherited state: set CACHE_LIVE_CONTROL_SUBAGENT_TTL instead`,
+			name:    "a sub-agent TTL belongs to the plugin",
+			content: `{"version":2,"claude":{"env":{"PROFESSOR_SUBAGENT_TTL":"1h"}}}`,
+			want:    map[string]string{"PROFESSOR_SUBAGENT_TTL": "1h"},
+			source:  SourceFile,
 		},
 		{
 			name:    "a home pfm resolves from its own environment",

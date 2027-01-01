@@ -28,7 +28,8 @@ func (installer *engine) retirePluginLogDirs(dirs, ids []string) error {
 		for _, path := range folders[name] {
 			if successor := renamedPluginTo(name); successor != "" {
 				target := filepath.Join(filepath.Dir(path), successor)
-				failed = errors.Join(failed, installer.mergeRenamedDir(path, target, pluginRename{name, successor}))
+				rename := pluginRename{from: name, to: successor}
+				failed = errors.Join(failed, installer.mergeRenamedDir(path, target, rename))
 				continue
 			}
 			if err := installer.change("remove "+path+" (logs of a retired plugin)", func() error {

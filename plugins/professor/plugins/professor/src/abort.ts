@@ -26,6 +26,23 @@ export function untilAborted<T>(start: () => Promise<T>, signal: AbortSignal | u
   });
 }
 
+/** Bounds each pull without closing the stream underneath an abandoned dispatch. */
+export async function* streamUntilAborted<C, R>(stream: AsyncGenerator<C, R>, signal?: AbortSignal): AsyncGenerator<C, R> {
+  let back: unknown;
+  let done = false;
+  try {
+    for (;;) {
+      let item: IteratorResult<C, R>;
+      try { item = await untilAborted(() => stream.next(back as never), signal); }
+      catch (error) { if (signal?.aborted) done = true; throw error; }
+      if (item.done) { done = true; return item.value; }
+      back = yield item.value;
+    }
+  } finally {
+    if (!done) void stream.return(undefined as never).catch(() => { /* The reader went on without it. */ });
+  }
+}
+
 /** Rethrows anything but an abort. */
 export function abortOnly(error: unknown): void {
   if (!(error instanceof HookAborted)) throw error;

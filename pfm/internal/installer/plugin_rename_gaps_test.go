@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // Every trace a renamed plugin's user carries is named with its repair.
@@ -90,8 +92,15 @@ func TestPluginRenameGaps(t *testing.T) {
 			if testCase.stateDir {
 				writeFixture(t, filepath.Join(home, ".local", "state", "forward-compaction", "notes.json"), "{}")
 			}
-			got, err := PluginRenameGaps(home, filepath.Join(home, "clone"), configPath, []string{store}, retired,
-				testCase.kept, testCase.ignored...)
+			got, err := PluginRenameGaps(
+				&paths.MapEnv{},
+				home,
+				filepath.Join(home, "clone"),
+				configPath,
+				[]string{store},
+				retired,
+				testCase.kept,
+				testCase.ignored...)
 			if (err != nil) != testCase.wantErr {
 				t.Fatalf("err = %v, want error %v", err, testCase.wantErr)
 			}

@@ -55,7 +55,7 @@ func TestLaunch(t *testing.T) {
 	}
 	claudeEnv := func(account, cache string) []string {
 		return []string{
-			"CLAUDE_CONFIG_DIR={home}/.cc/" + account, "CACHE_LIVE_CONTROL_MAIN_TTL=" + cache, "PFM_COST_LEDGER=failed",
+			"CLAUDE_CONFIG_DIR={home}/.cc/" + account, "PROFESSOR_MAIN_TTL=" + cache, "PFM_COST_LEDGER=failed",
 		}
 	}
 	claudeRecipe := func(change func(*SeatRecipe)) SeatRecipe {

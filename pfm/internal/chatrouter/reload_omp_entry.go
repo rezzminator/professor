@@ -10,9 +10,9 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/cmdparse"
 )
 
-// OMPReloadEntry is `pfm internal omp-reload`, pfm's side of professor-reload.ts: `read WORDS` prints the words typed
-// after /pfm:reload as an order, `moved SESSION HOME CACHE HIDE` records what the chat runs on now, `shown SESSION` lists a
-// hidden conversation again, since it was resumed.
+// OMPReloadEntry is `pfm internal omp-reload`, pfm's side of the professor plugin's omp/reload.ts:
+// `read WORDS` prints the words typed after /pfm:reload as an order, `moved SESSION HOME CACHE HIDE` records what
+// the chat runs on now, `shown SESSION` lists a hidden conversation again, since it was resumed.
 func (verbs Verbs) OMPReloadEntry(args []string, stdout, stderr io.Writer) int {
 	var err error
 	switch {

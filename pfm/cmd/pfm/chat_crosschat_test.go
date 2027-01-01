@@ -202,7 +202,7 @@ func TestChatVerbsAnswerFromCrosschat(t *testing.T) {
 			}}),
 			wantStdout: "pfm chat reload: reload scheduled in place (reloading w1)\n",
 			wantAsked: []string{
-				`reload {"chat":"c1","env":["CACHE_LIVE_CONTROL_MAIN_TTL=5m"],"then":["go on"]}`, `whoami {"json":true}`,
+				`reload {"chat":"c1","env":["PROFESSOR_MAIN_TTL=5m"],"then":["go on"]}`, `whoami {"json":true}`,
 			},
 		},
 		{

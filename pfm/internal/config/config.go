@@ -110,7 +110,7 @@ type ClaudePrefs struct {
 	// host with no Professor clone recorded; an explicit one stays.
 	SystemPromptDefault bool
 	// Cache1H is the main chat's starting prompt-cache TTL: true hands 1h,
-	// false 5m, to the cache-live-control plugin as CACHE_LIVE_CONTROL_MAIN_TTL
+	// false 5m, to the professor plugin as PROFESSOR_MAIN_TTL
 	// in the launch's process environment; the plugin owns the TTL from then on,
 	// and sub-agents are the plugin's (and their frontmatter's) to decide.
 	// Defaults true — see decodeClaudePrefs and Defaults.

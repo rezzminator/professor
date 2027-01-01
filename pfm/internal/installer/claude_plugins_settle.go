@@ -130,12 +130,9 @@ func retiredConfigIDs(document map[string]any, target *ClaudePluginTarget, retir
 	return ids
 }
 
-// retireConfigs settles document's pluginConfigs of target's plugin on
-// target.ID: the first retiredConfigIDs entry is carried to target.ID when it
-// has none, never overwriting, and then every one of them is deleted. A user's
-// only copy is never lost: an entry goes only once target.ID holds one, and
-// each dropped entry that differs from it is named with "(differs)". It names
-// the id carried and the ids dropped.
+// retireConfigs settles pluginConfigs on target.ID. Its own values win,
+// then the retired ids fill missing values in the manifest's order. It names
+// the id copied whole (if any) and the ids dropped.
 func retireConfigs(
 	document map[string]any,
 	target *ClaudePluginTarget,
@@ -146,17 +143,47 @@ func retireConfigs(
 		return "", nil
 	}
 	configs, _ := document["pluginConfigs"].(map[string]any)
-	if _, kept := configs[target.ID]; !kept {
-		carried = ids[0]
-		configs[target.ID] = configs[carried]
-	}
 	for _, id := range ids {
 		name := id
-		if !reflect.DeepEqual(configs[id], configs[target.ID]) {
+		if current, kept := configs[target.ID]; !kept {
+			carried = id
+			configs[target.ID] = configs[id]
+		} else if !reflect.DeepEqual(configs[id], current) {
+			mergeRetiredPluginConfig(current, configs[id])
 			name += " (differs)"
 		}
 		delete(configs, id)
 		dropped = append(dropped, name)
 	}
 	return carried, dropped
+}
+
+// mergeRetiredPluginConfig fills missing fields without changing the saved
+// value of any option, including an option whose value is itself an object.
+func mergeRetiredPluginConfig(current, old any) {
+	kept, _ := current.(map[string]any)
+	if kept == nil {
+		return
+	}
+	retired, _ := old.(map[string]any)
+	for key, value := range retired {
+		existing, set := kept[key]
+		if !set {
+			kept[key] = value
+			continue
+		}
+		if key != "options" {
+			continue
+		}
+		options, _ := existing.(map[string]any)
+		if options == nil {
+			continue
+		}
+		saved, _ := value.(map[string]any)
+		for option, value := range saved {
+			if _, set := options[option]; !set {
+				options[option] = value
+			}
+		}
+	}
 }

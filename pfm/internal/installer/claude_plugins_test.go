@@ -26,7 +26,6 @@ type testPlugin struct{ Name, Source, ID string }
 
 // testPlugins is claude.plugins' default as these tests spell it out.
 var testPlugins = []testPlugin{
-	{Name: "cache-live-control", Source: "rezzminator/professor", ID: "cache-live-control@professor"},
 	{Name: "handoff-compaction", Source: "rezzminator/professor", ID: "handoff-compaction@professor"},
 	{Name: "thinking-harder", Source: "rezzminator/professor", ID: "thinking-harder@professor"},
 	{Name: "god-speed", Source: "rezzminator/professor", ID: "god-speed@professor"},
@@ -257,8 +256,7 @@ func TestClaudePluginCommandDropsTheLoginDefaultSentinel(t *testing.T) {
 
 func TestEnsureClaudePluginsSkipsAnAlreadyEnabledPlugin(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
-	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
+	enabled := `{"enabledPlugins":{"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"crosschat@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeInstalledPlugins(t, first, allIDs()...)
@@ -423,9 +421,9 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 	inst.options.ClaudePlugins = []pfmconfig.ClaudePlugin{{ID: "thinking-harder"}}
 	simulateClaude(t, runner)
 	writeFixture(t, filepath.Join(first, "settings.json"), `{"enabledPlugins":{`+
-		`"cache-live-control@cache-live-control":true,"cache-live-control@cache-live-control-dev":true,`+
+		`"unlisted@other":true,"unlisted@other-dev":true,`+
 		`"swift-lsp@claude-plugins-official":true,"callmeter@callmeter":false},`+
-		`"pluginConfigs":{"cache-live-control@cache-live-control":{"options":{"keep":1}}}}`)
+		`"pluginConfigs":{"unlisted@other":{"options":{"keep":1}}}}`)
 	mustEnsure(t, inst)
 	var got struct {
 		Enabled map[string]any `json:"enabledPlugins"`
@@ -433,14 +431,14 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 	}
 	must(t, json.Unmarshal([]byte(readFixture(t, filepath.Join(first, "settings.json"))), &got))
 	wantEnabled := map[string]any{
-		"cache-live-control@cache-live-control":     true,
-		"cache-live-control@cache-live-control-dev": true,
-		"swift-lsp@claude-plugins-official":         true,
-		"callmeter@callmeter":                       false,
-		"thinking-harder@professor":                 true,
+		"unlisted@other":                    true,
+		"unlisted@other-dev":                true,
+		"swift-lsp@claude-plugins-official": true,
+		"callmeter@callmeter":               false,
+		"thinking-harder@professor":         true,
 	}
 	wantConfigs := map[string]any{
-		"cache-live-control@cache-live-control": map[string]any{"options": map[string]any{"keep": float64(1)}},
+		"unlisted@other": map[string]any{"options": map[string]any{"keep": float64(1)}},
 	}
 	if !reflect.DeepEqual(got.Enabled, wantEnabled) || !reflect.DeepEqual(got.Configs, wantConfigs) {
 		t.Fatalf(
@@ -461,8 +459,7 @@ func TestEnsureClaudePluginsLeavesUnlistedPluginsUntouched(t *testing.T) {
 
 func TestEnsureClaudePluginsInstallsWhereEnabledButNotInstalled(t *testing.T) {
 	home, binary, first, second := pluginFixture(t)
-	enabled := `{"enabledPlugins":{"cache-live-control@professor":true,` +
-		`"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
+	enabled := `{"enabledPlugins":{"handoff-compaction@professor":true,"thinking-harder@professor":true,"god-speed@professor":true,` +
 		`"engine-sync@professor":true,"flights@professor":true,"crosschat@professor":true,"professor@professor":true}}`
 	writeFixture(t, filepath.Join(first, "settings.json"), enabled)
 	writeFixture(t, filepath.Join(second, "settings.json"), enabled)

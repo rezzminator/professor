@@ -245,7 +245,7 @@ func (rig *agentRig) chat(t *testing.T) []string {
 			line = append(line, word, argv[index+1])
 		}
 	}
-	if !slices.Contains(rig.became.Env, "CACHE_LIVE_CONTROL_MAIN_TTL=1h") {
+	if !slices.Contains(rig.became.Env, "PROFESSOR_MAIN_TTL=1h") {
 		t.Fatalf("the chat's cache mode is not 1h: %q", rig.became.Env)
 	}
 	return append(line, words...)

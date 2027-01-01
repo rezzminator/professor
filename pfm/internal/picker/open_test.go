@@ -206,7 +206,7 @@ func launchCut(t *testing.T, args string) string {
 	}
 	env, _ := flags["env"].([]any)
 	flags["env"] = slices.DeleteFunc(env, func(entry any) bool {
-		return !strings.HasPrefix(fmt.Sprint(entry), "CACHE_LIVE_CONTROL_MAIN_TTL=") &&
+		return !strings.HasPrefix(fmt.Sprint(entry), "PROFESSOR_MAIN_TTL=") &&
 			!strings.HasPrefix(fmt.Sprint(entry), action.EnvOMPCache+"=")
 	})
 	delete(flags, "args")

@@ -43,14 +43,32 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
   const filled: unknown[] = [];
   const prompt = { draft: '' as string | Error, reads: 0, wait: new AbortController(), late: false };
   const el = (type: string) => (props: Record<string, unknown>): Node => ({ type, props });
+  const env = new Map([['HOME', '/u']]);
+  // The menu's fixture can refuse its own store key without breaking keep-warm's session snapshots.
+  const sessions = new Map<string, unknown>();
+  const storeFor = (key: string) => key.startsWith('session:') ? sessions : store;
   const $ = {
-    clock: { now: async () => MENU_AT },
-    env: { get: async (name: string) => ({ HOME: '/u' } as Record<string, string>)[name] },
+    clock: {
+      now: async () => MENU_AT,
+      sleep: (_ms: number, { signal }: { signal?: AbortSignal } = {}) => {
+        const { promise, reject } = Promise.withResolvers<never>();
+        if (signal?.aborted) reject(signal.reason);
+        else signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        return promise;
+      },
+    },
+    env: {
+      get: async (name: string) => env.get(name),
+      set: async (name: string, value: string | undefined) => { if (value === undefined) env.delete(name); else env.set(name, value); },
+    },
+    plugin: { root: '/plugin/professor' },
+    tool: { register: async ({ name }: { name: string }) => ({ tool: `mcp__professor__${name}` }) },
+    agent: { list: async () => [] },
     session: { id: async () => id, surfaces: async () => surfaces },
     process: {
       run: async (argv: string[], options?: { timeoutMs?: number }) => {
         if (argv[0] === 'pfm' || argv[0]!.endsWith('/pfm')) { runs.push({ argv, timeoutMs: options?.timeoutMs }); return pfm(argv); }
-        logRuns.push(argv);
+        if (argv[3] === 'plugin-log') logRuns.push(argv);
         return ok('');
       },
     },
@@ -59,7 +77,7 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
     command: {
       register: async (spec: { name: string }) => {
         registered.push(spec);
-        if (refuse !== '') throw new Error(refuse);
+        if (spec.name === 'chats' && refuse !== '') throw new Error(refuse);
         return { command: spec.name, dispose: async () => {} };
       },
     },
@@ -73,10 +91,17 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
       },
       fill: async (args: unknown) => { filled.push(args); return { isFilled: true }; },
     },
-    state: { get: async () => ({ value: [], version: 1 }), set: async () => ({ isSet: true, version: 2 }) },
-    store: { get: async (key: string) => store.get(key), set: async (key: string, value: unknown) => { store.set(key, JSON.parse(JSON.stringify(value))); return { isSet: true, version: 1 }; } },
+    state: { get: async ({ plugin }: { plugin: string }) => ({ value: plugin === 'engine' ? [] : undefined, version: 1 }), set: async () => ({ isSet: true, version: 2 }) },
+    store: {
+      get: async (key: string) => storeFor(key).get(key),
+      set: async (key: string, value: unknown) => { storeFor(key).set(key, JSON.parse(JSON.stringify(value))); return { isSet: true, version: 1 }; },
+      keys: async () => [...sessions.keys(), ...store.keys?.() ?? []],
+      delete: async (key: string) => { storeFor(key).delete(key); },
+    },
     ui: {
-      log: (text: string) => { screen.push(text); },
+      log: (text: string, options?: { to?: string }) => { if (options?.to !== 'debug') screen.push(text); },
+      status: () => {},
+      toast: (text: string) => { screen.push(text); },
       invalidate: (event: string) => { redraws.push(event); },
       open: async (args: unknown) => { opened.push(args); return placed; },
       close: async (args: unknown) => { closed.push(args); },
@@ -132,8 +157,11 @@ function engine(pfm: (argv: string[]) => Promise<Run> | Run, { id = HERE, store 
         const out: Array<{ file: string; dir: string; row: Record<string, unknown> }> = [];
         for (let at = 10; at < argv.length; at += 2) {
           const { ts: _ts, ...row } = JSON.parse(argv[at + 1]!);
-          // Tool visibility starts beside the menu in the one plugin; its rows are tests/visibility-adapter.test.ts's.
-          if (!String(row.where).startsWith('hooks/visibility.ts#')) out.push({ dir: argv[4]!, file: argv[at]!, row });
+          // The other features' normal rows aren't menu rows; any unexpected errors still fail these assertions.
+          if (String(row.where).startsWith('hooks/visibility.ts#')) continue;
+          if (row.event === 'loaded' && row.where === 'hooks/keepwarm.ts#log' ||
+              row.event === 'reseed-skipped' && row.where === 'hooks/keepwarm.ts#session.start') continue;
+          out.push({ dir: argv[4]!, file: argv[at]!, row });
         }
         return out;
       });
@@ -213,7 +241,9 @@ describe('the /pfm command', () => {
     const early = await eng.enter('/pfm');
     expect([early.passed[0] === early.e, early.result, eng.prompt.reads, eng.filled]).toEqual([true, { passedOn: true }, 0, []]);
     await eng.start();
-    expect(eng.registered).toEqual([{ name: 'chats', description: 'Opens the chat menu at once, also while Claude works', immediate: true }]);
+    expect(eng.registered.filter((spec) => (spec as { name: string }).name === 'chats')).toEqual([
+      { name: 'chats', description: 'Opens the chat menu at once, also while Claude works', immediate: true },
+    ]);
     const rewritten = await eng.enter(' /pfm ');
     expect([rewritten.passed[0] === rewritten.e, rewritten.result, eng.prompt.reads, eng.filled]).toEqual([true, { passedOn: true }, 1, [{ text: '/chats', mode: 'replace' }]]);
     for (const [draft, action] of [['/pfm doctor', 'chat:submit'], ['/pfm', 'chat:newline']] as const) {

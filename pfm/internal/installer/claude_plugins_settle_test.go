@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The retired entry's options move whole; the successor's own entry wins.
+// The retired entry's options move whole unless the successor already set an option.
 func TestPlanRetiredPluginDisableMovesTheOptions(t *testing.T) {
 	const name = "thinking-harder"
 	target := &ClaudePluginTarget{Name: name, ID: ownID(name), Own: true}

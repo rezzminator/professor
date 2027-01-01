@@ -77,7 +77,7 @@ func keptRetiredPlugins(
 			reason = target.UndecidedNote()
 		}
 		// An install-only successor is kept disabled: the owner does not plan it.
-		if !target.Own || target.InstallOnly || (reason == "" && !ensured) || pluginRuns(dirs, *target) {
+		if !target.professorPlugin() || target.InstallOnly || (reason == "" && !ensured) || pluginRuns(dirs, *target) {
 			continue
 		}
 		if reason == "" {

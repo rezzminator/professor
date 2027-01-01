@@ -33,19 +33,6 @@
       "keywords": ["claude-code", "compaction", "professor"]
     },
     {
-      "name": "cache-live-control",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/rezzminator/cache-live-control.git",
-        "path": "./plugins/cache-live-control",
-        "ref": "main"
-      },
-      "description": "A /cache command that switches the prompt-cache TTL (5m, 1h or automatic) for one chat and its sub-agents, live, with no model turn, and keep-warm pokes that hold a waiting chat's cache warm while background work runs.",
-      "homepage": "https://github.com/rezzminator/cache-live-control",
-      "license": "MIT",
-      "keywords": ["claude-code", "prompt-cache", "cache-ttl", "keep-warm", "function-hooks", "professor"]
-    },
-    {
       "name": "auto-effort",
       "source": {
         "source": "git-subdir",
@@ -178,10 +165,10 @@
     {
       "name": "professor",
       "source": "./plugins/professor/plugins/professor",
-      "description": "Professor's Claude Code plugin — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm; a full-window chat menu on bare /pfm; per-agent tool visibility: hide and refuse subagents, skills, MCP and built-in tools per loop; per-loop rule delivery: a rule file names the loops that receive it; a headless Chrome of each chat's own as MCP tools, started at the first browser call",
+      "description": "Professor's Claude Code plugin — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm; a full-window chat menu on bare /pfm; per-agent tool visibility: hide and refuse subagents, skills, MCP and built-in tools per loop; per-loop rule delivery: a rule file names the loops that receive it; a headless Chrome of each chat's own as MCP tools, started at the first browser call; live prompt-cache TTL control with /cache and cache warming during background waits with /keepwarm",
       "homepage": "https://github.com/rezzminator/professor",
       "license": "MIT",
-      "keywords": ["claude-code", "subagents", "statusline", "function-hooks", "claude-code-mods", "mcp", "claude-skills", "tool-permissions", "claude-code-rules", "context-engineering", "professor"]
+      "keywords": ["claude-code", "subagents", "statusline", "function-hooks", "claude-code-mods", "mcp", "claude-skills", "tool-permissions", "claude-code-rules", "context-engineering", "prompt-cache", "keep-warm", "professor"]
     }
   ]
 }

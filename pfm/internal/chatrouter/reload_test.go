@@ -57,7 +57,7 @@ func TestReloadMapsPfmsValuesToCrosschats(t *testing.T) {
 				Cache: "5m", Model: "opus", Effort: "HIGH", Then: []string{"a", "b"},
 				New: true, Hide: true, Force: true,
 			},
-			wantAsked: []string{whoami, `reload {"chat":"c1","effort":"high","env":["CACHE_LIVE_CONTROL_MAIN_TTL=5m"],` +
+			wantAsked: []string{whoami, `reload {"chat":"c1","effort":"high","env":["PROFESSOR_MAIN_TTL=5m"],` +
 				`"force":true,"hide":true,"model":"opus","new":true,"then":["a","b"]}`},
 		},
 		{
@@ -179,7 +179,7 @@ func TestReloadOntoAnAccountCarriesItsLaunchLine(t *testing.T) {
 				t.Fatalf("told %q\nwant %q", got, want)
 			}
 			env := rig.fake.Calls()[1].Args
-			if test.cache != "" && !strings.Contains(env, `"CACHE_LIVE_CONTROL_MAIN_TTL=`+test.cache+`"`) {
+			if test.cache != "" && !strings.Contains(env, `"PROFESSOR_MAIN_TTL=`+test.cache+`"`) {
 				t.Fatalf("the launch carries no %s cache: %s", test.cache, env)
 			}
 		})

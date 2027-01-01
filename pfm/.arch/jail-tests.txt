@@ -122,8 +122,7 @@ internal/installer/managed_install_jail_test.go 2
 internal/installer/mcp_recovery_jail_test.go 1
 internal/installer/mcp_wiring_jail_test.go 1
 internal/installer/omp_newchat_jail_test.go 1
-internal/installer/omp_rules_jail_test.go 2
-internal/installer/omp_ui_jail_test.go 1
+internal/installer/omp_plugin_copy_jail_test.go 1
 internal/installer/shim/shim_jail_test.go 12
 internal/installer/skill_sources_jail_test.go 3
 internal/installer/types_jail_test.go 1

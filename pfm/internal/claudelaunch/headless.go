@@ -135,7 +135,7 @@ func RenderHeadlessOver(overlay, settings map[string]any, files SkillFiles) (str
 		}
 		switch key {
 		case knobCache1H:
-			env[envCacheLiveControlMainTTL] = promptCacheTTL(value.(bool))
+			env[envProfessorMainTTL] = promptCacheTTL(value.(bool))
 		case knobSystemPrompt:
 			switch value.(string) {
 			case productionMode:

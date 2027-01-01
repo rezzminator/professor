@@ -50,8 +50,7 @@ const (
 	envCache5M                     = "FORCE_PROMPT_CACHING_5M"
 	envPromptCacheTTL              = "CLAUDE_CODE_PROMPT_CACHE_TTL"
 	envSubagentPromptCacheTTL      = "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL"
-	envCacheLiveControlMainTTL     = "CACHE_LIVE_CONTROL_MAIN_TTL"
-	envCacheLiveControlAgentsTTL   = "CACHE_LIVE_CONTROL_AGENTS_TTL"
+	envProfessorMainTTL            = "PROFESSOR_MAIN_TTL"
 	envSimplePrompt                = "CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT"
 	envAnthropicBaseURL            = "ANTHROPIC_BASE_URL"
 	envAnthropicAuthToken          = "ANTHROPIC_AUTH_TOKEN"
@@ -167,7 +166,7 @@ const (
 var hygiene = []string{
 	envSessionID, envClaudeCode, envChildSession, configDirEnv, ConfigDirDefaultEnv,
 	envProjectDir, envCache1H, envCache5M, envPromptCacheTTL, envSubagentPromptCacheTTL,
-	envCacheLiveControlMainTTL, envCacheLiveControlAgentsTTL,
+	envProfessorMainTTL,
 	envSimplePrompt, envAnthropicBaseURL, envAnthropicAuthToken,
 	envAnthropicAPIKey, envAnthropicModel, envAnthropicSmallFastModel,
 	envAutoCompactWindow, envDisableNonessentialTraffic,
@@ -242,10 +241,10 @@ var Knobs = sync.OnceValue(func() []Knob {
 		Knob{
 			knobCache1H,
 			WireEnv,
-			envCacheLiveControlMainTTL,
+			envProfessorMainTTL,
 			SourceLaunchThenConfig,
 			true,
-			"Hand the main chat's starting prompt-cache TTL to the cache-live-control plugin in the process environment; the plugin owns every TTL from then on.",
+			"Hand the main chat's starting prompt-cache TTL to the professor plugin in the process environment; the plugin owns every TTL from then on.",
 		},
 		Knob{
 			knobCostLedger,

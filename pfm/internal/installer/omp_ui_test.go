@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// TestOMPUIRoundTrip: install stages every extension and command and sets omp's
-// settings, a refused setting stopping none of the files; uninstall removes the
-// files and leaves only the setting the user chose.
+// TestOMPUIRoundTrip: install stages the template, commands and settings,
+// a refused setting stopping none of the files; uninstall removes the files
+// and leaves only the setting the user chose.
 func TestOMPUIRoundTrip(t *testing.T) {
 	t.Parallel()
 	e, runner, _ := ompSettingsFixture(t, `{"display.pinnedAgents":"full"}`, "", "agent")
@@ -25,35 +25,10 @@ func TestOMPUIRoundTrip(t *testing.T) {
 			"---\nname: "+command.name+"\ndescription: d\n---\n"+body,
 		)
 	}
-	extensions := []string{ // the embedded ones; TestOMPHandoffComesFromThePlugin holds what the loader loads
-		"professor-ui.ts", "professor-effort.ts", "professor-artifacts.ts",
-		"professor-cache.ts", "professor-crosschat.ts", "professor-mouse.ts",
-		"professor-reload.ts", "professor-newchat.ts", "professor-agents.ts", "professor-commands.ts",
-		"professor-rules.ts", "professor-web.ts", "professor-prompt.ts",
-	}
-	plugin := filepath.Join(repo, "plugins", "handoff-compaction", "plugins", "handoff-compaction")
-	writeFixture(t, filepath.Join(plugin, ".claude-plugin", "plugin.json"), "{}")
-	writeFixture(t, filepath.Join(plugin, "core", "items.ts"), "")
-	writeFixture(t, filepath.Join(plugin, "omp", "index.ts"), "")
 
 	runner.fail = "set"
 	if err := e.wireOMPUI(t.Context()); err == nil || !strings.Contains(err.Error(), "config is locked") {
 		t.Fatalf("a refused setting returned %v, want omp's own words", err)
-	}
-	for _, name := range extensions {
-		want, err := readAsset("omp/" + name)
-		if err != nil || readFixture(t, filepath.Join(home, "extensions", name)) != string(want) {
-			t.Fatalf("staged %s differs from the asset (%v)", name, err)
-		}
-	}
-
-	runner.fail = ""
-	must(t, e.wireOMPUI(t.Context()))
-	want, err := readAsset(ompUIAsset)
-	must(t, err)
-	shape, _ := runner.values["composer.shape"].(string)
-	if !strings.Contains(string(want), `PROMPT_SHAPE = "`+shape+`"`) {
-		t.Fatalf("the extension registers no prompt named %q", shape)
 	}
 	command, closeout := filepath.Join(home, "commands", "ultimate.md"), filepath.Join(home, "commands", "closeout.md")
 	if got := readFixture(t, command); !strings.HasSuffix(got, "\n---\n"+body) ||
@@ -72,16 +47,15 @@ func TestOMPUIRoundTrip(t *testing.T) {
 		t.Fatal("the prompt template lacks the mark that tells it from the user's own")
 	}
 
-	handoff := filepath.Join(home, "extensions", ompHandoffLoader)
-	readFixture(t, handoff)
+	runner.fail = ""
+	must(t, e.wireOMPUI(t.Context()))
+	if got := runner.values["composer.shape"]; got != "professor-prompt" {
+		t.Fatalf("installed composer.shape = %q, want professor-prompt", got)
+	}
 
 	e.options.Mode = ModeUninstall
 	must(t, e.wireOMPUI(t.Context()))
-	gone := []string{command, closeout, handoff, template}
-	for _, name := range extensions {
-		gone = append(gone, filepath.Join(home, "extensions", name))
-	}
-	for _, path := range gone {
+	for _, path := range []string{command, closeout, template} {
 		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("uninstall left %s: %v", path, err)
 		}

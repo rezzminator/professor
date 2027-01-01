@@ -387,7 +387,7 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 			"unset is the default list and keeps an unlisted plugin disabled",
 			append(slices.Clone(defaultNames), "callmeter"), pfmconfig.DefaultClaudePlugins(), false,
 			func(marketplace string) []string {
-				var calls []string
+				calls := []string{"plugin marketplace add " + marketplace}
 				for _, name := range defaultNames {
 					if name != "handoff-compaction" {
 						calls = append(calls, "plugin marketplace add "+marketplace, "plugin install "+name+"@professor -y")
@@ -396,7 +396,6 @@ func TestEnsureClaudePluginsFromCheckoutMarketplacePlugins(t *testing.T) {
 				return calls
 			},
 			map[string]any{
-				"cache-live-control@professor": true,
 				"handoff-compaction@professor": true,
 				"thinking-harder@professor":    true,
 				"god-speed@professor":          true,

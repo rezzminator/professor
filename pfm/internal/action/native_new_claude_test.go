@@ -50,7 +50,7 @@ func TestNewClaudePreservesBypassLeanAndCachePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	parsed := parsedShell(t, plan.Run)
-	if launchEnv(t, plan.Run)["CACHE_LIVE_CONTROL_MAIN_TTL"] != "1h" ||
+	if launchEnv(t, plan.Run)["PROFESSOR_MAIN_TTL"] != "1h" ||
 		parsed.SettingsEnv["CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT"] != "1" || !parsed.Autonomy {
 		t.Fatalf("fresh settings=%#v autonomy=%t", parsed.SettingsEnv, parsed.Autonomy)
 	}

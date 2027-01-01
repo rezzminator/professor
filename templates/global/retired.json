@@ -401,13 +401,12 @@
   "hookBinaries": [],
   "hookShimHints": [],
   "claudePlugins": {
-    "cache-live-control": [
-      "cache-keepwarm@professor"
-    ],
     "handoff-compaction": [
       "forward-compaction@professor"
     ],
     "professor": [
+      "cache-live-control@professor",
+      "cache-keepwarm@professor",
       "tool-visibility-controller@professor",
       "rule-control@professor"
     ],

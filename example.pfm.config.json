@@ -35,7 +35,6 @@
     "pluginCheckoutRoot": null,
     "pluginSource": "release",
     "plugins": [
-      "cache-live-control",
       "handoff-compaction",
       "thinking-harder",
       "god-speed",

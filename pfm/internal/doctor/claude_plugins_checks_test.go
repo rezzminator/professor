@@ -17,7 +17,7 @@ import (
 )
 
 var doctorPluginNames = []string{
-	"cache-live-control", "handoff-compaction", "thinking-harder", "god-speed",
+	"handoff-compaction", "thinking-harder", "god-speed",
 	"engine-sync", "flights", "crosschat", "professor",
 }
 
@@ -208,9 +208,8 @@ func TestClaudePluginsDoctorStore(t *testing.T) {
 	}
 	// secondOff is the one row a gap of the second plugin prints.
 	secondOff := func(where string) string {
-		return "doctor: claude_plugins plugin " + second + " " + where + " — " + bareNameFix(
-			"handoff-compaction",
-		) + "\n"
+		return "doctor: claude_plugins plugin " + second + " " + where + " — " +
+			bareNameFix(doctorPluginNames[1]) + "\n"
 	}
 	twice := func(name, keys, path string) string {
 		return "doctor: claude_plugins plugin " + name + " enabled twice (" + keys + ") in " + path +
@@ -291,9 +290,9 @@ func TestClaudePluginsDoctorStore(t *testing.T) {
 		},
 		{
 			name:    "managed plus a stranger",
-			arrange: func(_ *testing.T, f fixture) { f.enabled["cache-live-control@elsewhere"] = true },
+			arrange: func(_ *testing.T, f fixture) { f.enabled["handoff-compaction@elsewhere"] = true },
 			want: func(f fixture) string {
-				return twice("cache-live-control", "cache-live-control@elsewhere and "+first, f.path)
+				return twice("handoff-compaction", "handoff-compaction@elsewhere and "+first, f.path)
 			},
 			warnings: 1,
 		},
@@ -900,7 +899,7 @@ func TestEngineSyncHookDoctor(t *testing.T) {
 		{"set empty list warns", nil, omitted, 1},
 		{"set list with a lookalike name warns", listed("engine-sync-extra"), omitted, 1},
 		{"set list with bare engine-sync is silent", listed("engine-sync"), "", 0},
-		{"set list with engine-sync@market is silent", listed("cache-live-control", "engine-sync@market"), "", 0},
+		{"set list with engine-sync@market is silent", listed("professor", "engine-sync@market"), "", 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var out bytes.Buffer

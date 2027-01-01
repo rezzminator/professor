@@ -42,8 +42,7 @@ func TestKnobsInventory(t *testing.T) {
 		"FORCE_PROMPT_CACHING_5M",
 		"CLAUDE_CODE_PROMPT_CACHE_TTL",
 		"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
-		"CACHE_LIVE_CONTROL_MAIN_TTL",
-		"CACHE_LIVE_CONTROL_AGENTS_TTL",
+		"PROFESSOR_MAIN_TTL",
 		"CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT",
 		"ANTHROPIC_BASE_URL",
 		"ANTHROPIC_AUTH_TOKEN",
@@ -74,7 +73,7 @@ func TestKnobsInventory(t *testing.T) {
 			(knob.Wire != WireFlag || knob.Target != "--remote-control" || knob.Default != true) {
 			t.Errorf("remoteControl registry=%#v, want the default-on interactive CLI flag", knob)
 		}
-		if knob.Name == "cache1h" && (knob.Wire != WireEnv || knob.Target != "CACHE_LIVE_CONTROL_MAIN_TTL") {
+		if knob.Name == "cache1h" && (knob.Wire != WireEnv || knob.Target != "PROFESSOR_MAIN_TTL") {
 			t.Errorf("cache1h wire=%s target=%q, want the process environment", knob.Wire, knob.Target)
 		}
 	}
@@ -141,8 +140,7 @@ func TestClaudeEnvRefusesLaunchNames(t *testing.T) {
 				if got, want := strings.NewReplacer(home, "{home}", knob.Target, "{target}").
 					Replace(fmt.Sprint(err)),
 					map[string]string{
-						"CACHE_LIVE_CONTROL_MAIN_TTL":   "config {home}/pfm.config.json: claude.env.{target} is set on every launch from claude.cache1h: set that key instead",
-						"CACHE_LIVE_CONTROL_AGENTS_TTL": "config {home}/pfm.config.json: claude.env.{target} is discarded on every launch as inherited state: set CACHE_LIVE_CONTROL_SUBAGENT_TTL instead",
+						"PROFESSOR_MAIN_TTL": "config {home}/pfm.config.json: claude.env.{target} is set on every launch from claude.cache1h: set that key instead",
 					}[knob.Target]; got != want {
 					t.Errorf("Load error = %q, want %q", got, want)
 				}

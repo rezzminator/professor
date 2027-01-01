@@ -95,7 +95,7 @@ func TestClaudePluginCommandTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 		return false, fake.String()
 	})
 	err := <-finished
-	want := "claude plugin cache-live-control@professor in " + account +
+	want := "claude plugin handoff-compaction@professor in " + account +
 		": plugin marketplace add rezzminator/professor: timed out after 2m0s: context deadline exceeded"
 	if err == nil || strings.Split(err.Error(), "\n")[0] != want {
 		t.Fatalf("error=%v, want its first line %q", err, want)

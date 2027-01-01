@@ -26,12 +26,13 @@ func treeOf(t *testing.T, root string) map[string]string {
 	return tree
 }
 
-// Clashes keep the target's entry, except *.jsonl, which holds old's lines then its own.
+// Clashes keep the target active and back up the old entry, except journals,
+// which hold the old lines followed by the new ones.
 func TestMergePluginDir(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		old, target   map[string]string
-		want          map[string]string
+		want, backup  map[string]string
 		targetMissing bool
 	}{
 		{
@@ -53,6 +54,7 @@ func TestMergePluginDir(t *testing.T) {
 				"app/s1/state.json": "new", "app/s2/state.json": "s2", "install-id": "new-id",
 				"logs/info.jsonl": "a\nb\n", "logs/info.jsonl.1": "x\ny\n", "logs/cut.jsonl": "x\ny\n",
 			},
+			backup: map[string]string{"app/s1/state.json": "old", "install-id": "old-id"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,8 +66,14 @@ func TestMergePluginDir(t *testing.T) {
 			for rel, content := range tc.target {
 				writeFixture(t, filepath.Join(target, rel), content)
 			}
-			if held, err := mergePluginDir(old, target); err != nil || held != nil {
+			backup := filepath.Join(root, "backup")
+			if held, err := mergePluginDir(old, target, backup); err != nil || held != nil {
 				t.Fatalf("mergePluginDir held %v, %v; want nothing held", held, err)
+			}
+			if tc.backup != nil {
+				if got := treeOf(t, backup); !maps.Equal(got, tc.backup) {
+					t.Fatalf("%s = %v, want %v", backup, got, tc.backup)
+				}
 			}
 			if got := treeOf(t, target); !maps.Equal(got, tc.want) {
 				t.Fatalf("%s = %v, want %v", target, got, tc.want)
@@ -92,7 +100,8 @@ func TestMergePluginDirLeavesWhatALiveChatHolds(t *testing.T) {
 			writeFixture(t, filepath.Join(old, "install-id"), "id")
 			writeFixture(t, filepath.Join(target, "logs", "info.jsonl"), "b\n")
 
-			held, err := mergePluginDir(old, target)
+			backup := filepath.Join(root, "backup")
+			held, err := mergePluginDir(old, target, backup)
 			want := []string{filepath.Join(old, "logs"), filepath.Join(old, "state.s1.json")}
 			if err != nil || !slices.Equal(held, want) {
 				t.Fatalf("held %v, %v; want %v", held, err, want)
@@ -101,7 +110,7 @@ func TestMergePluginDirLeavesWhatALiveChatHolds(t *testing.T) {
 				t.Fatalf("%s = %v, want the install id moved and the log untouched", target, got)
 			}
 			holds(1 << 30) // past any kernel's pid range: no such process
-			if held, err := mergePluginDir(old, target); err != nil || held != nil {
+			if held, err := mergePluginDir(old, target, backup); err != nil || held != nil {
 				t.Fatalf("after the chat ended: held %v, %v", held, err)
 			}
 			if got := treeOf(t, target); got["state.s1.json"] == "" || got["logs/info.jsonl"] != "a\nb\n" {

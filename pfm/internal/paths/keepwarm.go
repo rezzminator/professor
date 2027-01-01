@@ -7,10 +7,23 @@ import (
 	"strings"
 )
 
-// EnvKeepwarmStateDir overrides the keep-warm shield's (cache-live-control plugin) sessions directory.
-const EnvKeepwarmStateDir = "CACHE_LIVE_CONTROL_KEEPWARM_STATE_DIR"
+// EnvKeepwarmStateDir overrides the keep-warm shield's sessions directory.
+const EnvKeepwarmStateDir = "PROFESSOR_KEEPWARM_STATE_DIR"
 
-// KeepwarmStateFile mirrors the keep-warm shield's (cache-live-control plugin) per-main-session JSON destination:
+// DefaultPluginStateRoot is the conventional state root for plugins.
+func DefaultPluginStateRoot(home string) string { return filepath.Join(home, ".local", "state") }
+
+// PluginStateRoots are the conventional and optional XDG state roots a renamed plugin can leave behind.
+func PluginStateRoots(env Env, home string) []string {
+	root := DefaultPluginStateRoot(home)
+	xdg := filepath.Clean(strings.TrimSpace(env.Get("XDG_STATE_HOME")))
+	if filepath.IsAbs(xdg) && xdg != root {
+		return []string{root, xdg}
+	}
+	return []string{root}
+}
+
+// KeepwarmStateFile mirrors the professor plugin's per-main-session JSON destination:
 // EnvKeepwarmStateDir, else XDG_STATE_HOME's, else home's sessions directory. As the writer
 // (src/keepwarm/status.ts stateDirectory) does, a relative value is skipped for the next one, so the
 // reader looks where the writer wrote. Overrides are directories, not files. Refusing unsafe IDs keeps
@@ -21,7 +34,7 @@ func KeepwarmStateFile(env Env, home, sessionID string) (string, error) {
 	}) >= 0 {
 		return "", fmt.Errorf("keepwarm state file: unsafe session id %q", sessionID)
 	}
-	sessions := filepath.Join("cache-live-control", "keepwarm", "sessions")
+	sessions := filepath.Join("professor", "keepwarm", "sessions")
 	var relative []string
 	for _, source := range []struct{ name, value, suffix string }{
 		{EnvKeepwarmStateDir, env.Get(EnvKeepwarmStateDir), ""},

@@ -52,7 +52,7 @@ func TestPlanSeat(t *testing.T) {
 			given: map[string]string{"CLAUDE_CONFIG_DIR": "{home}/.cc/2"},
 			want:  slices.Concat(named, born, []string{"-n", "w1", "--", "--hi"}),
 			wantEnv: []string{
-				"CLAUDE_CONFIG_DIR={home}/.cc/2", "CACHE_LIVE_CONTROL_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
+				"CLAUDE_CONFIG_DIR={home}/.cc/2", "PROFESSOR_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
 			},
 			recipe: claude(func(recipe *SeatRecipe) { recipe.Name = "w1" }),
 		},
@@ -61,7 +61,7 @@ func TestPlanSeat(t *testing.T) {
 			env:  map[string]string{"CLAUDE_CONFIG_DIR": "{home}/.cc/1", "ENABLE_PROMPT_CACHING_1H": "1"},
 			want: slices.Concat(fleet, born),
 			wantEnv: []string{
-				"CLAUDE_CONFIG_DIR={home}/.cc/2", "CACHE_LIVE_CONTROL_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
+				"CLAUDE_CONFIG_DIR={home}/.cc/2", "PROFESSOR_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
 			},
 			recipe: unnamed,
 		},
@@ -82,7 +82,7 @@ func TestPlanSeat(t *testing.T) {
 				fleet, []string{"--model", "opus", "--effort", "high"}, born, []string{"--add-dir", "/x", "--", "--model"},
 			),
 			wantEnv: []string{
-				"CLAUDE_CONFIG_DIR={home}/.cc/1", "CACHE_LIVE_CONTROL_MAIN_TTL=5m", "ENABLE_PROMPT_CACHING_1H=0",
+				"CLAUDE_CONFIG_DIR={home}/.cc/1", "PROFESSOR_MAIN_TTL=5m", "ENABLE_PROMPT_CACHING_1H=0",
 				"FORCE_PROMPT_CACHING_5M=1", "PFM_COST_LEDGER=mine",
 			},
 			recipe: unnamed,
@@ -94,7 +94,7 @@ func TestPlanSeat(t *testing.T) {
 				fleet[:2], []string{"--system-prompt-file", "{home}/sid/role-prompt-" + session + ".md"}, fleet[2:], born,
 			),
 			wantEnv: []string{
-				"CLAUDE_CONFIG_DIR={home}/.cc/1", "CACHE_LIVE_CONTROL_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
+				"CLAUDE_CONFIG_DIR={home}/.cc/1", "PROFESSOR_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
 			},
 			recipe: unnamed,
 		},
@@ -102,7 +102,7 @@ func TestPlanSeat(t *testing.T) {
 			name: "a role on an account without the fleet prompt is Claude's own", args: append(born, "--agent", "scout"),
 			want: slices.Concat(fleet, born, []string{"--agent", "scout"}),
 			wantEnv: []string{
-				"CLAUDE_CONFIG_DIR={home}/.cc/1", "CACHE_LIVE_CONTROL_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
+				"CLAUDE_CONFIG_DIR={home}/.cc/1", "PROFESSOR_MAIN_TTL=1h", "PFM_COST_LEDGER=failed",
 			},
 			recipe: unnamed,
 		},

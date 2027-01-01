@@ -32,7 +32,8 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - Codex keeper: the one hand-written, tracked file under `.codex/` · `.codex/config.toml`
 - marketplace: the plugin listing · `.claude-plugin/marketplace.json`
 - plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, not every one listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
-- professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents`; it also ships the MCP server `headless-chrome`, each chat's own throwaway windowless Chrome, downloaded if missing at the first browser call · `plugins/professor/plugins/professor/`
+- omp part: a plugin's extension for omp, entry `omp/index.ts`, may import the plugin's `core/` alone; `pfm install` copies it from the plugin Claude Code has enabled into each omp home's `extensions/` · `plugins/{plugin}/plugins/{plugin}/omp/`
+- professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents`; it holds the prompt-cache control and keep-warm (`/cache`, `/keepwarm`); it also ships the MCP server `headless-chrome`, each chat's own throwaway windowless Chrome, downloaded if missing at the first browser call · `plugins/professor/plugins/professor/`
 - CI: GitHub Actions; `make release-check` runs release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
 
 ## Path vars
@@ -122,6 +123,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 - Every `catch` and `if err != nil` logs full context and handles or returns the error.
 - Validate at data entry.
+- What can fit into one of our plugins goes there, never into pfm: an extension, hook, command or tool for any engine; pfm only installs it.
 - Dependency runs one way: pfm and Professor may depend on a plugin; no plugin depends on pfm, Professor or another plugin, engine-sync as a build tool excepted, the professor plugin alone calling pfm.
 - Follow the package's existing naming and structure; a new directory or pattern only when the task requires it.
 

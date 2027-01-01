@@ -33,47 +33,47 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; the project's rules, his ask as well, only the rules' own text and one sentence over them; crosschat, which he asked for too, its four tools and the messages sent to the chat; `professor-ui.ts` and `professor-mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's: no prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; the project's rules, his ask as well, only the rules' own text and one sentence over them; crosschat, which he asked for too, its four tools and the messages sent to the chat; professor's `ui.ts` and `mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
-`wireOMPUI` (`pfm/internal/installer/omp_ui.go`), for the agent directory of each omp account in use:
+For each omp account in use, `wireOMPPlugins` stages the five plugin parts from the versions Claude Code has enabled, after `pfm install` has refreshed those versions. A release works the same way as a checkout.
+
+| Plugin | Stable loader in the omp home | What it brings |
+| --- | --- | --- |
+| crosschat | `extensions/professor-crosschat.ts` | chat tools and messages |
+| engine-sync | `extensions/professor-engine-sync.ts` | project rules and opted-in user rules |
+| handoff-compaction | `extensions/professor-handoff-compaction.ts` | handoff compaction and frontier tools |
+| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload` and the page reader's no-proxy guard |
+| thinking-harder | `extensions/professor-thinking-harder.ts` | effort switch |
+
+- A plugin's `omp/index.ts` exports a default function that starts the extension. It can import from its own `omp/` and sibling `core/`, and nowhere else in the plugin. Relative imports end in `.ts`, types use `import type`, and the code runs under type stripping.
+- Install copies only `.ts` files from `omp/` and any sibling `core/` to `extensions/professor-{plugin}-{hash}/`, where the hash is 12 hex digits of the content. The stable loader re-exports the named and default exports of `./professor-{plugin}-{hash}/omp/index.ts`. Install copies the whole folder first, writes the loader second, and only then removes older copies and the files it replaces. Unchanged copies stay put; a damaged copy is repaired in place.
+- An installed older version without `omp/index.ts` leaves the previous files in place and install says a later version has the entry. A plugin planned but not yet installed also leaves them in place. A disabled or absent plugin loses its loader, copies and the files they replaced. Preview changes nothing; uninstall removes only the files and folders pfm owns.
+- An open chat continues to run the code it already loaded, even if a later install deletes that hash folder. The code must not read its own staged folder after loading. Omp's `/reload` loads the current extension modules again; a restart, including `/pfm:reload`, also uses the stable loaders. Sub-agents start extensions for their own sessions, not with the parent chat's session state.
+
+The settings, command texts and prompt template still come from pfm. Harvester and callmeter keep their own wiring.
 
 | Piece | Where | Source |
 | --- | --- | --- |
-| status lines and sub-agent list | `extensions/professor-ui.ts` | `pfm/internal/installer/assets/omp/professor-ui.ts`, embedded |
-| mouse selection below the transcript | `extensions/professor-mouse.ts` | `pfm/internal/installer/assets/omp/professor-mouse.ts`, embedded; `wireOMPExtension` |
-| omp's own settings | `config.yml`: every key of `omp_settings.json`, each with its reason there: the look `professor-ui.ts` rests on, omp's own copies of the same facts off, web search by the model provider's hosted search alone, sub-agents on the 5-minute cache, the cap on a grant's effort off, agents nested 8 deep, 64 at once over the whole tree, no reports of tool faults to omp's makers | `pfm/internal/installer/omp_settings.json`, embedded, `omp.settings` over it; `wireOMPSettings` |
-| effort switch | `extensions/professor-effort.ts` | `pfm/internal/installer/assets/omp/professor-effort.ts`, embedded; `wireOMPExtension` |
+| omp's own settings | `config.yml`: the look the UI rests on, omp's own copies of the same facts off, sub-agents on the 5-minute cache, the cap on effort grants off, agents nested 8 deep and 64 at once over the whole tree, no reports of tool faults to omp's makers | `pfm/internal/installer/omp_settings.json`, embedded, with `omp.settings` over it; `wireOMPSettings` |
 | harvester's tools | `extensions/professor-harvester.ts` | `omp/index.ts` of the harvester plugin Claude Code has enabled; `wireOMPHarvester` |
 | research agents | `agents/{rr,rr-pro,rr-mini,sub-rr}.md` | the plugin's `omp/agents/`; `wireOMPHarvester` |
-| no line for a wait a message ended | `extensions/professor-plugin.ts` | `omp/index.ts` of the professor plugin Claude Code has enabled, `plugins/professor/plugins/professor/`; `wireOMPProfessor` |
-| artifact tool | `extensions/professor-artifacts.ts` | `pfm/internal/installer/assets/omp/professor-artifacts.ts`, embedded; `wireOMPExtension` |
-| handoff compaction | `extensions/professor-handoff.ts`, which loads `extensions/professor-handoff-{hash}/` | `core/` and `omp/` of the `handoff-compaction` plugin, `plugins/handoff-compaction/plugins/handoff-compaction/`; `wireOMPHandoff` |
-| `/pfm:reload` | `extensions/professor-reload.ts` | `pfm/internal/installer/assets/omp/professor-reload.ts`, embedded; `wireOMPExtension` |
-| `/handoff` | `extensions/professor-newchat.ts` | `pfm/internal/installer/assets/omp/professor-newchat.ts`, embedded; `wireOMPExtension` |
-| crosschat's tools and messages | `extensions/professor-crosschat.ts` | `pfm/internal/installer/assets/omp/professor-crosschat.ts`, embedded; `wireOMPExtension` |
 | `/ultimate` | `commands/ultimate.md` | the body of `templates/global/skills/ultimate/SKILL.md` in the source clone; none without a clone |
 | `/closeout` | `commands/closeout.md` | `pfm/internal/installer/assets/omp/closeout.md`, embedded |
 | `/housekeeping` | `commands/housekeeping.md` | `pfm/internal/installer/assets/omp/housekeeping.md`, embedded |
 | `/iterative-improvement` | `commands/iterative-improvement.md` | `pfm/internal/installer/assets/omp/iterative-improvement.md`, embedded |
-| `/iterative-improvement` inside a sentence | `extensions/professor-commands.ts` | `pfm/internal/installer/assets/omp/professor-commands.ts`, embedded; `wireOMPExtension` |
-| the project's `.claude/rules/` | `extensions/professor-rules.ts` | `pfm/internal/installer/assets/omp/professor-rules.ts`, embedded; `wireOMPExtension` |
 | omp's own rules, shortened | `SYSTEM_TEMPLATE.md` in the omp home | `pfm/internal/installer/assets/omp/SYSTEM_TEMPLATE.md`, embedded; `wireOMPTemplate`, a file without its mark is the user's and stays |
-| the cuts that file cannot reach | `extensions/professor-prompt.ts` | `pfm/internal/installer/assets/omp/professor-prompt.ts`, embedded; `wireOMPExtension` |
-| no page through `r.jina.ai` | `extensions/professor-web.ts` | `pfm/internal/installer/assets/omp/professor-web.ts`, embedded; `wireOMPExtension` |
-| tools shared in the prompt cache, every sub-agent on 5 minutes | `extensions/professor-cache.ts` | `pfm/internal/installer/assets/omp/professor-cache.ts`, embedded; `wireOMPExtension` |
-| `task.maxConcurrency` over the whole agent tree | `extensions/professor-agents.ts` | `pfm/internal/installer/assets/omp/professor-agents.ts`, embedded; `wireOMPExtension` |
 
 - Every install brings omp's settings to the shipped file with [`omp.settings`](pfm-home.md#ompsettings) over it, through `omp config set`. A key `omp.settings` names is written always. A shipped one is written where the home has no value or still holds the one install wrote last; a value the user set in omp stays, and install says so. To keep a shipped key from being set, give it `null` in `omp.settings`: resetting it in omp alone lasts until the next install.
 - What install wrote last stands in `~/.local/state/pfm/omp-settings.json`, per `config.yml`. A home from before that file counts as install's each value named under `beforeRecord` in `omp_settings.json`, a frozen list. A key that left both the shipped file and `omp.settings` is reset where the home still holds install's value. Accounts that share one `config.yml` are written once.
 - A setting omp refuses is named and stops none of the others. `pfm doctor` prints `omp settings=differ` with the keys of `omp.settings` a home does not hold, never a value.
 - `tui.screen` `fullscreen`: on omp's default inline screen, leaving an opened agent erases the terminal's history and sends the whole chat again, 8.5 MB in a chat of 1,600 tool calls against 0.05 MB (omp 19.9.0, measured).
-- A sub-agent of any type writes its cache at 5 minutes; the main chat keeps the lifetime it was started with. omp's setting takes agent names alone, no wildcard, so `professor-cache.ts` rewrites the marks of each request a sub-agent sends (`before_provider_request`). The setting stays for the agents omp ships, whose own cache reckoning reads it. On a ChatGPT login there is no lifetime to set: omp sends none and OpenAI reports none, which the lines show as `cache auto`.
-- A request to an Anthropic model starts with its tools. `professor-cache.ts` puts those the main chat and a sub-agent have with the same text first, in one order, and moves omp's mark on the tools behind the last of them: a sub-agent's first request reads them from the main chat's cache. A tool whose text differs between the two (`eval`, `wait`) stays behind the mark. A tool joins the list `SHARED` only when its text is the same in both; one that depends on the agent, the model or a setting would end the shared part.
+- A sub-agent of any type writes its cache at 5 minutes; the main chat keeps the lifetime it was started with. omp's setting takes agent names alone, no wildcard, so professor's `omp/cache.ts` rewrites the marks of each request a sub-agent sends (`before_provider_request`). The setting stays for the agents omp ships, whose own cache reckoning reads it. On a ChatGPT login there is no lifetime to set: omp sends none and OpenAI reports none, which the lines show as `cache auto`.
+- A request to an Anthropic model starts with its tools. professor's `omp/cache.ts` puts those the main chat and a sub-agent have with the same text first, in one order, and moves omp's mark on the tools behind the last of them: a sub-agent's first request reads them from the main chat's cache. A tool whose text differs between the two (`eval`, `wait`) stays behind the mark. A tool joins the list `SHARED` only when its text is the same in both; one that depends on the agent, the model or a setting would end the shared part.
 - A command or agent file of these names pfm did not write is kept, on install and uninstall.
 - `pfm uninstall` removes these files and resets each setting that still holds install's value.
-- omp loads extensions and commands at start: an open chat takes a new version after `/reload` or a restart.
+- omp loads command files at start or on `/reload`.
 
 Where the callmeter plugin is enabled, `pfm install` also has it put its own extension there: [callmeter's extension](#callmeters-extension).
 
@@ -148,20 +148,20 @@ Many chats stay open at once, so a chat costs next to nothing while nothing happ
 
 ## Selecting with the mouse
 
-omp's fullscreen screen selects text in the transcript alone; `professor-mouse.ts` adds the prompt and everything below the transcript: drag, double click for a word, triple for a line, and in the prompt shift+click, scrolling past the edge, and typing over what is lit. Colour, `tui.copyOnSelect` and the copy key are the transcript's. A click acts when the button is let go; the second of a double click on a clickable row selects the word if the row still stands there. Lit rows stand still while the button is down, for half a second after the press, and until copied when copy on select is off. In vim's normal and visual modes the prompt selects like any other text, and typing does not replace it. omp has no call for any of this, so the file works on omp's own objects (`TranscriptPointer`, the composer, the driver's `present`); where an omp version lacks one it changes nothing and leaves one warning in omp's log. Checked against omp 19.9.1. Once omp has the prompt's part itself ([PR 22333](https://github.com/can1357/oh-my-pi/pull/22333), open), that part can go here; no open pull request covers the rest.
+omp's fullscreen screen selects text in the transcript alone; professor's `omp/mouse.ts` adds the prompt and everything below the transcript: drag, double click for a word, triple for a line, and in the prompt shift+click, scrolling past the edge, and typing over what is lit. Colour, `tui.copyOnSelect` and the copy key are the transcript's. A click acts when the button is let go; the second of a double click on a clickable row selects the word if the row still stands there. Lit rows stand still while the button is down, for half a second after the press, and until copied when copy on select is off. In vim's normal and visual modes the prompt selects like any other text, and typing does not replace it. omp has no call for any of this, so the file works on omp's own objects (`TranscriptPointer`, the composer, the driver's `present`); where an omp version lacks one it changes nothing and leaves one warning in omp's log. Checked against omp 19.9.1. Once omp has the prompt's part itself ([PR 22333](https://github.com/can1357/oh-my-pi/pull/22333), open), that part can go here; no open pull request covers the rest.
 
 ## The effort switch
 
 On `auto` the main chat's model holds the switch: a turn the user starts runs at `medium`, and `set_effort` moves it until the model changes it again or the user starts a new turn. A message sent while it works, and an agent's result that wakes it, keep the level. A level the user picked stands and `set_effort` refuses. A sub-agent has `ask_effort` alone: its parent reads the request at its next step and grants it by writing the level to `agent://{id}/effort`, which the sub-agent keeps until it ends. An agent whose definition says `auto` starts at `medium`; one that names a level keeps it.
 
-- omp's own `auto` asks a small model to judge each message, and an extension cannot take its place. The switch sets a level in `before_agent_start`, which omp fires before that call, and puts `auto` back when the run ends. A marker entry in the transcript after each such level tells it from one the user picked. Not told apart: a user picking, during a run, the level the model is on.
+- omp's own `auto` asks a small model to judge each message, and an extension cannot take its place. The switch sets a level in `before_agent_start`, which omp fires before that call, and puts `auto` back when the run ends. A `thinking-harder` entry in the transcript after each such level tells it from one the user picked. A chat killed mid-run before this switch moved may need `auto` picked again. Not told apart: a user picking, during a run, the level the model is on.
 - A new level leaves the prompt cache whole on models that take effort per message; omp decides that by model.
 - omp lets an agent write its own `agent://{id}/effort`; the switch blocks that `write`.
 - Checked against omp 19.9.0.
 
 ## The agent cap
 
-omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run in the main chat and 64 more below each of its agents. `professor-agents.ts` holds the number over the whole tree of a chat: in `before_subagent_spawn` it counts the running sub-agents in omp's agent registry, and refuses a spawn past the number with the sentence in `REFUSED`, all it puts before a model.
+omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run in the main chat and 64 more below each of its agents. professor's `omp/agents.ts` holds the number over the whole tree of a chat: in `before_subagent_spawn` it counts the running sub-agents in omp's agent registry, and refuses a spawn past the number with the sentence in `REFUSED`, all it puts before a model.
 
 - It refuses and never waits. A parent keeps its own place while it waits for its children, so a queue could lock the whole tree.
 - omp's own queue comes first: where one agent has the full number of direct children running, its next one waits in omp until one of them ends, and only then reaches the cap. Those children run on, so nothing locks.
@@ -172,7 +172,7 @@ omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run 
 
 ## The professor plugin's part
 
-`wireOMPProfessor` (`pfm/internal/installer/omp_plugin.go`) copies `omp/index.ts` from the folder of the professor plugin Claude Code has enabled, by the rules of [harvester's](#harvesters-tools): a plugin without the file changes nothing, a plugin that is gone takes it along.
+The professor plugin starts each of its `omp/` parts separately. If a part fails to start, it is named in omp's log and the others still start.
 
 - A `wait` that a message ended draws nothing, where omp writes `Wait interrupted by message`. The wait's clock and jobs show as before while it waits.
 - omp marks a wait that a job's `notify` output ended the same way, and draws that output inside the wait's card after asking the extension. The extension follows the chat's messages (`message_end`, and the stored branch at a start or a switch), answers "show" for such a wait and for the next wait that takes the output over, and has omp draw the card again (`ctx.ui.refreshTranscript`).
@@ -226,8 +226,8 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 
 Handoff compaction is one plugin, `handoff-compaction`, for both engines: its `core/` holds the rules both share, `omp/` the omp extension, `hooks/` and `src/` the Claude Code side. The model holds the frontier, numbered lists, and its tool `handoff_compaction` takes only the changes to it, as plain lines in one text, `changes`; code builds the whole text a compacted chat wakes with. No compaction makes a model write a summary.
 
-- Installed from the plugin's checkout: `claude.pluginCheckoutRoot`, else the submodule in the source clone, which `pfm install` checks out when nobody did. `core/` and `omp/` go whole into `professor-handoff-{hash}/`, named after their content; then the loader `professor-handoff.ts` names that folder; then folders of older content go. So omp always finds a whole copy. An open chat runs on the one it has read until `/reload`.
-- Without a checkout, or with one from before `omp/`, the install warns and leaves handoff compaction and `/handoff` as they are.
+- Installed from the version Claude Code has enabled: either a release or a checkout. `core/` and `omp/` go into `professor-handoff-compaction-{hash}/`, under the stable `professor-handoff-compaction.ts` loader, as in [What is installed](#what-is-installed).
+- An installed older version without `omp/index.ts` leaves the previous handoff compaction copy in place; install names the missing entry.
 - State: the newest custom entry `professor-handoff` on the branch holds the frontier, so a branch, a resume and a restart follow it.
 - Sizes: the user sets two, `start` (125k: the first notice, and from where a call compacts) and `ceiling` (60%: compacted without a call), each in tokens (`125k`, `0.6m`) or as a share of the model's window. They stand in `{omp home}/extensions/professor-handoff.json`, one file for every omp home; `/handoff-sizes` shows and sets them, and an open chat takes a change with its next message. `sizesFor` derives the rest: a sub-agent's ceiling is halfway from `ceiling` to the full window, `start` is held at the ceiling / 1.6, a notice comes every `start` / 5, the model is told twice `start` at most, and after a compaction a chat first grows by half of `start`.
 - From `start` on a call compacts inside its turn (`ctx.compact` in the mode `handoff`, the text from `session_before_compact`) and the turn goes on. At the ceiling the extension compacts by itself with the newest messages kept. No omp setting is changed.
@@ -257,7 +257,7 @@ Handoff compaction is one plugin, `handoff-compaction`, for both engines: its `c
 
 pfm reads the words (`pfm internal omp-reload read`), so they mean what they mean in Claude Code.
 
-- **Checked first.** `tryStart` starts omp on the other home beside the running chat, with no screen and no session, and has it say whether the model is there, logged in and within its limits. A start that would fail is refused with omp's own reason, and the chat goes on as it was. When the new account uses the same login as the old one, the screen says so.
+- **Checked first.** `tryStart` starts omp on the other home beside the running chat, with no screen and no session, and has it say whether the model is there, logged in and within its limits. The trial uses the stable `professor-professor.ts` loader; with `PFM_OMP_TRIAL` set, it starts only `reload.ts`. A start that would fail is refused with omp's own reason, and the chat goes on as it was. When the new account uses the same login as the old one, the screen says so.
 - **Goes along:** the chat with its cut turn and its sub-agents, model and effort as last chosen, name, draft with images and pastes, the stash, queued messages.
 - **Ends with the process:** shell jobs in the background, agents in a workspace of their own, a tool of the main chat, a compaction. A typed reload lists them and asks: wait, go now, stay. One from a shell waits for them and answers what it waits for.
 - **From the chat's own shell** the restart comes after the command's result is in the transcript, else omp would run it again. A sub-agent's shell is refused.
@@ -267,11 +267,11 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 
 ### /clear and /new
 
-- omp's own `/clear` empties the chat in place: same session, same file, same row in pfm's lists. `professor-reload.ts` turns a typed `/clear` into `/new`, as in Claude Code. While a turn runs it stays omp's, which refuses it.
+- omp's own `/clear` empties the chat in place: same session, same file, same row in pfm's lists. professor's `omp/reload.ts` turns a typed `/clear` into `/new`, as in Claude Code. While a turn runs it stays omp's, which refuses it.
 - After `/new` the old conversation leaves pfm's lists (`omp-reload moved`). An empty one has no row, and one a `/handoff` came from stays: the new chat names it as its parent.
 - `/resume` in omp, or a start on a chat with messages, lists it again (`omp-reload shown`).
 - Not covered: omp failing after the trial went well and the old process is gone. The terminal then shows why, and the chat is opened by hand.
-- `startOMP`, `tryStart` and `accountHome` are exported for Professor's other extensions.
+- `startOMP`, `tryStart` and `accountHome` are shared with `/handoff` within the professor plugin.
 - Checked against omp 19.9.1.
 
 ## /handoff
@@ -292,12 +292,12 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 - **The file** is `${XDG_STATE_HOME:-~/.local/state}/pfm/handoff/{time}-{session}.json`, mode 0600, kept 30 days. `PROFESSOR_HANDOFF={file} omp` starts from one in any terminal.
 - A model without the handoff tool writes no frontier: the new chat starts from the facts and the old chat's last reply.
 - pfm counts the opening as a prompt, so the chat is in the resume list before the user writes in it.
-- It uses `professor-handoff.ts` for the frontier, `professor-reload.ts` for accounts and `professor-ui.ts` for omp's screen object, and does not load without them.
+- It uses `reload.ts` for accounts and `ui.ts` for omp's screen object. It registers nothing if the handoff-compaction loader (`../../professor-handoff-compaction.ts` from `newchat.ts`) is missing.
 - Checked against omp 19.9.1.
 
 ## crosschat
 
-`professor-crosschat.ts` loads the installed crosschat's own omp extension, whose path `crosschat omp-extension` prints, so a chat opened by typing `omp` has what one crosschat starts has: the tools `chats`, `message`, `new_chat` and `end_chat`, a place in the chat list, and messages from other chats.
+The `professor-crosschat.ts` loader starts crosschat's `omp/index.ts`, which in turn loads the extension printed by `crosschat omp-extension`, so a chat opened by typing `omp` has what one crosschat starts has: the tools `chats`, `message`, `new_chat` and `end_chat`, a place in the chat list, and messages from other chats.
 
 - The words of the tools are crosschat's (`plugins/crosschat/internal/tools/model.go`), the same in every engine. A sub-agent gets none.
 - An omp crosschat started has loaded the extension already (`-e`): the second loading stays off by itself.
@@ -318,16 +318,16 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 
 omp adds the words typed after a command. `/ultimate` is its skill's body word for word under omp's frontmatter; the skill's own description stays out: it sends novel visual work to the `imaginator` agent, which omp lacks. `/closeout` has a text of its own, since the skill names Claude Code's tools: it asks through `ask`, preselecting nothing that acts, and ends the chat with crosschat's `end_chat` without asking first. `/housekeeping` is written for omp, which has no `gitter`: `~/.claude/scripts/housekeeping.sh` lists every leftover of a repository and its submodules with its proof and removes the proven ones, and the model settles only what the script cannot prove. `/iterative-improvement` is `/improve:iterative` rewritten for omp: the call is the go, the cap is set by the model, one probe a round, and it writes into the same lab folders.
 
-omp expands a command file only where the message begins with its name. `professor-commands.ts` lets the commands in its `ANYWHERE` be named inside a sentence: the whole message is then sent as what follows the command. omp takes those words apart like arguments, so quotation marks around a word fall away. A command that ends or removes something stays out of `ANYWHERE`.
+omp expands a command file only where the message begins with its name. professor's `omp/commands.ts` lets the commands in its `ANYWHERE` be named inside a sentence: the whole message is then sent as what follows the command. omp takes those words apart like arguments, so quotation marks around a word fall away. A command that ends or removes something stays out of `ANYWHERE`.
 
 ## The project's rules
 
-omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. `professor-rules.ts` adds a `<rules>` section to the system prompt of the chat and of every sub-agent, from the rule folders between the working folder and the home folder; of two rules with one file name the nearer counts.
+omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. engine-sync's `omp/index.ts` adds a `<rules>` section to the system prompt of the chat and of every sub-agent, from the rule folders between the working folder and the home folder; of two rules with one file name the nearer counts.
 
 - A rule without `paths:` stands there whole. One with `paths:` is one line: its globs, its file, its first line.
 - `visible-to:` is kept as on Claude Code: `main` is the chat, any other name an agent's type. A rule for agents omp lacks reaches nobody.
 - A generated `AGENTS.md` may hold rules under `<!-- rule: … -->`: such a rule is not added twice, and one the agent must not see is cut from the prompt.
-- Of the global rules in `~/.claude/rules` only the two named in `GLOBAL` arrive, chosen by the owner.
+- A user-level rule directly in `~/.claude/rules` arrives only with `omp: true` in its frontmatter. The rules for absolute-path removal and web requests ship with that opt-in.
 - The rules are read once per chat and folder, so a rule edited meanwhile leaves the prompt cache whole; `/pfm:reload` brings it in.
 
 ## The prompt
@@ -335,7 +335,7 @@ omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. `professor-rules.
 omp's own words are shortened to the lines the owner kept: what his rules contradict, what stands twice, and what a tool's text or help page says anyway is gone. Nothing of Professor's is added, except a few lines reworded, among them that a failing test is fixed whoever broke it.
 
 - `SYSTEM_TEMPLATE.md` replaces omp's first block, for the chat and every sub-agent; it is omp's file of that version with the lines taken out. A research agent never sees it: harvester's extension puts its own three sentences there.
-- `professor-prompt.ts` cuts the rest: the browser, commit and binary-analysis blocks, the closing reminders and a sub-agent's instructions (`before_agent_start`), the texts of `bash`, `eval` and `task` (`before_provider_request`). The role text of the agent `task` alone is cut; another agent's is its author's.
+- professor's `omp/prompt.ts` cuts the rest: the browser, commit and binary-analysis blocks, the closing reminders and a sub-agent's instructions (`before_agent_start`), the texts of `bash`, `eval` and `task` (`before_provider_request`). The role text of the agent `task` alone is cut; another agent's is its author's.
 - A project's `SYSTEM.md` or `SYSTEM_TEMPLATE.md`, or a user's `SYSTEM.md`, beats the template.
 - After an omp update: omp's own changes to its first block do not arrive. Compare `packages/coding-agent/src/prompts/system/system-prompt.md` between the version named in the template's last line and the new one, take over what is wanted, and name the new version there. A cut that no longer finds its line warns once in omp's log: `professor-prompt: omp's text no longer has …`.
 - A changed tool text costs every open chat its prompt cache once, so such cuts go in together.
@@ -345,23 +345,23 @@ omp's own words are shortened to the lines the owner kept: what his rules contra
 
 `providers.webKeyless` is on: `web_search` asks Parallel's free service first, without a key, then the model provider's hosted search, then omp's other free engines. Of 46 questions with known answers Parallel's results held 45, Anthropic's hosted search 42, three of its misses an outdated version (omp 19.9.1, one run each). Parallel refuses some searches sent back to back; those go to the next in line.
 
-The same switch lets omp's page reader send a page it cannot read to `r.jina.ai`. `professor-web.ts` answers every request to that host with a 403 inside omp, so the reader goes on without it. It does not reach a command run in the shell; the global rule `web-requests.md` covers that.
+The same switch lets omp's page reader send a page it cannot read to `r.jina.ai`. professor's `omp/web.ts` answers every request to that host with a 403 inside omp, so the reader goes on without it. It does not reach a command run in the shell; the global rule `web-requests.md` covers that.
 
 ## Surfaces that stay in sync
 
-- `professor-ui.ts` ↔ this page ↔ `omp_settings.json`.
+- professor's `omp/ui.ts` ↔ this page ↔ `omp_settings.json`.
 - `omp_settings.json` ↔ `omp.settings` in `example.pfm.config.json` (`TestExampleOMPSettingsAreTheDefaults`).
 - The gauge's width ↔ `pfm/internal/statusline/pulse.go`; the quota bar's 86% ↔ `quotaRowPercent` in `full_width_row.go`.
-- `composer.shape` in `omp_settings.json` ↔ `PROMPT_SHAPE` in `professor-ui.ts` (`TestOMPUIRoundTrip`).
-- `CLOSE_STATUS` in `professor-ui.ts` ↔ `exitclose.CloseStatus`.
-- `Order` in `professor-reload.ts` ↔ `OMPOrder` in `pfm/internal/chatrouter/reload_omp.go`; the socket's path in both; `TRIAL_MS` stays below `ompReloadAnswer`.
-- `OPENING` in `professor-newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.
+- `composer.shape` in `omp_settings.json` ↔ `PROMPT_SHAPE` in professor's `omp/ui.ts`.
+- `CLOSE_STATUS` in professor's `omp/ui.ts` ↔ `exitclose.CloseStatus`.
+- `Order` in professor's `omp/reload.ts` ↔ `OMPOrder` in `pfm/internal/chatrouter/reload_omp.go`; the socket's path in both; `TRIAL_MS` stays below `ompReloadAnswer`.
+- `OPENING` in professor's `omp/newchat.ts` ↔ `ompHandoffOpening` in `pfm/internal/index/omp_read.go`.
 - `LEADS` and `RESEARCH` in harvester's `omp/index.ts` ↔ the names in its `omp/agents/`.
 - `ompCommands` ↔ the name of the `ultimate` skill.
 - `assets/omp/closeout.md` ↔ `templates/global/skills/closeout/SKILL.md`: the same job in omp's and Claude Code's tools; a new rule for one is weighed for the other.
-- `assets/omp/iterative-improvement.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in `professor-commands.ts`.
-- `GLOBAL` in `professor-rules.ts` ↔ the file names in `templates/global/rules/` (`TestOMPRulesReachTheModel`).
-- `SYSTEM_TEMPLATE.md` and `professor-prompt.ts` ↔ omp's own prompt texts (see [The prompt](#the-prompt)).
+- `assets/omp/iterative-improvement.md` ↔ `templates/global/commands/improve/iterative.md`: the same job and the same lab folders; its name in `ompCommands` ↔ `ANYWHERE` in professor's `omp/commands.ts`.
+- `omp: true` in `templates/global/rules/` ↔ the user-level rules engine-sync brings to omp.
+- `SYSTEM_TEMPLATE.md` and professor's `omp/prompt.ts` ↔ omp's own prompt texts (see [The prompt](#the-prompt)).
 - The first line of `SYSTEM_TEMPLATE.md` ↔ `CODING` in harvester's `omp/index.ts`, which finds the block by it.
-- `providers.webKeyless` in `omp_settings.json` ↔ `professor-web.ts`: the first is on only while the second stands.
+- `providers.webKeyless` in `omp_settings.json` ↔ professor's `omp/web.ts`: the first is on only while the second stands.
 - `assets/omp/housekeeping.md` ↔ the verdicts and options in the header of `templates/global/scripts/housekeeping.sh`.

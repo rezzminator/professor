@@ -254,7 +254,7 @@ func TestKeepwarmShieldStatesAndFailures(t *testing.T) {
 			runtime := Runtime{
 				Home:     runtimeHome,
 				ProcRoot: proc,
-				Env:      map[string]string{"CACHE_LIVE_CONTROL_KEEPWARM_STATE_DIR": stateDir},
+				Env:      map[string]string{"PROFESSOR_KEEPWARM_STATE_DIR": stateDir},
 				Warn:     &warn,
 			}
 			expires := now.Add(5 * time.Minute).Unix()
@@ -278,7 +278,7 @@ func TestKeepwarmShieldStatesAndFailures(t *testing.T) {
 			switch {
 			case tc.relativeDir:
 				if len(lines) != 1 ||
-					lines[0] != "statusline: keepwarm state directory unresolved: CACHE_LIVE_CONTROL_KEEPWARM_STATE_DIR not absolute (shield shows ERR)" {
+					lines[0] != "statusline: keepwarm state directory unresolved: PROFESSOR_KEEPWARM_STATE_DIR not absolute (shield shows ERR)" {
 					t.Fatalf("want one warning naming the unresolved directory, got %q", warn.String())
 				}
 			case tc.want == "🛡 ERR":

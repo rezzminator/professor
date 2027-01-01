@@ -125,6 +125,7 @@ func TestOfferDefaultPlugins(t *testing.T) {
 					ClaudePlugins: map[string][]string{
 						"handoff-compaction": {"forward-compaction@professor"},
 						"thinking-harder":    {"auto-effort@professor"},
+						"professor":          {"cache-live-control@professor"},
 					},
 				},
 			}, apply: !tc.check, stamp: "20261215-120000"}

@@ -50,7 +50,7 @@ func TestHeadlessClaudeDefaultsCacheFromAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if launchEnv(t, plan.Run)["CACHE_LIVE_CONTROL_MAIN_TTL"] != "1h" ||
+	if launchEnv(t, plan.Run)["PROFESSOR_MAIN_TTL"] != "1h" ||
 		plan.Record == nil || !plan.Record.Cache1H {
 		t.Fatalf("configured 1h cache missing: record=%#v run=%s", plan.Record, plan.Run)
 	}
@@ -90,7 +90,7 @@ func TestHeadlessClaudeCarriesTheFullLaunchCeremony(t *testing.T) {
 	}
 	parsed := parsedShell(t, plan.Run)
 	if parsed.Name != "_KILL worker 3" || !parsed.Autonomy ||
-		launchEnv(t, plan.Run)["CACHE_LIVE_CONTROL_MAIN_TTL"] != "1h" ||
+		launchEnv(t, plan.Run)["PROFESSOR_MAIN_TTL"] != "1h" ||
 		parsed.SettingsEnv[spawnDepthName] != "8" ||
 		parsed.Settings["outputStyle"] != "default" {
 		t.Fatalf("headless launch shape: name=%q autonomy=%t settings=%#v",
@@ -146,7 +146,7 @@ func TestHeadlessCodexCarriesWholeRoleAsDeveloperInstructions(t *testing.T) {
 	if got, want := rooted(
 		t,
 		strings.ReplaceAll(plan.Run, want, "{instructions}"),
-	), "env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CONFIG_DIR -u PFM_CLAUDE_CONFIG_DIR_DEFAULT -u CLAUDE_PROJECT_DIR -u ENABLE_PROMPT_CACHING_1H -u FORCE_PROMPT_CACHING_5M -u CLAUDE_CODE_PROMPT_CACHE_TTL -u CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL -u CACHE_LIVE_CONTROL_MAIN_TTL -u CACHE_LIVE_CONTROL_AGENTS_TTL -u CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC -u CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK -u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY -u CODEX_THREAD_ID -u SSH_CONNECTION -u SSH_CLIENT CODEX_HOME='{root}/001/.codex' codex --no-daemon --dangerously-bypass-approvals-and-sandbox '-c' {instructions}"; got != want {
+	), "env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CONFIG_DIR -u PFM_CLAUDE_CONFIG_DIR_DEFAULT -u CLAUDE_PROJECT_DIR -u ENABLE_PROMPT_CACHING_1H -u FORCE_PROMPT_CACHING_5M -u CLAUDE_CODE_PROMPT_CACHE_TTL -u CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL -u PROFESSOR_MAIN_TTL -u CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC -u CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK -u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY -u CODEX_THREAD_ID -u SSH_CONNECTION -u SSH_CLIENT CODEX_HOME='{root}/001/.codex' codex --no-daemon --dangerously-bypass-approvals-and-sandbox '-c' {instructions}"; got != want {
 		t.Errorf("Codex command = %q, want %q", got, want)
 	}
 }
@@ -177,7 +177,7 @@ func TestHeadlessClaudeAccountOneAndCacheArmed(t *testing.T) {
 	// Match the assignments themselves, never "…=1 claude": launch-env words
 	// sit between the cache assignment and the binary, so an adjacency check
 	// would pass vacuously with both cache modes set.
-	if launchEnv(t, plan.Run)["CACHE_LIVE_CONTROL_MAIN_TTL"] != "1h" {
+	if launchEnv(t, plan.Run)["PROFESSOR_MAIN_TTL"] != "1h" {
 		t.Fatalf("1h cache not armed: %s", plan.Run)
 	}
 	if parsedShell(t, plan.Run).SettingsEnv["ENABLE_PROMPT_CACHING_1H"] != "" {
@@ -208,7 +208,7 @@ func TestHeadlessCodexTakesNeitherNameNorPrompt(t *testing.T) {
 	if got, want := rooted(
 		t,
 		plan.Run,
-	), "env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CONFIG_DIR -u PFM_CLAUDE_CONFIG_DIR_DEFAULT -u CLAUDE_PROJECT_DIR -u ENABLE_PROMPT_CACHING_1H -u FORCE_PROMPT_CACHING_5M -u CLAUDE_CODE_PROMPT_CACHE_TTL -u CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL -u CACHE_LIVE_CONTROL_MAIN_TTL -u CACHE_LIVE_CONTROL_AGENTS_TTL -u CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC -u CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK -u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY -u CODEX_THREAD_ID -u SSH_CONNECTION -u SSH_CLIENT CODEX_HOME='{root}/001/.codex' codex --no-daemon --dangerously-bypass-approvals-and-sandbox"; got != want {
+	), "env -u CLAUDE_CODE_SESSION_ID -u CLAUDECODE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_CONFIG_DIR -u PFM_CLAUDE_CONFIG_DIR_DEFAULT -u CLAUDE_PROJECT_DIR -u ENABLE_PROMPT_CACHING_1H -u FORCE_PROMPT_CACHING_5M -u CLAUDE_CODE_PROMPT_CACHE_TTL -u CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL -u PROFESSOR_MAIN_TTL -u CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT -u ANTHROPIC_BASE_URL -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_MODEL -u ANTHROPIC_SMALL_FAST_MODEL -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC -u CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK -u CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY -u CODEX_THREAD_ID -u SSH_CONNECTION -u SSH_CLIENT CODEX_HOME='{root}/001/.codex' codex --no-daemon --dangerously-bypass-approvals-and-sandbox"; got != want {
 		t.Errorf("codex command = %q, want %q", got, want)
 	}
 }

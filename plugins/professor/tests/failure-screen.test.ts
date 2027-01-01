@@ -30,7 +30,7 @@ describe('runawayCulprit', () => {
   it.each([
     ['some-plugin ignored its signal 2 times in a row: a runaway plugin in the hooks worker', { plugin: 'some-plugin', times: 2 }],
     ['professor@professor ignored its signal 4 times in a row: a runaway plugin in the hooks worker', { plugin: 'professor', times: 4 }],
-    ['the hooks worker ended: cache-live-control ignored its signal 12 times in a row', { plugin: 'cache-live-control', times: 12 }],
+    ['the hooks worker ended: quote-reply ignored its signal 12 times in a row', { plugin: 'quote-reply', times: 12 }],
     ['the hooks worker ended (close code 1006)', undefined],
     ['the hook threw', undefined],
     [undefined, undefined],

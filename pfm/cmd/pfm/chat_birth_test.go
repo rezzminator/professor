@@ -88,7 +88,7 @@ func birthTold(t *testing.T, call chatrouter.FakeCall) string {
 		delete(args, "bin")
 		delete(args, "env")
 		for _, entry := range env {
-			if cache, found := strings.CutPrefix(entry.(string), "CACHE_LIVE_CONTROL_MAIN_TTL="); found {
+			if cache, found := strings.CutPrefix(entry.(string), "PROFESSOR_MAIN_TTL="); found {
 				extra += " cache=" + cache
 			}
 		}

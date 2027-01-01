@@ -15,14 +15,47 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/lazyregexp"
 )
 
-// mergePluginDir moves the folder old to target: renamed when target is
-// absent; else each entry target lacks moves in, a folder both hold merges the
-// same way, a log both hold (pluginLogFile) becomes old's lines then target's,
-// and any other entry both hold stays target's (the newer); then old goes. What
-// a running chat still holds on either side (pluginEntryHeld) stays in old,
-// named in held: the plugin's own migration at load (src/rename.ts), or the
-// next install, moves it once that chat ends.
-func mergePluginDir(old, target string) (held []string, err error) {
+// mergeRenamedDir merges a renamed plugin's old folder into its successor's
+// through one change row; a folder that is not there is nothing to do, and a
+// link or file there is a failure naming it, never a quiet skip.
+func (installer *engine) mergeRenamedDir(old, target string, rename pluginRename) error {
+	info, err := os.Lstat(old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return installer.fail(fmt.Errorf("plugin rename %s → %s: %w", rename.from, rename.to, err))
+	}
+	if !info.IsDir() {
+		return installer.fail(fmt.Errorf("plugin rename %s → %s: %s is not a directory; move it to %s by hand",
+			rename.from, rename.to, old, target))
+	}
+	var held []string
+	backup := availableBackup(target, installer.stamp)
+	message := "merge " + old + " into " + target + " (" + rename.from + " is now " + rename.to + ")"
+	if err := installer.change(message, func() (err error) {
+		held, err = mergePluginDir(old, target, backup)
+		if _, statErr := os.Lstat(backup); statErr == nil {
+			installer.ok("kept conflicting files from " + old + " in " + backup)
+		}
+		return err
+	}); err != nil {
+		return installer.fail(fmt.Errorf("plugin rename %s → %s: merge %s into %s: %w",
+			rename.from, rename.to, old, target, err))
+	}
+	for _, path := range held {
+		installer.skip(
+			path + " kept — a running chat on " + rename.from + " still uses it; it moves once that chat ends",
+		)
+	}
+	return nil
+}
+
+// mergePluginDir moves entries from old to target, merging directories and
+// log lines. On other name clashes the target stays active and the old entry
+// is kept at the same relative path under backup. Entries held by a running
+// chat stay in old until the next install after that chat ends.
+func mergePluginDir(old, target, backup string) (held []string, err error) {
 	busy, err := pluginEntryHeld(old, target)
 	if err != nil {
 		return nil, err
@@ -41,7 +74,7 @@ func mergePluginDir(old, target string) (held []string, err error) {
 		from, to := filepath.Join(old, entry.Name()), filepath.Join(target, entry.Name())
 		if entry.IsDir() {
 			if info, err := os.Lstat(to); errors.Is(err, fs.ErrNotExist) || err == nil && info.IsDir() {
-				inside, err := mergePluginDir(from, to)
+				inside, err := mergePluginDir(from, to, filepath.Join(backup, entry.Name()))
 				if err != nil {
 					return nil, err
 				}
@@ -57,7 +90,7 @@ func mergePluginDir(old, target string) (held []string, err error) {
 			held = append(held, from)
 			continue
 		}
-		if err := mergePluginEntry(from, to, entry); err != nil {
+		if err := mergePluginEntry(from, to, filepath.Join(backup, entry.Name()), entry); err != nil {
 			return nil, err
 		}
 	}
@@ -67,9 +100,8 @@ func mergePluginDir(old, target string) (held []string, err error) {
 	return nil, os.Remove(old)
 }
 
-// mergePluginEntry moves one entry of a retired folder, no folder target holds
-// too, to its successor's path to, or drops it for the newer one there.
-func mergePluginEntry(from, to string, entry fs.DirEntry) error {
+// mergePluginEntry moves one entry to its active or backup path, or merges its log lines.
+func mergePluginEntry(from, to, backup string, entry fs.DirEntry) error {
 	info, err := os.Lstat(to)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -80,8 +112,13 @@ func mergePluginEntry(from, to string, entry fs.DirEntry) error {
 		if err := concatPluginLog(from, to, info.Mode().Perm()); err != nil {
 			return err
 		}
+		return os.Remove(from)
+	default:
+		if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
+			return err
+		}
+		return os.Rename(from, backup)
 	}
-	return os.RemoveAll(from)
 }
 
 // pluginLogFile is a journal of rows or a rotated generation of one.

@@ -384,7 +384,7 @@ func TestRestoredClaudeKeepsWhatTheMachineDoesNotName(t *testing.T) {
 		machine := currentMachine(t, home)
 		machine.Accounts = nil
 		saved := staleClaudeRun(home, "--resume", "old-id")
-		saved.Env = append(saved.Env, "CACHE_LIVE_CONTROL_MAIN_TTL="+tc.cache)
+		saved.Env = append(saved.Env, "PROFESSOR_MAIN_TTL="+tc.cache)
 		binary := currentClaude(home)
 		if tc.beside {
 			t.Setenv("PATH", t.TempDir())
@@ -407,7 +407,7 @@ func TestRestoredClaudeKeepsWhatTheMachineDoesNotName(t *testing.T) {
 			},
 			io.Discard,
 		)
-		if err != nil || run.Binary != binary || !slices.Contains(run.Env, "CACHE_LIVE_CONTROL_MAIN_TTL="+tc.cache) ||
+		if err != nil || run.Binary != binary || !slices.Contains(run.Env, "PROFESSOR_MAIN_TTL="+tc.cache) ||
 			claudelaunch.ConfigDirFromEnv(run.Env) != fixtureAccount(home) {
 			t.Fatalf("restored %s with env %q, %v; want %s on %s with cache %s",
 				run.Binary, run.Env, err, binary, fixtureAccount(home), tc.cache)

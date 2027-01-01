@@ -10,6 +10,6 @@ RUN := $(if $(CI),,mise exec node@22 --)
 
 check:
 	$(RUN) npm ci
-	$(RUN) npm test
+	CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 $(RUN) npm test
 	$(RUN) npm run typecheck
 	CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 $(RUN) npm run validate:plugin

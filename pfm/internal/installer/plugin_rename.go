@@ -11,16 +11,24 @@ import (
 
 	"github.com/rezzminator/professor/pfm/internal/atomicfile"
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
+	"github.com/rezzminator/professor/pfm/internal/paths"
 )
 
 // pluginRename is one plugin of ours renamed in place: its state folder
-// ({home}/.local/state/{name}), its plugin log folder ({PLUGIN_LOG_DIR}/{name})
-// and its environment variables ({NAME}_*) move to the successor's names. The
-// retired lists file from@professor under to (TestPluginRenamesAreRetired); the
-// plugin itself migrates the same folders at load, for a user without pfm.
-type pluginRename struct{ from, to string }
+// (under the conventional or XDG state root), its plugin log folder
+// ({PLUGIN_LOG_DIR}/{name}) and its environment variables ({NAME}_*) move to
+// the successor's names. The retired lists file from@professor under to
+// (TestPluginRenamesAreRetired).
+type pluginRename struct {
+	from, to   string
+	envAliases map[string]string // old option suffix → successor's option suffix
+}
+
+const professorPluginName = "professor"
 
 var pluginRenames = []pluginRename{
+	{from: "cache-live-control", to: professorPluginName, envAliases: map[string]string{"AGENTS_TTL": "SUBAGENT_TTL"}},
+	{from: "cache-keepwarm", to: professorPluginName, envAliases: map[string]string{"AGENTS_TTL": "SUBAGENT_TTL"}},
 	{from: "forward-compaction", to: "handoff-compaction"},
 	{from: "auto-effort", to: "thinking-harder"},
 }
@@ -31,7 +39,9 @@ func pluginEnvPrefix(name string) string {
 }
 
 // pluginStateDir is the folder a plugin of ours keeps its state in.
-func pluginStateDir(home, name string) string { return filepath.Join(home, ".local", "state", name) }
+func pluginStateDir(home, name string) string {
+	return filepath.Join(paths.DefaultPluginStateRoot(home), name)
+}
 
 // renamedPluginTo is the successor of a renamed plugin's old name; "" for any other.
 func renamedPluginTo(name string) string {
@@ -60,9 +70,23 @@ func PluginRenameConfig(retired map[string][]string) pfmconfig.PluginRenames {
 		}
 	}
 	for _, rename := range pluginRenames {
-		renames.EnvPrefixes[pluginEnvPrefix(rename.from)] = pluginEnvPrefix(rename.to)
+		from, to := pluginEnvPrefix(rename.from), pluginEnvPrefix(rename.to)
+		renames.EnvPrefixes[from] = to
+		for old, successor := range rename.envAliases {
+			renames.EnvPrefixes[from+old] = to + successor
+		}
 	}
 	return renames
+}
+
+// keepRenameEnv leaves the values a retained plugin still reads alone.
+func keepRenameEnv(renames *pfmconfig.PluginRenames, name string) {
+	prefix := pluginEnvPrefix(name)
+	for key := range renames.EnvPrefixes {
+		if strings.HasPrefix(key, prefix) {
+			delete(renames.EnvPrefixes, key)
+		}
+	}
 }
 
 // configBackupDir is where install keeps the pfm.config.json and settings.json it rewrote, aged out by expireStateBackups.
@@ -109,7 +133,7 @@ func (installer *engine) keepOldVariables(renames *pfmconfig.PluginRenames, succ
 	kept := KeptRetiredClaudePlugins(installer.options.Home, installer.claudePluginDirs(), successors, build)
 	for _, rename := range pluginRenames {
 		if keepsPluginName(kept, rename.from) {
-			delete(renames.EnvPrefixes, pluginEnvPrefix(rename.from))
+			keepRenameEnv(renames, rename.from)
 		}
 	}
 }
@@ -123,15 +147,17 @@ func (installer *engine) mergeRenamedStates() error {
 	if listsErr != nil || buildErr != nil {
 		return nil // each is reported elsewhere; with either unread no plugin is retired, so no folder moves
 	}
-	home := installer.options.Home
+	roots := paths.PluginStateRoots(installer.env(), installer.options.Home)
 	kept := installer.keptAfterPluginStep(lists.ClaudePlugins, build)
 	var failed error
 	for _, rename := range pluginRenames {
 		if keepsPluginName(kept, rename.from) {
 			continue
 		}
-		old, target := pluginStateDir(home, rename.from), pluginStateDir(home, rename.to)
-		failed = errors.Join(failed, installer.mergeRenamedDir(old, target, rename))
+		for _, root := range roots {
+			old, target := filepath.Join(root, rename.from), filepath.Join(root, rename.to)
+			failed = errors.Join(failed, installer.mergeRenamedDir(old, target, rename))
+		}
 	}
 	return failed
 }
@@ -179,38 +205,6 @@ func (installer *engine) rewriteConfig(path, verb, detail string, content []byte
 	)
 	if err != nil {
 		return installer.fail(fmt.Errorf("%s in %s: %w", verb, path, err))
-	}
-	return nil
-}
-
-// mergeRenamedDir merges a renamed plugin's old folder into its successor's
-// through one change row; a folder that is not there is nothing to do, and a
-// link or file there is a failure naming it, never a quiet skip.
-func (installer *engine) mergeRenamedDir(old, target string, rename pluginRename) error {
-	info, err := os.Lstat(old)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return installer.fail(fmt.Errorf("plugin rename %s → %s: %w", rename.from, rename.to, err))
-	}
-	if !info.IsDir() {
-		return installer.fail(fmt.Errorf("plugin rename %s → %s: %s is not a directory; move it to %s by hand",
-			rename.from, rename.to, old, target))
-	}
-	var held []string
-	message := "merge " + old + " into " + target + " (" + rename.from + " is now " + rename.to + ")"
-	if err := installer.change(message, func() (err error) {
-		held, err = mergePluginDir(old, target)
-		return err
-	}); err != nil {
-		return installer.fail(fmt.Errorf("plugin rename %s → %s: merge %s into %s: %w",
-			rename.from, rename.to, old, target, err))
-	}
-	for _, path := range held {
-		installer.skip(
-			path + " kept — a running chat on " + rename.from + " still uses it; it moves once that chat ends",
-		)
 	}
 	return nil
 }

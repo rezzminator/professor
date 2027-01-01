@@ -84,11 +84,11 @@ func TestRenderHeadlessCacheLifetimeMainChatOnly(t *testing.T) {
 	}{
 		{
 			map[string]any{"cache1h": true},
-			map[string]string{"CACHE_LIVE_CONTROL_MAIN_TTL": "1h"},
+			map[string]string{"PROFESSOR_MAIN_TTL": "1h"},
 		},
 		{
 			map[string]any{"cache1h": false},
-			map[string]string{"CACHE_LIVE_CONTROL_MAIN_TTL": "5m"},
+			map[string]string{"PROFESSOR_MAIN_TTL": "5m"},
 		},
 		// No cache key passed: nothing is set, and the run scrubs the inherited
 		// global switches, so Claude falls back to 5m for main and sub-agents.

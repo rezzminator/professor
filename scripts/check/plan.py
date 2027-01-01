@@ -11,7 +11,7 @@
   pfm/journey/*.go           go vet under its tag for Linux and macOS: the suite runs on its own machine only
   any pfm file but *.md      every sweep: a test reading the whole module (it imports testjail/sourcesweep,
                              or SWEEPS names it)
-  *.test.mjs                 node --test; x.mjs brings x.test.mjs
+  *.test.mjs                 node --test; x.mjs brings x.test.mjs, except a staged omp fixture runs in its Go jail
   *_test.py                  python3 -m unittest, or run whole when it imports no unittest; x.py brings x_test.py
   *_test.sh, scripts/test-*  itself; a script its same-named test, SCRIPT_TESTS where the name differs; a
                              sourced helper (SOURCED) every tracked test naming it
@@ -28,6 +28,16 @@ import embeds
 
 # Whole-module tests that walk it without the sourcesweep helper: deps' own reads "..", "..".
 SWEEPS = ("pfm/internal/deps/guard_test.go",)
+OMP_INSTALLER = "pfm/internal/installer"
+OMP_PROFESSOR = "plugins/professor/plugins/professor/omp"
+OMP_HANDOFF = "plugins/handoff-compaction/plugins/handoff-compaction"
+OMP_NEWCHAT_SOURCES = (
+    f"{OMP_INSTALLER}/testdata/omp-newchat.test.mjs",
+    f"{OMP_INSTALLER}/testdata/ts-resolve.mjs",
+    f"{OMP_PROFESSOR}/newchat.ts",
+    f"{OMP_PROFESSOR}/reload.ts",
+    f"{OMP_PROFESSOR}/ui.ts",
+)
 SCRIPT_TESTS = {
     ".claude/scripts/test.sh": ("scripts/test-test.sh", "scripts/test-gate.sh"),
     "infra/fence/gate-blind.tsv": ("scripts/test-gate.sh",),
@@ -158,6 +168,11 @@ class Plan:
         elif path.startswith("pfm/") and kind == "go":
             self.no_selector(path, selector, "a non-test Go file (its whole package runs) takes no selector")
             self.whole_package(folder, path)
+        elif path in OMP_NEWCHAT_SOURCES or (
+            kind == "ts" and path.startswith((f"{OMP_HANDOFF}/omp/", f"{OMP_HANDOFF}/core/"))
+        ):
+            self.no_selector(path, selector, "the staged omp fixture runs whole in its Go jail")
+            self.package(OMP_INSTALLER, "jail", path)["funcs"].append("TestOMPHandoffCarriesTheWorkOver")
         elif path.endswith(".test.mjs"):
             self.node(path, path, selector)
         elif path.endswith("_test.py"):

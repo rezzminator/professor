@@ -138,6 +138,8 @@ func renderParsed(t *testing.T, request Request, machine pfmconfig.Config) (Laun
 	return launch, parsed
 }
 
+const wantHygieneCount = 24
+
 func TestRenderFreshInteractive(t *testing.T) {
 	home, machine := renderMachine(t)
 	launch, parsed := renderParsed(
@@ -145,11 +147,11 @@ func TestRenderFreshInteractive(t *testing.T) {
 		Request{Purpose: PurposeInteractive, Home: home, Account: 2, SessionID: "S"},
 		machine,
 	)
-	if !reflect.DeepEqual(launch.Unset, Hygiene()) || len(launch.Unset) != 25 {
-		t.Errorf("unset=%q", launch.Unset)
+	if len(launch.Unset) != wantHygieneCount || !reflect.DeepEqual(launch.Unset, Hygiene()) {
+		t.Errorf("unset=%q, want %d hygiene variables", launch.Unset, wantHygieneCount)
 	}
 	if !reflect.DeepEqual(launch.Env, []string{
-		"CLAUDE_CONFIG_DIR=" + machine.Accounts[1].ConfigDir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
+		"CLAUDE_CONFIG_DIR=" + machine.Accounts[1].ConfigDir, "PROFESSOR_MAIN_TTL=1h",
 	}) {
 		t.Errorf("env=%q", launch.Env)
 	}
@@ -160,7 +162,7 @@ func TestRenderFreshInteractive(t *testing.T) {
 	}, machine)
 	if want := []string{
 		"API_REGION=eu", "TEAM_MODE=strict",
-		"CLAUDE_CONFIG_DIR=" + machine.Accounts[1].ConfigDir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
+		"CLAUDE_CONFIG_DIR=" + machine.Accounts[1].ConfigDir, "PROFESSOR_MAIN_TTL=1h",
 	}; !reflect.DeepEqual(adopted.Env, want) {
 		t.Errorf("settings env=%q, want %q", adopted.Env, want)
 	}
@@ -321,13 +323,13 @@ func cacheEntries(env []string) []string {
 }
 
 var cacheEnvNames = []string{
-	"CACHE_LIVE_CONTROL_MAIN_TTL", "CACHE_LIVE_CONTROL_AGENTS_TTL",
+	"PROFESSOR_MAIN_TTL",
 	"CLAUDE_CODE_PROMPT_CACHE_TTL", "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL",
 	"ENABLE_PROMPT_CACHING_1H", "FORCE_PROMPT_CACHING_5M",
 }
 
 // The cache knob hands only the main chat's starting lifetime to the
-// cache-live-control plugin, in the launch's process environment and never the
+// professor plugin, in the launch's process environment and never the
 // --settings env: Claude Code re-applies that block on every settings-file
 // reload, which would re-hand the plugin a handoff it already consumed. pfm sets
 // no Claude Code TTL, main or sub-agent.
@@ -337,8 +339,8 @@ func TestRenderCacheLifetimeMainChatOnly(t *testing.T) {
 		cache1h bool
 		want    []string
 	}{
-		{true, []string{"CACHE_LIVE_CONTROL_MAIN_TTL=1h"}},
-		{false, []string{"CACHE_LIVE_CONTROL_MAIN_TTL=5m"}},
+		{true, []string{"PROFESSOR_MAIN_TTL=1h"}},
+		{false, []string{"PROFESSOR_MAIN_TTL=5m"}},
 	} {
 		value := entry.cache1h
 		launch, parsed := renderParsed(t, Request{Purpose: PurposeInteractive, Home: home, Cache1H: &value}, machine)
@@ -466,8 +468,10 @@ func TestRenderQuery(t *testing.T) {
 		Request{Purpose: PurposeQuery, Home: home, Args: []string{"agents", "--json"}},
 		machine,
 	)
-	if len(launch.Unset) != 25+len(herdr.Env()) || parsed.Settings["outputStyle"] != "default" ||
-		parsed.Settings["cleanupPeriodDays"] == nil ||
+	if want := wantHygieneCount + len(herdr.Env()); len(launch.Unset) != want {
+		t.Errorf("query unset=%q, want %d hygiene and Herdr variables", launch.Unset, want)
+	}
+	if parsed.Settings["outputStyle"] != "default" || parsed.Settings["cleanupPeriodDays"] == nil ||
 		parsed.Settings["env"] == nil {
 		t.Errorf("query settings=%#v", parsed.Settings)
 	}
@@ -501,7 +505,7 @@ func TestRenderAccountOneConfigDir(t *testing.T) {
 				if override != "" {
 					dir = override
 				}
-				want := []string{"CLAUDE_CONFIG_DIR=" + dir, "CACHE_LIVE_CONTROL_MAIN_TTL=1h"}
+				want := []string{"CLAUDE_CONFIG_DIR=" + dir, "PROFESSOR_MAIN_TTL=1h"}
 				if !reflect.DeepEqual(launch.Env, want) {
 					t.Fatalf("Env=%q, want %q", launch.Env, want)
 				}

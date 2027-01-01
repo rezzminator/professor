@@ -1,7 +1,7 @@
 {
   "name": "professor",
-  "version": "0.2.6",
-  "description": "Professor's Claude Code plugin — each sub-agent's row drawn as an instrument strip: a pulse gauge of its context, model, effort, state, spend, cache and flags, fed by pfm; a full-window chat menu on bare /pfm; per-agent tool visibility: hide and refuse subagents, skills, MCP and built-in tools per loop; per-loop rule delivery: a rule file names the loops that receive it; a headless Chrome of each chat's own as MCP tools, started at the first browser call",
+  "version": "0.3.0",
+  "description": "Professor's Claude Code plugin — sub-agent instrument rows, a full-window chat menu on bare /pfm, per-loop tool visibility and rule delivery, a headless browser for each chat, and prompt-cache TTL control with /cache and /keepwarm",
   "license": "MIT",
   "types": "./contract.d.ts",
   "mcpServers": {
@@ -40,6 +40,96 @@
     "context-engineering",
     "token-optimization",
     "claude-code-rules",
-    "professor"
-  ]
+    "professor",
+    "prompt-cache",
+    "prompt-caching",
+    "cache-ttl",
+    "keep-warm"
+  ],
+  "userConfig": {
+    "mainTtl": {
+      "type": "string",
+      "title": "Main chat: starting cache TTL",
+      "description": "The main chat's prompt-cache TTL at session start: \"5m\", \"1h\", or empty to leave it automatic. A CLAUDE_CODE_PROMPT_CACHE_TTL set at launch wins.",
+      "default": ""
+    },
+    "subagentTtl": {
+      "type": "string",
+      "title": "Sub-agents: starting cache TTL",
+      "description": "The sub-agents' prompt-cache TTL at session start: \"5m\", \"1h\", or empty to leave it automatic. A CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL set at launch wins.",
+      "default": ""
+    },
+    "ttlNotice": {
+      "type": "boolean",
+      "title": "Tell the main chat its cache TTL",
+      "description": "On: the main chat's first prompt, and the first prompt after its TTL changes or the chat compacts or clears, carries a short note to the model: which TTL it runs on and how to wait on it, never who does the work. Sub-agents never get it.",
+      "default": false
+    },
+    "raiseAfterExpiries": {
+      "type": "string",
+      "title": "Main chat: raise to 1h after N expired wake-ups",
+      "description": "A whole number of 1 or more, or empty to leave it off. When the main chat runs at 5m and wakes to an expired cache for the Nth time in a session, that wake's request goes out at 1h and the main chat stays at 1h for the rest of the session. An explicit /cache main resets the count, and /cache main 5m switches the raise off for the session; FORCE_PROMPT_CACHING_5M and the sub-agents are never touched.",
+      "default": ""
+    },
+    "resumeGuard": {
+      "type": "string",
+      "title": "Sub-agents: guard against resuming a cold agent",
+      "description": "\"warn\", \"block\", or empty/\"off\" to leave it off. A SendMessage to a sub-agent whose prompt cache has expired and whose context is at least resumeGuardMinTokens re-writes that whole context at the cache-write price. warn sends the message and tells the sender what it cost; block refuses it, naming the cost, until the sender repeats the message beginning with [resume-anyway].",
+      "default": ""
+    },
+    "resumeGuardMinTokens": {
+      "type": "string",
+      "title": "Resume guard: context floor",
+      "description": "Tokens, such as 60000 or 60k: a cold agent with a smaller context is resumed without a word, since resuming it costs about what a fresh agent does.",
+      "default": "60000"
+    },
+    "resumeGuardPrice": {
+      "type": "string",
+      "title": "Resume guard: base input price (optional)",
+      "description": "USD per million base input tokens, such as 3 or 15. When set, the guard's text also shows the rewrite in dollars; empty shows tokens only (this plugin holds no price table).",
+      "default": ""
+    },
+    "summaries": {
+      "type": "string",
+      "title": "Sub-agents: progress summaries",
+      "description": "block: while a sub-agent runs, Claude Code asks its model for a 3-5 word status line about every 30 s over the agent's whole conversation, and this plugin marks every request (header x-cache-live-control-summaries: block, through ANTHROPIC_CUSTOM_HEADERS) so a gateway on ANTHROPIC_BASE_URL that honours the mark answers it itself; without such a gateway the mark changes nothing. allow or empty keeps Claude Code's behaviour. /cache summaries off|on switches it live.",
+      "default": ""
+    },
+    "keepwarm": {
+      "type": "boolean",
+      "title": "Keep-warm: keep tracked waits warm",
+      "description": "Keep qualifying background waits warm with visible keep-warm pokes. The launch default; /keepwarm on or off overrides it for this session.",
+      "default": true
+    },
+    "keepwarmMinContext": {
+      "type": "number",
+      "title": "Keep-warm: minimum context tokens",
+      "description": "Do not keep-warm poke a main chat with a smaller context; its rewrite is cheap.",
+      "default": 20000
+    },
+    "keepwarmMaxPokes": {
+      "type": "number",
+      "title": "Keep-warm: pokes per wait",
+      "description": "Send at most this many keep-warm pokes to one thread while its pending items stay the same and nothing else happens; any real activity or a changed set of items starts a fresh count.",
+      "default": 4
+    },
+    "keepwarmSubagents": {
+      "type": "boolean",
+      "title": "Keep-warm: poke waiting sub-agents",
+      "description": "Keep-warm poke waiting sub-agents that own attributable pending work. Each sub-agent poke also wakes its parent for one real turn, which the budget forecast counts.",
+      "default": true
+    },
+    "keepwarmSubagentMinContext": {
+      "type": "number",
+      "title": "Keep-warm: minimum sub-agent context tokens",
+      "description": "Do not keep-warm poke a sub-agent with a smaller context; with the parent wake, a smaller rewrite is not worth saving.",
+      "default": 100000
+    },
+    "keepwarmLine": {
+      "type": "boolean",
+      "title": "Keep-warm: line above the prompt",
+      "description": "While the chat waits on background work, show one line above the prompt: the time to the next keep-warm poke and the pokes used, or why this wait is not kept warm. /keepwarm status shows the same with this off.",
+      "default": true
+    }
+  }
 }

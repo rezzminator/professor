@@ -103,6 +103,12 @@ type ClaudePluginTarget struct {
 	InstallOnly bool
 }
 
+// professorPlugin includes an explicit id from our marketplace, which keeps
+// its source policy but receives the same retired settings as a bare name.
+func (target ClaudePluginTarget) professorPlugin() bool {
+	return target.Own || target.MarketplaceName == pfmconfig.ProfessorMarketplace
+}
+
 // NeedsKnownMarketplace reports whether the target installs only from a
 // marketplace Claude Code already knows: a full id whose entry has no source.
 func (target ClaudePluginTarget) NeedsKnownMarketplace() bool {
@@ -469,12 +475,9 @@ func (installer *engine) ensureClaudePluginTarget(
 			fail(err)
 		}
 	}
-	if !target.Own {
-		// A listed full id is ensured as named; its settings entries are all
-		// that is touched, and no other id is its twin to retire.
-		return
+	if target.professorPlugin() {
+		installer.settleClaudePluginSettings(run, target, fail)
 	}
-	installer.settleClaudePluginSettings(run, target, fail)
 }
 
 // refreshClaudePluginMarketplace runs `claude plugin marketplace update

@@ -1,13 +1,17 @@
-// What professor-newchat.ts reads from a typed /handoff, keeps in its file and opens the new chat with, run by
-// omp_newchat_jail_test.go.
+// What the professor plugin reads from a typed /handoff, saves and opens the new chat with.
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 
-const { heldFrom, load, newest, openingText, save, typed } = await import(join(process.env.OMP_ASSETS, "professor-newchat.ts"));
-const { applyCall, emptyFrontier, factsOf, TAKEN } = await import(join(process.env.OMP_ASSETS, "professor-handoff.ts"));
+const loader = (name) => pathToFileURL(join(process.env.OMP_EXTENSIONS, `professor-${name}.ts`));
+const professor = loader("professor");
+const entry = (await readFile(professor, "utf8")).match(/^export \* from "(\.\/professor-professor-[a-f0-9]{12}\/omp\/index\.ts)";$/m);
+assert.ok(entry, "the professor loader must name its staged entry point");
+const { heldFrom, load, newest, openingText, save, typed } = await import(new URL("newchat.ts", new URL(entry[1], professor)));
+const { applyCall, emptyFrontier, factsOf, TAKEN } = await import(loader("handoff-compaction"));
 
 const frontier = applyCall(emptyFrontier(), {
 	next: "Fix discount()", keep_skills: ["terse"], model: "opus", load_files: [{ path: "/w/prices.py" }],

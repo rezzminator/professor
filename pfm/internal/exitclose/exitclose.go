@@ -36,7 +36,7 @@ import (
 // a full close: the shell that ran it exits on it (the shim's
 // _pfm_own_terminal), every other status hands that shell its prompt back.
 // 75 is EX_TEMPFAIL, a status no engine or tmux client returns on its own. omp
-// returns it for `/exit d` and `/exit e` (assets/omp/professor-ui.ts).
+// returns it for `/exit d` and `/exit e` (the professor plugin's omp/ui.ts).
 const CloseStatus = 75
 
 // TerminalCloses reports whether a harness's exit status asks the terminal

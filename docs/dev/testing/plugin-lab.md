@@ -172,8 +172,6 @@ The authoritative list is `LAB_VERBS` in `infra/plugin-lab/lib/verdict.sh`.
 
 ## Follow-up migration
 
-Two older per-plugin live scripts predate the lab and stay as they are until moved onto it:
+The [`professor/cache-ready` scenario](../../../infra/plugin-lab/scenarios/professor/cache-ready.sh) checks that the installed professor plugin reads a cache option and a keep-warm environment setting through `/cache` and `/keepwarm status`. It needs no model turn and does not assume other professor hooks are silent.
 
-- `cache-live-control`: `scripts/live-proof.sh`.
-
-Each becomes a scenario under `scenarios/{plugin}/` whose beats replace the script's own waits and greps.
+Professor's [cache live proof](../../../plugins/professor/scripts/live-proof.sh) still checks real requests, including main and sub-agent TTLs. That longer run predates the lab; it keeps its own waits and checks until they are carried by lab beats.

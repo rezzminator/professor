@@ -103,7 +103,7 @@ func TestLaunchPaneEnv(t *testing.T) {
 func TestRunEnvironment(t *testing.T) {
 	launch := Launch{Unset: []string{"CLAUDECODE"}, Env: WithEnvs(
 		map[string]string{"TEAM_MODE": "strict", "API_REGION": "eu", "CLAUDE_CONFIG_DIR": "/adopter/store"},
-		[]string{"CLAUDE_CONFIG_DIR=/store/2", "CACHE_LIVE_CONTROL_MAIN_TTL=1h"},
+		[]string{"CLAUDE_CONFIG_DIR=/store/2", "PROFESSOR_MAIN_TTL=1h"},
 	)}
 	for _, test := range []struct {
 		name    string
@@ -115,7 +115,7 @@ func TestRunEnvironment(t *testing.T) {
 			environ: []string{"PATH=/bin", "CLAUDECODE=1", "TEAM_MODE=loose", "CLAUDE_CONFIG_DIR=/store/1"},
 			want: []string{
 				"PATH=/bin", "API_REGION=eu", "TEAM_MODE=strict",
-				"CLAUDE_CONFIG_DIR=/store/2", "CACHE_LIVE_CONTROL_MAIN_TTL=1h",
+				"CLAUDE_CONFIG_DIR=/store/2", "PROFESSOR_MAIN_TTL=1h",
 			},
 		},
 		{

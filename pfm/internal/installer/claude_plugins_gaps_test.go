@@ -423,7 +423,7 @@ func TestClaudePluginGapsNamesAStaleRetiredPluginConfig(t *testing.T) {
 	want := ClaudePluginGap{
 		"pluginConfigs of old-effort@old-effort and old-effort@professor still in " + file +
 			": retired copies of " + target.ID,
-		"pfm install copies the first to " + target.ID + " when it has none, then drops them",
+		"pfm install carries missing options to " + target.ID + ", then drops the old entries",
 	}
 	if err != nil || len(gaps) != 1 || gaps[0] != want {
 		t.Fatalf("gaps = %q, %v; want [%q]", gaps, err, want)

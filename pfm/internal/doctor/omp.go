@@ -48,7 +48,7 @@ func printOMPStoreDoctor(stdout io.Writer, machine config.Config) int {
 	return warnings
 }
 
-// printOMPHomesDoctor prints what pfm install puts into each omp home: its ordered settings and callmeter's extension.
+// printOMPHomesDoctor checks each omp home's ordered settings and callmeter's extension.
 func printOMPHomesDoctor(
 	ctx context.Context, stdout io.Writer, runtime config.Runtime, dependencies Dependencies,
 	claudeEnv map[string]string, claudeDirs []string,

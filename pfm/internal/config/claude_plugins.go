@@ -34,7 +34,6 @@ var claudePluginIDPattern = lazyregexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(
 // DefaultClaudePlugins is the list in force when claude.plugins is unset.
 func DefaultClaudePlugins() []ClaudePlugin {
 	return []ClaudePlugin{
-		{ID: "cache-live-control"},
 		{ID: "handoff-compaction"},
 		{ID: "thinking-harder"},
 		{ID: "god-speed"},

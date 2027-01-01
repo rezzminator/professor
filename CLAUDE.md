@@ -107,7 +107,7 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 - One canonical token per concept — never a synonym for a registered placeholder.
 - No dangling pointers: grep before you cite; a pointer to a file, agent or command the install lacks is deleted, or its target ships.
 - The judge is never the thing being judged: read the artifact from disk, never a verdict asserted in a brief; an empty enumeration is clean only once the enumerator provably ran, and the parent reports which.
-- Every changed line traces to the task; fix broken things you hit, unless your agent file has you report them; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
+- Every changed line traces to the task; fix broken things you hit, unless another order has you report them; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
 - No duplication: grep for the existing rule or section and reference it; code and scripts follow the flights code rule.
 - Twins move together: a `.claude/**` change any adopter could use lands in its `templates/{project|global}/**` twin in the same pass, the commit message carrying the adopter-facing change; one only this repo wants stays local; unsure → ask.
 - Right-size and finish: the simplest thing that works, no speculative abstractions, no stubs or deferred TODOs; where correct and convenient diverge, take correct, even at re-architecting cost.

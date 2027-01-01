@@ -15,7 +15,7 @@ Binds the main chat on every engine and every loop where `visible-to` is inert, 
 - A git script the project's `AGENTS.md` or `CLAUDE.md` names: the verbs it has the main chat run are Claude's main chat's there.
 - All else is gitter's, `git fetch` (check a remote with `ls-remote`) and `git archive` included.
 - Hand off on Claude: spawn `gitter` with absolute repo path, phase or exact change, passing check.
-- On Codex and OpenCode no loop writes git beyond these scripts and clone, gitter included: hand the user the exact change.
+- On Codex and OpenCode no loop writes git beyond these scripts and clone, gitter included: hand the user the exact change, also where another rule, command or skill names `gitter`.
 - A denied git command, a clone aside (retype it as the denial says), is handed off as written: never retried, rephrased, split or wrapped.
 - Script and gitter push every commit at once, unasked, unless your brief keeps it local, the branch is `main` or `master`, or `worktree.conf` says `push = off`. Script exit 3: the commit stands; brief gitter to push the branch its error line names.
 - A push to those, a tag, a release: through gitter, only on the user's explicit ask that turn.

@@ -97,11 +97,7 @@ Read the one that owns the value you need; each states current code and names wh
 | Topic | File | Covers |
 | --- | --- | --- |
 | <topic> | [<file>](references/<file>) | <what it holds> |
-
-The `documenter` agent writes `references/`; this file is the main chat's.
 ```
-
-The closing ownership line stays only where the project runs those agents; elsewhere it names whoever the owner assigns.
 
 ## References — one per topic the project has
 
@@ -120,7 +116,7 @@ Each is written to `skills/ui-design-runbook/references/`: current-state, values
 
 ## The rule — `ui-tokens.md`
 
-Written to `rules/ui-tokens.md` in the draft by `/law:prompt`; one line per surface in item 2.
+Written to `rules/ui-tokens.md` in the draft by `/law:prompt`; the first sentence names each surface's token home.
 
 ```markdown
 ---
@@ -129,19 +125,10 @@ paths:
   - "<token home>"
 ---
 
-# Every UI style value comes from a token
-
-Binds every agent editing UI in <surfaces>; tests, the token homes themselves, <exemptions from step 2> and geometry computed at runtime (chart coordinates, measured layout) are exempt.
-
-1. Load the `ui-design-runbook` skill before the first edit; its references list every token.
-2. Read every style value (colour, spacing, size, radius, shadow, overlay wash, font size and weight, line height, motion duration and easing) from its surface's token home, never as a hex, `rgb()`, px or literal-holding arbitrary value (`rounded-[3px]`; `[var(--token)]` is a token read):
-   - <surface>: <token home> through <its class mapping>; a JS style prop through <the JS mirror>.
-   - Email: a class in the layout's style block (mail clients read no CSS variables, so the literals live there alone).
-3. A value with no token: add the token to its home first, then use it through the token.
-4. Existing literals: <lint rule> fails each it detects; one it misses moves to a token when an edit changes its line.
+Before editing UI in <surfaces>, load the `ui-design-runbook` skill, whose references list every token, and read every style value (colour, spacing, size, radius, shadow, overlay wash, font size and weight, line height, motion duration and easing) from its surface's token home, never as a hex, `rgb()`, px or literal-holding arbitrary value (`rounded-[3px]`; `[var(--token)]` is a token read): <surface>: <token home> through <its class mapping>, a JS style prop through <the JS mirror>; email: a class in the layout's style block, where its literals live alone since mail clients read no CSS variables. A value with no token gets one in its home first, and an existing literal moves to a token when an edit changes its line or <lint rule> fails it. Tests, the token homes themselves, <exemptions from step 2> and geometry computed at runtime (chart coordinates, measured layout) are exempt.
 ```
 
-Item 4 without a lint rule reads: "Existing literals move to a token when an edit changes their line." The lint rule itself is a gate for `/design:codebase`; its failure message and the rule's pointer line follow `/design:codebase` § Placing a rule.
+Without a lint rule, "or <lint rule> fails it" is left out. The lint rule itself is a gate for `/design:codebase`; its failure message and the rule's pointer line follow `/design:codebase` § Placing a rule.
 
 ## Questions
 

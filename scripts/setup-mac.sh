@@ -141,7 +141,6 @@ configs() {
   "omp": {
     "settings": {
       "disabledProviders": [
-        "claude",
         "claude-plugins",
         "agent-plugins",
         "agents",

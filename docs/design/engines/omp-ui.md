@@ -1,4 +1,4 @@
-# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat, commands, project rules and shortened prompt
+# omp's status lines, sub-agent list, effort switch, agent cap, harvester tools and research agents, artifact tool, handoff compaction, reload, /handoff, crosschat, commands, project rules, agents, commands and skills, and shortened prompt
 
 What `pfm install` puts into an omp home, and the little of it that reaches the model.
 
@@ -28,12 +28,13 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [callmeter's extension](#callmeters-extension)
 - [The commands](#the-commands)
 - [The project's rules](#the-projects-rules)
+- [The project's agents, commands and skills](#the-projects-agents-commands-and-skills)
 - [The prompt](#the-prompt)
 - [Surfaces that stay in sync](#surfaces-that-stay-in-sync)
 
 ## The rule
 
-An omp chat starts with omp's own context and nothing of Professor's but what the owner asked for: no fleet prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; the project's rules, his ask as well, only the rules' own text and one sentence over them; crosschat, which he asked for too, its four tools and the messages sent to the chat; the appended prompt, how the chat talks to him, its own text in the main chat alone; professor's `ui.ts` and `mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
+An omp chat starts with omp's own context and nothing of Professor's but what the owner asked for: no fleet prompt, persona, skill, agent, tool or MCP server. A piece of Professor enters only when the owner asks for that piece. What is installed here keeps the rule: the effort switch, harvester's tools, the artifact tool and handoff compaction, which he asked for, put only the words of their `TEXT` and their results before a model; the research agents, which he asked for too, a line each in the list of agents and their own text before themselves; the project's rules, his ask as well, only the rules' own text and one sentence over them; the project's own agents, commands and skills, asked for too, as omp shows its own; crosschat, which he asked for too, its four tools and the messages sent to the chat; the appended prompt, how the chat talks to him, its own text in the main chat alone; professor's `ui.ts` and `mouse.ts` register no tool, command or prompt and send no message; the agent cap, one sentence, only when it refuses a spawn; `/pfm:reload` is code alone and sends only what `--then` gives and what was queued; `/handoff`, only once he types it, the request for the frontier and the opening of the new chat; and a command's text is sent only when the user types it. A skill would break it, since omp describes every skill to the model in every chat.
 
 ## What is installed
 
@@ -42,7 +43,7 @@ For each omp account in use, `wireOMPPlugins` stages the five plugin parts from 
 | Plugin | Stable loader in the omp home | What it brings |
 | --- | --- | --- |
 | crosschat | `extensions/professor-crosschat.ts` | chat tools and messages |
-| engine-sync | `extensions/professor-engine-sync.ts` | project rules and opted-in user rules |
+| engine-sync | `extensions/professor-engine-sync.ts` | project rules, opted-in user rules and the project's agents |
 | handoff-compaction | `extensions/professor-handoff-compaction.ts` | handoff compaction and frontier tools |
 | professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload` and the page reader's no-proxy guard |
 | thinking-harder | `extensions/professor-thinking-harder.ts` | effort switch |
@@ -330,6 +331,15 @@ omp reads `AGENTS.md` and `CLAUDE.md` but no `.claude/rules/`. engine-sync's `om
 - A generated `AGENTS.md` may hold rules under `<!-- rule: … -->`: such a rule is not added twice, and one the agent must not see is cut from the prompt.
 - A user-level rule directly in `~/.claude/rules` arrives only with `omp: true` in its frontmatter. The rules for absolute-path removal and web requests ship with that opt-in.
 - The rules are read once per chat and folder, so a rule edited meanwhile leaves the prompt cache whole; `/pfm:reload` brings it in.
+
+## The project's agents, commands and skills
+
+What a project keeps in its own `.claude/` reaches omp; what stands in `~/.claude`, and so everything of Professor's, does not.
+
+- Commands and skills come through omp's own provider `claude`, which reads the project alone. It is on as long as `disabledProviders` under `omp.settings` in `pfm.config.json` does not name it.
+- A command whose text holds `{{`, `{%` or `{#`, as a docker format string does, fails in omp's own template parser; engine-sync's `omp/commands.ts` fills it in instead. A `` !`command` `` line stays text, which the model runs itself.
+- Agents are copies: omp looks for agents only in `.omp/agents`, so engine-sync's `omp/agents.ts` writes each `.claude/agents/{name}.md` there with omp's tool names, its model and its effort, at the start of a chat and again before a turn. A `.gitignore` beside them keeps them out of the project's git. An `.omp/agents` file the project wrote itself wins over the agent of the same name, and an agent linked in from outside the project stays out.
+- A project that wants none of it says `enableClaudeProject: false` under `commands` and `skills` in its `.omp/config.yml`, which takes the agent copies away too. This repo does, in a tracked file: its agents and commands are Professor's.
 
 ## The prompt
 

@@ -1,0 +1,6 @@
+# Professor's own commands, skills and agents are written for Claude Code: omp gets none of them.
+# The last reader is engine-sync, which copies a project's agents unless this says no.
+commands:
+  enableClaudeProject: false
+skills:
+  enableClaudeProject: false

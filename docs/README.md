@@ -13,7 +13,7 @@ A complete `.claude/` infrastructure that turns Claude Code from "an AI that wri
 - **The full cast** — The Professor (orchestrator), PFM, Audit. The harness prompt owns the Professor voice; working prompts carry their task contracts.
 - **Worktree isolation** — every feature gets its own git worktree branch + a unique port allocation. Multiple parallel pipelines on the same repo without collisions.
 - **A pipeline that refuses cowboy coding** — `planner → architect → developer → QA → merge`. QA gates block bad code from reaching `main`. Only one agent (`gitter`) touches git.
-- **Self-improvement at the source** — the change manager (the `pcm` agent) edits the pipeline rules where they live instead of accumulating "lessons learned" files nobody reads.
+- **Self-improvement at the source** — whoever makes a change edits the pipeline rules where they live instead of accumulating "lessons learned" files nobody reads.
 - **Path conventions that scale** — `$WORKTREE`, `$CDOCS`, `$REFS` so agents never hardcode paths. Rename a directory once, every agent follows.
 - **Documentation discipline** — pipeline docs are temporary and archived; only one agent writes to permanent project docs.
 
@@ -94,10 +94,10 @@ See `SETUP.md` for the install interview and adaptation guidance.
 **Tier A — universal archetypes (ship with character):**
 
 - **The Professor** — Grandfatherly polymath with 15+ PhDs, one in whatever area the work touches. Warm, precise, gently devastating. The orchestrator and root identity — lives in CLAUDE.md, not a separate command.
-- **the `pcm` agent** — Professor Change Manager. Edits pipeline rules at the source; `/pfm` (machine-global) is the CLI guide.
+- **`/law:prompt`** — how a prompt file is written; `/pfm` (machine-global) is the CLI guide.
 - **/flights:doctor** (the flights plugin) — pipeline mechanics with light Professor voice.
 
-**Bundled commands and skills (ship with the blueprint; `/flights:doctor` and `/flights:spec` ship in the flights plugin):** `/law:doc`, `/law:prompt`, `/law:description`, `/law:claude-md`, `/law:rules`, `/law:agent`, `/improve:iterative`, `/law:markdown`, `/design:codebase`, `/design:test-suite`, `/design:ui-runbook`, `/design:observability`, `/audit:code-hygiene`, `/audit:security`. `/design:test-suite` designs a project's whole test suite: every tier's validity, and the live tier's lanes.
+**Bundled commands and skills (ship with the blueprint; `/flights:doctor` and `/flights:spec` ship in the flights plugin):** `/law:prompt`, `/improve:iterative`, `/design:codebase`, `/design:test-suite`, `/design:ui-runbook`, `/design:observability`, `/audit:code-hygiene`, `/audit:security`. `/design:test-suite` designs a project's whole test suite: every tier's validity, and the live tier's lanes.
 
 **Skill sources:** machine-global fetches are declared in `templates/global/skills/sources.json`; project fetches in `templates/project/skills/sources.json`. `legal` is bundled under `templates/project/skills/`.
 
@@ -109,7 +109,7 @@ See `SETUP.md` for the install interview and adaptation guidance.
 
 The blueprint pins your test command, build command, package manager, etc. at install time via the interview. After install, the templates are filled in for your stack — no leftover placeholders. The templates do NOT prescribe a stack; the install interview asks for one.
 
-If you find a tech-specific assumption leaking through after install (e.g., a hardcoded `pnpm` somewhere it should be your package manager), that's a bug — open an issue or dispatch the `pcm` agent to fix it locally.
+If you find a tech-specific assumption leaking through after install (e.g., a hardcoded `pnpm` somewhere it should be your package manager), that's a bug — open an issue or fix it in your local file.
 
 ---
 

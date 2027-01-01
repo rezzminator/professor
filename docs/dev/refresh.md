@@ -1,6 +1,6 @@
 # The Refresh Pass — Re-derive the Blueprint from Live Source
 
-Run by `pcm` on the user's request, detached from the release. Re-derives the blueprint from the CURRENT `.claude/` and `CLAUDE.md` state. Edit files directly inside this repo's `templates/project/` tree — this repo IS the upstream clone.
+Run by the main chat on the user's request, detached from the release. Re-derives the blueprint from the CURRENT `.claude/` and `CLAUDE.md` state. Edit files directly inside this repo's `templates/project/` tree — this repo IS the upstream clone.
 
 **Scope (incremental):** `templates/refresh-map.json` maps every template to its live source(s) + the SHA-256 of each as of the last sync. `scripts/refresh-scope.sh scan` proves unchanged sources untouched — their templates are skipped; re-derive only CHANGED templates; UNMAPPED-LIVE files get a mapping ruling. `curated` templates have no live source and are never auto-derived. `refresh-scope.sh regen` re-baselines the hashes at the pass's end.
 
@@ -200,7 +200,7 @@ Character preservation: Professor ✓
 
 ## The pass — how a refresh runs
 
-Run by `pcm` on the user's request, given the live project's root (`{live-project-root}`); no release step and no standalone command drives it. The tier table, preservation list and placeholder law above are the rules every worker applies — this section owns HOW the pass runs: cheaply, in reviewed batches.
+Run by the main chat on the user's request, given the live project's root (`{live-project-root}`); no release step and no standalone command drives it. The tier table, preservation list and placeholder law above are the rules every worker applies — this section owns HOW the pass runs: cheaply, in reviewed batches.
 
 ### The cost law
 

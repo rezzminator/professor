@@ -67,7 +67,7 @@ Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; unless the b
 - **Early gate:** where the manual says its full gate may start while files still change, the lander starts it in the background in the same message as the review call (never under STOP_AT `review`), waits for it at the gate step, and reruns the same command if it fixed anything since that start, the gate's own reds included.
 - **A red** is the lander's, inside the change or outside it: fixed at its cause, its own tests greened (that run skipped where the gate keeps verdicts) and that suite rerun.
 - **A red on the base:** one the gate's own output names as red on the base too, by the same failure, goes to RESIDUALS as `red on the base` with its test named. The lander does not search it, and it does not make the landing `FAIL`. The commit gate of gitter stays strict: the main chat mends the base before such a landing merges.
-- A line `pcm` owns goes to RESIDUALS with its exact new text; the main chat hands it to `pcm` word for word.
+- A line of a prompt file goes to RESIDUALS with its exact new text; the main chat writes it.
 - **`rm`:** an `rm` names a literal path, never one built from a variable or a substitution (`rm -f /tmp/gate/*.rc`, not `L=/tmp/gate; rm -f $L/*.rc`). Why: `rm -f $L/*.rc` inside a multi-line command was held 52.4 minutes on Claude Code's dangerous-rm approval although permission prompts were off. Reproduced live on Claude Code 2.1.327 on 2026-11-18 with four shapes: a literal directory with a glob ran, a variable without a glob ran, a variable with a glob on one line ran, and the multi-line variable-with-glob shape was held ("Dangerous rm operation on possibly-empty variable path").
 
 ## The waits
@@ -108,7 +108,7 @@ Whole landings of one build each: a command-help job, a map job and a compaction
 | the codebase map narrowed to a worktree's folders (Python) | $0.89 + $1.39 = $2.28 | $0.85 + $0.77 = $1.61 | 11 of 12, before 12 of 12 |
 | a plugin's own compaction request (TypeScript) | $1.77 + $2.64 = $4.41 | $0.94 + $1.29 = $2.23 | 13 of 14, before 14 of 14 |
 
-Three jobs together: $7.57 before, $4.49 now, 41% less. The one row missing in the map job is a line of a file only `pcm` writes; the lander returns such a line under RESIDUALS, and that `pcm` run is not in the price.
+Three jobs together: $7.57 before, $4.49 now, 41% less. The one row missing in the map job is a line of a prompt file; the lander returns such a line under RESIDUALS, and that edit is not in the price.
 
 - **Rejected:** a lone builder landing its own work after a `review` call. Over the three jobs it saved another 8% ($4.13), nothing on the largest one, and its map build met 10 of 12 rows against 11, with 5 defects against 4 under the same blind grader.
 - **Rejected:** Haiku builders, at $1.97 for the compaction job, which met 10 of 14 rows with 7 defects.

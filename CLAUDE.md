@@ -2,18 +2,18 @@
 
 This repo is the framework, not an app that uses it: everything under `templates/` is shipped source, one clone away from an adopter's live agent prompts, so every prompt line is production code.
 
-Where Vocabulary or Runtime disagrees with the code on a path, command or convention, follow the code and name each mismatch in your reply; `# Rules` binds regardless.
+Where Vocabulary or Runtime disagrees with the code on a path, command or convention, follow the code and name each mismatch if your reply's form has room; `# Rules` binds regardless.
 
 # Vocabulary
 
-- machine-global tier: files symlinked into `~/.claude/{agents,commands,rules,scripts,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/pcm/` (the global `pcm`'s references, read via its link), `templates/global/plugin-ci/` (workflows each plugin copies) and `templates/global/retired.json` (the lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
+- machine-global tier: files symlinked into `~/.claude/{agents,commands,rules,scripts,skills}` by `pfm install`, except `templates/global/codex/config.toml` (Codex defaults merged into each Codex home, existing keys winning), `templates/global/engine-sync.json` (policy, rendered with this host's targets into `~/.claude/engine-sync.json`), `templates/global/plugin-ci/` (workflows each plugin copies) and `templates/global/retired.json` (the lists every retirement step and the `RETIRED-NAME` scan read from the clone); a `from:` declaration renders into `templates/generated/agents/`, the fence gate holding it equal to a fresh render · `templates/global/`, `templates/generated/README.md`
 - project tier: templates `pfm init` scaffolds into an adopter once and pins in `{adopter}/.professor/baseline.json`; the adopter's local file is the truth, and pfm never rewrites it after init · `templates/project/`
 - project-tier update: the adopter's session ports what `pfm doctor --project-updates` reports, keeping its own edits, closing every row with a `pfm update` verb until the report ends `clean` · `pfm/internal/professor/`, `pfm/internal/update/`, rows and verbs `templates/global/commands/pfm.md`
 - host update: this host's pfm build, `pfm install` and plugin repoint, never the project-tier update · `.claude/commands/pfm/update.md`
 - placeholder: the registered token for a project-specific value in a template · `docs/PLACEHOLDERS.md`
 - spec: the adopter install interview and generation law · `docs/SETUP.md`
 - design docs: one directory per family, indexed by its `_index.md` · `docs/design/{family}/`
-- refresh: `pcm`'s pass re-deriving `templates/project/**` from a live project, on request, detached from the release · `$CDOCS/pcm/$REFS/refresh.md`, `templates/refresh-map.json`, `scripts/refresh-scope.sh`, `scripts/genericize.sh`
+- refresh: the pass re-deriving `templates/project/**` from a live project, on request, detached from the release · `docs/dev/refresh.md`, `templates/refresh-map.json`, `scripts/refresh-scope.sh`, `scripts/genericize.sh`
 - public face: the files a visitor or adopter reads first · `README.md`, `INSTALL.md`, `CHANGELOG.md`, `VERSION`, `releases/v{X.Y.Z}.md`
 - leak gate: the `pre-push` identifying-content scan · `scripts/leak-check.sh`, `.githooks/pre-push`
 - pfm: the fleet engine, Go · `pfm/cmd/pfm/`, `pfm/internal/` · child `pfm/CLAUDE.md`
@@ -22,7 +22,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - harvester: standalone web and document harvester over a pinned Python conversion sidecar · `plugins/harvester/`
 - flights: foreman tiers and lander that build and land work, their `{scout|review|wait-4-min}` tools, tracer, its tracetree kit and manual, reviewer, meter `/flights:doctor`, persona and life-cycle rule (the `open-flights` tool's description) · `plugins/flights/plugins/flights/{agents,commands,hooks,skills,rules}/` · design `docs/design/flights/`
 - flights code rule: how code and tests are written, what code logs; held, after `persona.md`, by foremen and lander; other loops open the file · `plugins/flights/plugins/flights/agent-rules/code.md`
-- laws: the `/law:{x}` commands, the rule set every prompt and orientation-file edit but a line fix loads before writing its subject; `/design:{x}` returns a design document · `templates/global/commands/law/`, `templates/global/commands/design/` · design `docs/design/law/`
+- prompt guide: `/law:prompt`, the one page on how a prompt file is written; `scripts/prompt-conflicts.py` checks each day's new prompt lines for conflicts; `/design:{x}` returns a design document · `templates/global/commands/law/prompt.md`, `templates/global/commands/design/`
 - fence: the shared `pfm-dev` container, own namespaces, HOME and `/tmp` per call, and the `pfm-sim` browser target · `infra/fence/` · design `docs/dev/isolated-dev-foundation.md`
 - install record: this repo's pfm install (`VERSION`, `manifest.json`, whose `installed_from.repo` pfm's theme install reads) · `.professor/`
 - private overlay: maintainers' private files, listed in `{checkout}/.private/paths`, tracked only by a second repo over it, `{origin}-private`, which the git hooks commit and push to · `.githooks/private-overlay`
@@ -34,14 +34,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 - plugins: each a git submodule of its own repo on `develop` except the in-tree `plugins/professor/`, shipped in Professor's own release, not every one listed in the marketplace; edits inside a submodule leave this repo's status clean (`ignore = dirty`) · `plugins/{plugin}/`, `.gitmodules`
 - omp part: a plugin's omp extension, importing its `core/` alone, staged by `pfm install` · `plugins/{plugin}/plugins/{plugin}/omp/`
 - professor plugin: Professor's own plugin; its mod draws each sub-agent's row through the `AgentRow` ui.render hook from `pfm statusline --agents`; it also ships the MCP server `headless-chrome`, each chat's own throwaway windowless Chrome, downloaded if missing at the first browser call · `plugins/professor/plugins/professor/`
-- CI: GitHub Actions; `make release-check` runs release checks locally · `.github/workflows/`, `.claude/rules/ci-workflows.md`, `Makefile`
-
-## Path vars
-
-- `$CDOCS`: `docs/commands`
-- `$REFS`: `references`
-- `$RESEARCH`: `research`
-- `$RESOURCE`: `resource`
+- CI: GitHub Actions; `make release-check` runs release checks locally · `.github/workflows/`, `Makefile`
 
 # Runtime
 
@@ -109,12 +102,12 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 
 ## Prompt & template code
 
-- Only `pcm` writes `templates/**`; `templates/themes/` goes to `themer`.
+- `templates/themes/` goes to `themer`.
 - A template is the live source file, verbatim — same structure, mechanics, character and logic; only project-specific values swap for placeholders; prose is never abstracted or genericized.
 - One canonical token per concept — never a synonym for a registered placeholder.
 - No dangling pointers: grep before you cite; a pointer to a file, agent or command the install lacks is deleted, or its target ships.
 - The judge is never the thing being judged: read the artifact from disk, never a verdict asserted in a brief; an empty enumeration is clean only once the enumerator provably ran, and the parent reports which.
-- Surgical changes: every changed line traces to the task; fix broken things you hit; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
+- Every changed line traces to the task; fix broken things you hit; remove dead code, references and deps end to end, including `README.md`, `docs/SETUP.md` and `templates/refresh-map.json`.
 - No duplication: grep for the existing rule or section and reference it; code and scripts follow the flights code rule.
 - Twins move together: a `.claude/**` change any adopter could use lands in its `templates/{project|global}/**` twin in the same pass, the commit message carrying the adopter-facing change; one only this repo wants stays local; unsure → ask.
 - Right-size and finish: the simplest thing that works, no speculative abstractions, no stubs or deferred TODOs; where correct and convenient diverge, take correct, even at re-architecting cost.
@@ -125,7 +118,6 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 - Validate at data entry.
 - What fits one of our plugins goes there, never into pfm.
 - Dependency runs one way: pfm and Professor may depend on a plugin; no plugin depends on pfm, Professor or another plugin, engine-sync as a build tool excepted, the professor plugin alone calling pfm.
-- Follow the package's existing naming and structure; a new directory or pattern only when the task requires it.
 
 ## Process
 
@@ -134,10 +126,9 @@ Tiers and effort live in the fleet prompt's § Model Selection; the cast and eac
 - Fence runs leave the host's `~/.local/bin` and the real `$HOME` untouched; a live config change the user orders is edited in place.
 - Before hand-setting a host flag, a user-ordered one too: would a fresh `pfm install` break or block without it? Yes → a pfm default in `pfm/internal/claudelaunch/defaults.json`, `templates/global/codex/config.toml` or `pfm.config.json`'s `herdr` section, mirrored in `example.pfm.config.json`, routed by install or launch, test-held; no → the user's config — a live-file edit is lost on the next machine.
 - Once a fenced flight merges, the main chat runs the host mirror build under § Host.
-- At every milestone, checkpoint the plan to a file and store the frontier with `handoff_compaction`, which works mid-turn.
+- In the main chat, at every milestone, checkpoint the plan to a file and store the frontier with `handoff_compaction`, which works mid-turn.
 - AskUserQuestion is the user's whole screen: context travels inside the question text; each round simpler and more concrete, never a rephrase.
 
 ## Testing
 
-- Only a suite you watched run is reported.
-- A skipped or filtered suite is a named gap in the report, never a pass.
+- Report only a suite you watched run; a skipped or filtered one is a named gap, never a pass.

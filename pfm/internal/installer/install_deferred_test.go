@@ -45,7 +45,7 @@ func TestInstallDeferredTrustFailureLandsLaterSteps(t *testing.T) {
 		{"crosschat", "permissionRequest/"},
 		{"crosschat", "stop/"},
 		{"crosschat", "sessionEnd/"},
-		{"engine-guard --engine codex", "preToolUse/Bash|apply_patch"},
+		{"engine-guard --engine codex", "preToolUse/Bash"},
 	} {
 		command := pfm + " internal " + hook[0]
 		if hook[0] == "crosschat" {

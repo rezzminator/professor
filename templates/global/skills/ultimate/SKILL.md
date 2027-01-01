@@ -1,5 +1,5 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: ultimate
 description: "Pushes past the model's standard — `/ultimate [work]` on the named work or the work in hand, and whenever the ultimate of anything is asked for: perfection, completeness and beyond, one element gone crazy, capability at its limit. Novel visual work at the model's highest level → the `imaginator` agent, which loads it as its law."
 argument-hint: "[work]"

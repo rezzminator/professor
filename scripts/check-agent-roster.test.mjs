@@ -783,7 +783,7 @@ test('no OpenCode mirror, gitter included, holds a Git write permission', () => 
 });
 
 // thinking-harder steers an agent whose frontmatter carries `effortControl`, and only a steered agent may press
-// its buttons: exactly these Claude roles hold both; every other rendered agent and pcm neither.
+// its buttons: exactly these Claude roles hold both; every other rendered agent neither.
 const effortButtons = ['effort_up', 'effort_down', 'effort_auto'].map((tool) => `mcp__thinking-harder__${tool}`);
 const effortAsk = 'mcp__thinking-harder__effort_ask';
 const effortSteered = new Map([['documenter', true]]);
@@ -851,14 +851,10 @@ test('every rendered Claude agent holds the effort ask', () => {
   for (const file of files) assertEffortAsk(file.slice(0, -3), readFileSync(join(dir, file), 'utf8'));
 });
 
-test('effort buttons ride exactly the steered Claude roles, never another rendered agent or pcm', () => {
+test('effort buttons ride exactly the steered Claude roles, never another rendered agent', () => {
   const render = renderShipped([CAPABILITY]);
   const dir = join(render.home, '.claude/agents');
-  const agents = [
-    ...readdirSync(dir).filter((file) => file.endsWith('.md')).map((file) => [file.slice(0, -3), readFileSync(join(dir, file), 'utf8')]),
-    ...['.claude/agents/pcm.md']
-      .map((path) => [path, readFileSync(join(ROOT, path), 'utf8')]),
-  ];
+  const agents = readdirSync(dir).filter((file) => file.endsWith('.md')).map((file) => [file.slice(0, -3), readFileSync(join(dir, file), 'utf8')]);
   const steered = [];
   parseAll(agents.map(([, text]) => text));
   for (const [name, text] of agents) {

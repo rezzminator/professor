@@ -3,13 +3,13 @@
     {
       "name": "/agent:use",
       "kind": "command",
-      "successor": "/law:agent",
+      "successor": "/law:prompt",
       "match": "exact"
     },
     {
       "name": "/claude-md:use",
       "kind": "command",
-      "successor": "/law:claude-md",
+      "successor": "/law:prompt",
       "match": "exact"
     },
     {
@@ -20,13 +20,13 @@
     {
       "name": "/description:use",
       "kind": "command",
-      "successor": "/law:description",
+      "successor": "/law:prompt",
       "match": "exact"
     },
     {
       "name": "/doc:use",
       "kind": "command",
-      "successor": "/law:doc",
+      "successor": "/law:prompt",
       "match": "exact"
     },
     {
@@ -68,7 +68,43 @@
     {
       "name": "/md-forlint:use",
       "kind": "command",
-      "successor": "/law:markdown",
+      "successor": "/law:prompt",
+      "match": "exact"
+    },
+    {
+      "name": "/law:agent",
+      "kind": "command",
+      "successor": "/law:prompt",
+      "match": "exact"
+    },
+    {
+      "name": "/law:claude-md",
+      "kind": "command",
+      "successor": "/law:prompt",
+      "match": "exact"
+    },
+    {
+      "name": "/law:description",
+      "kind": "command",
+      "successor": "/law:prompt",
+      "match": "exact"
+    },
+    {
+      "name": "/law:doc",
+      "kind": "command",
+      "successor": "/law:prompt",
+      "match": "exact"
+    },
+    {
+      "name": "/law:markdown",
+      "kind": "command",
+      "successor": "/law:prompt",
+      "match": "exact"
+    },
+    {
+      "name": "/law:rules",
+      "kind": "command",
+      "successor": "/law:prompt",
       "match": "exact"
     },
     {
@@ -87,7 +123,7 @@
     {
       "name": "/rules:use",
       "kind": "command",
-      "successor": "/law:rules",
+      "successor": "/law:prompt",
       "match": "exact"
     },
     {
@@ -293,6 +329,20 @@
       "match": "exact"
     },
     {
+      "name": "`pcm` agent",
+      "kind": "agent",
+      "successor": "/law:prompt",
+      "match": "exact",
+      "probe": ".claude/agents/pcm.md"
+    },
+    {
+      "name": "subagent_type: \"pcm\"",
+      "kind": "agent",
+      "successor": "/law:prompt",
+      "match": "exact",
+      "probe": ".claude/agents/pcm.md"
+    },
+    {
       "name": "subagent_type: \"reviewer\"",
       "kind": "agent",
       "successor": "flights:reviewer",
@@ -386,6 +436,10 @@
   "stateDirs": [],
   "hookCommands": [
     {
+      "name": "pcm-guard",
+      "subcommand": "internal pcm-guard"
+    },
+    {
       "name": "exit-close",
       "subcommand": "internal exit-close"
     },
@@ -423,6 +477,7 @@
     ]
   },
   "globalAgents": [
+    "pcm",
     "flights-foreman",
     "flights-foreman-sonnet",
     "flights-hunter",

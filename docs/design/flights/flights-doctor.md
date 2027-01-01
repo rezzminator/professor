@@ -60,4 +60,4 @@ Each row names its transcript `path:line`.
 
 - **Transcripts, not claims.** A return's claim is checked against the tool calls and results that back it.
 - **Counted, not estimated.** Each number carries the method it was counted by.
-- **Routed, not fixed.** A prompt defect goes to `pcm`; a code defect is named with its file.
+- **Routed, not fixed.** A prompt or code defect is named with its file.

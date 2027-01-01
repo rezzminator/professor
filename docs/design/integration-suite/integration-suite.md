@@ -425,6 +425,6 @@ Outside this blueprint, the owner assigns the review, the build and the runs. La
 | The command | `templates/global/commands/design/test-suite.md` | Inputs, terms, names, the tier names unit / hermetic / live, laws, procedure, output, hand-off, seed evidence, checks, the threat model |
 | Its neighbour | `templates/global/commands/design/codebase.md` | § Protocol, cited as it stands |
 | The test-writing rules | `plugins/flights/plugins/flights/agent-rules/code.md` § Tests, `templates/global/rules/integration-tests.md` | The test-writing laws in the rules' own words: the code rule, carried by the foremen and lander, for every tier, `integration-tests` path-scoped to suites above the unit tier and pointing to the command for the design |
-| The placement law | `templates/global/commands/law/rules.md` § Placing a rule from a design | When, where and by whom a designed rule is placed, its guard's message, its pointer line, the `rule` and `globs` checks |
+| The placement law | `templates/global/commands/design/codebase.md` § Placing a rule | When and where a designed rule is placed, its guard's message, its pointer line, the `rule` and `globs` checks |
 | Registries | `templates/refresh-map.json`, `docs/SETUP.md`, `docs/README.md` | The command's entry |
 | This directory | `docs/design/integration-suite/` | How the command works and why its laws are shaped as they are; the harness contract its step 6 applies, held only in [journey-tree.md](journey-tree.md) § The harness |

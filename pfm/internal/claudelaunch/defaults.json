@@ -49,7 +49,6 @@
       "init": "name-only",
       "interaction-faults": "name-only",
       "keybindings-help": "name-only",
-      "law:markdown": "name-only",
       "live-audit": "name-only",
       "loop": "name-only",
       "pfm:init": "name-only",

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
@@ -21,6 +22,8 @@ const (
 	gitGuardScriptHelpers = "worktree"
 	// gitGuardInstallKey is the settings key whose value may start with a package manager.
 	gitGuardInstallKey = "install"
+	// gitGuardGitTimeout bounds the git reads that trust a script.
+	gitGuardGitTimeout = 2 * time.Second
 )
 
 // gitGuardSettingsFault says why the project dir lies in may not have the
@@ -39,7 +42,7 @@ func gitGuardSettingsFault(dir string, git deps.Runner) string {
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
-	if err != nil || !engineGuardCommitted(file, git) {
+	if err != nil || !gitGuardCommitted(file, git) {
 		return "git-guard: the project's settings " + file + " are not committed unchanged."
 	}
 	for line := range strings.Lines(string(body)) {
@@ -63,7 +66,7 @@ func gitGuardSettingsFault(dir string, git deps.Runner) string {
 				line,
 			) + "` in " + file + " names no single script inside the project."
 		}
-		if script := filepath.Join(root, filepath.FromSlash(words[at])); !engineGuardCommitted(script, git) {
+		if script := filepath.Join(root, filepath.FromSlash(words[at])); !gitGuardCommitted(script, git) {
 			return "git-guard: " + script + ", which " + file + " names, is not committed unchanged."
 		}
 	}
@@ -89,12 +92,35 @@ func gitGuardMainCheckout(dir string) string {
 	return top
 }
 
+// gitGuardCommitted reports a file git tracks whose content on disk is
+// HEAD's. Any failure (no repo, untracked, git missing) is untrusted.
+func gitGuardCommitted(abs string, git deps.Runner) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(gitGuardGitTimeout))
+	defer cancel()
+	run := obs.Runner(git)
+	dir, base := filepath.Dir(abs), filepath.Base(abs)
+	head, err := run.Run(
+		ctx,
+		[]string{gitProgram, "-C", dir, "rev-parse", "--verify", "-q", "HEAD:./" + base},
+		deps.RunOptions{},
+	)
+	if err != nil || head.ExitCode != 0 {
+		return false
+	}
+	disk, err := run.Run(ctx, []string{gitProgram, "-C", dir, "hash-object", "--", base}, deps.RunOptions{})
+	if err != nil || disk.ExitCode != 0 {
+		return false
+	}
+	sum := strings.TrimSpace(string(head.Stdout))
+	return sum != "" && sum == strings.TrimSpace(string(disk.Stdout))
+}
+
 // gitGuardScriptCommitted reports a worktree script git tracks unchanged
-// from HEAD (engineGuardCommitted) whose worktree/ helper directory, when one
+// from HEAD (gitGuardCommitted) whose worktree/ helper directory, when one
 // sits beside it, holds no modified, staged, untracked or ignored file. Any
 // failure (no repo, git missing, an unreadable directory) is uncommitted.
 func gitGuardScriptCommitted(abs string, git deps.Runner) bool {
-	if !engineGuardCommitted(abs, git) {
+	if !gitGuardCommitted(abs, git) {
 		return false
 	}
 	helpers := filepath.Join(filepath.Dir(abs), gitGuardScriptHelpers)
@@ -105,7 +131,7 @@ func gitGuardScriptCommitted(abs string, git deps.Runner) bool {
 	if err != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(engineGuardGitTimeout))
+	ctx, cancel := context.WithTimeout(context.Background(), clock.Bound(gitGuardGitTimeout))
 	defer cancel()
 	status, err := obs.Runner(git).Run(ctx, []string{
 		gitProgram, "-C", helpers, "status", "--porcelain", "--untracked-files=all", "--ignored", "--", ".",

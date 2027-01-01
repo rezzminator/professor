@@ -1,4 +1,4 @@
-# Markdown policy for this repo — read by `rumdl` (see /law:markdown).
+# Markdown policy for this repo — read by `rumdl`.
 #
 # Scaffolded to `.rumdl.toml` at the repo root. It ships under a different name
 # because rumdl discovers BOTH `.rumdl.toml` and `rumdl.toml` by walking up from
@@ -12,8 +12,8 @@
 # What this file reports when IT is broken: an unknown rule option does NOT fail
 # the run. rumdl prints `Using default values for rule MDxxx` on stderr and
 # formats with that rule's DEFAULT — a typo in `style = "compact"` silently pads
-# every table it was told to compact. `/law:markdown check` greps for that
-# warning and fails; a bare `rumdl fmt` exit 0 is not evidence this config loaded.
+# every table it was told to compact. Grep for that
+# warning: a bare `rumdl fmt` exit 0 is not evidence this config loaded.
 
 [global]
 respect-gitignore = true
@@ -70,7 +70,7 @@ line-length = 100000
 enabled = true
 style = "compact"
 
-# The byline/deferred-work gate: /law:doc bans `Last updated:` bylines and
+# The byline/deferred-work gate: /law:prompt bans `Last updated:` bylines and
 # CLAUDE.md bans deferred TODOs. Add a term the moment a review catches one.
 [MD061]
 terms = ["Last updated", "Last Updated", "FIXME", "TBD"]

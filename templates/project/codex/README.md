@@ -155,7 +155,7 @@ An earlier version of this template shipped a Codex Teams orchestration model th
 - **Don't make Codex a requirement** — every pipeline operation must work on Claude Code alone.
 - **Don't vendor protocol into `.codex/skills/`** — generated pointers come from local Claude sources; run `engine-sync codex build`.
 - **Don't hand-edit a generated pointer** — the next build replaces marker-owned drift.
-- **Don't let Codex edit a framework file (`.claude/`, `.codex/`, any `CLAUDE.md` or `AGENTS.md`)** — those route through Claude's framework-change command. pfm's engine guard denies the edit; where pfm's hooks are not installed, the written ban is the only fence and it is absolute.
+- **Don't let Codex edit a generated file (`AGENTS.md`, `.codex/` but its `config.toml`)** — the source is `CLAUDE.md` or `.claude/`, and the next build overwrites the copy.
 - **Don't put pipeline logic in a `.toml`** — past ~30 lines of `developer_instructions`, the logic belongs in the `.claude/` manual.
 - **Don't use loose parenthetical lists in `developer_instructions`** — Codex can read `"(commit, lock, push)"` as authorization to perform all three.
 - **Don't claim a protection you have not pinned** — a comment asserting a security property names the pin that proves it, or it does not ship.

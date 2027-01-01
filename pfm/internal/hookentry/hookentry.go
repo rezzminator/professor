@@ -1,12 +1,9 @@
-// Package hookentry holds the body of every pfm internal <entry>: the harness hooks (store-guard, pcm-guard, epic-inject, command-intercept, exit-intercept, resume-unkill, prompt block) and the entries the installer wires as units and shim calls (launch, then, claude-version, clear-kill, agent-open, codex-launch, codex-typed, launcher-repair, update-check). Argv and stdin in, exit code out — the harness's own contract.
+// Package hookentry holds the body of every pfm internal <entry>: the harness hooks (store-guard, epic-inject, command-intercept, exit-intercept, resume-unkill, prompt block) and the entries the installer wires as units and shim calls (launch, then, claude-version, clear-kill, agent-open, codex-launch, codex-typed, launcher-repair, update-check). Argv and stdin in, exit code out — the harness's own contract.
 //
 // hook_payload.go reads and decodes a hook payload, failing open, and writes a PreToolUse deny.
 // secret_intercept.go stores a typed /secret value in a private file the model never sees and tells the model its path on the next prompt.
 // epic_inject_manifest.go finds the epic manifest a chat's window names and records it injected once per session.
 // engine_guard_codex.go tells a Codex main chat from a sub-agent by its rollout, for the worktree script.
-// engine_guard_script.go finds the script file a command runs and whether the engine could have changed it.
-// pcm_guard_bound.go bounds one call's reading: each program judged once per state, the whole at one cost.
-// pcm_guard_py.go reads one python program and follows its names to the paths they are bound to.
 // git_guard_worktree.go judges a main chat's run of the worktree script, a project's own or the machine-global one.
 // git_guard_settings.go judges whether git holds, unchanged, that script and what a project's settings have it run.
 // git_guard_clone.go judges a `git clone`, every caller's into a folder outside every git repository;
@@ -35,9 +32,6 @@
 // hook_event.go runs every synchronous pfm hook of one Claude event in this one process, each under its own record.
 // hook_event_answer.go folds the answers of one event's hooks into the one Claude Code reads.
 // install_ping.go sends pfm install's install ping and the daily one, printing nothing.
-// pcm_guard_inline.go reads the inline code an interpreter call carries (python -c, node -e,
-// --eval) by the paths it names, for pcm-guard, the literal paths a program's write calls name, and a
-// trusted script's code by those writes alone.
 // launch_kind.go asks Claude Code's help whether a one-word prompt is a command newer than pfm's list of them.
 // launch_typed.go starts the Claude chat launch.go decided a person typed, through crosschat (chatrouter.Verbs.Typed);
 // launch_wait.go waits for the end of one typed with no terminal to show it in, and gives its exit code.

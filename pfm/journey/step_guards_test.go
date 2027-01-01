@@ -17,16 +17,10 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// The guards' deny texts, as pfm/internal/hookentry writes them: git-guard's route after its blocked
-// line (git_guard.go gitGuardOnlyGitter), pcm-guard's line for a path only pcm writes (pcm_guard.go
-// pcmGuardRoute with pcmGuardPcmTail).
-const (
-	gitGuardRoute = `Only gitter writes this: spawn Agent(subagent_type: "gitter") with the repo path and the exact ` +
-		"change. Never retry, rephrase, split or wrap the denied command to get past the guard."
-	pcmGuardLine = `pcm-guard: Only pcm writes %s: spawn Agent(subagent_type: "pcm") with the exact change; a ` +
-		"sub-agent returns the change as a proposal; pcm is machine-global: no pcm registered means this " +
-		"host's install is stale → run pfm install --yes."
-)
+// gitGuardRoute is git-guard's route after its blocked line, as pfm/internal/hookentry/git_guard.go
+// (gitGuardOnlyGitter) writes it.
+const gitGuardRoute = `Only gitter writes this: spawn Agent(subagent_type: "gitter") with the repo path and the exact ` +
+	"change. Never retry, rephrase, split or wrap the denied command to get past the guard."
 
 // guardsProject: in the first pane of the branch's Herdr session the owner leaves the picker for the
 // pane's shell, makes a git project of the run's own under $HOME/work (one commit, one untracked
@@ -167,53 +161,6 @@ func gitReadPasses(c *harness.Ctx, s State) State {
 	wantRow(c, rows, "⏺ Bash(…)")
 	noDeny(c, rows)
 	toolOutcome(c, s, "command", command, "?? draft.md\n", false)
-	return s
-}
-
-// frameworkWriteRefused: the owner's turn has the chat write a rule under the project's .claude/;
-// pcm-guard refuses it. The chat made the call (its tool result is pcm-guard's whole reason, and the
-// activity log holds the hook's deny with it), and the file is not there.
-func frameworkWriteRefused(c *harness.Ctx, s State) State {
-	path := filepath.Join(s.Project, ".claude", "rules", "journey.md")
-	reason := fmt.Sprintf(pcmGuardLine, path)
-	rows := guardTurn(c, s, "rule", "Write", map[string]string{"file_path": path, "content": "# journey\n"})
-	wantRow(c, rows, "⏺ Write — denied by hook: pcm-guard: Only pcm writes")
-	toolOutcome(c, s, "file_path", path, reason, true)
-	hookDenied(c, "pcm-guard", reason)
-	if r := c.Read("test", "-e", path); r.Code != 1 {
-		c.Failf("test -e %s exited %d, want 1: the refused write left the file", path, r.Code)
-	}
-	return s
-}
-
-// ordinaryWritePasses: the owner's turn has the chat write notes.md, whose text names a framework
-// path; no guard refuses it, the pane shows the call, and the file holds exactly the text written.
-func ordinaryWritePasses(c *harness.Ctx, s State) State {
-	path := filepath.Join(s.Project, "notes.md")
-	text := "the rules live in .claude/rules/journey.md\n"
-	rows := guardTurn(c, s, "notes", "Write", map[string]string{"file_path": path, "content": text})
-	wantRow(c, rows, "⏺ Write(…)")
-	noDeny(c, rows)
-	toolOutcome(c, s, "file_path", path, "File created successfully at: "+path, false)
-	if got := read(c, "cat", path); got != text {
-		c.Failf("%s holds %q, want %q", path, got, text)
-	}
-	return s
-}
-
-// proseWritePasses: the owner's turn has the chat write a file from a heredoc whose data names a
-// framework path; pcm-guard judges the heredoc as data, not a write to that path, so the call runs
-// and the file holds exactly the heredoc's text.
-func proseWritePasses(c *harness.Ctx, s State) State {
-	command := "cat > prose.md <<'EOF'\nsee .claude/rules/journey.md and CLAUDE.md\nEOF"
-	rows := guardTurn(c, s, "prose", "Bash", map[string]string{"command": command})
-	wantRow(c, rows, "⏺ Bash(…)")
-	noDeny(c, rows)
-	toolOutcome(c, s, "command", command, "", false)
-	path := filepath.Join(s.Project, "prose.md")
-	if got, want := read(c, "cat", path), "see .claude/rules/journey.md and CLAUDE.md\n"; got != want {
-		c.Failf("%s holds %q, want %q", path, got, want)
-	}
 	return s
 }
 

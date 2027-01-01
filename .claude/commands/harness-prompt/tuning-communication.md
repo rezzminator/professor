@@ -20,7 +20,7 @@ One complaint about how a reply communicated or behaved becomes one committed ch
 2. Read: load `law:prompt`, read every part in PARTS whole, then grep them for the behaviour's key noun before writing anything.
 3. Decide by what the grep finds:
    - A live rule covers it and the offending chat started before that rule reached GENERATED (the prompt is read once, at launch: compare the chat process's start time, `ps -o lstart= -p {pid}`, with `git log -1 --format=%cI -- pfm/harness-prompts/generated/claude.md` or the rule's commit) → no edit; skip to step 8, reporting that the chat needs a reload.
-   - A live rule covers it and the chat had it → the rule leaked: apply `law:prompt` § When a rule fails in practice to that rule — resolve a contradicting rule, add a contrastive ✓/✗ pair, reframe positively; never a second rule beside it.
+   - A live rule covers it and the chat had it → the rule leaked: repair that rule: resolve a contradicting rule, add a contrastive ✓/✗ pair, reframe positively; never a second rule beside it.
    - No rule covers it → one new rule in the section that owns the subject, in that section's form and density.
 4. Write: the smallest wording that would have changed that reply; a ✓/✗ pair only where the rule alone would not produce the right output. Example values are invented, never the complained-about chat's project, names or words. Every whole example reply under `tail.md` § Example replies still obeys the edited rule; repair the one that breaks it. The hard constraints in `.claude/commands/professor/harness-prompt-calibration.md` § Coordinator brief bind this edit.
 5. Generate: `pfm generate`, then `grep -c` the new wording in each GENERATED file; a zero is a failed deploy.

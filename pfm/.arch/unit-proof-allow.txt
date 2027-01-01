@@ -68,7 +68,6 @@
 /usr/lib/cargo/bin/coreutils/echo	r	the same uutils link target, the fixture binary itself
 /a	absent	testjail path-scrub tests name /a and /b as invented PATH entries
 /b	absent	the same invented PATH entries
-/checks.sh	absent	the pcm guard resolves the string literal /checks.sh of a python command it scans as a path, whatever the surrounding expression builds
 /r/.git	absent	the git guard stats the invented repository /r named by the commands it classifies
 /p	absent	the chatrouter and pfm chat tests name /p/s1.jsonl as an invented transcript, whose folder the reader resolves
 /claude	absent	the chatrouter transcript test names an invented transcript under /claude/projects, whose folder the reader resolves

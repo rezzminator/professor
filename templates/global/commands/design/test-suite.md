@@ -127,7 +127,7 @@ A rule gives the agent writing a test this project's own answer at the file it i
 - Kinds: waits, reach of a tier, live steps, surface contract, protected measurement, OS doors, hand runs; an open list, never a quota. When each is placed, on which files, and what it holds: `test-rules.md § Kinds`
 - Shape: it opens on the moment of the mistake. One list, in this order: the right call, copyable; one `✗ <what the writer was about to type> → ✓ <what to write>` item per mistake; limits and exemptions; last, the guard's command and the lines review alone holds. Reasons and long mechanism go to the design document. `test-rules.md § A filled rule`
 - Guard: a refused shape or a § Checks row wherever a check can hold the law.
-- Placement: `/law:rules` § Placing a rule from a design.
+- Placement: `/design:codebase` § Placing a rule.
 
 ## Layout
 
@@ -215,7 +215,7 @@ Set the targets per Speed, a branch's through the run filter. The per-change pol
 
 ### 9. Rules
 
-Read `test-rules.md` whole and load `/law:rules`.
+Read `test-rules.md` whole and load `/law:prompt`.
 
 Count each refused shape's violations in the test tree; with the escapes of step 1 and this run's decisions they are the evidence. Write each rule § Rules admits into `rules/` beside `design.md`. After step 10, place each rule whose right call exists; one whose door, fake or script is still to be built waits for that build step, one resting on an open ruling for that ruling.
 
@@ -269,7 +269,7 @@ The refused-shape rules plus these rows, run by the blocking command in the proj
 | `size` | a test, step or harness file above the size ceiling beyond its baseline | the ceiling not declared |
 | `env-twice` | the unit tier's results differ between the base and the perturbed configuration | no scheduled-leg result readable |
 
-Before the reply the run itself runs `rule` and `globs` (`/law:rules` § Placing a rule from a design) over the rules of section 10, their lines in the reply.
+Before the reply the run itself runs `rule` and `globs` (`/design:codebase` § Placing a rule) over the rules of section 10, their lines in the reply.
 
 ## Where enforcement ends
 

@@ -1,15 +1,15 @@
 import { spawn } from "node:child_process"
 
 // Engine guard for every OpenCode chat, main session and sub-agent alike:
-// before a write tool runs, the pfm binary's guard (`pfm internal
+// before the shell tool runs, the pfm binary's guard (`pfm internal
 // engine-guard --engine opencode`, the call as JSON on stdin) judges it, and
 // a deny throws, which OpenCode hands the model as the tool's error. Git
-// writes and framework-file writes are Claude's alone. The binary path is the
-// absolute one pfm staged this file with. A guard that cannot run lets the
-// call through, logged, as Claude's guards fail open.
+// writes are Claude's alone. The binary path is the absolute one pfm staged
+// this file with. A guard that cannot run lets the call through, logged, as
+// Claude's guards fail open.
 const PFM_BINARY = "__PFM_BINARY__"
 const ENTRY = ["internal", "engine-guard", "--engine", "opencode"]
-const TOOLS = new Set(["bash", "edit", "write", "apply_patch", "multiedit", "patch"])
+const SHELL_TOOL = "bash"
 const GUARD_TIMEOUT_MS = 10000
 const SERVICE = "pfm-engine-guard"
 
@@ -54,7 +54,7 @@ export const PfmEngineGuard = async ({ client, directory } = {}) => {
   }
   return {
     "tool.execute.before": async (input, output) => {
-      if (!TOOLS.has(input?.tool)) return
+      if (input?.tool !== SHELL_TOOL) return
       const payload = JSON.stringify({ tool_name: input.tool, tool_input: output?.args ?? {}, cwd: directory ?? "" })
       const result = await runGuard(payload)
       if (result.error || result.status !== 0) {

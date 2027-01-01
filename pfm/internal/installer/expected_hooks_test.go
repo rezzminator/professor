@@ -90,7 +90,7 @@ func TestCodexHookWiringStripsALeftoverRetiredHookInEveryShape(t *testing.T) {
 	}
 	guard := settingsHookKey{
 		Event:   "PreToolUse",
-		Matcher: "Bash|apply_patch",
+		Matcher: "Bash",
 		Command: filepath.Join(home, ".local", "bin", "pfm") + " internal engine-guard --engine codex",
 	}
 	want[guard] = 1
@@ -128,6 +128,32 @@ func TestCodexHookWiringStripsALeftoverRetiredHookInEveryShape(t *testing.T) {
 	}
 }
 
+// TestUpdateCodexHooksReplacesTheGuardsFormerMatcher holds an account whose
+// engine guard pfm wrote under another matcher to one guard, under today's.
+func TestUpdateCodexHooksReplacesTheGuardsFormerMatcher(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	guard := codexEngineGuardHook(home)
+	former := settingsHookKey{Event: guard.Event, Matcher: "Bash|apply_patch", Command: guard.Command}
+	raw := fmt.Appendf(nil,
+		`{"hooks":{"PreToolUse":[{"matcher":%q,"hooks":[{"type":"command","command":%q,"timeout":10}]}]}}`,
+		former.Matcher, former.Command)
+	updated, _, owned, err := updateCodexHooks(
+		fixtureRetiredHooks, raw, home, false, settingsHookCounts{former: 1},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(updated), former.Matcher) ||
+		hookCommandCount(t, string(updated), guard.Event, guard.Command) != 1 {
+		t.Fatalf("want the guard once, under matcher %s:\n%s", guard.Matcher, updated)
+	}
+	current := settingsHookKey{Event: guard.Event, Matcher: guard.Matcher, Command: guard.Command}
+	if owned[former] != 0 || owned[current] != 1 {
+		t.Fatalf("ownership=%#v, want the guard owned once under matcher %s", owned, guard.Matcher)
+	}
+}
+
 func TestClaudeHookTemplatesIncludesGitGuard(t *testing.T) {
 	t.Parallel()
 	home := filepath.Join("neutral", "home")
@@ -145,26 +171,6 @@ func TestClaudeHookTemplatesIncludesGitGuard(t *testing.T) {
 	}
 	if found != 1 {
 		t.Fatalf("git-guard templates=%d, want exactly 1 among the expected hooks", found)
-	}
-}
-
-func TestClaudeHookTemplatesIncludesPcmGuard(t *testing.T) {
-	t.Parallel()
-	home := filepath.Join("neutral", "home")
-	found := 0
-	for _, template := range claudeHookTemplates(home) {
-		if template.Name != "pcm-guard" {
-			continue
-		}
-		found++
-		if template.Event != "PreToolUse" || template.Matcher != "Edit|Write|MultiEdit|NotebookEdit|Bash" ||
-			template.Async || template.Command != home+"/.local/bin/pfm internal pcm-guard" {
-			t.Fatalf("pcm-guard template=%#v, want PreToolUse, matcher Edit|Write|MultiEdit|NotebookEdit|Bash,"+
-				" not async, pfm internal pcm-guard", template)
-		}
-	}
-	if found != 1 {
-		t.Fatalf("pcm-guard templates=%d, want exactly 1 among the expected hooks", found)
 	}
 }
 

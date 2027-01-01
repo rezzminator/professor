@@ -42,7 +42,7 @@ One field, filled for an invented worker:
 
 ## The rule
 
-One rule per door, written under `/law:rules` into `rules/` beside the design document: `logging.md` for a project with one door, else `logging-<unit>.md`.
+One rule per door, written under `/law:prompt` into `rules/` beside the design document: `logging.md` for a project with one door, else `logging-<unit>.md`.
 
 ```markdown
 ---
@@ -66,4 +66,4 @@ Binds every agent editing <unit> code; exempt: <the door, the function that repo
 - Production: <level, destination, retention>.
 ```
 
-Placed by `/law:rules` § Placing a rule from a design. With no door yet, or a kept one lacking what the rule's own call uses, the rule waits in `rules/` for the change that adds it. The guard's message gives the import and call of the rule's first item; the pointer line, in the orientation file, reads `Before adding a log line under <unit dir>: read <rule path>`.
+Placed by `/design:codebase` § Placing a rule. With no door yet, or a kept one lacking what the rule's own call uses, the rule waits in `rules/` for the change that adds it. The guard's message gives the import and call of the rule's first item; the pointer line, in the orientation file, reads `Before adding a log line under <unit dir>: read <rule path>`.

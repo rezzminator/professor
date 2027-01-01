@@ -1,5 +1,5 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: live-audit
 description: 'Judges features by real use — `/live-audit [feature|fix] [window|chats]`, or asks like "does X actually work", "stress test X in action", "how has X worked since install". Returns a verdict, per-occurrence evidence, NOT READ. Not for one past run → agent-investigator.'
 argument-hint: '[feature|fix] [window|chats]'

@@ -231,7 +231,7 @@ checks_templates_scratch_paths() {
 
 checks_templates_descriptions() {
   head_ "templates — description registry"
-  # A `description:` is the routing registry (/law:description). An
+  # A `description:` is the routing registry (/law:prompt). An
   # unquoted `: ` in one breaks the YAML: Claude Code's lenient parser still
   # registers the entry, a stricter runtime silently drops it, and no prompt
   # rule can see it. The script distinguishes its own broken state from a
@@ -656,6 +656,11 @@ checks_templates_refresh_scope() {
 
 }
 
+checks_templates_prompt_conflicts() {
+  head_ "templates — daily prompt conflict check fixtures"
+  run "templates: daily prompt conflict check fixtures" -- python3 "$REPO_ROOT/scripts/test-prompt-conflicts.py"
+}
+
 checks_templates_plugin_workflows() {
   head_ "templates — plugin workflow shape check fixtures"
   run "templates: plugin workflow shape check fixtures" -- python3 "$REPO_ROOT/scripts/test-check-plugin-workflows.py"
@@ -905,7 +910,7 @@ checks_named_template_steps() { # <callback> <name>...: register the matching ch
 checks_templates_steps() { # <callback>: callback <step name> <command> [args...]
   local add="$1" name
   checks_named_template_steps "$add" mirrors clone leak plugin-logs plugin-lab placeholders scratch-paths descriptions \
-    generated-agents harness-prompts release-check refresh-scope plugin-workflows plugin-prompts plugin-install worktree-script dev-report \
+    generated-agents harness-prompts release-check refresh-scope prompt-conflicts plugin-workflows plugin-prompts plugin-install worktree-script dev-report \
     format-md theme-glyphs shtest-clock || return 1
   for name in test gate unit-path; do
     "$add" "templates.$name-tests" checks_templates_unit_script "$name" || return 1

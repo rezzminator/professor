@@ -1,5 +1,5 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: pfm:reload
 description: 'USER-ONLY — never run this without the user''s permission. usage: pfm chat reload [--account N] [--model M] [--effort E] [--cache 1h|5m (or --1h, --5m, --cache on|off)] [--new [--hide]] [--force] [--then "prompt"] [--sock socket]; --hide (with --new) hides the conversation left behind from the picker; --force reboots over running sub-agents and background shells, stopping them'
 ---

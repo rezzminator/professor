@@ -21,21 +21,19 @@ const codexResumeUnkillHookName = "resume-unkill"
 // codexResumeUnkillTimeoutSeconds is the resume-unkill handler's timeout.
 const codexResumeUnkillTimeoutSeconds = 30
 
-// codexToolMatcher matches Codex's shell and edit tools.
+// codexToolMatcher matches Codex's shell and edit tools, for the rule hooks.
 const codexToolMatcher = "Bash|apply_patch"
 
 // codexEngineGuardTimeoutSeconds bounds the engine guard; past it Codex runs
 // the tool unjudged, as a failed hook does.
 const codexEngineGuardTimeoutSeconds = 10
 
-// codexEngineGuardHook is the PreToolUse handler that denies a Codex chat's
-// git writes and framework-file writes (hookentry.EngineGuard): Codex sends
-// its shell as Bash and its edits as apply_patch.
+// codexEngineGuardHook denies a Codex chat's git writes (hookentry.EngineGuard).
 func codexEngineGuardHook(home string) ExpectedHook {
 	return ExpectedHook{
 		Target:  hookTargetCodex,
 		Event:   "PreToolUse",
-		Matcher: codexToolMatcher,
+		Matcher: "Bash",
 		Command: home + "/.local/bin/pfm internal engine-guard --engine codex",
 		Name:    "engine-guard",
 	}
@@ -153,10 +151,13 @@ func updateCodexHooks(
 		if err != nil {
 			return nil, false, nil, err
 		}
+		guard := codexEngineGuardHook(home)
 		stale := settingsHookCounts{}
 		for key, count := range owned {
 			if key.Event == resumeUnkill.Event && key.Matcher == resumeUnkill.Matcher &&
-				key.Command != resumeUnkill.Command && strings.HasSuffix(key.Command, "/.local/bin/pfm internal resume-unkill") {
+				key.Command != resumeUnkill.Command && strings.HasSuffix(key.Command, "/.local/bin/pfm internal resume-unkill") ||
+				// The guard under another matcher would judge each call twice.
+				key.Event == guard.Event && key.Command == guard.Command && key.Matcher != guard.Matcher {
 				stale[key] = count
 			}
 		}
@@ -169,7 +170,6 @@ func updateCodexHooks(
 		if ensureCodexEventHooks(document, home) {
 			changed = true
 		}
-		guard := codexEngineGuardHook(home)
 		if ensureCodexHook(document, guard, codexEngineGuardTimeoutSeconds) {
 			changed = true
 		}

@@ -40,7 +40,6 @@ var nameOnlySkills = []string{
 	"init",
 	"interaction-faults",
 	"keybindings-help",
-	"law:markdown",
 	"live-audit",
 	"loop",
 	"pfm:init",

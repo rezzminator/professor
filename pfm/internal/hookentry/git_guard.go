@@ -44,6 +44,9 @@ const (
 		"); a whole-tree stash moves every other agent's uncommitted work."
 )
 
+// gitGuardChangesDir reports a shell word that moves the directory.
+func gitGuardChangesDir(base string) bool { return base == "cd" || base == "pushd" || base == "popd" }
+
 // The sub-verbs git's own words share across the tables below.
 const (
 	gitGuardVerbList    = "list"
@@ -176,7 +179,7 @@ func gitGuardCheck(command, cwd string, engine, mainChat bool, stderr io.Writer,
 		if block, ok := gitGuardPart(part, dir, lost, &caller, stderr, git); ok {
 			blocks = append(blocks, block)
 		}
-		if lost == "" && slices.Contains(pcmGuardChdirs, filepath.Base(part.Program)) {
+		if lost == "" && gitGuardChangesDir(filepath.Base(part.Program)) {
 			if next, ok := gitGuardChdir(part, dir, home); ok {
 				dir = next
 			} else {

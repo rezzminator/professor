@@ -138,7 +138,7 @@ What moves a habit, counted as violations per 1,000 added test lines:
 
 pfm reached zero although most of its writers never saw the rule, so the checks did it. The substring rows do not repeat the gap: there the sentence moved the habit about as far as the partial check. So a sentence can move a habit, only a check without exceptions ends one, and a check holds exactly what it matches.
 
-The placement law built on this, a rule file with a guard whose message carries the law and a pointer line in the text writers load first (the writer then reads the rule file by its own path, which works in any command shape), is `/law:rules` § Placing a rule from a design.
+The placement law built on this, a rule file with a guard whose message carries the law and a pointer line in the text writers load first (the writer then reads the rule file by its own path, which works in any command shape), is `/design:codebase` § Placing a rule.
 
 ## Delivery matrix
 
@@ -216,7 +216,7 @@ The pointer is the fallback: it is compiled into a file while any engine reading
 | --- | --- | --- |
 | `rm-rf-absolute-path.md` | always-on | `rm` in any shell command an agent or main chat runs takes a literal path, never a variable or substitution, and `rm -rf` an absolute one without a glob; code written into files is exempt |
 | `web-requests.md` | always-on | a web request goes through no third-party reader proxy such as `r.jina.ai` and carries no user email or other personal data |
-| `professor.md` | always-on, every loop | only `pcm` writes a `CLAUDE.md` or a `.claude/**` file, a test fixture's too; a shell command whose inline code or heredoc names a prompt path can be refused by `pcm-guard`, so that code or text goes in a file passed by path; a permanent doc changes only to fix a falsified sentence or add what code cannot say, a fix of three lines or fewer the parent's own edit, a larger one or a new doc the `documenter`'s, briefed per change as doc path, section and the fact |
+| `professor.md` | always-on, every loop | whoever makes a change writes the prompt files it touches, with `/law:prompt` loaded; which of two colliding orders wins; a permanent doc changes only to fix a falsified sentence or add what code cannot say, a fix of three lines or fewer the parent's own edit, a larger one or a new doc the `documenter`'s, briefed per change as doc path, section and the fact |
 | `own-what-you-start.md` | always-on, every loop | a loop stops the processes it started and deletes its throwaway copies before it ends, gives each background process a deadline or a tie to its starter, and kills children before their parent; a test asserts a count or short list, never a deep comparison of big or linked values, whose failure diff can take hundreds of GB; this outranks the flights code rule on expected values |
 | `git-writes-through-gitter.md` | always-on, `visible-to: include: ["main"]` | a plain commit of named files goes through `worktree.sh commit`, every other git write to `gitter`, a clone into a folder outside every repository apart; the main chat runs reads and the own-file operations git-guard allows; full text under Global rule below |
 | `integration-tests.md` | path-scoped (`integration`, `e2e`, `hermetic`, `journey`, `lanes`, `suites` paths) | points suite design to `/design:test-suite`; each tier only for what the one below cannot see, process boot, scripted protocol mocks recorded both ways, the live tree on every pull request on every listed OS, a tree of small steps forking unless one needs what another left, a failed step blocking only its descendants, branches owning what they create, machine-wide work at the joins, owner entries for every action, the screen first and the state underneath, the log gate and consistency check, unplayable steps named never skipped, a disposable machine, reading probes, failure evidence, LLM output by structure |
@@ -356,7 +356,7 @@ Built channel, kept in step with this file:
 - `INSTALL.md` (the registries `pfm install` writes) and `docs/SETUP.md` (where machine-global templates are linked) name `templates/global/rules/` beside agents, commands and skills.
 - `docs/design/engines/claude-config-dir.md`: the `rules` shared entry and its `{store}/rules` registry, with consumers in Claude, Codex and OpenCode.
 - `docs/design/engine-sync/engine-sync.md`: what `engine-sync global` carries, and the `registry-ownership` registries.
-- `CLAUDE.md` § Vocabulary, the machine-global tier: `rules` beside agents, commands and skills, through the `pcm` agent.
+- `CLAUDE.md` § Vocabulary, the machine-global tier: `rules` beside agents, commands and skills.
 
 Changes that land with the designed parts:
 

@@ -1,6 +1,6 @@
 ---
 name: pfm:workbench
-description: "Create and maintain sub-projects — load for /pfm:workbench new|adopt|modify|check [dir], or a nested directory needing its own persona. Framework edits → the `pcm` agent; fleet verbs → /pfm."
+description: "Create and maintain sub-projects — load for /pfm:workbench new|adopt|modify|check [dir], or a nested directory needing its own persona. Framework edits → /law:prompt; fleet verbs → /pfm."
 argument-hint: "[new|adopt|modify|check] [dir]"
 ---
 
@@ -10,7 +10,7 @@ A workbench is a directory holding `.professor/workbench.json` below a managed r
 
 A workbench owns its own CLAUDE.md: engine-sync codex build {dir} compiles it into {dir}/AGENTS.md, or under `"orientation": "native"` in `{dir}/.claude/engine-sync.json` has Codex and OpenCode read it in place. Without it a new Codex launch in the workbench starts on the mirror as it stands with a warning, and a Codex reload is refused.
 
-`$ARGUMENTS` selects the verb and directory; resolve a relative directory under the managed root. Pass `.claude/**` and `CLAUDE.md` writes through the `pcm` agent. Use invented examples when writing shared instructions; the example here is `/work/acme/docs/scribe` under managed root `/work/acme`.
+`$ARGUMENTS` selects the verb and directory; resolve a relative directory under the managed root. Use invented examples when writing shared instructions; the example here is `/work/acme/docs/scribe` under managed root `/work/acme`.
 
 | field | type | default | rule |
 | --- | --- | --- | --- |

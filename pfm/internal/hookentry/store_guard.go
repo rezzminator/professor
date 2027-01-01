@@ -90,7 +90,7 @@ var storeGuardClaudeWord = lazyregexp.MustCompile(`(^|[^A-Za-z0-9_.-])claude([^A
 // source, and an env the parse could not unwrap (env -S).
 var storeGuardOpaque = map[string]bool{
 	"eval": true, "source": true, ".": true, "env": true,
-	"bash": true, "sh": true, "zsh": true, "dash": true, "ksh": true,
+	bashShell: true, "sh": true, "zsh": true, "dash": true, "ksh": true,
 }
 
 // storeGuardInert runs nothing else, so the store in its environment is no
@@ -135,7 +135,7 @@ func storeGuardDenies(parts []cmdparse.Part, store, home, cwd string, claudeWord
 			if storeGuardInStore(store, dir) {
 				return true
 			}
-		case base == "cd" || base == "pushd" || base == "popd":
+		case gitGuardChangesDir(base):
 			moved = true
 		case storeGuardOpaque[base] && claudeWord && !walked:
 			storeGuardFailOpen(stderr, "cannot read the command %s runs", base)

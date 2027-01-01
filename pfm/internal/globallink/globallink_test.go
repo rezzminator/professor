@@ -149,8 +149,8 @@ func TestClassifyStates(t *testing.T) {
 	})
 
 	t.Run("dir-kind copy is replaceable, unlike a dir-kind conflict", func(t *testing.T) {
-		target := filepath.Join(root, "dir-copy", "pcm")
-		dirSource := filepath.Join(sourceRepo, "templates", "global", "skills", "pcm")
+		target := filepath.Join(root, "dir-copy", "careful")
+		dirSource := filepath.Join(sourceRepo, "templates", "global", "skills", "careful")
 		writeTree(t, dirSource, map[string]string{"SKILL.md": "skill\n", "nested/a.md": "a\n"})
 		writeTree(t, target, map[string]string{"SKILL.md": "skill\n", "nested/a.md": "a\n"})
 		state, _, err := ClassifyLink(target, dirSource, sourceRepo, Dir)

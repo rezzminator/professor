@@ -1,7 +1,7 @@
 {Event:SessionStart Matcher: Command:{home}/.local/bin/pfm internal hook-event SessionStart Name:SessionStart Async:false}
 {Event:UserPromptSubmit Matcher: Command:{home}/.local/bin/pfm internal hook-event UserPromptSubmit Name:UserPromptSubmit Async:false}
 {Event:SessionEnd Matcher: Command:{home}/.local/bin/pfm internal hook-event SessionEnd Name:SessionEnd Async:false}
-{Event:PreToolUse Matcher:Bash|Edit|Write|MultiEdit|NotebookEdit Command:{home}/.local/bin/pfm internal hook-event PreToolUse Name:PreToolUse Async:false}
+{Event:PreToolUse Matcher:Bash Command:{home}/.local/bin/pfm internal hook-event PreToolUse Name:PreToolUse Async:false}
 {Event:UserPromptSubmit Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude working Name:herdr-working-prompt Async:true}
 {Event:PostToolUse Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude working Name:herdr-working-tool Async:true}
 {Event:PostToolUseFailure Matcher: Command:{home}/.local/bin/pfm internal herdr-state --engine claude working Name:herdr-working-tool-failure Async:true}

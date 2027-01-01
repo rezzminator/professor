@@ -3,13 +3,10 @@
 // through mvdan.cc/sh/v3/syntax. It never writes a parser of its own. Its
 // owners are the git guard (internal/hookentry/git_guard.go), which reads every
 // part and denies a git command whose part did not parse or hit a parse bound,
-// the store guard (internal/hookentry/store_guard.go), which reads each
-// part's Env, and the pcm guard (internal/hookentry/pcm_guard.go), which
-// reads each part's Redirs besides its words. Quote and SplitShellWords are
-// the one POSIX single-quoter and its inverse, which removes quoting and
-// expands nothing.
-// Design: docs/design/hooks/git-guard.md § How it reads a command,
-// docs/design/hooks/pcm-guard.md § How it reads a command.
+// and the store guard (internal/hookentry/store_guard.go), which reads each
+// part's Env. Quote and SplitShellWords are the one POSIX single-quoter and
+// its inverse, which removes quoting and expands nothing.
+// Design: docs/design/hooks/git-guard.md § How it reads a command.
 package cmdparse
 
 import (
@@ -44,21 +41,7 @@ type Call struct {
 	// Vars seeds the parse with variables the command's shell already has
 	// (HOME), so `$HOME/x` resolves; nil seeds nothing.
 	Vars map[string]string
-	// Script is the script file Command was read from; the zero value for a
-	// typed command.
-	Script Script
 }
-
-// Script is a script file a call runs: `$0` and `${BASH_SOURCE[0]}` are Path,
-// and `$1`…`$9` are Args (unset ones empty) outside a function, unless the
-// script reassigns them with shift or set.
-type Script struct {
-	Path string
-	Args []string
-}
-
-// positional are the parameters a Script's Args seed.
-var positional = strings.Fields("1 2 3 4 5 6 7 8 9")
 
 // Part is one simple command of a call, in source order. Program is the
 // command word as written, after unwrapping any wrapper (`timeout 60 env
@@ -107,9 +90,9 @@ type Part struct {
 // Redirect is one redirection: Op as the shell spells it (`>`, `>>`, `&>`,
 // `>&`, `<<`, `<<<`), without its fd number; Target its word, read as an
 // argument is (its source text when the parse cannot know it), which for
-// `<<` is the delimiter and for `<<<` the string; Body a heredoc's text.
+// `<<` is the delimiter and for `<<<` the string.
 type Redirect struct {
-	Op, Target, Body string
+	Op, Target string
 }
 
 // ParseBatch parses every call and returns its parts keyed by Call.ID. The
@@ -133,10 +116,8 @@ type callParser struct {
 	arrays map[string][]string // literal indexed arrays: NAME=(a b c)
 	// env is the assignments in force for the next command (Part.Env); base
 	// is the call's seeded variables, which a child shell inherits.
-	env  map[string]string
-	base map[string]string
-	// script: the command was read from a script file (Call.Script).
-	script  bool
+	env     map[string]string
+	base    map[string]string
 	parts   []Part
 	printer *syntax.Printer
 	// shellDepth counts the literal -c strings the walk is inside, up to
@@ -164,11 +145,6 @@ func parseCall(call Call) *callParser {
 	for name, val := range call.Vars {
 		p.vars[name] = []string{val}
 	}
-	if call.Script.Path != "" {
-		p.vars["0"] = []string{call.Script.Path}
-		p.arrays["BASH_SOURCE"] = []string{call.Script.Path}
-		p.script = true
-	}
 	if len(call.Command) > maxCommandBytes {
 		p.parts = []Part{{Status: StatusUnparsed, Bounded: true}}
 		return p
@@ -177,14 +153,6 @@ func parseCall(call Call) *callParser {
 	if err != nil {
 		p.parts = []Part{{Status: StatusError}}
 		return p
-	}
-	if p.script && !reassignsPositional(file) {
-		for i, name := range positional {
-			p.vars[name] = []string{""}
-			if i < len(call.Script.Args) {
-				p.vars[name] = []string{call.Script.Args[i]}
-			}
-		}
 	}
 	markLasting(file.Stmts, p.lasting)
 	syntax.Walk(file, p.visit)
@@ -210,30 +178,6 @@ func markLasting(stmts []*syntax.Stmt, out map[*syntax.Stmt]bool) {
 			out[s] = true
 		}
 	}
-}
-
-// reassignsPositional reports a shift, or a set given operands, anywhere in
-// file: after one, `$1`… no longer hold the script's arguments.
-func reassignsPositional(file *syntax.File) bool {
-	found := false
-	syntax.Walk(file, func(node syntax.Node) bool {
-		call, ok := node.(*syntax.CallExpr)
-		if !ok || len(call.Args) == 0 {
-			return !found
-		}
-		switch call.Args[0].Lit() {
-		case "shift":
-			found = true
-		case "set":
-			for _, arg := range call.Args[1:] {
-				if lit := arg.Lit(); lit == "--" || !strings.HasPrefix(lit, "-") && !strings.HasPrefix(lit, "+") {
-					found = true
-				}
-			}
-		}
-		return !found
-	})
-	return found
 }
 
 func (p *callParser) visit(node syntax.Node) bool {
@@ -264,20 +208,6 @@ func (p *callParser) visit(node syntax.Node) bool {
 			syntax.Walk(x.Cmd, p.visit)
 		}
 		p.attachRedirs(from, x.Redirs)
-		return false
-	case *syntax.FuncDecl:
-		// A function's $1… are its own arguments, never the script's.
-		saved := map[string][]string{}
-		for _, name := range positional {
-			if vals, ok := p.vars[name]; ok {
-				saved[name] = vals
-				delete(p.vars, name)
-			}
-		}
-		if x.Body != nil {
-			syntax.Walk(x.Body, p.visit)
-		}
-		maps.Copy(p.vars, saved)
 		return false
 	case *syntax.ForClause:
 		iter, ok := x.Loop.(*syntax.WordIter)
@@ -354,9 +284,6 @@ func (p *callParser) attachRedirs(from int, redirs []*syntax.Redirect) {
 			if words := p.args(r.Word); len(words) > 0 {
 				red.Target = words[0].text
 			}
-		}
-		if r.Hdoc != nil {
-			red.Body = p.source(r.Hdoc)
 		}
 		read = append(read, red)
 	}

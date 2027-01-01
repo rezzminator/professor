@@ -20,7 +20,7 @@ internal/headless 2
 internal/headless/run 9
 internal/heal 1
 internal/herdr 17
-internal/hookentry 42
+internal/hookentry 37
 internal/hostfixture 9
 internal/installer 87
 internal/naming 5

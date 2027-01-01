@@ -20,10 +20,7 @@ const (
 	HookHerdrNotificationMatcher = "permission_prompt|elicitation_dialog|idle_prompt|plugin_notification"
 	// HookResumeMatcher selects the SessionStart source Claude reports for
 	// --resume, --continue and the in-app /resume.
-	HookResumeMatcher = "resume"
-	// HookPcmGuardMatcher selects every tool that writes a file: the edit
-	// tools by their path, Bash by its parsed command.
-	HookPcmGuardMatcher = "Edit|Write|MultiEdit|NotebookEdit|Bash"
+	HookResumeMatcher   = "resume"
 	hookEventPreToolUse = "PreToolUse"
 	// HookEventCommand is the `pfm internal` entry that runs every synchronous
 	// job of the event it names in one process (hookentry.HookEvent).
@@ -120,12 +117,6 @@ func HookJobs(home string) []Hook {
 			Matcher: "Bash",
 			Command: binary + " internal orchestrator-wait",
 			Name:    "orchestrator-wait",
-		},
-		{
-			Event:   hookEventPreToolUse,
-			Matcher: HookPcmGuardMatcher,
-			Command: binary + " internal pcm-guard",
-			Name:    "pcm-guard",
 		},
 		{Event: HookEventUserPromptSubmit, Command: binary + " internal epic-inject", Name: "epic-inject"},
 		{Event: HookEventUserPromptSubmit, Command: binary + " internal command-intercept", Name: "command-intercept"},

@@ -25,12 +25,12 @@ A check that could not run (no tool, an error) is an open item, never a clean on
 ## 2. Sort
 
 - Do: the request or the project's rules already settle it — finish it now.
-- Ask: only the user can rule — a choice between real alternatives, a change of scope, and every outward-facing or destructive act (a push to `main`, a tag, publish, deploy, delete beyond this chat's own scratch, send a message, spend money, change an account) the user has not authorized in this chat.
+- Ask: only the user can rule — a choice between real alternatives, a change of scope, and every outward-facing or destructive act (a push to `main`, a tag, publish, deploy, delete beyond this chat's own scratch, send a message, spend money, change an account) the user has not authorized in this chat; a push to `main`, a tag or a release needs the user's ask in this very turn.
 - Tell: nothing to do, but the user must know it — a risk, a caveat, a dissent, a cost.
 
 ## 3. Do
 
-Finish every Do item through the project's own gates and verify each by running it; retry your own errors. Background work this chat started is awaited with one blocking wait when its result still matters, stopped when it does not — nothing stays running unannounced. Remove the scratch this chat created. Commit only where the project's rules let you commit unasked; otherwise the commit is an Ask.
+Finish every Do item through the project's own gates and verify each by running it; retry your own errors. Background work this chat started is stopped when its result no longer matters; when it still does, end the turn saying what runs and go on once it returns — nothing stays running unannounced. Remove the scratch this chat created. Commit only where the project's rules let you commit unasked; otherwise the commit is an Ask.
 
 ## 4. Ask
 
@@ -57,7 +57,7 @@ Turn 4 said "I'll add a test for the empty case later" and no later turn did. Do
 
 ### Example — a green commit that is not on the remote
 
-On a work branch its push failed. Do: `gitter` finishes the push. On `main` the commit stays as it is; the push is an Ask, unless the user asked for it in this chat.
+On a work branch its push failed. Do: `gitter` finishes the push. On `main` the commit stays as it is; the push is an Ask, unless the user asked for it in this turn.
 
 ### Example — an agent still running
 

@@ -5,7 +5,7 @@ visible-to:
 
 # The main chat runs the macOS journey unasked
 
-Binds the main chat; other agents run `infra/fence/journey/run.sh --ci-*` only when briefed to.
+Binds Claude's main chat (Codex and OpenCode hand the user the command); other agents run `infra/fence/journey/run.sh --ci-*` only when briefed to.
 
 - `--ci-mac`: run it whenever a change needs it, god speed or not; never ask or hold a merge for it.
 - The script itself pushes and deletes its `ci-tmp/*` branches on parent and plugin origins, never gitter.

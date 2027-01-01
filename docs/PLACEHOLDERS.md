@@ -169,10 +169,8 @@ They are listed because the template token gate (`dev.sh verify templates`) FAIL
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `{SHA}` | `epics/TEMPLATE.md` | a commit sha |
 | `{MB}` | `docs-commands/git/references/gitter-history.md` | a file size in megabytes |
-| `{SCOPE}` | `global/agents/pcm.md` | the audit scope being run |
-| `{CALLER}` | `global/commands/law/description.md` and every description carrying a `{CALLER}-ONLY` token | the name of the only entity allowed to invoke the entry |
 | `{STATUS_LITERAL}` | `commands/audit/code-hygiene.md` | an example status string literal in the code being audited |
 | `{HHMMSS}` | `global/agents/agent-investigator.md` | the UTC time of the report's write, hours, minutes and seconds |
 | `{WORKTREE}` / `{TARGET}` / `{REPORT_PATH}` | `plugins/flights/plugins/flights/agents/lander.md` | the brief's worktree and target branch; the brief's report path |
-| `{OUT}` / `{SYSTEMS}` / `{SINCE}` / `{TESTS}` / `{REPO}` / `{BATCH}` / `{PAIRS}` / `{CELLS}` / `{FILES}` | `global/agents/interaction-faults.md` and its four `global/agents/interaction-faults-*.md` workers | the interaction-faults brief's run directory, system-name regex, history start date, test-path regex and repository root; a worker's batch shas, pairs file and cell list; a map row's comma-separated paths |
+| `{OUT}` / `{SYSTEMS}` / `{SCOPE}` / `{SINCE}` / `{TESTS}` / `{REPO}` / `{BATCH}` / `{PAIRS}` / `{CELLS}` / `{FILES}` | `global/agents/interaction-faults.md` and its four `global/agents/interaction-faults-*.md` workers | the interaction-faults brief's run directory, system-name regex, history start date, test-path regex and repository root; a worker's batch shas, pairs file and cell list; a map row's comma-separated paths |
 | `{PLUGIN_NAME}` / `{CLAUDE_CODE_VERSION}` / `{NODE_VERSION}` | `global/plugin-ci/ci.yml`, `global/plugin-ci/publish.yml`, `global/plugin-ci/check.yml`, `global/plugin-ci/README.md` | the plugin's name and tool pins, filled when a plugin builds its own workflows from the template |

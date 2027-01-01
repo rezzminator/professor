@@ -1,6 +1,6 @@
 ---
 name: pfm:happy
-description: 'Clears every `pfm doctor` warning — `/pfm:happy`, or asks like "make pfm doctor happy", "get doctor to exit 0"; only the user typing it silences the prompt-drift alarm and redacts callmeter''s store. /pfm:happy → pcm, gitter. Returns doctor''s exit code, rows cleared, rows left. Not for moving to the newest version → /pfm:update.'
+description: 'Clears every `pfm doctor` warning — `/pfm:happy`, or asks like "make pfm doctor happy", "get doctor to exit 0"; only the user typing it silences the prompt-drift alarm and redacts callmeter''s store. /pfm:happy → gitter. Returns doctor''s exit code, rows cleared, rows left. Not for moving to the newest version → /pfm:update.'
 ---
 
 # PFM Happy
@@ -23,7 +23,7 @@ Bring `pfm doctor` on this host to exit 0, each warning cleared at its cause.
 ## Cures
 
 - pfm build BEHIND: `/pfm:update` steps 2, 4 and 5 alone, installing with `pfm install --yes --skip-links`; another machine is updated only on the user's word.
-- Project template updates: per project, a `pcm` ports what `pfm doctor --project-updates --root {project}` lists (`/pfm` holds the verbs), then `~/.claude/scripts/worktree.sh commit`, run from the project, commits them; a red check is fixed and rerun, every other refusal goes to `gitter`. Files another chat holds stay uncommitted, the project named.
+- Project template updates: per project, one sub-agent ports what `pfm doctor --project-updates --root {project}` lists (`/pfm` holds the verbs), then `~/.claude/scripts/worktree.sh commit`, run from the project, commits them; a red check is fixed and rerun, every other refusal goes to `gitter`. Files another chat holds stay uncommitted, the project named.
 - Orphaned kill records: `sqlite3 ~/.local/state/pfm/pfm.db ".backup 'DIR/pfm.db'"`, then `pfm archive --prune-orphans --yes`.
 - Stale `.claude.json.tmp.*` files, dead locks, dead sockets, stranded fallback log rows: prove the owning pid gone, then move them into `DIR`, never delete, even where `fix:` says `rm`.
 - callmeter self-check, coverage, redact-check: run `callmeter selfcheck` to its end in the background; the binary is `~/.local/state/callmeter/bin/{version}/callmeter`, `{version}` the installed plugin's. If redact-check then finds values:

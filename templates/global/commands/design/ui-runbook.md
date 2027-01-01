@@ -44,7 +44,7 @@ G. Greenfield: design from the brand inputs and the stack — the brand hue as a
 
 ## The skill — `SKILL.md`
 
-Written to `skills/ui-design-runbook/SKILL.md` in the draft by `/law:prompt` and `/law:description`, with exactly these sections. Values live in the references, so the file stays near 80 lines.
+Written to `skills/ui-design-runbook/SKILL.md` in the draft by `/law:prompt`, with exactly these sections. Values live in the references, so the file stays near 80 lines.
 
 ```markdown
 ---
@@ -98,7 +98,7 @@ Read the one that owns the value you need; each states current code and names wh
 | --- | --- | --- |
 | <topic> | [<file>](references/<file>) | <what it holds> |
 
-The `documenter` agent writes `references/`; this file is `pcm`'s.
+The `documenter` agent writes `references/`; this file is the main chat's.
 ```
 
 The closing ownership line stays only where the project runs those agents; elsewhere it names whoever the owner assigns.
@@ -120,7 +120,7 @@ Each is written to `skills/ui-design-runbook/references/`: current-state, values
 
 ## The rule — `ui-tokens.md`
 
-Written to `rules/ui-tokens.md` in the draft by `/law:rules`; one line per surface in item 2.
+Written to `rules/ui-tokens.md` in the draft by `/law:prompt`; one line per surface in item 2.
 
 ```markdown
 ---
@@ -141,7 +141,7 @@ Binds every agent editing UI in <surfaces>; tests, the token homes themselves, <
 4. Existing literals: <lint rule> fails each it detects; one it misses moves to a token when an edit changes its line.
 ```
 
-Item 4 without a lint rule reads: "Existing literals move to a token when an edit changes their line." The lint rule itself is a gate for `/design:codebase`; its failure message and the rule's pointer line follow `/law:rules` § Placing a rule from a design.
+Item 4 without a lint rule reads: "Existing literals move to a token when an edit changes their line." The lint rule itself is a gate for `/design:codebase`; its failure message and the rule's pointer line follow `/design:codebase` § Placing a rule.
 
 ## Questions
 
@@ -160,7 +160,7 @@ Each question carries what the code shows (files, carriers, counts), the options
 Run on the draft before returning, each printing the three-state line of `/design:codebase` § Protocol (`CHECK <id> PASS|FAIL|ERROR <detail>`):
 
 - `tokens`: every token name a reference cites exists in its home — FAIL lists the missing; ERROR when no token was parsed from a home.
-- `globs`: as `/law:rules` § Placing a rule from a design defines it.
+- `globs`: as `/design:codebase` § Placing a rule defines it.
 - `contrast`: every pair of step 3 meets its floor — FAIL lists pair, theme and ratio; ERROR when no pair was parsed.
 - `links`: every relative link in the draft resolves.
 - `size`: `SKILL.md` within 500 lines; every reference over 100 lines opens with a contents list.
@@ -176,4 +176,4 @@ The draft tree goes to `$HOME/.local/state/pfm/designs/{project}/ui-runbook/`, `
 4. The measurements: literal counts per surface with the top files, contrast failures, each `UNMEASURED` item.
 5. The check lines.
 
-With the answers, settle each `OPEN-<n>` in the draft, rerun § Checks and reply again. Install waits for `open` PASS: in a project installed from this blueprint, installing into `.claude/` is the `pcm` agent's job, handed the draft path and the install list; elsewhere the owner copies the tree.
+With the answers, settle each `OPEN-<n>` in the draft, rerun § Checks and reply again. Install waits for `open` PASS: in a project installed from this blueprint, the chat copies the tree into `.claude/`; elsewhere the owner does.

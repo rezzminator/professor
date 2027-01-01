@@ -16,7 +16,7 @@ func stageGlobalSource(t *testing.T, repo string) {
 	t.Helper()
 	writeFixture(t, filepath.Join(repo, "templates", "global", "commands", "tokens.md"), "# tokens command\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "commands", "tools", "go.md"), "# go command\n")
-	writeFixture(t, filepath.Join(repo, "templates", "global", "skills", "pcm", "SKILL.md"), "# pcm skill\n")
+	writeFixture(t, filepath.Join(repo, "templates", "global", "skills", "careful", "SKILL.md"), "# careful skill\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "rules", "careful.md"), "# careful rule\n")
 	writeFixture(t, filepath.Join(repo, "templates", "global", "scripts", "worktree.sh"), "#!/bin/sh\n")
 }
@@ -49,8 +49,8 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 			filepath.Join(config, "scripts", "worktree.sh"),
 			filepath.Join(repo, "templates", "global", "scripts", "worktree.sh"))
 		assertLink(t,
-			filepath.Join(config, "skills", "pcm"),
-			filepath.Join(repo, "templates", "global", "skills", "pcm"))
+			filepath.Join(config, "skills", "careful"),
+			filepath.Join(repo, "templates", "global", "skills", "careful"))
 	}
 
 	if _, err := Run(context.Background(), Options{
@@ -65,7 +65,7 @@ func TestUninstallRemovesEveryMachineGlobalCommandAndSkillLink(t *testing.T) {
 			filepath.Join("commands", "tools"),
 			filepath.Join("rules", "careful.md"),
 			filepath.Join("scripts", "worktree.sh"),
-			filepath.Join("skills", "pcm"),
+			filepath.Join("skills", "careful"),
 		} {
 			path := filepath.Join(config, relative)
 			if _, err := os.Lstat(path); !os.IsNotExist(err) {

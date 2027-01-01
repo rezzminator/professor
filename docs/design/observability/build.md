@@ -37,7 +37,7 @@ A pattern's first instance comes first; its other instances are one sweep each. 
 
 ## The project's rules
 
-Rules under `/law:rules`, one per concern this run found evidence for, each opening on the moment of the mistake with the right call, copyable: logging (`logging.md`), how a piece of work ends (outcome words, cause codes, quiet cases), what a new entry, job, service or schedule must bring, what may interrupt, how to investigate and what may never be printed. Placed by `/law:rules` § Placing a rule from a design; one whose door is not built yet lands in the phase that builds the last thing it names.
+Rules under `/law:prompt`, one per concern this run found evidence for, each opening on the moment of the mistake with the right call, copyable: logging (`logging.md`), how a piece of work ends (outcome words, cause codes, quiet cases), what a new entry, job, service or schedule must bring, what may interrupt, how to investigate and what may never be printed. Placed by `/design:codebase` § Placing a rule; one whose door is not built yet lands in the phase that builds the last thing it names.
 
 ## The standing check
 

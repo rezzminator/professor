@@ -33,7 +33,7 @@ func TestRetiredRegistryNames(t *testing.T) {
 			"qa/live":         true,
 			"pfm/refresh":     true,
 			"quality/forlint": true,
-			"pcm":             true,
+			"ask":             true,
 			"chat":            true,
 			"documenter":      true,
 			"km":              true,

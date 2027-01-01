@@ -624,10 +624,10 @@ func TestRetireRenamedGlobalAgentsDeletesOnlyTheInstallersOwnFrrLeftover(t *test
 func TestGlobalSourceRepoRootPrefersExplicitThenRecordedMarker(t *testing.T) {
 	t.Parallel()
 	host, elsewhere := newInstallHost(t), t.TempDir()
-	skill := filepath.Join("templates", "global", "skills", "pcm")
-	writeFixture(t, filepath.Join(elsewhere, skill, "SKILL.md"), "# pcm skill\n")
-	writeFixture(t, host.path(".professor", skill, "SKILL.md"), "# wrong pcm skill\n")
-	link := host.path(".claude", "skills", "pcm")
+	skill := filepath.Join("templates", "global", "skills", "careful")
+	writeFixture(t, filepath.Join(elsewhere, skill, "SKILL.md"), "# careful skill\n")
+	writeFixture(t, host.path(".professor", skill, "SKILL.md"), "# wrong careful skill\n")
+	link := host.path(".claude", "skills", "careful")
 
 	host.mustRun(ModeApply, func(o *Options) { o.SourceRepo = elsewhere })
 	assertLink(t, link, filepath.Join(elsewhere, skill))

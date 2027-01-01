@@ -1,5 +1,5 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: handoff
 description: 'USER-ONLY Continues in a new chat — `/handoff [message]` writes every open thread of the session to a file and reboots this pane into a fresh chat seeded from it; `/handoff --branch [message]` starts that chat detached. Not for forking this conversation → `pfm chat branch`.'
 argument-hint: '[--branch] [message]'

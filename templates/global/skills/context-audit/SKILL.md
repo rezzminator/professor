@@ -37,13 +37,10 @@ A `GAP` line saying `FINDING` means a layer is missing from the list: open the `
 
 ## 3 Limits
 
-Copy each `LIMIT` line verbatim. For every orientation file among the layers (`CLAUDE.md`, `AGENTS.md`), run the `/law:claude-md` truth script and relay its prefixed lines verbatim, the per-chain budget included:
+Copy each `LIMIT` line verbatim. For every orientation file among the layers (`CLAUDE.md`, `AGENTS.md`), run `truth.sh` and relay its prefixed lines verbatim, the per-chain budget included:
 
 ```bash
-F=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/commands/law/claude-md.md
-awk '/^## The truth script/{s=1} s&&/^```bash/{f=1;next} f&&/^```/{exit} f' "$F" > /tmp/context-audit/truth.sh
-[ -s /tmp/context-audit/truth.sh ] || echo "ERROR: no truth script in $F"
-bash /tmp/context-audit/truth.sh {orientation file}
+bash $HOME/.claude/skills/context-audit/truth.sh {orientation file}
 ```
 
 ## 4 Across layers
@@ -66,7 +63,7 @@ One table per engine and loop, ranked by tokens reclaimed: rank, item, ~tokens, 
 - An MCP or built-in tool never used: `permissions.deny`.
 - A cut line, duplicate or contradiction: the prompt-file edit.
 
-Ask the user one AskUserQuestion per table, every row an option carrying its evidence. Before applying any ruling, copy each file it touches to `~/.local/state/context-audit/backup/{timestamp}/` under its absolute path and print the restore command. Prompt-file rulings go to the `pcm` agent in one brief listing every ruled row; config levers are edited in place. Rerun step 1 and show the new numbers.
+Ask the user with AskUserQuestion, one table a question, each row an option carrying its evidence; a table of more than four rows takes several questions, most tokens first. Before applying any ruling, copy each file it touches to `~/.local/state/context-audit/backup/{timestamp}/` under its absolute path and print the restore command. Edit prompt files and config levers in place, `/law:prompt` loaded first. Rerun step 1 and show the new numbers.
 
 ## Rules
 

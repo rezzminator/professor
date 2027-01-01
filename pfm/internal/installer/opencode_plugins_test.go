@@ -62,7 +62,7 @@ func TestOpenCodePluginsRoundTrip(t *testing.T) {
 	for plugin, wants := range map[string][]string{
 		guard: {
 			`const ENTRY = ["internal", "engine-guard", "--engine", "opencode"]`,
-			`const TOOLS = new Set(["bash", "edit", "write", "apply_patch", "multiedit", "patch"])`,
+			`const SHELL_TOOL = "bash"`,
 		},
 		reporter: {`const ENTRY = ["internal", "herdr-state", "--engine", "opencode"]`},
 	} {

@@ -140,5 +140,5 @@ MEASURED {CPU share, frame rate, memory} — on {target}, over {duration} | not 
 UNVERIFIED {what} — {why}, … — the real viewer always, until the user has seen it
 OPEN {fact only the user holds} — {how the work stands around it} | none
 NEXT {what a fourth pass would raise, weakest first} | none
-CALLER Meet the work itself once on its real surface; report how to see it first, then your findings, then NEXT. A further pass only on the user's word: SendMessage to this agent, with the list they ruled. Read a reaction by its content, never its tone: an unclear one keeps {the boldest element} and gets one question, push it further or take it out?
+CALLER Meet the work itself once on its real surface; report how to see it first, then your findings, then NEXT. A further pass only on the user's word: a fresh imaginator, briefed with this return and the list they ruled. Read a reaction by its content, never its tone: an unclear one keeps {the boldest element} and gets one question, push it further or take it out?
 ```

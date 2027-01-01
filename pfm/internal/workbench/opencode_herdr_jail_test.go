@@ -578,9 +578,9 @@ process.stdout.write(JSON.stringify({outcomes, logs, loopRan: ticks > 0}))
 `
 
 // TestOpenCodeEngineGuardPlugin runs the staged plugin under node against a
-// recording pfm: a write tool's call reaches the guard as the hook payload,
-// a deny throws its reason, a read tool never spawns it, and a guard that
-// fails lets the call through with one warning; the guard never blocks
+// recording pfm: a shell call reaches the guard as the hook payload, a deny
+// throws its reason, no other tool spawns it, and a guard that fails lets
+// the call through with one warning; the guard never blocks
 // OpenCode's event loop. The plugin-log-dir plugin loads beside it, as in every
 // chat: the process the guard starts, like an MCP server OpenCode starts, gets
 // the staged folder as PLUGIN_LOG_DIR unless the chat started with a value.
@@ -603,7 +603,7 @@ func TestOpenCodeEngineGuardPlugin(t *testing.T) {
 			binary := filepath.Join(dir, "bin", "pfm")
 			script := "#!/bin/sh\npayload=$(cat)\nprintf '%s|%s|%s\\n' \"$PLUGIN_LOG_DIR\" \"$*\" \"$payload\" >> '" + record + "'\n" +
 				"case $payload in *deny-me*) printf '%s\\n' " +
-				`'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no framework writes"}}'` +
+				`'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no git writes"}}'` +
 				" ;; *crash*) echo broken >&2; exit 3 ;; esac\n"
 			if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
 				t.Fatal(err)
@@ -622,9 +622,10 @@ func TestOpenCodeEngineGuardPlugin(t *testing.T) {
 			payload, err := json.Marshal(
 				map[string]any{"plugin": plugin, "directory": "/proj", "calls": []map[string]any{
 					{"tool": "bash", "args": map[string]any{"command": "ls", "workdir": "src"}},
+					{"tool": "bash", "args": map[string]any{"command": "deny-me"}},
 					{"tool": "write", "args": map[string]any{"filePath": "/proj/deny-me"}},
-					{"tool": "read", "args": map[string]any{"filePath": "/proj/AGENTS.md"}},
-					{"tool": "apply_patch", "args": map[string]any{"patchText": "crash"}},
+					{"tool": "apply_patch", "args": map[string]any{"patchText": "deny-me"}},
+					{"tool": "bash", "args": map[string]any{"command": "crash"}},
 				}},
 			)
 			if err != nil {
@@ -653,7 +654,7 @@ func TestOpenCodeEngineGuardPlugin(t *testing.T) {
 			if err := json.Unmarshal(output, &run); err != nil {
 				t.Fatalf("driver output %q: %v", output, err)
 			}
-			wantOutcomes := []string{"allow", "deny no framework writes", "allow", "allow"}
+			wantOutcomes := []string{"allow", "deny no git writes", "allow", "allow", "allow"}
 			wantLogs := []string{"warn engine guard did not run (fail-open): broken"}
 			if !reflect.DeepEqual(run.Outcomes, wantOutcomes) || !reflect.DeepEqual(run.Logs, wantLogs) ||
 				!run.LoopRan {
@@ -667,9 +668,9 @@ func TestOpenCodeEngineGuardPlugin(t *testing.T) {
 			wantCalls := test.wantLogDir + "|internal engine-guard --engine opencode|" +
 				`{"tool_name":"bash","tool_input":{"command":"ls","workdir":"src"},"cwd":"/proj"}` + "\n" +
 				test.wantLogDir + "|internal engine-guard --engine opencode|" +
-				`{"tool_name":"write","tool_input":{"filePath":"/proj/deny-me"},"cwd":"/proj"}` + "\n" +
+				`{"tool_name":"bash","tool_input":{"command":"deny-me"},"cwd":"/proj"}` + "\n" +
 				test.wantLogDir + "|internal engine-guard --engine opencode|" +
-				`{"tool_name":"apply_patch","tool_input":{"patchText":"crash"},"cwd":"/proj"}` + "\n"
+				`{"tool_name":"bash","tool_input":{"command":"crash"},"cwd":"/proj"}` + "\n"
 			if string(raw) != wantCalls {
 				t.Fatalf("guard calls in %s=\n%s\nwant\n%s", record, raw, wantCalls)
 			}

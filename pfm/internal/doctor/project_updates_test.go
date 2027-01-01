@@ -73,12 +73,12 @@ func TestDoctorProjectUpdatesReportsRetiredNamesInUnpinnedFiles(t *testing.T) {
 	writeProjectUpdatesFixture(
 		t, project, ".claude/codex-build.json", "{\n  \"skills\": [],\n  \"tools\": [\"mcp__chat__chat_ls\"]\n}\n",
 	)
-	writeProjectUpdatesFixture(t, project, "scripts/live.sh", "/pfm:release cut; /pfm:workbench; /pcmx\n")
+	writeProjectUpdatesFixture(t, project, "scripts/live.sh", "/pfm:release cut; /pfm:workbench; /askx\n")
 	clone := t.TempDir()
 	writeProjectUpdatesFixture(t, clone, retired.FileRel, `{"names":[
 		{"name":"/wave","kind":"command","successor":"the flights:foreman agent","match":"family"},
-		{"name":"/pfm:refresh","kind":"command","successor":"the pcm agent","match":"exact"},
-		{"name":"/pcm","kind":"command","successor":"the pcm agent","match":"exact"},
+		{"name":"/pfm:refresh","kind":"command","successor":"/law:doc","match":"exact"},
+		{"name":"/ask","kind":"command","successor":"/law:doc","match":"exact"},
 		{"name":"mcp__chat__","kind":"tool","successor":"mcp__crosschat__*","match":"prefix"}]}`)
 	must(t, paths.WriteSourceRepoMarker(runtime.Paths.Home, clone))
 

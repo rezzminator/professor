@@ -1,5 +1,5 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: token-saving-mode
 description: 'USER-ONLY Runs this chat leaner — `/token-saving-mode` starts a lean loop at medium effort with no ceremony; `/token-saving-mode off` restores automatic effort.'
 argument-hint: "[off]"

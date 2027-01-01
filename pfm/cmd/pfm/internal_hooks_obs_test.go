@@ -58,7 +58,7 @@ func TestRunInternalRecordsEveryDispatchUnderTheHooksComponent(t *testing.T) {
 }
 
 // TestHookEventDecidesAsItsSeparateCommands: a Bash call judged by the one
-// merged PreToolUse command gets the decision, and every reason, that the four
+// merged PreToolUse command gets the decision, and every reason, that the three
 // commands of a chat opened before it give one by one.
 func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
 	home := t.TempDir()
@@ -89,9 +89,9 @@ func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
 		{`{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}`, 1},
 		{
 			`{"tool_name":"Bash","tool_input":{"command":"git commit -m x; ` +
-				`CLAUDE_CONFIG_DIR=~/.claude claude plugin list > .claude/agents/a.md"}}`, 3,
+				`CLAUDE_CONFIG_DIR=~/.claude claude plugin list"}}`, 2,
 		},
-		{`{"tool_name":"Write","tool_input":{"file_path":"` + prompt + `"}}`, 1},
+		{`{"tool_name":"Write","tool_input":{"file_path":"` + prompt + `"}}`, 0},
 		{`{"tool_name":"Read","tool_input":{"file_path":"` + prompt + `"}}`, 0},
 		{`{"tool_name":"Bash","tool_input":`, 0},
 	} {

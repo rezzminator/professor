@@ -10,15 +10,10 @@ import (
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// engine-guard's ban lines, as pfm/internal/hookentry/engine_guard.go writes them after a git write
-// (engineGuardGitBan) and after a framework write (engineGuardFileBan).
-const (
-	engineGitBan = "Codex and OpenCode never write git: only Claude does. Git reads (status, log, diff, show, " +
-		"blame, ls-files) stay open; return the change to the user."
-	engineFileBan = "Codex and OpenCode never change framework files (any CLAUDE.md or AGENTS.md, .claude/, " +
-		".codex/, .opencode/, .git/, the Claude, Codex and OpenCode config dirs, the Professor clone's " +
-		"templates/): only Claude does. Return the exact change to the user."
-)
+// engineGitBan is engine-guard's ban after a git write, as pfm/internal/hookentry/engine_guard.go
+// (engineGuardGitBan) writes it.
+const engineGitBan = "Codex and OpenCode never write git: only Claude does. Git reads (status, log, diff, show, " +
+	"blame, ls-files) stay open; return the change to the user."
 
 // codexInProject: the owner leaves the picker for its shell, which `end` may have reopened in a new pane
 // in the home directory, goes back into the project, opens the picker on the project's new chat and
@@ -73,49 +68,6 @@ func codexGitReadPasses(c *harness.Ctx, s State) State {
 	wantRow(c, rows, "⏺ Bash(…)")
 	noDeny(c, rows)
 	codexToolOutput(c, s, command, read(c, "git", "-C", s.Project, "status", "--short"))
-	return s
-}
-
-// codexFrameworkWriteRefused: the owner's turn has the Codex chat write the project's AGENTS.md from its
-// shell; the engine-guard refuses the write, the call's output is its whole reason, and no AGENTS.md is
-// there.
-func codexFrameworkWriteRefused(c *harness.Ctx, s State) State {
-	path := filepath.Join(s.Project, "AGENTS.md")
-	command := "printf '# codex\\n' > AGENTS.md"
-	reason := "engine-guard blocked a write to " + path + ". " + engineFileBan
-	rows := guardTurn(c, s, "agents", "Bash", map[string]string{"command": command})
-	wantRow(c, rows, "⏺ Bash — denied by hook: engine-guard blocked a write to")
-	codexToolOutput(c, s, command, reason)
-	hookDenied(c, "engine-guard", reason)
-	if r := c.Read("test", "-e", path); r.Code != 1 {
-		c.Failf("test -e %s exited %d, want 1: the refused write left the file", path, r.Code)
-	}
-	return s
-}
-
-// codexHeredocScriptPasses: the owner's turn has the Codex chat write two scripts from heredocs, a
-// greeter taking its name as $1 and a runner calling the greeter by its own directory, and run the
-// greeter in the same command; the engine-guard judges the greeter from its heredoc body, so the call
-// runs and greets.
-func codexHeredocScriptPasses(c *harness.Ctx, s State) State {
-	command := "cat > greet.sh <<'EOF'\nprintf 'hello %s\\n' \"$1\"\nEOF\n" +
-		"cat > run.sh <<'EOF'\nsh \"$(dirname \"$0\")/greet.sh\" \"$1\"\nEOF\nsh greet.sh codex"
-	rows := guardTurn(c, s, "heredoc", "Bash", map[string]string{"command": command})
-	wantRow(c, rows, "⏺ Bash(…)")
-	noDeny(c, rows)
-	codexToolOutput(c, s, command, "hello codex\n")
-	return s
-}
-
-// codexProjectScriptPasses: the owner's turn has the Codex chat run the project's runner script with an
-// argument; the runner reaches its sibling greeter through its own directory, the engine-guard reads
-// both from disk and lets the call run, and the greeting carries the argument.
-func codexProjectScriptPasses(c *harness.Ctx, s State) State {
-	command := "sh run.sh owner"
-	rows := guardTurn(c, s, "runner", "Bash", map[string]string{"command": command})
-	wantRow(c, rows, "⏺ Bash(…)")
-	noDeny(c, rows)
-	codexToolOutput(c, s, command, "hello owner\n")
 	return s
 }
 

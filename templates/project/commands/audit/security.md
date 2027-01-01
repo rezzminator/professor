@@ -61,7 +61,7 @@ argument-hint: [scope]
 
 5. **Session/token management:** Missing refresh token rotation, no invalidation on password change, tokens in URLs/query params.
 
-6. **Feature-flag login bypass:** any magic/demo login path must be gated behind an explicit feature flag that is off in dev/prod env files (enabled only in a dedicated demo env); a bypass the project has removed end to end stays removed — grep for its identifiers outside the tests, and pin the absence with a test.
+6. **Feature-flag login bypass:** any magic/demo login path must be gated behind an explicit feature flag that is off in dev/prod env files (enabled only in a dedicated demo env); a bypass the project has removed end to end stays removed — grep for its identifiers outside the tests.
 
 7. **Header-trust (CWE-290):** authorization/identity/rate-limit decisions read the verified JWT context (`ctx.user`), never a raw header (`X-Forwarded-For`, `X-Real-IP`, `req.headers[...]`). Pin {API_FRAMEWORK} `trust proxy` to the exact proxy hop count.
 

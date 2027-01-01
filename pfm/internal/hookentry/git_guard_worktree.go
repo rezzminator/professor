@@ -166,7 +166,7 @@ func (caller *gitGuardCaller) quotesTilde() bool {
 // beside is the first part of the command, as written, that names the script,
 // a scripts directory or HOME and is neither a run of the script nor a reader.
 // shortcut: a write through a directory above them or a variable the parse
-// cannot know passes; judge writes by pcm-guard's reading if one ever does harm.
+// cannot know passes; follow them if one ever does harm.
 func (caller *gitGuardCaller) beside() string {
 	touches := func(word string) bool {
 		word = strings.TrimRight(word, "/")
@@ -221,7 +221,7 @@ func gitGuardChdir(part *cmdparse.Part, dir, home string) (string, bool) {
 	if filepath.Base(part.Program) != "cd" || !part.Lasting {
 		return "", false
 	}
-	operands, _ := pcmGuardSplit(part.Args)
+	operands := gitGuardOperands(part.Args)
 	target := home
 	if len(operands) > 0 {
 		target = operands[0]

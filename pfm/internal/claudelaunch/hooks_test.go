@@ -41,25 +41,6 @@ func TestBashGuardsRideEveryLaunch(t *testing.T) {
 	}
 }
 
-// pcm-guard rides every launch on every tool that writes a file, so a
-// prompt file is guarded whether the Edit tools or Bash write it.
-func TestPcmGuardRidesEveryWritingTool(t *testing.T) {
-	home := t.TempDir()
-	var got []Hook
-	for _, hook := range HookJobs(home) {
-		if hook.Name == "pcm-guard" {
-			got = append(got, hook)
-		}
-	}
-	want := Hook{
-		Event: hookEventPreToolUse, Matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash",
-		Command: home + "/.local/bin/pfm internal pcm-guard", Name: "pcm-guard",
-	}
-	if len(got) != 1 || got[0] != want {
-		t.Fatalf("pcm-guard hooks=%+v, want exactly %+v", got, want)
-	}
-}
-
 // The Herdr reporter rides every Claude launch: one row per lifecycle event,
 // every state flip async so a turn never waits on Herdr,
 // PermissionRequest reports blocked with the tool it names, and the

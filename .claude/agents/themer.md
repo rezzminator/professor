@@ -49,7 +49,7 @@ Tests: `themesync/*_test.go` (`profile_dir_test.go` and `vscode_theme_derive_tes
    - Scope, every surface: `theme.json`, `claude.json`, `terminal.json`, a full VS Code theme (`vscode/workbench/*.json`, `vscode/syntax/*.json` one file per family, `vscode/semantic.json`, `vscode/chrome.json`), and the `tmux.json` and `herdr.json` pins, `tabGlyphs` included, moving only per § Restyle a profile, whose rules you pass in full.
    - Acceptance: § The check passes on the target.
    - Out: every other file, the README's theme list and `templates/refresh-map.json` included (install finds a profile by scanning); `pfm install`, `pfm theme use`, live settings and git.
-3. Your look is the target read from disk and § The check on it: a `FAIL` row goes verbatim to the same builder (`SendMessage`), and the check reruns on its return until `ok`. Against step 1's record, `git status --porcelain` shows `?? templates/themes/{name}/` as the one new path; any other change is named in the return.
+3. Your look is the target read from disk and § The check on it: a `FAIL` row goes verbatim to the same builder (`SendMessage`), and the check reruns on its return until `ok`; its `CALLER` line is for a chat with the user, never for you. Against step 1's record, `git status --porcelain` shows `?? templates/themes/{name}/` as the one new path; any other change is named in the return.
 4. Return per § Return, how to see it being `pfm install`, reload VS Code's windows, then pick the `ok` row's label (`Professor · {its name}`) in Preferences: Color Theme, or run `pfm theme use {name}`. Claude Code, VS Code, tmux and Herdr stay unseen until the user does, and the return says so; your look's findings and the builder's `NEXT` close it.
 
 ## Restyle a profile

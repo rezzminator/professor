@@ -25,8 +25,8 @@ internal/chat/workbench_name.go 248
 internal/claudelaunch/knobs.go 381
 internal/claudelaunch/parse.go 309
 internal/claudelaunch/render.go 410
-internal/cmdparse/cmdparse.go 523
-internal/cmdparse/words.go 461
+internal/cmdparse/cmdparse.go 450
+internal/cmdparse/words.go 358
 internal/codexappendix/trust.go 529
 internal/codexmeta/header.go 250
 internal/compose/compose.go 1176
@@ -79,8 +79,7 @@ internal/herdr/resolve.go 241
 internal/herdr/tab_label.go 298
 internal/herdr/tab_status.go 369
 internal/herdr/wire.go 583
-internal/hookentry/engine_guard.go 732
-internal/hookentry/git_guard.go 638
+internal/hookentry/git_guard.go 637
 internal/hookentry/herdr_activity.go 439
 internal/hookentry/herdr_clients.go 757
 internal/hookentry/herdr_codex.go 430
@@ -91,9 +90,6 @@ internal/hookentry/herdr_shell.go 520
 internal/hookentry/herdr_state.go 789
 internal/hookentry/herdr_watch.go 522
 internal/hookentry/launch.go 268
-internal/hookentry/pcm_guard.go 635
-internal/hookentry/pcm_guard_code.go 572
-internal/hookentry/pcm_guard_scan.go 619
 internal/hostcheck/store.go 568
 internal/hostcheck/tmux_servers.go 298
 internal/index/opencode.go 432

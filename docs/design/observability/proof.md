@@ -36,4 +36,4 @@ Run before the reply, each printing `CHECK <id> PASS|FAIL|ERROR <detail>`; ERROR
 - `census`: every command of the logger census, run again, gives the recorded counts, a live source only growing; ERROR when a unit listed no source file
 - `privacy`: no file written outside `work/` holds an email address or a masked value, compared inside a script that prints only field and count
 - `standing`: the project's own check passes, and fails on each planted violation; in a `logging` run, the log door's guard
-- `rule`, `globs`: the two checks of `/law:rules` § Placing a rule from a design; the logging rule's planted violation is a bare print, and its `globs` also fails on a source file of the unit no glob covers
+- `rule`, `globs`: the two checks of `/design:codebase` § Placing a rule; the logging rule's planted violation is a bare print, and its `globs` also fails on a source file of the unit no glob covers

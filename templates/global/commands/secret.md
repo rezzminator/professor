@@ -1,5 +1,5 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: secret
 description: 'USER-ONLY Passes a value unseen — `/secret <value>` on a Claude seat saves it to a private file the agent uses only by path; on Codex and OpenCode seats it reaches the model.'
 argument-hint: "<value>"

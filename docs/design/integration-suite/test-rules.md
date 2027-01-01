@@ -1,6 +1,6 @@
 # The testing rules
 
-Which rules [`/design:test-suite`](../../../templates/global/commands/design/test-suite.md) writes for a project, what one looks like, and how to tell later whether it works. Where and when a rule is placed is `/law:rules` § Placing a rule from a design.
+Which rules [`/design:test-suite`](../../../templates/global/commands/design/test-suite.md) writes for a project, what one looks like, and how to tell later whether it works. Where and when a rule is placed is `/design:codebase` § Placing a rule.
 
 ## Contents
 

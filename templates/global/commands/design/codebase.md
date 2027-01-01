@@ -44,7 +44,7 @@ Brownfield runs step 10's measurement before step 1, with the skeleton's pattern
 1. Partition by unit of change. List every concept the target contains; group by what changes together (a prompt + its schema + its call + its store + its test co-change; two features that never co-change are two units). Each unit owns one directory.
 2. Order the tree by flow. Where units form a pipeline, prefix the directories so `ls` prints the execution order (`s1_ingest/`, `s2_parse/` — a leading letter where the language's module names cannot start with a digit); support packages sit beside the flow, named by what they are (`llm/`, `transcript/`, `guards/`, `db/`). A directory named by negation (`utils`, `helpers`, `common`, `misc`, `shared`) is rejected — each file in it is placed with the unit that changes with it, or in a package named by its content.
 3. Fix the anatomy. Every unit directory holds the same file set, so a missing file is a visible gap rather than a search. For an LLM call, e.g.: `README.md` · `prompt.md` (prompt text) · `input.*` (typed input and hyperparameters) · `call.*` (the invocation, through the LLM façade) · `verify.*` (output schema and validation) · `store.*` (persistence) · the file wiring the unit into its caller (`node.*` in a graph runtime, `handler.*` behind a route) — all in the one directory; the path is the registry. README is hand-written, ≤ 20 lines: what the unit does, what feeds it, what it feeds.
-4. Name grep-true. One canonical term per concept, identical in filename, exported identifier, call-site variable, wire key, environment variable and test name; the glossary lists each term with its rejected variants (the glossary feeds the spelling census of § Mechanical gates, and its canonical terms with their homes are the orientation file's Vocabulary — `/law:claude-md`). Generic identifiers (`create`, `handler`, `process`, `data`, `helpers`) are replaced by the concept's word; file names in a flow carry their order.
+4. Name grep-true. One canonical term per concept, identical in filename, exported identifier, call-site variable, wire key, environment variable and test name; the glossary lists each term with its rejected variants (the glossary feeds the spelling census of § Mechanical gates, and its canonical terms with their homes are the orientation file's Vocabulary — `/law:prompt`). Generic identifiers (`create`, `handler`, `process`, `data`, `helpers`) are replaced by the concept's word; file names in a flow carry their order.
 5. Façade the cross-cutting. Each mechanism the project has — process execution, database open, atomic file write, environment reads, clock, metrics, LLM invoke, feature flags, logging (its module and rule: `/design:observability design logging`), the test scratch root, and any domain guard every unit must pass (consent, erasure, provenance) — gets one module; units call the façade, never the primitive. A second surface (an API, a tool server, a UI) calls the unit's typed function; assembling the first surface's argv or parsing its printed output is a primitive like any other, counted per file.
 6. Remove parallel lists. The path is the registry, or one source generates every mirror. A generated mirror is built at install or build time and stays out of version control; where a consumer must read it from a fresh clone, it is tracked and CI regenerates-and-diffs it. A hand-maintained twin (a JSON registry beside a directory listing, a DI container list, a lint allowlist holding path strings, two locale files without a key-parity check, a usage text beside a dispatch table) is redesigned out. Tooling that agents write repeatedly — a test runner, a receipt recorder, a result parser, a declared-vs-executed census — is a versioned script in the project's `scripts/`; an agent session writing its own copy under its work root is the same twin.
 7. Mirror the tests. `tests/<same relative path as the source>`, the language's same-stem convention, or its in-file test module — one test home per source file, and the mirror check looks for that home (a file, or the test-module marker inside the source); a flat catch-all test directory is not admitted; one scratch-root helper (the test jail) owns every temp path a test creates.
@@ -56,7 +56,7 @@ Brownfield runs step 10's measurement before step 1, with the skeleton's pattern
 
 ## Mechanical gates
 
-A law a script can count is enforced by that script on every change; prose repeats none of it, save a rule file teaching the right call (`/law:rules`).
+A law a script can count is enforced by that script on every change; prose repeats none of it, save a rule file teaching the right call (§ Placing a rule).
 
 ### Protocol
 
@@ -87,6 +87,26 @@ Instantiate every class that applies; a class that does not apply is listed as s
 ### Adoption on an existing tree
 
 Measure, commit the baselines, and gate "no new violation" from the first day; each later change shrinks the entries of the files it touches and re-measures. A change that adds logic to an over-ceiling file splits it first; a change that only re-points an import rides the slack.
+
+## Placing a rule
+
+Binds every command or chat that designs a rule for a project.
+
+Claude Code loads a path-scoped rule when a matching file is read or edited with its file tools; a grep, a script or a shell write almost never loads it, so about four writers in five start without it (`docs/design/rules/rules.md` § Reach, measured). So a rule has three carriers:
+
+- Rule file: the law's full text, held here alone.
+- Guard: the check, lint or hook that fails a violation. Its failure message is the one text every writer meets, so it says what to write instead and names the rule's path.
+- Pointer line: `Before writing {files}: read {rule path}`, in the text writers load before the work: the orientation file, a child project's its own.
+
+A line no check can hold is marked in the rule as held by review alone.
+
+- When: once the rule's right call exists, shown by its own example compiling or running in a scratch copy. Until then, or while the brief forbids project edits, the finished rule waits in the design's output, and the build order places it in the change that builds the last thing it names: a rule naming a missing door misleads every agent.
+- Merge: a rule or orientation line already governing the concern is merged into the rule, never left beside it.
+
+The designing command runs two checks before its reply, each printing the three-state line of § Mechanical gates:
+
+- `rule`: in each placed rule, every path, symbol and command exists, its example compiles or runs, the guard fails a violation planted in a scratch copy (plain files, git reading them through `GIT_DIR` and `GIT_WORK_TREE`, never a new repository) with a message saying what to write instead and naming the rule's path, and the pointer line is in its file — FAIL lists each; ERROR when a rule the reply calls placed, or its pointer's file, cannot be read, or its guard did not run. PASS carries `no guard` and its build step where the guard is still to be built, `review only` where no check can hold the rule, `waiting` and what it waits for, or `no rule designed`.
+- `globs`: every glob of every rule matches a tracked file (`git ls-files -- ':(glob)<glob>'`) — FAIL lists the empty globs; ERROR when git listed nothing. A glob of a planned path is listed as planned.
 
 ## Output — the design document
 

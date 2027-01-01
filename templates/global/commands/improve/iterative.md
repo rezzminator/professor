@@ -1,7 +1,7 @@
 ---
-# professor: SOURCE TEMPLATE — edit here for a framework change (routes through the `pcm` agent); project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
+# professor: SOURCE TEMPLATE — edit here for a framework change; project-scaffold customization belongs in its installed local source; engine mirrors are never hand-edited.
 name: improve:iterative
-description: 'Raises anything run by run — `/improve:iterative [target] [angle…]`, or asks like "iteratively improve X", "optimize X again and again". Returns the before/after ledger and the version history. Not for an agent → /law:agent.'
+description: 'Raises anything run by run — `/improve:iterative [target] [angle…]`, or asks like "iteratively improve X", "optimize X again and again". Returns the before/after ledger and the version history.'
 argument-hint: '[target] [angle…]'
 ---
 
@@ -79,4 +79,4 @@ A reaction to the delivered work is read by its content, never by its tone; an a
 - A fact the work needs that sits on disk is read, never asked for. A fact only the user holds is never invented: build around it and name it in the report; ask only for one the work cannot stand without, in one question.
 - A spend cap binds, the user's or one you set, and the report names what it cut.
 - A spend cap or budget the user gave, in the request, the brief or earlier in the chat, is their go for every run inside it, the baseline and all rounds: state each round's run count and projected USD, then start without waiting; a run that would pass it needs their go. With none given, tell the run count and the projected USD before the first paid run of the baseline and of each round and wait for their go; under god speed, set a small cap yourself, record it as a ruling made for the user, and start.
-- Iterative improvement raises the target, never the permissions: every project rule, gate, Git writer and publication boundary holds, and a framework file changes only through its owner (the `pcm` agent).
+- Iterative improvement raises the target, never the permissions: every project rule, gate, Git writer and publication boundary holds, and a framework file changes only on the user's order.

@@ -1,1 +1,2 @@
 scripts/install.sh 11
+scripts/setup-mac.sh 2

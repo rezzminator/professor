@@ -16,12 +16,14 @@ const (
 
 // indicatorTarget is one pane or workspace as Herdr lists it: its id, its
 // agent_status and the custom tokens it holds, all sources' alike (Herdr retains
-// one token map per resource).
+// one token map per resource). chats is a workspace's number of panes Herdr
+// detects an agent in, always 0 on a pane.
 type indicatorTarget struct {
 	kind   string
 	id     string
 	status string
 	tokens map[string]string
+	chats  int
 }
 
 // decodeIndicatorTargets reads a pane.list result and a workspace.list result
@@ -51,8 +53,12 @@ func decodeIndicatorTargets(
 		return nil, nil, fmt.Errorf("herdr workspace.list: decode result %q: %w", workspaceResult, err)
 	}
 	targets = make([]indicatorTarget, 0, len(panes)+len(workspaces.Workspaces))
+	chats := map[string]int{}
 	for index := range panes {
 		pane := &panes[index]
+		if pane.Agent != "" {
+			chats[pane.WorkspaceID]++
+		}
 		if pane.PaneID == "" {
 			skipped = append(
 				skipped,
@@ -74,6 +80,7 @@ func decodeIndicatorTargets(
 		}
 		targets = append(targets, indicatorTarget{
 			kind: targetWorkspace, id: workspace.WorkspaceID, status: workspace.Status, tokens: workspace.Tokens,
+			chats: chats[workspace.WorkspaceID],
 		})
 	}
 	return targets, skipped, nil
@@ -101,13 +108,28 @@ func wantedIndicators(status string, blinkOn bool) (tokens map[string]string, kn
 	return map[string]string{IndicatorUnknown: GlyphUnknown}, false
 }
 
-// indicatorPatch is the token patch that takes current to want over the four
-// indicator tokens alone: a wanted token that is absent or differs is set, a
+// withChatCount adds the IndicatorChats token for chats to want; none for 0.
+func withChatCount(want map[string]string, chats int) map[string]string {
+	if chats == 0 {
+		return want
+	}
+	if want == nil {
+		want = map[string]string{}
+	}
+	want[IndicatorChats] = fmt.Sprintf("%d chats", chats)
+	if chats == 1 {
+		want[IndicatorChats] = "1 chat"
+	}
+	return want
+}
+
+// indicatorPatch is the token patch that takes current to want over the
+// indicator tokens and IndicatorChats alone: a wanted token that is absent or differs is set, a
 // held one that is not wanted is cleared (nil), every other token — another
 // source's — is never named. nil when nothing differs.
 func indicatorPatch(current, want map[string]string) map[string]*string {
 	var patch map[string]*string
-	for _, token := range IndicatorTokens() {
+	for _, token := range append(IndicatorTokens(), IndicatorChats) {
 		glyph, wanted := want[token]
 		held, has := current[token]
 		switch {

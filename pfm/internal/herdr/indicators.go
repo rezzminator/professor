@@ -39,6 +39,11 @@ const (
 	GlyphUnknown = "○"
 )
 
+// IndicatorChats is the workspace token holding how many chats the space has
+// open ("5 chats"); a space with none carries no token. It is no state mark,
+// so IndicatorTokens leaves it out and the theme sync never colors it.
+const IndicatorChats = "pfm_chats"
+
 // IndicatorTokens lists every indicator token, in sidebar order.
 func IndicatorTokens() []string {
 	return []string{IndicatorWorking, IndicatorBlocked, IndicatorDone, IndicatorUnknown}
@@ -289,7 +294,7 @@ func (painter *indicatorPainter) paintFrom(ctx context.Context, scan, fresh bool
 	painter.hasDone = false
 	for _, target := range targets {
 		want, known := wantedIndicators(target.status, blinkOn)
-		patch := indicatorPatch(target.tokens, want)
+		patch := indicatorPatch(target.tokens, withChatCount(want, target.chats))
 		if patch == nil && known && target.status != string(StateBlocked) && target.status != agentStatusDone {
 			continue // no write, and only a blocked or done pane keeps the blinker alive: a proof changes nothing
 		}

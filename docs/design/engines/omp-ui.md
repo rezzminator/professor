@@ -23,6 +23,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The artifact tool](#the-artifact-tool)
 - [Handoff compaction](#handoff-compaction)
 - [/pfm:reload](#pfmreload)
+- [/pfm:space](#pfmspace)
 - [/read](#read)
 - [/handoff](#handoff)
 - [crosschat](#crosschat)
@@ -46,7 +47,7 @@ For each omp account in use, `wireOMPPlugins` stages the five plugin parts from 
 | crosschat | `extensions/professor-crosschat.ts` | chat tools and messages |
 | engine-sync | `extensions/professor-engine-sync.ts` | project rules, opted-in user rules and the project's agents |
 | handoff-compaction | `extensions/professor-handoff-compaction.ts` | handoff compaction and frontier tools |
-| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload`, `/read` and the page reader's no-proxy guard |
+| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload`, `/pfm:space`, `/read` and the page reader's no-proxy guard |
 | thinking-harder | `extensions/professor-thinking-harder.ts` | effort switch |
 
 - A plugin's `omp/index.ts` exports a default function that starts the extension. It can import from its own `omp/` and sibling `core/`, and nowhere else in the plugin. Relative imports end in `.ts`, types use `import type`, and the code runs under type stripping.
@@ -276,6 +277,10 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 - Not covered: omp failing after the trial went well and the old process is gone. The terminal then shows why, and the chat is opened by hand.
 - `startOMP`, `tryStart` and `accountHome` are shared with `/handoff` within the professor plugin.
 - Checked against omp 19.9.1.
+
+## /pfm:space
+
+`/pfm:space name` moves the chat to the Herdr workspace of that name and keeps it there; bare, it returns the chat to its project's. A name of several words stands in quotes. professor's `omp/space.ts` runs `pfm chat space` and shows its one line, or its reason for a failure, on the screen: no model turn, as in Claude Code. It hands pfm the session on the screen the way omp's own shells do (`PI_SESSION_ID`, `PI_SESSION_FILE`), so it moves the right chat after `/new` too.
 
 ## /read
 

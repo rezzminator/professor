@@ -11,7 +11,7 @@ Arguments: $ARGUMENTS
 
 A new chat is born in the space it was started from: the picker's new-chat row of a space's group, else the space of the chat starting it (`pfm chat new`, `pfm chat branch`, `pfm chat reload --new` and `/handoff`, keeping the chat left behind's), else the space whose Herdr workspace `claude` was typed in; with none, its folder-derived project space. crosschat's `new` tool inherits no space: its `space` argument names the workspace, else the chat opens in its project's. This command moves a chat into a space or back out. A chat stays in its space through reload, resume, restore and reconcile, and the picker's rail groups it under the space's name. Outside Herdr nothing is inherited, but a space this command sets is still recorded and grouped in the rail.
 
-Typed on a Claude seat, `/pfm:space …` never reaches the model: the `pfm internal command-intercept` UserPromptSubmit hook runs it and blocks the prompt, showing the verb's line, then clears the typed command from the input box, leaving any other text there. This body serves Codex and OpenCode seats and a model asked to move the chat.
+Typed on a Claude seat, `/pfm:space …` never reaches the model: the `pfm internal command-intercept` UserPromptSubmit hook runs it and blocks the prompt, showing the verb's line, then clears the typed command from the input box, leaving any other text there. In omp the professor plugin's `/pfm:space` runs it, also without the model. This body serves Codex and OpenCode seats and a model asked to move the chat.
 
 ## Run
 

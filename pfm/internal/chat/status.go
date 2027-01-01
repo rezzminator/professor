@@ -7,29 +7,11 @@ import (
 	"time"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/gather"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
-
-// StatusRequest selects one chat and the optional answers to attach.
-type StatusRequest struct {
-	Target string
-	// Summary summarizes the last exchange (cached by transcript offset).
-	Summary bool
-	// Ask answers the chat's current status from its live pane capture and
-	// last exchange — never cached, since a pane changes continuously.
-	Ask bool
-	// Engine and Model override the configured ask runner for Summary/Ask.
-	Engine pfmengine.ID
-	Model  string
-	// Capture overrides the tmux pane read InspectSeat falls back to when the
-	// transcript cannot decide working-vs-idle or blocked. Nil is the real
-	// capture.
-	Capture PaneCapture
-}
 
 // deadStatus is status for a chat found ended: dead, idle for no time, no error.
 func deadStatus(status headless.Status) headless.Status {

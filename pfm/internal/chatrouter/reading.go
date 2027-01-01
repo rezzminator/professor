@@ -2,7 +2,7 @@ package chatrouter
 
 // The reading verbs on crosschat: status here, the rest in whoami.go, transcripts.go, chats.go and
 // reading_follow.go. Each asks crosschat and answers in pfm's types; a column only pfm or tmux knows (the
-// tmux session name, Herdr presence, the configured ask engine) is joined onto crosschat's row here.
+// tmux session name, Herdr presence) is joined onto crosschat's row here.
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/rezzminator/professor/pfm/internal/chat"
 	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/headless"
 	"github.com/rezzminator/professor/pfm/internal/spawn"
@@ -62,9 +61,6 @@ type chatFacts struct {
 	IdleSeconds    int64  `json:"idle_seconds"`
 	TurnStartedAt  int64  `json:"turn_started_at"`
 	ContextPct     int64  `json:"context_pct"`
-	Summary        string `json:"summary"`
-	SummaryCached  bool   `json:"summary_cached"`
-	Ask            string `json:"ask"`
 }
 
 func (facts chatFacts) name() string {
@@ -106,39 +102,14 @@ func words(ctx context.Context, server *conn, request Request) (Answer, error) {
 	return answer, err
 }
 
-// Status is the chat's state, with the model-written summary and account asked for; the engine and model
-// that write them default to pfm's configured ask runner. A dead chat is a status, not an error.
-func (verbs Verbs) Status(ctx context.Context, request chat.StatusRequest) (headless.Status, error) {
+// Status is the target chat's state. A dead chat is a status, not an error.
+func (verbs Verbs) Status(ctx context.Context, target string) (headless.Status, error) {
 	server, err := verbs.connect(ctx)
 	if err != nil {
 		return headless.Status{}, err
 	}
 	defer server.close()
-	flags := map[string]any{flagJSON: true}
-	if request.Summary || request.Ask {
-		if request.Summary {
-			flags["summary"] = true
-		}
-		if request.Ask {
-			flags["ask"] = true
-		}
-		engine, model := request.Engine, request.Model
-		if engine == "" && verbs.Runtime != nil {
-			if engine, err = verbs.Runtime.Config.DefaultEngine(); err != nil {
-				return headless.Status{}, err
-			}
-		}
-		if model == "" && verbs.Runtime != nil {
-			model = verbs.Runtime.Config.Ask.PrefsFor(engine).Model
-		}
-		if engine != "" {
-			flags["engine"] = engineName(engine)
-		}
-		if model != "" {
-			flags[keyModel] = model
-		}
-	}
-	facts, err := verbs.facts(ctx, server, "status", request.Target, flags, codeNotRunning)
+	facts, err := verbs.facts(ctx, server, "status", target, map[string]any{flagJSON: true}, codeNotRunning)
 	if err != nil {
 		return headless.Status{}, err
 	}
@@ -201,7 +172,6 @@ func statusOf(facts chatFacts) headless.Status {
 	status := headless.Status{
 		Name: facts.name(), State: state(facts.State), Engine: pfmEngine(facts.Engine), Model: facts.Model,
 		CWD: facts.Directory, SessionID: facts.SessionID, ContextPct: float64(facts.ContextPct),
-		Summary: facts.Summary, Ask: facts.Ask,
 	}
 	seat := seatOf(facts.Terminal)
 	switch {
@@ -220,7 +190,7 @@ func statusOf(facts chatFacts) headless.Status {
 	if status.State == headless.StateWorking && facts.TurnStartedAt > 0 {
 		status.TurnStartedAt = time.UnixMilli(facts.TurnStartedAt).UTC().Format(time.RFC3339)
 	}
-	status.LostNote, status.SummaryCached = lostNote(facts), facts.SummaryCached
+	status.LostNote = lostNote(facts)
 	status.Last = facts.LastEntry
 	return status
 }

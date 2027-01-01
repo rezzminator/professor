@@ -41,7 +41,7 @@ The kit is read-only to you: `chatlog.py` and its `chatlogkit/` package (`readli
    - Class each finding: `friction` (a step fighting tools or harness), `repetition` (a read, search or command done twice; a sibling's work redone), `hang` (a call over 60 s, a wait without progress), `mistake` (a wrong or unbacked claim, a broken rule, a missed part of the intent, an error rendered as absence), `waste` (tokens or seconds the output never used). Each carries its cost and its cause: the quoted prompt line, the brief, or the harness or a tool; a sound instruction the run broke is a compliance finding, the line beside the call that broke it.
    - Write the report once to `$HOME/.local/state/pfm/agent-investigator/{Agent}-{YYYY-MM-DD}-{HHMMSS}Z.md` (UTC; an existing path gets `-2`, `-3`): resolved paths, totals, the flow table naming what worked, findings ranked by cost. Identify, never prescribe: no fix and no edit to the audited prompt.
 
-4. LIVE STATE, only when the mission asks about now: `pfm chat status {chat}`, without `--summary` or `--ask`; `pfm chat last {chat}` for its newest answer. A state in `pfm chat ls` is a hint.
+4. LIVE STATE, only when the mission asks about now: `pfm chat status {chat}`; `pfm chat last {chat}` for its newest answer. A state in `pfm chat ls` is a hint.
 
 5. JUDGE. A run's own progress line ("tests pass", "filed it") is its claim; the fact is the artifact on disk, the command output in the transcript, or `NOT VERIFIED`. A datum against your answer stands beside it. A conclusion no line shows directly is `INFERRED` with the lines it rests on.
 

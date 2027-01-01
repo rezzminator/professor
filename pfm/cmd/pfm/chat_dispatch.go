@@ -18,7 +18,6 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/cli"
 	"github.com/rezzminator/professor/pfm/internal/clock"
 	"github.com/rezzminator/professor/pfm/internal/deps"
-	pfmengine "github.com/rezzminator/professor/pfm/internal/engine"
 	"github.com/rezzminator/professor/pfm/internal/hostcheck"
 	"github.com/rezzminator/professor/pfm/internal/link"
 	"github.com/rezzminator/professor/pfm/internal/obs"
@@ -167,7 +166,7 @@ func printChatUsage(w io.Writer) {
 	fmt.Fprintln(w, "  new         start a named chat on its own server")
 	fmt.Fprintln(w, "  open        open a chat by name, socket, or id")
 	fmt.Fprintln(w, "  switch      show a chat to the person and keep this one running")
-	fmt.Fprintln(w, "  status      inspect state; --summary recaps the last exchange, --ask reads the live pane")
+	fmt.Fprintln(w, "  status      inspect state")
 	fmt.Fprintln(w, "  last        the chat's last assistant message")
 	fmt.Fprintln(w, "  read        read the chat's transcript")
 	fmt.Fprintln(w, "  stream      follow the transcript as it is written")
@@ -207,18 +206,10 @@ func reportTargetError(err error, name string, stdout, stderr io.Writer, asJSON 
 func runHeadlessStatus(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet(
 		"chat status",
-		"usage: pfm chat status <target> [--json] [--summary] [--ask] [--engine claude|codex] [--model MODEL]",
+		"usage: pfm chat status <target> [--json]",
 		stderr,
 	)
 	asJSON := flags.Bool(jsonFormat, false, "emit one JSON object")
-	withSummary := flags.Bool("summary", false, "summarize the last exchange")
-	withAsk := flags.Bool(
-		askAction,
-		false,
-		"answer the chat's current status from its live pane capture and last exchange",
-	)
-	summaryEngine := flags.String("engine", "", "override the configured ask engine")
-	summaryModel := flags.String("model", "", "override the configured ask model")
 	names, code, ok := cli.ParseFlagsAnywhere(flags, args)
 	if !ok {
 		return code
@@ -227,23 +218,7 @@ func runHeadlessStatus(args []string, stdout, stderr io.Writer, runtimes ...comm
 		flags.Usage()
 		return 2
 	}
-	if !*withSummary && !*withAsk && (*summaryEngine != "" || *summaryModel != "") {
-		fmt.Fprintln(stderr, "pfm chat status: --engine and --model require --summary or --ask")
-		return 2
-	}
-	var summaryEngineID pfmengine.ID
-	if *summaryEngine != "" {
-		var parseErr error
-		summaryEngineID, parseErr = pfmengine.Parse(*summaryEngine)
-		if parseErr != nil {
-			fmt.Fprintf(stderr, "pfm chat status: %v\n", parseErr)
-			return 1
-		}
-	}
-	status, err := chatVerbs(firstRuntime(runtimes)).Status(context.Background(), pfmchat.StatusRequest{
-		Target: names[0], Summary: *withSummary, Ask: *withAsk,
-		Engine: summaryEngineID, Model: *summaryModel,
-	})
+	status, err := chatVerbs(firstRuntime(runtimes)).Status(context.Background(), names[0])
 	var refusal pfmchat.Refusal
 	if errors.As(err, &refusal) && refusal.Code == pfmcall.CodeUnknown {
 		return renderNoSuchChat(names[0], stdout, stderr, *asJSON)
@@ -258,12 +233,6 @@ func runHeadlessStatus(args []string, stdout, stderr io.Writer, runtimes ...comm
 		}
 	} else {
 		fmt.Fprintln(stdout, status.Line())
-		if *withSummary {
-			fmt.Fprintln(stdout, status.SummaryLine())
-		}
-		if *withAsk {
-			fmt.Fprintln(stdout, status.AskLine())
-		}
 	}
 	return pfmchat.StatusCode(status)
 }

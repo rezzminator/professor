@@ -1,6 +1,6 @@
 usage:
   crosschat ls [--all] [--killed] [--uncapped] [--engine E] [--directory D] [--session S]... [--json]
-  crosschat status CHAT [--json] [--summary] [--ask] [--engine claude|codex] [--model M]
+  crosschat status CHAT [--json]
   crosschat last CHAT [--json]
   crosschat call [--force-now] [--then MSG]... [--file PATH] [--wait S] [--wake] [--from CHAT] [--json] TO MESSAGE | --to TO[,TO...] MESSAGE
   crosschat ask [--timeout S] [--settle S] [--now] [--progress] [--json] TO MESSAGE

@@ -225,36 +225,12 @@ func TestChatVerbsAnswerFromCrosschat(t *testing.T) {
 			wantStdout: "w1\tworking\tidle=0s\tcc\tm\n", wantAsked: []string{`status {"args":["w1"],"json":true}`},
 		},
 		{
-			name: "status with summary and ask", args: []string{"status", "w1", "--summary", "--ask", "--engine", "claude", "--model", "m"},
-			answer: always(chatrouter.FakeAnswer{JSON: map[string]any{
-				"address": "w1", "name": "w1", "engine": "claude", "state": "busy", "model": "m",
-				"summary": "cache now keys the last exchange", "ask": "running tests",
-			}}),
-			wantStdout: "w1\tworking\tidle=0s\tcc\tm\nsummary: cache now keys the last exchange\nask: running tests\n",
-			wantAsked:  []string{`status {"args":["w1"],"ask":true,"engine":"claude","json":true,"model":"m","summary":true}`},
-		},
-		{
-			name: "status engine without summary or ask", args: []string{"status", "w1", "--engine", "claude"},
-			answer:     always(chatrouter.FakeAnswer{}),
-			wantCode:   2,
-			wantStderr: "pfm chat status: --engine and --model require --summary or --ask\n",
-		},
-		{
 			name: "status of an ended chat", args: []string{"status", "w1"},
 			answer: always(chatrouter.FakeAnswer{JSON: map[string]any{
 				"address": "w1", "name": "w1", "engine": "codex", "state": "ended",
 			}}),
 			wantCode: 3, wantStdout: "w1\tdead\tidle=0s\tcx\n",
 			wantAsked: []string{`status {"args":["w1"],"json":true}`},
-		},
-		{
-			name: "status with a kept summary", args: []string{"status", "w1", "--summary", "--engine", "claude", "--model", "m"},
-			answer: always(chatrouter.FakeAnswer{JSON: map[string]any{
-				"address": "w1", "name": "w1", "engine": "claude", "state": "busy", "model": "m",
-				"summary": "cache now keys the last exchange", "summary_cached": true,
-			}}),
-			wantStdout: "w1\tworking\tidle=0s\tcc\tm\nsummary(cached): cache now keys the last exchange\n",
-			wantAsked:  []string{`status {"args":["w1"],"engine":"claude","json":true,"model":"m","summary":true}`},
 		},
 		{
 			name: "status of a lost chat", args: []string{"status", "w1"},

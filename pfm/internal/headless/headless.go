@@ -134,10 +134,7 @@ type Status struct {
 	// RestID is native rest evidence for a watch, never transcript content.
 	RestID string `json:"-"`
 	// LostNote is the seat loss note from fleetdb seat.lost_note, empty unless the seat was lost.
-	LostNote      string `json:"lost_note,omitempty"`
-	Summary       string `json:"summary,omitempty"`
-	SummaryCached bool   `json:"summary_cached,omitempty"`
-	Ask           string `json:"ask,omitempty"`
+	LostNote string `json:"lost_note,omitempty"`
 
 	// PendingTool and QuietSeconds are evidence for internal/chat's pane rule,
 	// outside the JSON contract. PendingTool is the tool name of the newest
@@ -146,22 +143,6 @@ type Status struct {
 	// live chat with a transcript (IdleSeconds is zeroed while working).
 	PendingTool  string `json:"-"`
 	QuietSeconds int64  `json:"-"`
-}
-
-// SummaryLine is the human status suffix. Cached summaries say so at the
-// label, while structured output carries SummaryCached separately.
-func (status Status) SummaryLine() string {
-	label := "summary"
-	if status.SummaryCached {
-		label = "summary(cached)"
-	}
-	return label + ": " + status.Summary
-}
-
-// AskLine is the human status suffix for --ask. Ask never caches, so unlike
-// SummaryLine there is no cached/live label to carry.
-func (status Status) AskLine() string {
-	return "ask: " + status.Ask
 }
 
 // Alive reports whether the chat is a running seat, which is the only

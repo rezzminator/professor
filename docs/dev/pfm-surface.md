@@ -129,7 +129,7 @@ The verbs route to crosschat. A new chat's account is the named home, else the h
 | `open` | ● | Open/attach an existing chat. |
 | `read` | ● | Read transcript (full/excerpt). |
 | `last` | ● | Newest entry by role. |
-| `status` | ◆ | Inspect liveness/state, on crosschat's `status`. `--summary` adds a model-written recap of the last exchange and `--ask` an account of what the chat is doing now; crosschat computes both afresh on each call. `--engine`/`--model` override the configured `ask` engine and model for that call. |
+| `status` | ◆ | Inspect liveness/state, on crosschat's `status`. |
 | `stream` | ● | Follow output live. |
 | `call` | ● | Type into a pane (signing rules unchanged). Delivery is crosschat's. Exit `10` (`call.CodeHostRefused`) means pfm refused to host or attach a chat where its caller is: `host refused at {door}: {reason}`. `open` of a target whose lookup fails answers `pfmcall.LookupFailed(err)` at both doors: status `error`, code `CodeLookupFailed` (2). `last` of an empty answer is an ok receipt with empty text at both doors; `pfm chat read` takes its refusals from `chat.LastRefusal`, so an ambiguous read exits 2 with `pfm chat: …`. |
 | `ask` | ● | Send and wait for the answer, on crosschat's `ask`: exit 0 answered, 5 timed out, 6 not delivered or unsigned, 7 another message reached the chat, 3 not running, or it ended before it answered, 4 no such chat. |

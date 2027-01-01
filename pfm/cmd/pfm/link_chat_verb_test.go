@@ -70,12 +70,6 @@ func TestChatVerbsAcrossALink(t *testing.T) {
 			wantRemote: "'chat' 'status' '--json' 'builder'",
 		},
 		{
-			args:       []string{"status", "--engine", "claude", "--summary", "devbox:builder"},
-			remote:     answer(0, "working\n", ""),
-			wantStdout: "working\n",
-			wantRemote: "'chat' 'status' '--engine' 'claude' '--summary' 'builder'",
-		},
-		{
 			args:       []string{"read", "--tail", "3", "devbox:builder"},
 			remote:     answer(0, "A: done\n", ""),
 			wantStdout: "A: done\n",

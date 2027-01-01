@@ -191,7 +191,7 @@ var fixedCommands = []Entry{
 	{
 		Name:        "herdr",
 		Purpose:     "attaching to Herdr chat panes",
-		InstallHint: "curl -fsSL https://releases.herdr.dev/app/install.sh | sh (https://herdr.dev)",
+		InstallHint: "curl -fsSL https://herdr.dev/install.sh | sh (https://herdr.dev)",
 		MissingCost: "the herdr theme surface and Herdr chat panes are unavailable",
 	},
 	{

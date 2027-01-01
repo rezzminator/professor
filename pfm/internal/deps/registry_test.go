@@ -273,7 +273,7 @@ func TestHerdrRegistryEntryNamesItsInstallRouteAndWhatItsAbsenceCosts(t *testing
 		if entry.Name != "herdr" {
 			continue
 		}
-		const wantHint = "curl -fsSL https://releases.herdr.dev/app/install.sh | sh (https://herdr.dev)"
+		const wantHint = "curl -fsSL https://herdr.dev/install.sh | sh (https://herdr.dev)"
 		const wantCost = "the herdr theme surface and Herdr chat panes are unavailable"
 		if entry.InstallHint != wantHint || entry.MissingCost != wantCost || entry.Required {
 			t.Errorf("herdr entry hint=%q cost=%q required=%v, want %q / %q / false",

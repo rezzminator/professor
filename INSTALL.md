@@ -211,7 +211,7 @@ On macOS, make the same filesystem moves, then log in once on account 1 with `CL
 
 Herdr is a separate program, and pfm never installs it. Without it, `pfm doctor` prints `dep herdr path=(none) MISSING optional — the herdr theme surface and Herdr chat panes are unavailable`, and a theme change reaches three surfaces instead of four. To add it:
 
-1. Install Herdr: `curl -fsSL https://releases.herdr.dev/app/install.sh | sh` (see [herdr.dev](https://herdr.dev)).
+1. Install Herdr: `curl -fsSL https://herdr.dev/install.sh | sh` (see [herdr.dev](https://herdr.dev)).
 2. Rerun `pfm install --yes`. Install wires what needs Herdr only when it finds Herdr: Herdr's Claude integration once per Claude settings store, the shell block, the key bindings and the Herdr theme block (`# >>> pfm theme >>>`). The pane reporter pfm always carries does nothing outside Herdr. Until then `pfm doctor` warns `deps_since_install … appeared since the last install, not yet wired: herdr — fix: pfm install --yes`.
 
 What the install then sets up:
@@ -388,6 +388,16 @@ An explicitly empty `codex.homes` array in the PFM machine config is authoritati
 ```
 
 With an empty list, PFM does not fall back to the default home or write its Codex mirrors, configuration defaults, or hooks. If `ask.engine` is explicitly `codex`, select a configured engine there or remove that override; an explicit engine with no accounts is a configuration error. An omitted `ask.engine` is chosen from the available roster.
+
+### omp on another Mac
+
+One command sets up [omp](https://omp.sh) the way Professor runs it on a Mac that has none of it: the command-line tools (Homebrew must be there), Claude Code, omp at the version Professor's prompt is cut from, Herdr, this clone in `~/.professor`, the config and `pfm install`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rezzminator/professor/develop/scripts/setup-mac.sh | bash
+```
+
+Close every `claude` first: Claude's account files in `~/.claude` move to `~/.cc/1`. It ends with one `ok` or `MISSING` line per part and the logins left to you; it copies no login. An existing `pfm.config.json` and omp `config.yml` stay. Rerun it to update, in place of `omp update`, which moves omp past that version.
 
 ### More than one omp account
 

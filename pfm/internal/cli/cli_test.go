@@ -20,6 +20,18 @@ func TestParseFlagsAnywhere(t *testing.T) {
 	}
 }
 
+func TestParseFlagsAnywhereStopsForAllWordsAfterDelimiter(t *testing.T) {
+	flags := NewFlagSet("keys", "usage: keys", io.Discard)
+	literal := flags.Bool("literal", false, "")
+	name := flags.String("name", "", "")
+	args := []string{"--name", "--", "seat", "--literal", "--", "key", "-h", "--literal=false"}
+	got, code, ok := ParseFlagsAnywhere(flags, args)
+	want := []string{"seat", "key", "-h", "--literal=false"}
+	if !ok || code != 0 || !*literal || *name != "--" || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, name %q literal %t, code %d ok %t", got, *name, *literal, code, ok)
+	}
+}
+
 func TestCloseResourceRecordsFirstFailure(t *testing.T) {
 	exitCode := 0
 	var stderr bytes.Buffer

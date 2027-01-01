@@ -105,11 +105,14 @@ func deadCodexRollout(t *testing.T, transcript, id string) {
 
 // A refused call says which argument is wrong, never only the usage text.
 func TestChatCallRefusalsNameTheirReason(t *testing.T) {
+	var usage bytes.Buffer
+	if code := runHeadlessCall(t.Context(), []string{"--help"}, io.Discard, &usage); code != 0 || usage.Len() == 0 {
+		t.Fatalf("call help: exit %d, usage %q", code, usage.String())
+	}
 	path := filepath.Join(t.TempDir(), "message.txt")
 	if err := os.WriteFile(path, []byte("body"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	usage := "usage: pfm chat call [--force-now] [--then STEER]... [--file PATH] [--allow-unsigned] <target> <message>\n       pfm chat call [flags] --to TARGET[,TARGET...] [--to TARGET]... <message>\n       several targets are a broadcast: delivered in parallel, one report per target,\n       exit 0 only when every target took it\n       `/compact` is refused here — pfm never types a compaction\n"
 	both, noMessage, noTarget := "pfm chat call: --file and a message argument both given; pass one\n", "pfm chat call: no message given; pass <message> or --file PATH\n", "pfm chat call: no target chat given\n"
 	for _, tc := range []struct {
 		args []string
@@ -126,8 +129,8 @@ func TestChatCallRefusalsNameTheirReason(t *testing.T) {
 	} {
 		var stdout, stderr bytes.Buffer
 		code := run(append([]string{"chat", "call"}, tc.args...), &stdout, &stderr)
-		if code != 2 || stderr.String() != tc.want+usage {
-			t.Errorf("%q: exit=%d stderr = %q, want %q", tc.args, code, stderr.String(), tc.want+usage)
+		if code != 2 || stderr.String() != tc.want+usage.String() {
+			t.Errorf("%q: exit=%d stderr=%q, want %q then usage", tc.args, code, stderr.String(), tc.want)
 		}
 	}
 }

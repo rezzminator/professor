@@ -18,6 +18,10 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/transcript"
 )
 
+const chatLSUsage = "usage: pfm chat ls [--all|-a|all] [--json] | --reap\n" +
+	"List running chats in this repo here and on linked machines; --all includes every repo.\n" +
+	"--json prints one JSON object; --reap instead ends empty pfm tmux servers."
+
 // runChatLS is `pfm chat ls`: the running, unkilled chats of this repo and each link's same-named one (--all: every
 // chat), led by machine; this machine's rows print before any link answers, --json waits for every link.
 func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtimes ...commandRuntime) int {
@@ -29,12 +33,11 @@ func runChatLS(args []string, stdout, stderr io.Writer, clk clock.Clock, runtime
 			all = true
 		case "--json":
 			asJSON = true
+		case helpFlag, "-h":
+			fmt.Fprintln(stdout, chatLSUsage)
+			return 0
 		default:
-			fmt.Fprintln(
-				stderr,
-				"usage: pfm chat ls [--all] [--json] | --reap  (--all: chats in every repo; --json: one JSON object; "+
-					"--reap: end empty pfm tmux servers)",
-			)
+			fmt.Fprintf(stderr, "pfm chat ls: unexpected argument %q; --reap must stand alone\n%s\n", arg, chatLSUsage)
 			return 2
 		}
 	}

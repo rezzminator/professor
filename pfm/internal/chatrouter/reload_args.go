@@ -192,6 +192,24 @@ var argumentFlags = map[string]bool{
 	flagNew: false, flagHide: false, "force": false,
 }
 
+// ReloadHelp recognizes discovery before selecting a pane. Reload has its own
+// grammar: even bare "then" consumes a prompt, which may itself be "--help".
+func ReloadHelp(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--":
+			return false
+		case "--help", "-help", "-h", "--h":
+			return true
+		}
+		name, _, inline := strings.Cut(strings.TrimPrefix(args[i], "--"), "=")
+		if !inline && argumentFlags[strings.ToLower(name)] {
+			i++
+		}
+	}
+	return false
+}
+
 // splitArgumentSpellings rewrites `--name=value`, `name=value` and a bare
 // `name` of a known flag into `--name` [value]; a value following a flag is
 // never rewritten, so `--then effort=high` keeps its prompt.

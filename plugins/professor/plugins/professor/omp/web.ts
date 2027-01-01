@@ -19,7 +19,7 @@ export default function (): void {
 	if (real[GUARDED]) return; // a reload loads this file again into the same process
 	const guarded = async (input: string | URL | Request, init?: RequestInit): Promise<Response> =>
 		hostOf(input) === REFUSED
-			? new Response("Refused by professor-web.ts: no page goes through a reader proxy.", { status: 403 })
+			? new Response("Reader proxies are disabled. Read the original URL directly.", { status: 403 })
 			: real(input, init);
 	globalThis.fetch = Object.assign(guarded, real, { [GUARDED]: true as const }) as Fetch;
 }

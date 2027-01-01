@@ -2,12 +2,29 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/rezzminator/professor/pfm/internal/headless"
 )
+
+func TestAskAPIFailureIsNotAnAnswer(t *testing.T) {
+	for _, answer := range []string{"", "partial"} {
+		var out, diagnostics bytes.Buffer
+		turn := headless.Turn{Name: "worker", Delivered: true, Error: "overloaded", Answer: answer}
+		code := reportTurn(turn, nil, "ask", "worker", 0, true, &out, &diagnostics)
+		var got headless.Turn
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatalf("invalid turn %q: %v", out.String(), err)
+		}
+		want := "pfm chat ask: worker's turn ended on an API error: overloaded\n"
+		if code != 8 || diagnostics.String() != want || got.Error != turn.Error || got.Answer != answer {
+			t.Fatalf("exit %d, JSON %q, stderr %q", code, out.String(), diagnostics.String())
+		}
+	}
+}
 
 // TestSupersededAnswerIsNotAClean0: when a second message reached the chat
 // mid-wait, the printed answer may be theirs, not ours. A script reading `$?`

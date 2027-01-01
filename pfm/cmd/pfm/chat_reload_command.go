@@ -19,11 +19,16 @@ func runChatReload(
 ) int {
 	if len(args) == 1 && (args[0] == helpFlag || args[0] == "-h") {
 		fmt.Fprintln(stdout, chatrouter.ReloadUsage)
+		fmt.Fprintln(stdout, "--pane ID selects a pane on --sock; --typed marks an in-chat invocation.")
 		return 0
 	}
 	request, err := chatrouter.ParseReload(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "pfm chat reload: %v\n", err)
+		return 2
+	}
+	if request.Pane != "" && request.Socket == "" {
+		fmt.Fprintln(stderr, "pfm chat reload: --pane requires --sock; omit both to reload the calling chat")
 		return 2
 	}
 	if request.Socket != "" && !filepath.IsAbs(request.Socket) {

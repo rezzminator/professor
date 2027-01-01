@@ -11,7 +11,7 @@ import (
 // chatLinkValuedFlags are, per verb that crosses a link, the flags taking a value: that value is
 // never the chat target.
 var chatLinkValuedFlags = map[string][]string{
-	"last": nil, "capture": nil, "status": {engineFlag, modelFlag}, readVerb: {"tail"}, killVerb: nil,
+	"last": nil, "capture": nil, "status": nil, readVerb: {"tail"}, killVerb: nil,
 	callVerb:  {"then", fileFlag, toFlag},
 	askAction: {timeoutFlag, "settle"},
 	newAction: {
@@ -48,6 +48,12 @@ func runChatVerbAcrossLink(
 	}
 	at, named, prefix, file := -1, -1, "", false
 	for i := 0; i < len(args); i++ {
+		// Once the message or prompt begins, its words cannot select a
+		// different machine, even if they look like --name, --to or --file.
+		if at >= 0 && (verb == callVerb || verb == askAction) {
+			file = file || (verb == callVerb && args[i] == "--"+fileFlag)
+			break
+		}
 		isFlag := len(args[i]) > 1 && args[i][0] == '-' && args[i] != "--"
 		name, _, hasValue := strings.Cut(strings.TrimLeft(args[i], "-"), "=")
 		switch {
@@ -57,12 +63,14 @@ func runChatVerbAcrossLink(
 			}
 			i = len(args)
 		case !isFlag:
-			if at < 0 {
+			if verb == newAction && (named >= 0 || at >= 0) {
+				i = len(args)
+			} else if at < 0 {
 				at = i
 			}
 		case name == toFlag && verb == callVerb:
 			return 0, false, args
-		case name == nameFlag && hasValue:
+		case verb == newAction && name == nameFlag && hasValue:
 			named, prefix = i, args[i][:strings.Index(args[i], "=")+1]
 		case slices.Contains(valued, name) && !hasValue:
 			i++

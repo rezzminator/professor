@@ -7,8 +7,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"text/tabwriter"
-	"time"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/chatrouter"
@@ -22,16 +20,15 @@ const (
 	scheduleLsUsage     = "usage: pfm chat schedule ls [--json]"
 	scheduleRmUsage     = "usage: pfm chat schedule rm <id>"
 	scheduleFireCommand = "pfm internal schedule-fire"
-	scheduleTimeLayout  = "2006-01-02 15:04"
-	schedulePromptRunes = 60
 	// storedSchedule prefixes the id of a schedule still in pfm's table, one crosschat would not take.
 	storedSchedule = "pfm:"
 )
 
 func printScheduleUsage(w io.Writer) {
 	fmt.Fprintln(w, scheduleSetUsage)
-	fmt.Fprintln(w, "       pfm chat schedule ls [--json]")
-	fmt.Fprintln(w, "       pfm chat schedule rm <id>")
+	fmt.Fprintln(w, scheduleLsUsage)
+	fmt.Fprintln(w, scheduleRmUsage)
+	fmt.Fprintln(w, "use pfm chat schedule help set|ls|rm for command options")
 	fmt.Fprintln(w, "interval, delay: weekly, <N>d, or a Go duration like 90m, minimum 1m")
 	fmt.Fprintln(w, "time: HH:MM (its next occurrence), YYYY-MM-DD HH:MM, or RFC 3339, at least 1m ahead")
 	fmt.Fprintln(w, "--every repeats; --in and --at fire once")
@@ -45,6 +42,9 @@ func runChatSchedule(ctx context.Context, args []string, stdout, stderr io.Write
 	}
 	runtime := firstRuntime(runtimes)
 	switch args[0] {
+	case helpFlag, "-h":
+		printScheduleUsage(stdout)
+		return 0
 	case "set":
 		return runScheduleSet(ctx, args[1:], stdout, stderr, runtime)
 	case "ls":
@@ -67,13 +67,14 @@ func runScheduleSet(ctx context.Context, args []string, stdout, stderr io.Writer
 	flags := cli.NewFlagSet("schedule set", scheduleSetUsage, stderr)
 	every := flags.String("every", "", "recurrence: weekly, <N>d, or a Go duration like 90m, minimum 1m")
 	in := flags.String("in", "", "one-time: fire once after this delay — <N>d or a Go duration like 90m, minimum 1m")
-	at := flags.String("at", "", "one-time: fire once at this local time")
+	at := flags.String("at", "", "one-time: HH:MM, YYYY-MM-DD HH:MM or RFC 3339, at least 1m ahead")
 	prompt := flags.String("prompt", "", "the text sent to the chat on every fire")
 	positional, code, ok := cli.ParseFlagsAnywhere(flags, args)
 	if !ok {
 		return code
 	}
 	if len(positional) > 1 {
+		fmt.Fprintln(stderr, "pfm chat schedule set: supply at most one chat; omit it for the calling chat")
 		flags.Usage()
 		return 2
 	}
@@ -127,72 +128,19 @@ func runScheduleLs(ctx context.Context, args []string, stdout, stderr io.Writer,
 	if *asJSON {
 		return printScheduleAnswer("ls", true, answer, stdout, stderr)
 	}
-	if err := writeScheduleTable(stdout, rows); err != nil {
+	if err := chatrouter.WriteScheduleTable(stdout, rows); err != nil {
 		fmt.Fprintf(stderr, "pfm chat schedule ls: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-// scheduleMoment is a time crosschat wrote, to the minute; "-" stays.
-func scheduleMoment(text string) string {
-	moment, err := time.ParseInLocation(chatrouter.ScheduleTime, text, time.Local)
-	if err != nil {
-		if text == "" {
-			return "-"
-		}
-		return text
-	}
-	return moment.Format(scheduleTimeLayout)
-}
-
-func schedulePromptColumn(prompt string) string {
-	flat := strings.Join(strings.Fields(prompt), " ")
-	runes := []rune(flat)
-	if len(runes) <= schedulePromptRunes {
-		return flat
-	}
-	return string(runes[:schedulePromptRunes-1]) + "…"
-}
-
-// writeScheduleTable prints the aligned table; a schedule whose last fire
-// failed carries one indented line saying so beneath its row.
-func writeScheduleTable(out io.Writer, rows []chatrouter.ScheduleRow) error {
-	if len(rows) == 0 {
-		_, err := fmt.Fprintln(out, "no schedules")
-		return err
-	}
-	var table strings.Builder
-	writer := tabwriter.NewWriter(&table, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(writer, "ID\tCHAT\tEVERY\tNEXT\tLAST\tUNSEEN\tPROMPT")
-	for index := range rows {
-		row := &rows[index]
-		every := row.Every
-		if every == "" {
-			every = "once"
-		}
-		fmt.Fprintf(writer, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", row.ID, row.To, every,
-			scheduleMoment(row.Next), scheduleMoment(row.LastAt), row.Unseen, schedulePromptColumn(row.Body))
-	}
-	if err := writer.Flush(); err != nil {
-		return fmt.Errorf("render schedule table: %w", err)
-	}
-	lines := strings.Split(strings.TrimRight(table.String(), "\n"), "\n")
-	var rendered strings.Builder
-	rendered.WriteString(lines[0] + "\n")
-	for index := range rows {
-		rendered.WriteString(lines[index+1] + "\n")
-		if row := &rows[index]; row.LastError != "" {
-			fmt.Fprintf(&rendered, "  last fire failed %s: %s\n", scheduleMoment(row.LastAt), row.LastError)
-		}
-	}
-	if _, err := io.WriteString(out, rendered.String()); err != nil {
-		return fmt.Errorf("write schedule table: %w", err)
-	}
-	return nil
-}
-
 func runScheduleRm(ctx context.Context, args []string, stdout, stderr io.Writer, runtime *commandRuntime) int {
+	if len(args) == 1 && cli.IsHelpFlag(args[0]) {
+		fmt.Fprintln(stdout, scheduleRmUsage)
+		fmt.Fprintln(stdout, "Remove a schedule by the ID shown by pfm chat schedule ls.")
+		return 0
+	}
 	if len(args) != 1 {
 		fmt.Fprintln(stderr, scheduleRmUsage)
 		return 2

@@ -31,7 +31,7 @@ func runHeadlessAsk(
 	flags := cli.NewFlagSet(
 		"chat ask",
 		"usage: pfm chat ask [--timeout SECS] [--settle SECS] [--now] "+
-			"[--json] [--progress] <name> <message>",
+			"[--json] [--progress] <target> <message>",
 		stderr,
 	)
 	timeout := flags.Int("timeout", askTimeoutSeconds, "seconds to wait for the answer (0 waits forever)")
@@ -45,13 +45,23 @@ func runHeadlessAsk(
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
 	}
-	if flags.NArg() < 2 || *timeout < 0 || *settle < 0 {
+	if *timeout < 0 || *settle < 0 {
+		fmt.Fprintln(stderr, "pfm chat ask: --timeout and --settle must be non-negative seconds")
+		return 2
+	}
+	if flags.NArg() < 2 {
+		fmt.Fprintln(stderr, "pfm chat ask: supply a target and a message")
 		flags.Usage()
+		return 2
+	}
+	message := strings.Join(chatrouter.MessageWords(flags, args), " ")
+	if strings.TrimSpace(message) == "" {
+		fmt.Fprintln(stderr, "pfm chat ask: message must not be empty")
 		return 2
 	}
 	name := flags.Arg(0)
 	request := chatrouter.AskRequest{
-		Target: name, Message: strings.Join(flags.Args()[1:], " "),
+		Target: name, Message: message,
 		Timeout: *timeout, Settle: *settle, Now: *force,
 	}
 	if *progress {
@@ -102,6 +112,9 @@ func reportTurn(
 		)
 	}
 	switch {
+	case turn.Error != "":
+		fmt.Fprintf(stderr, "pfm chat %s: %s's turn ended on an API error: %s\n", verb, name, turn.Error)
+		return codeTurnError
 	case err == nil && turn.Superseded:
 		return codeAwaitSuperseded
 	case err == nil:

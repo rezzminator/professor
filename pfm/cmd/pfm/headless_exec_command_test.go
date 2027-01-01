@@ -282,21 +282,15 @@ func TestHeadlessExecRejectsInvalidSchemaBeforeLaunch(t *testing.T) {
 
 func TestHeadlessExecHelpNamesSharedInterface(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := runHeadlessExec(
-		[]string{"--help"},
-		strings.NewReader(""),
-		&stdout,
-		&stderr,
-		commandRuntime{},
-	); code != 0 {
+	if code := run([]string{"headless", "exec", "--help"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
 		t.Fatalf("help exit = %d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	for _, phrase := range []string{
 		"--engine claude|codex|opencode", "--system TEXT | --system-file FILE", "--sealed",
 		"--allow-unsupported", "--env KEY=VALUE", "--engine-arg ARG", "--output-format text|json|native",
 	} {
-		if !strings.Contains(stderr.String(), phrase) {
-			t.Fatalf("help omitted %q: %q", phrase, stderr.String())
+		if !strings.Contains(stdout.String(), phrase) {
+			t.Fatalf("help omitted %q: %q", phrase, stdout.String())
 		}
 	}
 }

@@ -17,9 +17,9 @@ func TestHeadlessCompatibilityAliasExposesPublicHelp(t *testing.T) {
 	if code := run([]string{"headless", "help"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit = %d, stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "headless exec") ||
-		!strings.Contains(stderr.String(), "--output-format text|json|native") ||
-		strings.Contains(stderr.String(), "deprecated") {
+	if stderr.Len() != 0 || !strings.Contains(stdout.String(), "headless exec") ||
+		!strings.Contains(stdout.String(), "--output-format text|json|native") ||
+		strings.Contains(stdout.String(), "deprecated") {
 		t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
 	}
 }

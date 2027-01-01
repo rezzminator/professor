@@ -26,7 +26,7 @@ func TestReloadAsksForNoChatWhenItCannotAndNamesASocketByItsPath(t *testing.T) {
 		wantStderr string
 		wantAsked  int
 	}{
-		{[]string{"--help"}, 0, chatrouter.ReloadUsage + "\n", "", 0},
+		{[]string{"--pane", "%1"}, 2, "", "pfm chat reload: --pane requires --sock; omit both to reload the calling chat\n", 0},
 		{[]string{"--account"}, 2, "", "pfm chat reload: --account needs an account number, as in --account 2\n", 0},
 		{[]string{"--sock", "cc-1"}, 1, "", "pfm chat reload: no live chat on " + socket + " \n", 1},
 	} {

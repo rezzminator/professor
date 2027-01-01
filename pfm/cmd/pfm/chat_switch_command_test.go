@@ -14,10 +14,7 @@ import (
 // a fresh chat as a person would, so a flag or prompt only a headless launch
 // needs is one line.
 func TestChatSwitchRefusals(t *testing.T) {
-	const newUsage = "usage: pfm chat new [--name NAME] [--engine cc|cx|ox|om] [--cwd DIR] " +
-		"[--backend auto|tmux|herdr] [--account N] [--cache 1h|5m] [--model M] [--effort E] " +
-		"[--prompt-file PATH] [--agent-role ROLE] [--harness-prompt PATH] " +
-		"[--await [--timeout SECS] [--settle SECS] [--progress]] [--attach] [--switch] [prompt]"
+	const newUsage = "pfm chat new: choose at most one of --attach, --await and --switch"
 	for _, tc := range []struct {
 		name       string
 		args       []string

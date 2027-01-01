@@ -33,6 +33,7 @@ var commandRunner deps.Runner = obs.Runner(deps.RealRunner{})
 const (
 	helpFlag        = "--help"
 	helpCommand     = "help"
+	execVerb        = "exec"
 	askAction       = "ask"
 	jsonFormat      = "json"
 	newAction       = "new"
@@ -58,24 +59,23 @@ func runHeadless(
 	stdout, stderr io.Writer,
 	runtime commandRuntime,
 ) int {
-	if len(args) == 0 || args[0] == helpCommand || args[0] == helpFlag || args[0] == "-h" {
-		return runHeadlessExec([]string{helpFlag}, os.Stdin, stdout, stderr, runtime)
-	}
-	if args[0] == "exec" {
+	if args[0] == execVerb {
 		return runHeadlessExec(args[1:], os.Stdin, stdout, stderr, runtime)
 	}
 	if strings.HasPrefix(args[0], "-") {
 		return runHeadlessExec(args, os.Stdin, stdout, stderr, runtime)
 	}
-	if len(args) > 0 {
-		switch args[0] {
-		case "run":
-			args[0] = newAction
-		case transcriptCommand:
-			args[0] = "read"
-		}
+	return runLinkedChat(headlessVerb(args[0]), args[1:], os.Stdin, stdout, stderr, runtime, context.Background())
+}
+
+func headlessVerb(verb string) string {
+	switch verb {
+	case "run":
+		return newAction
+	case transcriptCommand:
+		return readVerb
 	}
-	return runChatWithRuntime(args, os.Stdin, stdout, stderr, runtime, context.Background())
+	return verb
 }
 
 func runChatWithRuntime(
@@ -85,15 +85,25 @@ func runChatWithRuntime(
 	runtime commandRuntime,
 	ctx context.Context,
 ) int {
-	if len(args) == 0 {
-		printChatUsage(stderr)
-		return 2
+	if code, handled := chatHelp(chatCommand, args, stdout, stderr); handled {
+		return code
 	}
-	verb, rest := args[0], args[1:]
+	return runLinkedChat(args[0], args[1:], stdin, stdout, stderr, runtime, ctx)
+}
+
+func runLinkedChat(verb string, rest []string, stdin io.Reader, stdout, stderr io.Writer,
+	runtime commandRuntime, ctx context.Context,
+) int {
 	code, handled, rest := runChatVerbAcrossLink(ctx, verb, rest, stdout, stderr, runtime)
 	if handled {
 		return code
 	}
+	return dispatchChat(verb, rest, stdin, stdout, stderr, runtime, ctx)
+}
+
+func dispatchChat(verb string, rest []string, stdin io.Reader, stdout, stderr io.Writer,
+	runtime commandRuntime, ctx context.Context,
+) int {
 	switch verb {
 	case newAction:
 		return runRun(ctx, rest, stdout, stderr, runtime, paths.OSEnv{}, clock.Real)
@@ -149,46 +159,11 @@ func runChatWithRuntime(
 		return runChatModal(rest, stdout, stderr, runtime)
 	case "resolve":
 		return runChatResolve(rest, stdout, stderr, runtime)
-	case helpCommand, "-h", helpFlag:
-		printChatUsage(stdout)
-		return 0
 	default:
 		fmt.Fprintf(stderr, "pfm chat: unknown command %q\n", verb)
-		printChatUsage(stderr)
+		chatrouter.PrintChatUsage(stderr)
 		return 2
 	}
-}
-
-func printChatUsage(w io.Writer) {
-	fmt.Fprintln(w, "usage: pfm chat <command> [options]")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "commands:")
-	fmt.Fprintln(w, "  new         start a named chat on its own server")
-	fmt.Fprintln(w, "  open        open a chat by name, socket, or id")
-	fmt.Fprintln(w, "  switch      show a chat to the person and keep this one running")
-	fmt.Fprintln(w, "  status      inspect state")
-	fmt.Fprintln(w, "  last        the chat's last assistant message")
-	fmt.Fprintln(w, "  read        read the chat's transcript")
-	fmt.Fprintln(w, "  stream      follow the transcript as it is written")
-	fmt.Fprintln(w, "  call        deliver a message to the chat")
-	fmt.Fprintln(w, "  ask         deliver a message and wait for the answer")
-	fmt.Fprintln(w, "  watch       block, reporting IDLE / EXIT / DEAD")
-	fmt.Fprintln(w, "  capture     print a live chat's tmux scrollback")
-	fmt.Fprintln(w, "  keys        press keys in a live chat's pane (Escape, Enter, C-c, …)")
-	fmt.Fprintln(w, "  recover     rebuild a Codex conversation from its rollout")
-	fmt.Fprintln(w, "  name        rename a chat and converge its window")
-	fmt.Fprintln(w, "  kill        kill a chat, optionally closing it")
-	fmt.Fprintln(w, "  unkill      remove a chat kill")
-	fmt.Fprintln(w, "  end         end a chat's tmux server")
-	fmt.Fprintln(w, "  schedule    recurring alarms that wake a chat: set | ls | rm")
-	fmt.Fprintln(w, "  reload      restart a chat in place under another account, model, effort or cache mode")
-	fmt.Fprintln(w, "  space       move this chat into a named Herdr space; no name returns it to its folder's place")
-	fmt.Fprintln(w, "  find/save/branch/history/ls/comms/resolve")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "targets: seat:<id> is an exact durable native seat, never a label or pane fallback")
-	fmt.Fprintln(w, "labels: the prefix seat: is reserved (case-insensitive)")
-	fmt.Fprintln(w, "exit codes: 0 done · 2 usage · 3 chat dead · 4 no such chat")
-	fmt.Fprintln(w, "            5 answer timed out · 6 message not delivered / blocked at folder-trust")
 }
 
 // reportTargetError renders a verb's target failure on the CLI contract: an
@@ -240,17 +215,23 @@ func runHeadlessStatus(args []string, stdout, stderr io.Writer, runtimes ...comm
 func runHeadlessTranscript(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet(
 		"chat read",
-		"usage: pfm chat read <target> [--tail N] [--condensed] [--json]",
+		"usage: pfm chat read <target> [--tail N] [--condensed] [--json]\n"+
+			"       pfm chat read <excerpt-file> [last-N-lines]\n"+
+			"       use -- before a target that is also a local file",
 		stderr,
 	)
 	tail := flags.Int("tail", 1, "how many entries to read, newest last")
 	condensed := flags.Bool("condensed", false, "one T/A/U line per entry")
-	asJSON := flags.Bool(jsonFormat, false, "emit a JSON array of entries")
+	asJSON := flags.Bool(jsonFormat, false, "emit a JSON object with entries and transcript metadata")
 	names, code, ok := cli.ParseFlagsAnywhere(flags, args)
 	if !ok {
 		return code
 	}
-	if len(names) != 1 || *tail < 1 {
+	if *tail < 1 {
+		fmt.Fprintln(stderr, "pfm chat read: --tail must be a positive integer")
+		return 2
+	}
+	if len(names) != 1 {
 		flags.Usage()
 		return 2
 	}
@@ -322,7 +303,11 @@ func runHeadlessStream(args []string, stdout, stderr io.Writer, runtimes ...comm
 	if !ok {
 		return code
 	}
-	if len(names) != 1 || *margin < 0 {
+	if *margin < 0 {
+		fmt.Fprintln(stderr, "pfm chat stream: --margin must be a non-negative integer")
+		return 2
+	}
+	if len(names) != 1 {
 		flags.Usage()
 		return 2
 	}
@@ -345,8 +330,8 @@ func runHeadlessStream(args []string, stdout, stderr io.Writer, runtimes ...comm
 func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet(
 		"chat call",
-		"usage: pfm chat call [--force-now] [--then STEER]... [--file PATH] [--allow-unsigned] <target> <message>\n"+
-			"       pfm chat call [flags] --to TARGET[,TARGET...] [--to TARGET]... <message>\n"+
+		"usage: pfm chat call [--force-now|--now] [--then STEER]... [--allow-unsigned] <target> {<message> | --file PATH}\n"+
+			"       pfm chat call [flags] --to TARGET[,TARGET...] [--to TARGET]... {<message> | --file PATH}\n"+
 			"       several targets are a broadcast: delivered in parallel, one report per target,\n"+
 			"       exit 0 only when every target took it\n"+
 			"       `/compact` is refused here — pfm never types a compaction",
@@ -380,8 +365,8 @@ func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Write
 		return 2
 	}
 	body := flags.Args()
-	if !toGiven {
-		if len(body) >= 2 && body[1] == "--file" {
+	if !toGiven && len(body) > 0 {
+		if len(body) >= 2 && body[1] == "--"+fileFlag && !cli.Terminated(flags, args) {
 			if filePath != "" {
 				return refuse("--file given twice")
 			}
@@ -389,12 +374,10 @@ func runHeadlessCall(ctx context.Context, args []string, stdout, stderr io.Write
 				return refuse("--file needs a path")
 			}
 			filePath = body[2]
-			body = append([]string{body[0]}, body[3:]...)
+			targets, body = body[:1], body[3:]
+		} else {
+			targets, body = body[:1], chatrouter.MessageWords(flags, args)
 		}
-		if len(body) == 0 {
-			return refuse("no target chat given")
-		}
-		targets, body = body[:1], body[1:]
 	}
 	if len(targets) == 0 {
 		return refuse("no target chat given")

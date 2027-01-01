@@ -7,6 +7,7 @@
 // message carries across it.
 // link_chat_verb.go: which argument of status, read, call, ask, new and kill is the {link}:{chat} target.
 // chat_crosschat.go: the chat verbs on crosschat, as every chat command calls them.
+// chat_help.go: command discovery before machine configuration or routing.
 // install_links.go: this machine as the target of a link's update after `pfm install`.
 package main
 
@@ -113,6 +114,12 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 		printUsage(stderr)
 		return 2
 	}
+	// Discovery needs neither a valid machine config nor an activity log.
+	if len(args) > 0 && (args[0] == chatCommand || args[0] == headlessCommand) {
+		if code, handled := chatHelp(args[0], args[1:], stdout, stderr); handled {
+			return code
+		}
+	}
 	load := config.LoadRuntime
 	if len(args) > 0 && args[0] == installCommand {
 		load = config.LoadInstallRuntime // install names the marker fallback
@@ -173,7 +180,7 @@ func run(args []string, stdout, stderr io.Writer) (exitCode int) {
 	case "link":
 		return runLink(args[1:], stdout, stderr, runtime)
 	case "chat":
-		return runChatWithRuntime(args[1:], os.Stdin, stdout, stderr, runtime, context.Background())
+		return runLinkedChat(args[1], args[2:], os.Stdin, stdout, stderr, runtime, context.Background())
 	case "headless":
 		return runHeadless(args[1:], stdout, stderr, runtime)
 	case "index":
@@ -247,7 +254,7 @@ func printUsage(w io.Writer) {
 		"  ls        list or pick fleet chats",
 		"  chat      operate on one chat: new, open, call, ask, read, stream, name, kill, end",
 		"  link      SSH links to other machines' pfm: add, ls, rename, test, rm, self",
-		"  headless  run Claude, OpenCode or omp through one isolated process interface",
+		"  headless  exec: run Claude, Codex, OpenCode or omp; run: alias for chat new",
 		"  index     refresh the transcript index",
 		"  whoami    print this chat's own tmux session name",
 		"  accounts  rank the Claude accounts by limit left: --json --best; prefer N sets the primary",

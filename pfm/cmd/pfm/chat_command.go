@@ -52,9 +52,10 @@ func runChatRead(args []string, _ io.Reader, stdout, stderr io.Writer, runtimes 
 }
 
 // readsExcerpt is `chat read`'s test for its excerpt-file form: a regular file, never a .jsonl
-// transcript, as the first argument.
+// transcript, as the first argument. A target with options always names a
+// chat, even if a file in the current directory happens to share its name.
 func readsExcerpt(args []string) bool {
-	if len(args) == 0 {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") || len(args) > 1 && strings.HasPrefix(args[1], "-") {
 		return false
 	}
 	info, err := os.Stat(args[0])
@@ -128,10 +129,8 @@ func runChatKillContext(
 	stdout, stderr io.Writer,
 	runtimes ...commandRuntime,
 ) (code int) {
-	defer func() { pfmchat.RecordVerb(ctx, "kill", code) }()
 	flags := cli.NewFlagSet("chat kill", "usage: pfm chat kill <target> [--exit]", stderr)
-	// --exit closes the chat, which a kill always does.
-	flags.Bool("exit", false, "gracefully close after killing")
+	flags.Bool("exit", false, "accepted for compatibility; kill already hides and stops the chat")
 	targets, code, ok := cli.ParseFlagsAnywhere(flags, args)
 	if !ok {
 		return code
@@ -140,6 +139,7 @@ func runChatKillContext(
 		flags.Usage()
 		return 2
 	}
+	defer func() { pfmchat.RecordVerb(ctx, "kill", code) }()
 	line, err := chatVerbs(firstRuntime(runtimes)).Kill(ctx, targets[0])
 	if err != nil {
 		return reportChatRefusal("kill", err, targets[0], stdout, stderr)
@@ -158,7 +158,6 @@ func runChatUnkillContext(
 	stdout, stderr io.Writer,
 	runtimes ...commandRuntime,
 ) (code int) {
-	defer func() { pfmchat.RecordVerb(ctx, "unkill", code) }()
 	flags := cli.NewFlagSet("chat unkill", "usage: pfm chat unkill <target>", stderr)
 	if parseCode, ok := cli.ParseFlags(flags, args); !ok {
 		return parseCode
@@ -167,6 +166,7 @@ func runChatUnkillContext(
 		flags.Usage()
 		return 2
 	}
+	defer func() { pfmchat.RecordVerb(ctx, "unkill", code) }()
 	id, err := chatVerbs(firstRuntime(runtimes)).Unkill(ctx, flags.Arg(0))
 	if err != nil {
 		return reportChatRefusal("unkill", err, flags.Arg(0), stdout, stderr)
@@ -264,7 +264,7 @@ func runChatNameContext(
 		flags.Usage()
 		return 2
 	}
-	name := strings.TrimSpace(strings.Join(flags.Args()[1:], " "))
+	name := strings.TrimSpace(strings.Join(chatrouter.MessageWords(flags, args), " "))
 	if name == "" || strings.ContainsAny(name, "\r\n\x00") {
 		fmt.Fprintln(stderr, "pfm chat name: name must be one non-empty line")
 		return 2
@@ -287,7 +287,6 @@ func runChatEnd(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 	if len(args) == 2 && args[0] == "--native-end-worker" {
 		return runNativeEndWorker(context.Background(), args[1], stderr, firstRuntime(runtimes))
 	}
-	defer func() { pfmchat.RecordVerb(context.Background(), "end", code) }()
 	flags := cli.NewFlagSet("chat end", "usage: pfm chat end <target>", stderr)
 	if parseCode, ok := cli.ParseFlags(flags, args); !ok {
 		return parseCode
@@ -296,6 +295,7 @@ func runChatEnd(args []string, stdout, stderr io.Writer, runtimes ...commandRunt
 		flags.Usage()
 		return 2
 	}
+	defer func() { pfmchat.RecordVerb(context.Background(), "end", code) }()
 	id, err := chatVerbs(firstRuntime(runtimes)).End(context.Background(), flags.Arg(0))
 	if err != nil {
 		return reportChatRefusal("end", err, flags.Arg(0), stdout, stderr)

@@ -167,6 +167,16 @@ func TestChatVerbsAnswerFromCrosschat(t *testing.T) {
 			},
 		},
 		{
+			name: "literal short help", args: []string{"call", "w1", "--", "-h"},
+			answer: callTo("nobody", noSuchChat), wantStdout: "delivered to w1\n",
+			wantAsked: []string{`call {"args":["--","w1","-h"],"json":true}`, `whoami {"json":true}`},
+		},
+		{
+			name: "literal file option", args: []string{"call", "--", "w1", "--file", "--help"},
+			answer: callTo("nobody", noSuchChat), wantStdout: "delivered to w1\n",
+			wantAsked: []string{`call {"args":["--","w1","--file --help"],"json":true}`, `whoami {"json":true}`},
+		},
+		{
 			name: "call refused by crosschat", args: []string{"call", "w1", "hi"},
 			answer:   callTo("w1", chatrouter.FakeAnswer{Exit: 1, Text: "crosschat: call: boom", Failed: true}),
 			wantCode: 6, wantStderr: "pfm chat call: call: boom\n",

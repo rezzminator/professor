@@ -43,8 +43,16 @@ func runHeadlessWatch(args []string, stdout, stderr io.Writer, runtimes ...comma
 	if !ok {
 		return code
 	}
-	if len(targets) == 0 || *idleAfter < 0 || *quietAfter < 0 || ((*quietAfter > 0 || *noWorking) && !*transitions) {
+	switch {
+	case len(targets) == 0:
+		fmt.Fprintln(stderr, "pfm chat watch: supply at least one target or glob")
 		flags.Usage()
+		return 2
+	case *idleAfter < 0 || *quietAfter < 0:
+		fmt.Fprintln(stderr, "pfm chat watch: --idle-after and --quiet-after must be non-negative seconds")
+		return 2
+	case (*quietAfter > 0 || *noWorking) && !*transitions:
+		fmt.Fprintln(stderr, "pfm chat watch: --quiet-after and --no-working require --transitions")
 		return 2
 	}
 	if *poll < minPoll {

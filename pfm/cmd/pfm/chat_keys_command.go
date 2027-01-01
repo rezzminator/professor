@@ -5,14 +5,44 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	pfmcall "github.com/rezzminator/professor/pfm/internal/call"
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
 	"github.com/rezzminator/professor/pfm/internal/cli"
 )
 
-const chatKeysUsage = "usage: pfm chat keys [--delay ms] [--literal] [--capture] <target> <key>..."
+// runChatModal denies a dialog: down to its choice, then Enter.
+func runChatModal(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
+	const usage = "usage: pfm chat modal <target> deny <down-count>"
+	if len(args) == 1 && cli.IsHelpFlag(args[0]) {
+		fmt.Fprintln(stdout, usage)
+		fmt.Fprintln(stdout, "Press Down the given number of times, then Enter.")
+		return 0
+	}
+	if len(args) != 3 || args[1] != "deny" {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	count, err := strconv.Atoi(args[2])
+	if err != nil || count < 0 {
+		fmt.Fprintln(stderr, "pfm chat modal: down-count must be a non-negative integer")
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+	const modalKeyDelay = 200 * time.Millisecond // let the dialog redraw its choice
+	keys := pfmchat.KeysRequest{Keys: append(slices.Repeat([]string{"Down"}, count), "Enter"), Delay: modalKeyDelay}
+	if _, err := chatVerbs(firstRuntime(runtimes)).Keys(context.Background(), args[0], keys); err != nil {
+		return reportChatRefusal("modal", err, args[0], stdout, stderr)
+	}
+	fmt.Fprintf(stdout, "modal denied on %s\n", args[0])
+	return 0
+}
+
+const chatKeysUsage = "usage: pfm chat keys [--delay DURATION] [--literal] [--capture] <target> <key>..."
 
 func runChatKeys(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
 	flags := cli.NewFlagSet("chat keys", chatKeysUsage, stderr)

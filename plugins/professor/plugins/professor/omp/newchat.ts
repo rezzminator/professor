@@ -111,7 +111,7 @@ const SAY = {
 	now: "Hand off now",
 	nowMeans: "they are stopped, and the new chat is told what they were doing",
 	cancel: "Do not hand off",
-	waits: (what: readonly string[]) => `Handoff waits for ${what.join(", ")} · /handoff again to go now or to drop it`,
+	waits: (what: readonly string[]) => `Handoff waits for ${what.join(", ")} · Type /handoff to go now or cancel`,
 	later: "Goes to the new chat as your next message.",
 	accountStays: "A waiting handoff keeps its account: drop it, then type it anew for another.",
 	busy: "A handoff is already under way.",

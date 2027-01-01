@@ -120,6 +120,10 @@ The installed service (`com.professor.pfm.statusline`, `pfm-statusline.service`)
 
 ## `pfm chat` family
 
+`pfm chat help <verb>`, `pfm chat <verb> --help` and `-h` show the command's own usage on stdout (exit 0), including `pfm chat schedule help set`. Discovery is local even with a linked target or a broken config. Unknown commands and invalid arguments use stderr (exit 2). A final `--help` or `-h` asks for help even after a target. To send that exact text, use `pfm chat call -- worker --help` or `pfm chat ask worker -- -h`. An option value (`--then --help`) and words inside a prompt (`explain the -h output`) remain data.
+
+`pfm headless exec` runs an engine process; arguments after `--` go to that engine. `pfm headless run` starts a **live chat** (`pfm chat new`), and `pfm headless transcript` is `pfm chat read`.
+
 The verbs route to crosschat. A new chat's account is the named home, else the home variable, else the caller's own on the same engine, else the default of [crosschat's settings](#crosschats-settings).
 
 | Verb | Status | Does |
@@ -127,15 +131,15 @@ The verbs route to crosschat. A new chat's account is the named home, else the h
 | `new` | ● | Spawn a chat (engine/account per picker or flags; `--engine` defaults to the calling chat's own engine, else config). `--cache 1h\|5m` sets a Claude or omp chat's prompt cache; without it an omp chat keeps omp's own default. `--switch` starts the chat, then shows it as `pfm chat switch` does; refused together with `--attach` or `--await`. `--await` prints the first answer, an OpenCode chat's too; it exits `3` when the chat ended before it answered, `6` as soon as two looks in a row (3 s apart) show a Codex or OpenCode chat held at a sign-in, trust, hooks-review or other dialog before its prompt arrived, naming the dialog and the cure and pressing nothing, and `5` only after the whole `--timeout`, saying the state the chat was last in and what its screen showed. With no `--name`, `--switch` starts an unnamed chat the way the picker's new-chat row does. |
 | `switch` | ✚ | `pfm chat switch <target>` shows the target chat to the person and leaves the calling chat running: a live chat is focused where it sits (never moved into the caller's pane), a resumable chat is revived detached and then focused, a hidden chat is unhidden first; stdout is one line, `switched to {name}\t{detail}` or `opened {name} detached\t{how to reach it}`; a failure is one stderr line `pfm chat switch: {cause}` with an exit code from the family's table. |
 | `open` | ● | Open/attach an existing chat. |
-| `read` | ● | Read transcript (full/excerpt). |
-| `last` | ● | Newest entry by role. |
+| `read` | ● | Read the newest transcript entry (`--tail N` for more), or locate a transcript using an excerpt file. `read -- <target>` selects a chat even if a local file shares its name. |
+| `last` | ● | Last assistant answer. |
 | `status` | ◆ | Inspect liveness/state, on crosschat's `status`. |
 | `stream` | ● | Follow output live. |
 | `call` | ● | Type into a pane (signing rules unchanged). Delivery is crosschat's. Exit `10` (`call.CodeHostRefused`) means pfm refused to host or attach a chat where its caller is: `host refused at {door}: {reason}`. `open` of a target whose lookup fails answers `pfmcall.LookupFailed(err)` at both doors: status `error`, code `CodeLookupFailed` (2). `last` of an empty answer is an ok receipt with empty text at both doors; `pfm chat read` takes its refusals from `chat.LastRefusal`, so an ambiguous read exits 2 with `pfm chat: …`. |
-| `ask` | ● | Send and wait for the answer, on crosschat's `ask`: exit 0 answered, 5 timed out, 6 not delivered or unsigned, 7 another message reached the chat, 3 not running, or it ended before it answered, 4 no such chat. |
+| `ask` | ● | Send and wait for the answer, on crosschat's `ask`: exit 0 answered, 3 not running or ended before answering, 4 no such chat, 5 timed out, 6 not delivered or unsigned, 7 another message reached the chat, 8 the model server refused the turn. |
 | `watch` | ● | Watch for a condition. |
 | `capture` | ● | Capture pane contents. |
-| `keys` | ✚ | `pfm chat keys [--delay ms] [--literal] [--capture] <target> <key>...` — press any key in a live chat's pane (`Escape`, `Enter`, `C-c`, `Down`, `F1`, `S-Tab`, …). Unknown names are REFUSED, because tmux types an unrecognised key as text and a caller who writes `Esc` would silently put three letters in the composer; `--literal` types text on purpose. `--delay` defaults to 120ms — a TUI drops keys that arrive in the same millisecond. |
+| `keys` | ✚ | `pfm chat keys [--delay DURATION] [--literal] [--capture] <target> <key>...` — press any key in a live chat's pane (`Escape`, `Enter`, `C-c`, `Down`, `F1`, `S-Tab`, …). Unknown names are REFUSED, because tmux types an unrecognised key as text and a caller who writes `Esc` would silently put three letters in the composer; `--literal` types text on purpose. `--delay` takes a duration such as `250ms` and defaults to `120ms`. |
 | `recover` | ● | Rollout recovery. |
 | `name` | ● | Set a running chat's name (crosschat `name`, which also pushes it to the engine's title and the chat's window); prints `named {id} -> {name}`. |
 | `kill` / `unkill` | ● | On crosschat. `kill` hides the chat and stops it now; `kill self` stops it when the asking turn ends; `--exit` is accepted and changes nothing. An unkill of a chat carrying no kill exits 1 and names it. |

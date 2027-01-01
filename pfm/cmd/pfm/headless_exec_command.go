@@ -31,7 +31,7 @@ var headlessExecRunner deps.Runner // the engine child's Runner; nil is the real
 
 func runHeadlessExec(args []string, stdin io.Reader, stdout, stderr io.Writer, runtime commandRuntime) int {
 	flags := cli.NewFlagSet("headless exec", "usage: pfm headless exec [options] [-- ENGINE_ARGS...]\n"+
-		"  --engine claude|codex|opencode|omp --model MODEL --effort EFFORT --account ID\n"+
+		"  --engine claude|codex|opencode|omp --model MODEL --effort EFFORT --account ID --config-dir DIR\n"+
 		"  --prompt TEXT | --prompt-file FILE | stdin\n"+
 		"  --files FILE... --labels LABEL... --task TEXT | --task-file FILE\n"+
 		"  --system TEXT | --system-file FILE --schema FILE | --json-schema JSON\n"+
@@ -87,20 +87,22 @@ func runHeadlessExec(args []string, stdin io.Reader, stdout, stderr io.Writer, r
 	var engineArgs, environment repeatString
 	flags.Var(&engineArgs, "engine-arg", "append one native engine argument (repeatable)")
 	flags.Var(&environment, "env", "set one engine environment value (repeatable)")
-	var tail []string
-	for index, arg := range args {
-		if arg == "--" {
-			tail, args = args[index+1:], args[:index]
-			break
-		}
-	}
-	args, hasFiles := expandHeadlessFileArgs(flags, args)
+	args, tail, hasFiles := cli.ExpandHeadlessFileArgs(flags, args)
 	if code, ok := cli.ParseFlags(flags, args); !ok {
 		return code
 	}
-	if flags.NArg() != 0 || *account < 0 || math.IsNaN(*timeout) || math.IsInf(*timeout, 0) || *timeout < 0 ||
-		*timeout >= float64(math.MaxInt64)/float64(time.Second) {
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "pfm headless exec: use --prompt TEXT for a prompt or -- before engine arguments")
 		flags.Usage()
+		return 2
+	}
+	if *account < 0 {
+		fmt.Fprintln(stderr, "pfm headless exec: --account must be non-negative")
+		return 2
+	}
+	if math.IsNaN(*timeout) || math.IsInf(*timeout, 0) || *timeout < 0 ||
+		*timeout >= float64(math.MaxInt64)/float64(time.Second) {
+		fmt.Fprintln(stderr, "pfm headless exec: --timeout must be a non-negative duration in seconds (0 unlimited)")
 		return 2
 	}
 	if *format != textFormat && *format != jsonFormat && *format != nativeFormat {
@@ -343,41 +345,6 @@ func receiptError(err error) string {
 	default:
 		return "run-failed"
 	}
-}
-
-// Expand the lab's multi-value file options into stdlib flag's repeatable form.
-// Scalar option values are opaque: a system prompt equal to "--files" is text.
-// The caller has already separated native arguments after the -- boundary.
-func expandHeadlessFileArgs(flags *flag.FlagSet, args []string) ([]string, bool) {
-	var expanded []string
-	framed := false
-	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		name, _, inline := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if strings.HasPrefix(arg, "-") && (name == "files" || name == "labels") {
-			framed = true
-			if inline {
-				expanded = append(expanded, arg)
-			} else {
-				for index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
-					index++
-					expanded = append(expanded, "--"+name+"="+args[index])
-				}
-			}
-			continue
-		}
-		expanded = append(expanded, arg)
-		if !inline && strings.HasPrefix(arg, "-") && index+1 < len(args) {
-			if option := flags.Lookup(name); option != nil {
-				boolean, ok := option.Value.(interface{ IsBoolFlag() bool })
-				if !ok || !boolean.IsBoolFlag() {
-					index++
-					expanded = append(expanded, args[index])
-				}
-			}
-		}
-	}
-	return expanded, framed
 }
 
 // repeatString is a repeatable string flag; an empty value is refused.

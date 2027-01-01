@@ -38,7 +38,7 @@ func newRequest(tool string, flags map[string]any, words ...string) Request {
 		args[name] = value
 	}
 	if len(words) > 0 {
-		if slices.ContainsFunc(words, func(word string) bool { return strings.HasPrefix(word, "--") }) {
+		if slices.ContainsFunc(words, func(word string) bool { return word == "-h" || strings.HasPrefix(word, "--") }) {
 			words = append([]string{"--"}, words...)
 		}
 		if via, crossed := args[flagReplyVia].(string); crossed {

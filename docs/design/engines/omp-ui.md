@@ -163,7 +163,7 @@ On `auto` the main chat's model holds the switch: a turn the user starts runs at
 
 omp counts `task.maxConcurrency` for each spawning agent alone, so 64 could run in the main chat and 64 more below each of its agents. professor's `omp/agents.ts` holds the number over the whole tree of a chat: in `before_subagent_spawn` it counts the running sub-agents in omp's agent registry, and refuses a spawn past the number with the sentence in `REFUSED`, all it puts before a model.
 
-- It refuses and never waits. A parent keeps its own place while it waits for its children, so a queue could lock the whole tree.
+- It waits only for the registry lock, never for a place to open. A parent keeps its own place while it waits for its children, so a queue could lock the whole tree.
 - omp's own queue comes first: where one agent has the full number of direct children running, its next one waits in omp until one of them ends, and only then reaches the cap. Those children run on, so nothing locks.
 - An agent joins the registry only some time after it was let through. Until then it holds a launch reservation there, one of as many slots as may run; the place comes free when the agent joins, when its launch fails or when the chat that started it ends. omp runs some agents in worker threads: they reserve in the main thread's registry, so the count is one for all.
 - `task.maxConcurrency` `0` is omp's "no limit", and lifts this cap too.
@@ -193,9 +193,9 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 | `find_works` | papers and books by title or topic, each with the id `harvest` takes | `search_literature` |
 
 - Left out: `search_web` (omp's `web_search`), `download_file` (`curl`), and `read`'s `files`, `offset`, `include_content`, `refresh`, `headers`, `ocr_language`, `engine` and `model`. A text is saved to a file, so the model pages it with omp's own `read`.
-- `harvest` calls the `read` of `harvester mcp`, one process per call: the daemon behind it converts papers side by side, where the CLI takes one after another. `find_works` runs `harvester search --json`. The extension shapes the answers: at most 24,000 characters of text an answer, harvester's per-page PDF notes as one count, and its errors without the sentences that name its Claude Code tools.
+- `harvest` calls the `read` of `harvester mcp`, one process per call: the daemon behind it converts papers side by side, where the CLI takes one after another. `find_works` runs `harvester search --json`. The extension shapes the answers: at most 24,000 characters of text an answer, harvester's per-page PDF notes as one count, and recovery instructions in terms of the tools available in omp.
 - `ask` works as Claude Code's `WebFetch` does, in its words: each source's whole text goes to a small model with the question, all sources at once, and the answers come back under the source and its file. The call is made in omp's process on the user's own login, by the newest Haiku omp resolves, at medium effort: about 4 seconds for two sources. Harvester's own `ask`, which starts Claude Code or Codex per source, took 190 s for five papers and stays unused here.
-- The binary is `${HARVESTER_HOME:-~/.local/share/harvester}/bin/harvester`; without it omp gets neither tool.
+- The binary is `${HARVESTER_HOME:-~/.local/share/harvester}/bin/harvester`; without it omp gets neither tool and the interactive session opens with a warning explaining how to install it.
 - Every agent has both: omp adds an extension's tools to an agent whatever its definition lists.
 - Checked against omp 19.9.1.
 
@@ -205,7 +205,7 @@ omp's `read` and `web_search` cover ordinary pages, local files, scans (as image
 
 - The main chat gets one line for each in the text of omp's `task` tool. The bodies reach only the agents.
 - `sub-rr` stands in that list for its two leads alone. omp has no such setting, so the extension takes the line out of every other agent's request (`before_provider_request`).
-- omp's rules for writing code, about 8,700 characters of every sub-agent's prompt, leave these five (`before_agent_start`); three sentences on paging and parallel calls stand in for them.
+- omp's rules for writing code, about 8,700 characters of every sub-agent's prompt, leave these four (`before_agent_start`); three sentences on paging and parallel calls stand in for them.
 - The leads need agents nested two deep, which `task.maxRecursionDepth` in `omp_settings.json` allows.
 - A run writes its plan, reports and answer below `.professor/RR/` in the folder the chat works in.
 
@@ -337,7 +337,7 @@ omp's own words are shortened to the lines the owner kept: what his rules contra
 - `SYSTEM_TEMPLATE.md` replaces omp's first block, for the chat and every sub-agent; it is omp's file of that version with the lines taken out. A research agent never sees it: harvester's extension puts its own three sentences there.
 - professor's `omp/prompt.ts` cuts the rest: the browser, commit and binary-analysis blocks, the closing reminders and a sub-agent's instructions (`before_agent_start`), the texts of `bash`, `eval` and `task` (`before_provider_request`). The role text of the agent `task` alone is cut; another agent's is its author's.
 - A project's `SYSTEM.md` or `SYSTEM_TEMPLATE.md`, or a user's `SYSTEM.md`, beats the template.
-- After an omp update: omp's own changes to its first block do not arrive. Compare `packages/coding-agent/src/prompts/system/system-prompt.md` between the version named in the template's last line and the new one, take over what is wanted, and name the new version there. A cut that no longer finds its line warns once in omp's log: `professor-prompt: omp's text no longer has …`.
+- After an omp update: omp's own changes to its first block do not arrive. Compare `packages/coding-agent/src/prompts/system/system-prompt.md` between the version named in the template's last line and the new one, take over what is wanted, and name the new version there. A cut that no longer finds its line in the main chat or the `task` agent warns once in omp's log: `professor-prompt: omp's text no longer has …`.
 - A changed tool text costs every open chat its prompt cache once, so such cuts go in together.
 - Checked against omp 19.9.1.
 

@@ -25,6 +25,8 @@
 //   - Router.Run (this file): the command line door, for what MCP cannot carry (an attach, a stream).
 //
 // acting_schedule_unseen.go: ScheduleList's mark of a fire since the chat was last opened.
+// schedule_table.go: the schedule rows and last-fire failures shown in a terminal.
+// help.go: the chat command index, help requests and literal message boundaries.
 // background_agent.go: whether a chat is a Claude background agent, and its open through the agent opener.
 // birth_trust.go: whether a new Codex chat's folder is already trusted or refused.
 // chats_lost.go: which ended chats went with their Herdr pane; chats_servers.go: every terminal server asked at once.

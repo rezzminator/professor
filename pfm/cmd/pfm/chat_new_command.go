@@ -41,10 +41,11 @@ func runRun(
 	clk = defaultClock(clk)
 	flags := cli.NewFlagSet(
 		"chat new",
-		"usage: pfm chat new [--name NAME] [--engine cc|cx|ox|om] [--cwd DIR] "+
+		"usage: pfm chat new [NAME | --name NAME] [--engine cc|cx|ox|om] [--cwd DIR] "+
 			"[--backend auto|tmux|herdr] [--account N] [--cache 1h|5m] [--model M] [--effort E] [--prompt-file PATH] [--agent-role ROLE] "+
 			"[--harness-prompt PATH] [--await [--timeout SECS] [--settle SECS] [--progress]] [--attach] "+
-			"[--switch] [prompt]",
+			"[--switch] [prompt]\n"+
+			"       supply a name unless using a workbench or --switch; pass a prompt or --prompt-file, not both",
 		stderr,
 	)
 	name := flags.String("name", "", "chat label (optional in a workbench; seat: is reserved)")
@@ -77,6 +78,15 @@ func runRun(
 		fmt.Fprintln(stderr, "pfm chat new: --backend must be auto, tmux or herdr")
 		return 2
 	}
+	if *timeout < 0 || *settle < 0 {
+		fmt.Fprintln(stderr, "pfm chat new: --timeout and --settle must be non-negative seconds")
+		flags.Usage()
+		return 2
+	}
+	if (*attach && *await) || (*switchTo && (*attach || *await)) {
+		fmt.Fprintln(stderr, "pfm chat new: choose at most one of --attach, --await and --switch")
+		return 2
+	}
 	requestedBackend := *backend
 	if requestedBackend == "" {
 		requestedBackend = runtime.Config.Chat.Backend
@@ -85,10 +95,6 @@ func runRun(
 	if birthErr != nil {
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", birthErr)
 		return spawn.FailureCode(birthErr)
-	}
-	if *timeout < 0 || *settle < 0 || (*attach && *await) || (*switchTo && (*attach || *await)) {
-		flags.Usage()
-		return 2
 	}
 	launch, stdout, stderr := holdForSwitch(*switchTo, stdout, stderr)
 	defer func() { code = launch.finish(ctx, code, runtime) }()
@@ -170,7 +176,7 @@ func runRun(
 		return 2
 	}
 	if engineName == pfmengine.OpenCode && !unnamed && birth.Backend != spawn.BackendHerdr {
-		fmt.Fprintln(stderr, "pfm chat new: OpenCode does not support headless chat")
+		fmt.Fprintln(stderr, "pfm chat new: OpenCode requires Herdr; use --backend herdr")
 		return 2
 	}
 	poolName := *name == ""
@@ -318,7 +324,7 @@ func reportFirstTurn(
 			"pfm chat open %q\n", message, name)
 		return codeTurnError
 	case await:
-		return reportTurn(born.Turn, born.TurnErr, "run", name, timeout, false, stdout, stderr)
+		return reportTurn(born.Turn, born.TurnErr, newAction, name, timeout, false, stdout, stderr)
 	case born.TurnErr != nil:
 		fmt.Fprintf(stderr, "pfm chat new: %v\n", born.TurnErr)
 		return 1

@@ -19,8 +19,8 @@ func TestRunHeadlessWatchRefusesBadTargetsAsUsage(t *testing.T) {
 		{"no target", nil, "usage: pfm chat watch"},
 		{"no target with a flag", []string{"--transitions"}, "usage: pfm chat watch"},
 		{"malformed glob", []string{"fine", "["}, `"["`},
-		{"quiet-after without transitions", []string{"x", "--quiet-after", "600"}, "usage: pfm chat watch"},
-		{"negative quiet-after", []string{"x", "--transitions", "--quiet-after", "-1"}, "usage: pfm chat watch"},
+		{"quiet-after without transitions", []string{"x", "--quiet-after", "600"}, "require --transitions"},
+		{"negative quiet-after", []string{"x", "--transitions", "--quiet-after", "-1"}, "non-negative seconds"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
@@ -50,18 +50,12 @@ func TestWatchNoWorkingRequiresTransitionsAndAppearsInHelp(t *testing.T) {
 		"[--idle-after SECS] [--on-idle CMD] [--on-exit CMD] [--once] [--poll SECS]"
 	var stdout, stderr bytes.Buffer
 	code := runHeadlessWatch([]string{"ghost", "--no-working"}, &stdout, &stderr)
-	if first := strings.SplitN(stderr.String(), "\n", 2)[0]; code != 2 || first != usage {
-		t.Fatalf(
-			"without transitions: rc=%d stdout=%q stderr line 1 = %q, want %q",
-			code,
-			stdout.String(),
-			first,
-			usage,
-		)
+	if code != 2 || !strings.Contains(stderr.String(), "--no-working require --transitions") {
+		t.Fatalf("without transitions: rc=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = runHeadlessWatch([]string{"--help"}, &stdout, &stderr)
+	code = run([]string{"chat", "watch", "--help"}, &stdout, &stderr)
 	want := usage + "\n" +
 		"  -idle-after int\n    \tseconds of idle before IDLE is emitted\n" +
 		"  -no-working\n    \twith --transitions: omit WORKING lines and include the last answer on idle lines\n" +
@@ -71,7 +65,7 @@ func TestWatchNoWorkingRequiresTransitionsAndAppearsInHelp(t *testing.T) {
 		"  -poll int\n    \tseconds between samples (minimum 10; a smaller value runs as 10) (default 10)\n" +
 		"  -quiet-after int\n    \twith --transitions: seconds of unchanged transcript before QUIET\n" +
 		"  -transitions\n    \tannounce every state change, after one SEEN snapshot per target\n"
-	if got := stdout.String() + stderr.String(); code != 0 || got != want {
+	if got := stdout.String(); code != 0 || got != want || stderr.Len() != 0 {
 		t.Fatalf("help: rc=%d output=%q, want rc 0 and %q", code, got, want)
 	}
 }

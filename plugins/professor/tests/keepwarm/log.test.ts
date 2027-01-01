@@ -96,9 +96,10 @@ test.each([
   expect(['ledger', 'session'].filter((k) => k in row)).toEqual(fields);
 });
 test('a metadata row excludes arbitrary producer secrets', () => {
-  const row = { at: 1, event: 'decision', epoch: 0, items: [{ id: 'a', kind: 'agent', label: 'sk-test-123' }], ttl: '5m', ttlSource: 'assumed', context: 50000, spent: 0, reason: 'eligible', secret: 'sk-test-123' } as unknown as LogRow;
+  const privateText = 'producer-only metadata';
+  const row = { at: 1, event: 'decision', epoch: 0, items: [{ id: 'a', kind: 'agent', label: privateText }], ttl: '5m', ttlSource: 'assumed', context: 50000, spent: 0, reason: 'eligible', secret: privateText } as unknown as LogRow;
   const actual = metaRow(row);
-  expect(JSON.stringify(actual)).not.toContain('sk-test-123');
+  expect(JSON.stringify(actual)).not.toContain(privateText);
   expect(actual).toEqual({ at: 1, event: 'decision', epoch: 0, items: [{ id: 'a', kind: 'agent' }], ttl: '5m', ttlSource: 'assumed', context: 50000, spent: 0, reason: 'eligible' });
 });
 test('a row keeps the poke count of its wait, so a reached limit reads in the log', () => {

@@ -7,10 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	pfmchat "github.com/rezzminator/professor/pfm/internal/chat"
@@ -161,8 +159,17 @@ func runChatSaveContext(
 		fmt.Fprintf(stderr, "pfm chat save: "+format+"\n", args...)
 		return 1
 	}
+	const usage = "usage: pfm chat save <target-file> [transcript-jsonl]"
+	if len(args) == 1 && cli.IsHelpFlag(args[0]) {
+		fmt.Fprintln(stdout, usage)
+		fmt.Fprintln(stdout, "Append a transcript and environment snapshot; defaults to the calling chat.")
+		return 0
+	}
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
 	if len(args) < 1 || len(args) > 2 {
-		fmt.Fprintln(stderr, "usage: pfm chat save <target-file> [transcript-jsonl]")
+		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	target, transcriptPath := args[0], ""
@@ -219,6 +226,7 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 		return code
 	}
 	if *requestedName != "" && flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "pfm chat branch: pass a positional name or --name, not both")
 		flags.Usage()
 		return 2
 	}
@@ -239,7 +247,7 @@ func runChatBranch(args []string, stdout, stderr io.Writer, env paths.Env, clk c
 	}
 	engine, parseErr := pfmengine.Parse(engineInput)
 	if parseErr != nil || (engine != pfmengine.Claude && engine != pfmengine.Codex) {
-		fmt.Fprintf(stderr, "pfm chat branch: engine must be claude or codex: %v\n", parseErr)
+		fmt.Fprintf(stderr, "pfm chat branch: engine must be claude or codex, got %q\n", engineInput)
 		return 2
 	}
 	if *id == "" {
@@ -398,27 +406,5 @@ func runChatHistory(args []string, stdout, stderr io.Writer, runtimes ...command
 	for _, message := range messages {
 		fmt.Fprintf(stdout, "\n───── %s · %s ─────\n%s\n", message.Timestamp, message.Role, message.Text)
 	}
-	return 0
-}
-
-// modalKeyDelay is the pause between a dialog's keys, long enough for it to redraw its choice.
-const modalKeyDelay = 200 * time.Millisecond
-
-// runChatModal denies a dialog: down to its choice, then Enter.
-func runChatModal(args []string, stdout, stderr io.Writer, runtimes ...commandRuntime) int {
-	if len(args) != 3 || args[1] != "deny" {
-		fmt.Fprintln(stderr, "usage: pfm chat modal <target> deny <down-count>")
-		return 2
-	}
-	count, err := strconv.Atoi(args[2])
-	if err != nil || count < 0 {
-		fmt.Fprintln(stderr, "usage: pfm chat modal <target> deny <down-count>")
-		return 2
-	}
-	keys := pfmchat.KeysRequest{Keys: append(slices.Repeat([]string{"Down"}, count), "Enter"), Delay: modalKeyDelay}
-	if _, err := chatVerbs(firstRuntime(runtimes)).Keys(context.Background(), args[0], keys); err != nil {
-		return reportChatRefusal("modal", err, args[0], stdout, stderr)
-	}
-	fmt.Fprintf(stdout, "modal denied on %s\n", args[0])
 	return 0
 }

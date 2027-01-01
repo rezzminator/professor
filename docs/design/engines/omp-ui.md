@@ -23,6 +23,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [The artifact tool](#the-artifact-tool)
 - [Handoff compaction](#handoff-compaction)
 - [/pfm:reload](#pfmreload)
+- [/read](#read)
 - [/handoff](#handoff)
 - [crosschat](#crosschat)
 - [callmeter's extension](#callmeters-extension)
@@ -45,7 +46,7 @@ For each omp account in use, `wireOMPPlugins` stages the five plugin parts from 
 | crosschat | `extensions/professor-crosschat.ts` | chat tools and messages |
 | engine-sync | `extensions/professor-engine-sync.ts` | project rules, opted-in user rules and the project's agents |
 | handoff-compaction | `extensions/professor-handoff-compaction.ts` | handoff compaction and frontier tools |
-| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload` and the page reader's no-proxy guard |
+| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload`, `/read` and the page reader's no-proxy guard |
 | thinking-harder | `extensions/professor-thinking-harder.ts` | effort switch |
 
 - A plugin's `omp/index.ts` exports a default function that starts the extension. It can import from its own `omp/` and sibling `core/`, and nowhere else in the plugin. Relative imports end in `.ts`, types use `import type`, and the code runs under type stripping.
@@ -275,6 +276,18 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 - Not covered: omp failing after the trial went well and the old process is gone. The terminal then shows why, and the chat is opened by hand.
 - `startOMP`, `tryStart` and `accountHome` are shared with `/handoff` within the professor plugin.
 - Checked against omp 19.9.1.
+
+## /read
+
+`/read` opens the last reply on a screen of its own, drawn for a reader whose eye loses its place: one sentence lit and the rest dimmed, the lit one always at the same height, and the text in parts of about a minute, with a strip of the parts on top and what is left of them below. `/read {file}` opens a text or markdown file the same way. Typed, code alone does it: no model turn, and the chat's own drawing of its replies stays as it is.
+
+- Keys: `↓` next sentence, `space` next part, `p` moves on by itself, `?` lists them all, `esc` goes back. A click reads on from that sentence; the wheel looks around.
+- Off until switched on: every sentence on a line of its own (`l`), bold word starts (`b`).
+- Code, a table, a diagram and a formula block are one step each, drawn by omp's own markdown; one taller than the screen scrolls through before the next sentence comes.
+- The last reply is the last one that ended its turn: text a model wrote between two tool calls is not taken for it.
+- `~/.local/state/pfm/omp-read.json` keeps the switches, the speed and the place in the last texts read, by a hash of the text, never the text.
+
+professor's `omp/readtext.ts` makes sentences and parts out of omp's markdown tokens and needs nothing of omp; `omp/read.ts` is the view. omp's `ctx.ui.custom` gives decoded keys and the mouse to a canvas node alone, so the view is one, made with `jsx("canvas", …)` and painted again by a signal. omp's modules are imported when `/read` is typed, so an omp that moves one costs `/read` with its reason on the screen, and nothing else of the plugin. The typeface, its size and its spacing are the terminal's.
 
 ## /handoff
 

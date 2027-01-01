@@ -32,6 +32,11 @@ declare module "@oh-my-pi/pi-tui/term/widgets/editor";
 declare module "@oh-my-pi/pi-tui/term/painters/editor";
 declare module "@oh-my-pi/pi-tui/reactive";
 declare module "@oh-my-pi/pi-tui/text/width";
+declare module "@oh-my-pi/pi-tui/text/latex";
+declare module "@oh-my-pi/pi-tui/text/markdown/index";
+declare module "@oh-my-pi/pi-tui/text/markdown/inline";
+declare module "@oh-my-pi/pi-tui/text/markdown/lexer";
+declare module "@oh-my-pi/pi-tui/jsx-runtime";
 declare module "@oh-my-pi/pi-coding-agent/atoms";
 
 // pfm creates the loader at install time. newchat.ts gets its API type from the plugin.

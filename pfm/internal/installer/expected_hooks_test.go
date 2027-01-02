@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/rezzminator/professor/pfm/internal/claudelaunch"
+	"github.com/rezzminator/professor/pfm/internal/retired"
 )
 
 func TestClaudeHookTemplatesMatchLaunchRegistry(t *testing.T) {
@@ -88,15 +90,9 @@ func TestCodexHookWiringStripsALeftoverRetiredHookInEveryShape(t *testing.T) {
 	for _, hook := range codexEventHooks(home) {
 		want[settingsHookKey{Event: hook.Event, Matcher: hook.Matcher, Command: hook.Command}] = 1
 	}
-	guard := settingsHookKey{
-		Event:   "PreToolUse",
-		Matcher: "Bash",
-		Command: filepath.Join(home, ".local", "bin", "pfm") + " internal engine-guard --engine codex",
-	}
-	want[guard] = 1
 	if !reflect.DeepEqual(owned, want) {
 		t.Fatalf(
-			"Codex hook ownership=%#v, want resume-unkill, the Herdr handlers and the engine guard owned once: %#v",
+			"Codex hook ownership=%#v, want resume-unkill and the event handlers owned once: %#v",
 			owned,
 			want,
 		)
@@ -113,9 +109,6 @@ func TestCodexHookWiringStripsALeftoverRetiredHookInEveryShape(t *testing.T) {
 	if got := hookCommandCount(t, string(updated), "SessionStart", resumeUnkill.Command); got != 1 {
 		t.Fatalf("resume-unkill handler count=%d, want exactly one:\n%s", got, updated)
 	}
-	if got := hookCommandCount(t, string(updated), "PreToolUse", guard.Command); got != 1 {
-		t.Fatalf("engine-guard handler count=%d, want exactly one:\n%s", got, updated)
-	}
 
 	// Idempotent: a second pass over the already-converged file changes
 	// nothing further.
@@ -128,49 +121,35 @@ func TestCodexHookWiringStripsALeftoverRetiredHookInEveryShape(t *testing.T) {
 	}
 }
 
-// TestUpdateCodexHooksReplacesTheGuardsFormerMatcher holds an account whose
-// engine guard pfm wrote under another matcher to one guard, under today's.
-func TestUpdateCodexHooksReplacesTheGuardsFormerMatcher(t *testing.T) {
+// TestUpdateCodexHooksStripsARetiredHookCarryingArguments: a retired handler
+// an older pfm wrote with trailing arguments is stripped, its ownership
+// dropped, and doctor names it by its retired name, not as unknown.
+func TestUpdateCodexHooksStripsARetiredHookCarryingArguments(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	guard := codexEngineGuardHook(home)
-	former := settingsHookKey{Event: guard.Event, Matcher: "Bash|apply_patch", Command: guard.Command}
+	pfmBinary := filepath.Join(home, ".local", "bin", "pfm")
+	former := settingsHookKey{
+		Event: "PreToolUse", Matcher: "Bash", Command: pfmBinary + " internal engine-guard --engine codex",
+	}
+	lists := fixtureRetiredHooks
+	lists.HookCommands = append(slices.Clone(lists.HookCommands),
+		retired.HookCommand{Name: "engine-guard", Subcommand: "internal engine-guard"})
+	if row, stale := staleHookResult(lists, hookTargetCodex, "hooks.json", former, pfmBinary); !stale ||
+		row.Hook.Name != "engine-guard" {
+		t.Fatalf("doctor row=%+v stale=%v, want it named engine-guard", row, stale)
+	}
 	raw := fmt.Appendf(nil,
 		`{"hooks":{"PreToolUse":[{"matcher":%q,"hooks":[{"type":"command","command":%q,"timeout":10}]}]}}`,
 		former.Matcher, former.Command)
-	updated, _, owned, err := updateCodexHooks(
-		fixtureRetiredHooks, raw, home, false, settingsHookCounts{former: 1},
-	)
+	updated, changed, owned, err := updateCodexHooks(lists, raw, home, false, settingsHookCounts{former: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(updated), former.Matcher) ||
-		hookCommandCount(t, string(updated), guard.Event, guard.Command) != 1 {
-		t.Fatalf("want the guard once, under matcher %s:\n%s", guard.Matcher, updated)
+	if !changed || strings.Contains(string(updated), "engine-guard") {
+		t.Fatalf("changed=%v, want the retired handler gone:\n%s", changed, updated)
 	}
-	current := settingsHookKey{Event: guard.Event, Matcher: guard.Matcher, Command: guard.Command}
-	if owned[former] != 0 || owned[current] != 1 {
-		t.Fatalf("ownership=%#v, want the guard owned once under matcher %s", owned, guard.Matcher)
-	}
-}
-
-func TestClaudeHookTemplatesIncludesGitGuard(t *testing.T) {
-	t.Parallel()
-	home := filepath.Join("neutral", "home")
-	found := 0
-	for _, template := range claudeHookTemplates(home) {
-		if template.Name != "git-guard" {
-			continue
-		}
-		found++
-		if template.Event != "PreToolUse" || template.Matcher != "Bash" || template.Async ||
-			template.Command != home+"/.local/bin/pfm internal git-guard" {
-			t.Fatalf("git-guard template=%#v, want PreToolUse, matcher Bash, not async, "+
-				"pfm internal git-guard", template)
-		}
-	}
-	if found != 1 {
-		t.Fatalf("git-guard templates=%d, want exactly 1 among the expected hooks", found)
+	if owned[former] != 0 {
+		t.Fatalf("ownership=%#v, still holds the retired handler", owned)
 	}
 }
 

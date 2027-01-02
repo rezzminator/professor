@@ -321,7 +321,7 @@ function eligible(source, runtime) {
   return engine !== false && requires.every((name) => capabilities.has(name.trim()));
 }
 
-// One registration walk supplies both roster names and each artifact's OWN source.
+// One registration walk supplies the roster names of each runtime.
 // Match source.RoleName/DeclaredName: a declared name (else basename), child suffix,
 // then neverRegister by base or final name. Never discard a collision with a Set/map overwrite.
 const sourceCounts = new Map();
@@ -361,7 +361,7 @@ async function expectedAgents(runtime, nested) {
       continue;
     }
     seen.set(keys[index], source);
-    if (eligible(source, runtime)) expected.push(registration);
+    if (eligible(source, runtime)) expected.push(name);
   }
   sourceCounts.set(runtime, defined);
   return expected;
@@ -372,57 +372,14 @@ function compare(runtime, expected, actual, extension) {
   for (const name of actual.filter((n) => !expected.includes(n)))
     failures.push(`${runtime}: generated agent has no source: ${name}${extension}`);
 }
-const codexRegistrations = await expectedAgents("codex", true);
-const openCodeRegistrations = await expectedAgents("opencode", false);
-const codexExpected = codexRegistrations.map(({ name }) => name).sort();
-const openCodeExpected = openCodeRegistrations.map(({ name }) => name).sort();
+const codexExpected = (await expectedAgents("codex", true)).sort();
+const openCodeExpected = (await expectedAgents("opencode", false)).sort();
 compare("codex", codexExpected, generatedNames(codexDir, ".toml"), ".toml");
 compare("opencode", openCodeExpected, generatedNames(openCodeDir, ".md"), ".md");
 
 for (const [runtime, expected] of [["codex", codexExpected], ["opencode", openCodeExpected]]) {
   if (!expected.length && sourceCounts.get(runtime) === 0)
     failures.push(`${runtime}: the sources under .claude/agents (root and child projects) define no registered agent — the comparison had nothing to compare`);
-}
-
-async function artifactPermissions(path, runtime) {
-  const parsed = await python([path, "--artifact", runtime]);
-  if (parsed.error || parsed.status !== 0)
-    throw new Error(`cannot read structured ${runtime} permissions in ${path}: ${parsed.error || parsed.stderr.trim() || `exit ${parsed.status}`}`);
-  return JSON.parse(parsed.stdout);
-}
-for (const [runtime, registrations] of [["codex", codexRegistrations], ["opencode", openCodeRegistrations]]) {
-  for (const { name, source } of registrations) {
-    if (source.base !== "gitter") continue;
-    if (runtime === "codex") {
-      const path = join(codexDir, `${name}.toml`);
-      const configured = source.engines.codex?.sandbox?.trim();
-      const tools = (Array.isArray(source.tools) ? source.tools.join(",") : source.tools ?? "").trim();
-      // codexRoleSettings: an explicit pin wins; inherit is no override;
-      // otherwise a nonempty tools list with no write tool defaults to read-only.
-      const readOnly = tools && !tools.split(",").some((tool) =>
-        ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(tool.trim()));
-      const expected = configured === "inherit" ? null : configured || (readOnly ? "read-only" : null);
-      if (existsSync(path) && (await artifactPermissions(path, runtime)).sandbox !== expected)
-        failures.push(`codex: ${name}.toml sandbox override differs from its source protocol (expected ${expected ?? "inherit"}) — ${source.path}`);
-    } else {
-      const path = join(openCodeDir, `${name}.md`);
-      let expected = source.engines.opencode?.permission ?? null;
-      if (expected && typeof expected === "object" && !Array.isArray(expected)) {
-        const tools = Object.entries(expected);
-        // The compiler omits an empty tool object and stably hoists the top-level wildcard.
-        // Project only the expectation; emitted order and inner pattern rules stay untouched.
-        expected = tools.length ? Object.fromEntries([
-          ...tools.filter(([tool]) => tool === "*"),
-          ...tools.filter(([tool]) => tool !== "*"),
-        ]) : null;
-      }
-      // Serialize parsed data, never instruction text. Keep all remaining mapping order:
-      // OpenCode uses the LAST matching permission rule, so deep equality that
-      // ignores object-key order would accept a Git-denying rule permutation.
-      if (existsSync(path) && JSON.stringify((await artifactPermissions(path, runtime)).permission) !== JSON.stringify(expected))
-        failures.push(`opencode: ${name}.md lacks its source per-agent git write permission — ${source.path}`);
-    }
-  }
 }
 
 server?.close();

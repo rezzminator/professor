@@ -218,12 +218,12 @@ func TestCodexResumeUnkillHookTrustIsRecordedThroughTheNativeAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(receiptRaw), &receipt); err != nil {
 		t.Fatal(err)
 	}
-	// Every handler pfm owns is trusted: resume-unkill, the seven Herdr ones, crosschat's five and the engine guard.
-	if len(receipt) != 14 || receipt[key] != "sha256:deadbeef" {
-		t.Fatalf("receipt=%v, want fourteen handlers incl. %s -> sha256:deadbeef", receipt, key)
+	// Every handler pfm owns is trusted: resume-unkill, the seven Herdr ones and crosschat's five.
+	if len(receipt) != 13 || receipt[key] != "sha256:deadbeef" {
+		t.Fatalf("receipt=%v, want thirteen handlers incl. %s -> sha256:deadbeef", receipt, key)
 	}
 	logged := readFixture(t, requestLog)
-	if got := strings.Count(logged, `"method":"config/value/write"`); got != 14 ||
+	if got := strings.Count(logged, `"method":"config/value/write"`); got != 13 ||
 		!strings.Contains(logged, `"keyPath":"hooks.state.\"`+key+`\""`) ||
 		!strings.Contains(logged, `"trusted_hash":"sha256:deadbeef"`) {
 		t.Fatalf("config/value/write requests=%d, want one carrying the hooks.state key and hash:\n%s", got, logged)
@@ -251,7 +251,7 @@ func TestCodexResumeUnkillHookTrustIsRecordedThroughTheNativeAPI(t *testing.T) {
 	if err := repeat.wireCodexHooks(); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(readFixture(t, requestLog), `"method":"config/value/write"`); got != 14 {
+	if got := strings.Count(readFixture(t, requestLog), `"method":"config/value/write"`); got != 13 {
 		t.Fatalf("a trusted hook was written again: %d config/value/write requests", got)
 	}
 	// A trust already recorded is no change: a repeat install stays changed=0.

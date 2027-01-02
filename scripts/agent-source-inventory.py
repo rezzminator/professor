@@ -6,7 +6,6 @@ import pathlib
 import re
 import sys
 import stat
-import tomllib
 
 try:
     import yaml
@@ -107,22 +106,12 @@ def inventory(directory, project=False, codex=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=pathlib.Path)
-    parser.add_argument("--artifact", choices=["codex", "opencode"], help="read structured permissions from one generated artifact")
     parser.add_argument("--project", action="store_true")
     parser.add_argument("--codex", action="store_true", help="filter already rendered Claude agents for Codex")
     parser.add_argument("--names", action="store_true", help="print agent names, one per line")
     parser.add_argument("--declarations", action="store_true", help="print declaration names, one per line")
     args = parser.parse_args()
     try:
-        if args.artifact:
-            if args.artifact == "codex":
-                value = tomllib.loads(args.directory.read_text())
-                result = {"sandbox": value.get("sandbox_mode")}
-            else:
-                value, _ = frontmatter(args.directory)
-                result = {"permission": value.get("permission")}
-            print(json.dumps(result))
-            return 0
         rows = inventory(args.directory, args.project, args.codex)
         if args.declarations or args.names:
             print("\n".join(row["name"] for row in rows if

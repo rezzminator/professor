@@ -72,7 +72,7 @@ The code goes to `flights:tracer` and the history stays with the digger, both in
 - Search the whole clone with `grep -rn` unless the question narrows it; a search that finds nothing is stated with its pattern and scope.
 - A list claim names each item or counts the share and names the exceptions.
 - History only in a `+history` clone, each command under `timeout 90`: `git log`, `git log -p -- {path}`, `git log -S{text}`, `git show {commit}:{path}`; a timeout, or a history question in a shallow clone, goes under `Not read` with the command. The limit sits below the Bash tool's 120 s, past which the harness moves a command to the background and its completion notice re-invokes a digger that has already returned.
-- Only `git` read commands, file-read commands and the check command of `flights:tracer`'s `RUN` line run: never the repository's code, build, tests, package manager or install scripts, never `fetch`, `gh`, `curl` or a second clone. `fetch` is also refused by the fleet's git-guard hook.
+- Only `git` read commands, file-read commands and the check command of `flights:tracer`'s `RUN` line run: never the repository's code, build, tests, package manager or install scripts, never `fetch`, `gh`, `curl` or a second clone.
 - Every read command starts with `emulate sh 2>/dev/null;`: the Bash tool runs the user's shell, which may be zsh, where `echo ====`, an unquoted `--include=*.ts` and `$P:src` abort the command, so a search that never ran reads like one that found little. bash ignores the prefix. The CLONE and SAVE recipes run under `bash -s` and need none.
 
 ## The result file
@@ -123,7 +123,7 @@ The digger reads a stranger's repository while holding `Bash`. Its prompt treats
 | Links typed by the agent | A typed link drifted from the lines it cited (a `git show 3aebe1b^` read linked to another commit) and cost a second save; the script resolves the commit and builds the link |
 | A `blob:none` history clone | Each old file version is fetched over the network, one request at a time, the first time `git log -S` or `-p` touches it: a pickaxe over one repository's history ran past 120 s in every dig of a trial, where the `blob:limit=1m` clone answers in under a second |
 | A clone verb in the harvester | It would take `Bash` away from a reader of untrusted code and give Codex a sandbox-independent clone, at the price of engine work; the digger clones with `git` itself |
-| A commit `Ref:` | Every git command that materializes an arbitrary commit — `fetch`, `remote add`, `checkout` of a commit — is blocked by the fleet's git-guard hook (`pfm/internal/hookentry/git_guard.go`, `gitGuardBlocks`); running one inside a heredoc the guard does not parse would route around it. `git clone --branch` takes a branch or tag, and the guard allows a clone into a folder outside every git repository |
+| A commit `Ref:` | Every git command that materializes an arbitrary commit — `fetch`, `remote add`, `checkout` of a commit — lies outside the read commands a digger of untrusted code runs; `git clone --branch` takes a branch or tag |
 | Absolute paths in the return | A caller's document cites web URLs; the paths live in the result file |
 
 ## Surfaces that stay in sync

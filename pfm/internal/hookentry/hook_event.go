@@ -212,14 +212,11 @@ func (run *hookRun) answer(deadline time.Duration) hookJobAnswer {
 	}
 }
 
-// ToolGuard runs the PreToolUse guard the subcommand names: store-guard,
-// orchestrator-wait or, for any other name, git-guard.
+// ToolGuard runs the PreToolUse guard the subcommand names: store-guard or,
+// for any other name, orchestrator-wait.
 func ToolGuard(name string, input io.Reader, stdout, stderr io.Writer) int {
-	switch name {
-	case "store-guard":
+	if name == "store-guard" {
 		return StoreGuard(input, stdout, stderr)
-	case "orchestrator-wait":
-		return OrchestratorWait(input, stdout, stderr)
 	}
-	return GitGuard(input, stdout, stderr)
+	return OrchestratorWait(input, stdout, stderr)
 }

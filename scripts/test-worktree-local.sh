@@ -116,9 +116,9 @@ if [[ "$rc" -eq 0 && ! -d "$repo/.worktrees/fallback" && "$out" == *'Branch dele
   ok "remove: a plugin commit the main checkout's copy holds is removed with --force, branch deleted"
 else bad "remove: a plugin commit the main checkout's copy holds is removed with --force, branch deleted" "rc=$rc; out=$out"; fi
 invoke remove unpushed --discard
-if [[ "$rc" -eq 2 && -d "$w" && "$out" == "Error: --discard is off in this project, discarding is gitter's; nothing removed" ]]; then
-  ok 'remove: --discard is refused, discarding stays gitter'"'"'s'
-else bad 'remove: --discard is refused, discarding stays gitter'"'"'s' "rc=$rc; out=$out"; fi
+if [[ "$rc" -eq 2 && -d "$w" && "$out" == "Error: --discard is off in this project, discarding is the user's call; nothing removed" ]]; then
+  ok 'remove: --discard is refused while discard is off'
+else bad 'remove: --discard is refused while discard is off' "rc=$rc; out=$out"; fi
 
 # develop moves the plugin's pin forward (v3 descends from the old pin, both on its remote) while the
 # flights lag and follow still hold checkouts at the old pin.
@@ -218,7 +218,7 @@ if [[ "$(g "$repo" log -1 --format=%B)" == "$(cat "$T/msg")" ]]; then ok 'commit
 else bad 'commit: -F leaves every message line as written' "$(g "$repo" log -1 --format=%B)"; fi
 
 g "$repo" rm -q --cached dropped.txt || exit 2
-refuses 'a file staged as deleted that still lies on disk' "$repo" "dropped.txt is staged as deleted while it still lies on disk, which is gitter's" -m m -- dropped.txt
+refuses 'a file staged as deleted that still lies on disk' "$repo" "dropped.txt is staged as deleted while it still lies on disk, which only a commit from the index records" -m m -- dropped.txt
 rm "$repo/dropped.txt" || exit 2
 commits 'a staged deletion whose file is gone from disk' "$repo" 'D dropped.txt,' -m m -- dropped.txt
 mv "$repo/sub dir" "$T/sub dir" || exit 2

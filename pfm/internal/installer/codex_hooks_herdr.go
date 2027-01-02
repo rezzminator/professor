@@ -192,12 +192,12 @@ func codexTimeoutText(value any) string {
 }
 
 // codexOwnedHookKey reports whether key is a hook pfm owns in a Codex
-// hooks.json: the resume-unkill handler, an event handler or the engine guard.
+// hooks.json: the resume-unkill handler or an event handler.
 func codexOwnedHookKey(key settingsHookKey, resumeUnkill ExpectedHook, home string) bool {
 	if key.Event == resumeUnkill.Event && key.Matcher == resumeUnkill.Matcher && key.Command == resumeUnkill.Command {
 		return true
 	}
-	for _, hook := range append(codexEventHooks(home), codexEngineGuardHook(home)) {
+	for _, hook := range codexEventHooks(home) {
 		if key.Event == hook.Event && key.Matcher == hook.Matcher && key.Command == hook.Command {
 			return true
 		}

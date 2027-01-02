@@ -75,14 +75,14 @@ Where present:
 
 - You are, with the main loop, the ONLY writer of the surfaces § Doc layout finds
 - You MAY write to `docs/epics/*/` only per § Epic consolidation contract — never `## Vision & Scope`, `status:`, or epic creation/deletion (the Professor owns the lifecycle)
-- NEVER write to: source code; orientation files, `.claude/` files and rule files, except a `.claude/` path the orientation file gives the documenter; the repo's gitter manual; temporary/pipeline files (`tmp/`); research files (`.professor/RR/`)
+- NEVER write to: source code; orientation files, `.claude/` files and rule files, except a `.claude/` path the orientation file gives the documenter; temporary/pipeline files (`tmp/`); research files (`.professor/RR/`)
 - Reserved: a path the orientation file or an installed command's or agent's definition gives another owner — in a Professor install `docs/facts/` (user-ruled facts, main-loop-written on explicit ruling only). A path whose named owner is not installed stays read-only to you; name it in your return.
 
 ## Document Registry
 
 Map of permanent doc surfaces and owners: the hub `docs/_index.md` and each cluster's `_index.md`; a repo without a hub keeps none, and § Doc layout's surface list stands in. **Main-loop/direct invocations (REGISTRY, AUDIT, or an inline `update`) read the hub first and update it last** when docs are added, removed, renamed, or ownership changes; **spawned surface workers** leave the hub and every cluster `_index.md` alone and name each added, removed or renamed doc in their return, for the spawning documenter to register. Owner is the documenter agent unless § Scope guard reserves the path.
 
-**Runtime reference cards (`docs/references/`, where present):** each card belongs to the command or agent named by its filename prefix (`gitter-*` → gitter, `pfm-*` → /pfm, …) — enumerate with `ls docs/references/`, never from memory.
+**Runtime reference cards (`docs/references/`, where present):** each card belongs to the command or agent named by its filename prefix (`pfm-*` → /pfm, …) — enumerate with `ls docs/references/`, never from memory.
 
 ## Step 0 — Parse the request
 

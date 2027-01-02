@@ -105,8 +105,7 @@ func TestReportHooksOutput(t *testing.T) {
 		{
 			// The receipt carries history; its unknown native trust and the stale
 			// clear-hide handler (put in after install would remove it) are both
-			// visible, beside the Herdr and crosschat handlers and the engine guard it
-			// does not record.
+			// visible, beside the Herdr and crosschat handlers it does not record.
 			name: "codex residue",
 			stage: func(t *testing.T) (string, pfmconfig.Config) {
 				home := stageBinaryHome(t)
@@ -120,7 +119,7 @@ func TestReportHooksOutput(t *testing.T) {
 				return home, pfmconfig.Config{CodexAccounts: []pfmconfig.CodexAccount{{ID: 1, Home: codex}}}
 			},
 			wantWarnings: 2,
-			wantFailures: 14,
+			wantFailures: 13,
 			want: claudeNone +
 				"doctor: hook WARN codex[1] hooks.json SessionStart resume-unkill NATIVE-TRUST-UNKNOWN native trust is unknown: Codex binary is not configured\n" +
 				"doctor: hook FAIL codex[1] hooks.json SessionStart herdr-start-SessionStart" + untrusted +
@@ -135,7 +134,6 @@ func TestReportHooksOutput(t *testing.T) {
 				"doctor: hook FAIL codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + untrusted +
 				"doctor: hook FAIL codex[1] hooks.json Stop crosschat-Stop" + untrusted +
 				"doctor: hook FAIL codex[1] hooks.json SessionEnd crosschat-SessionEnd" + untrusted +
-				"doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard" + untrusted +
 				"doctor: hook FAIL codex[1] hooks.json SessionStart clear-hide STALE clear-hide — run pfm install\n",
 		},
 		{
@@ -146,7 +144,7 @@ func TestReportHooksOutput(t *testing.T) {
 				return home, machine
 			},
 			wantWarnings: 1,
-			wantFailures: 14,
+			wantFailures: 13,
 			want: claudeNone +
 				"doctor: hook FAIL codex[1] hooks.json SessionStart herdr-start-SessionStart" + missing +
 				"doctor: hook FAIL codex[1] hooks.json UserPromptSubmit herdr-working-UserPromptSubmit" + missing +
@@ -160,7 +158,6 @@ func TestReportHooksOutput(t *testing.T) {
 				"doctor: hook FAIL codex[1] hooks.json PermissionRequest crosschat-PermissionRequest" + missing +
 				"doctor: hook FAIL codex[1] hooks.json Stop crosschat-Stop" + missing +
 				"doctor: hook FAIL codex[1] hooks.json SessionEnd crosschat-SessionEnd" + missing +
-				"doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard" + missing +
 				"doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill" + untrusted,
 		},
 		{
@@ -233,7 +230,7 @@ func resumeUnkillHooksBody(home string) string {
 }
 
 // ownedHooksBody is a hooks.json carrying every handler pfm owns (resume-unkill,
-// the Herdr reporter's, crosschat's and the engine guard), after the personal entries of extra, if any.
+// the Herdr reporter's and crosschat's), after the personal entries of extra, if any.
 func ownedHooksBody(t *testing.T, home, extra string) string {
 	t.Helper()
 	if extra == "" {
@@ -266,9 +263,9 @@ func TestProbeCodexHooksReportsTheResumeUnkillHookMissing(t *testing.T) {
 		rows int
 	}{
 		"no hooks.json":     {"", 1},
-		"no resume handler": {`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo personal"}]}]}}`, 14},
+		"no resume handler": {`{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo personal"}]}]}}`, 13},
 		"wrong matcher": {`{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[` +
-			`{"type":"command","command":"@CMD@"}]}]}}`, 14},
+			`{"type":"command","command":"@CMD@"}]}]}}`, 13},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -312,12 +309,11 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 	var output bytes.Buffer
 	warnings, failures := ReportHooks(&output, home, machine, false)
 	// The one warning is the missing Claude config of this machine config.
-	if warnings != 1 || failures != 14 ||
+	if warnings != 1 || failures != 13 ||
 		!strings.Contains(
 			output.String(),
 			"doctor: hook FAIL codex[1] hooks.json SessionStart resume-unkill UNTRUSTED",
 		) ||
-		!strings.Contains(output.String(), "doctor: hook FAIL codex[1] hooks.json PreToolUse engine-guard UNTRUSTED") ||
 		!strings.Contains(output.String(), "doctor: hook FAIL codex[1] hooks.json Stop herdr-idle-Stop UNTRUSTED") ||
 		!strings.Contains(output.String(), "pfm install --yes") {
 		t.Fatalf("warnings=%d failures=%d output=%s", warnings, failures, output.String())
@@ -340,7 +336,7 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 	if rows := codexProbeRows(
 		home,
 		machine,
-	); len(rows) != 14 || rows[0].Hook.Name != "resume-unkill" || rows[0].State != "native-trust-unknown" ||
+	); len(rows) != 13 || rows[0].Hook.Name != "resume-unkill" || rows[0].State != "native-trust-unknown" ||
 		!strings.Contains(rows[0].Error, "native trust is unknown") {
 		t.Fatalf("historical trust must stay visibly unknown: %+v", rows)
 	}
@@ -352,7 +348,7 @@ func TestProbeCodexHooksReportsUntrustedAndUnknownNativeTrust(t *testing.T) {
 			unknownLine = line
 		}
 	}
-	if warnings != 2 || failures != 13 || unknownLine == "" || strings.Contains(unknownLine, "pfm install --yes") {
+	if warnings != 2 || failures != 12 || unknownLine == "" || strings.Contains(unknownLine, "pfm install --yes") {
 		t.Fatalf(
 			"unknown native trust must be an explicit warning, without promising readback: warnings=%d failures=%d output=%s",
 			warnings,

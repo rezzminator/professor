@@ -365,18 +365,16 @@ func newAdoptAtStoreFixture(t *testing.T) (store, oldSHA, headSHA string) {
 func buildAdoptAtStoreFixture(t *testing.T, root string) []string {
 	t.Helper()
 	for relative, content := range map[string]string{
-		"VERSION":                                                          "0.65.0\n",
-		"templates/project/settings.json":                                  "{}\n",
-		"templates/project/rumdl-policy.toml":                              "# fixture rumdl policy\n[global]\n",
-		"templates/project/pfm.config.json":                                "{}\n",
-		"templates/project/commands/dev.md":                                "old\n",
-		"templates/project/agents/gitter.md":                               "---\nname: gitter\n---\nbody\n",
-		"templates/project/scripts/format-md.sh":                           "#!/usr/bin/env bash\nset -euo pipefail\n",
-		"templates/project/skills/legal/SKILL.md":                          "---\nname: legal\n---\nbody\n",
-		"templates/project/epics/TEMPLATE.md":                              "# Epic\n",
-		"templates/project/codex/config.toml":                              "model = \"{TOKEN}\"\n",
-		"templates/project/docs-commands/git/references/gitter-history.md": "# Gitter History\n",
-		"templates/project/docs-hub/_index.md":                             "# Documentation Hub\n",
+		"VERSION":                                 "0.65.0\n",
+		"templates/project/settings.json":         "{}\n",
+		"templates/project/rumdl-policy.toml":     "# fixture rumdl policy\n[global]\n",
+		"templates/project/pfm.config.json":       "{}\n",
+		"templates/project/commands/dev.md":       "old\n",
+		"templates/project/scripts/format-md.sh":  "#!/usr/bin/env bash\nset -euo pipefail\n",
+		"templates/project/skills/legal/SKILL.md": "---\nname: legal\n---\nbody\n",
+		"templates/project/epics/TEMPLATE.md":     "# Epic\n",
+		"templates/project/codex/config.toml":     "model = \"{TOKEN}\"\n",
+		"templates/project/docs-hub/_index.md":    "# Documentation Hub\n",
 	} {
 		writeProjectFixtureFile(t, root, relative, content)
 	}
@@ -425,10 +423,6 @@ func buildScaffoldStoreFixture(t *testing.T, root string) []string {
 			content: "---\nname: dev\n---\n{TOKEN}\n",
 			mode:    0o600,
 		},
-		"templates/project/agents/gitter.md": {
-			content: "---\nname: gitter\n---\nbody\n",
-			mode:    0o600,
-		},
 		"templates/project/settings-global.json": {content: "{}\n", mode: 0o600},
 		"templates/project/scripts/format-md.sh": {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
@@ -438,10 +432,6 @@ func buildScaffoldStoreFixture(t *testing.T, root string) []string {
 		"templates/project/epics/TEMPLATE.md":     {content: "# Epic\n", mode: 0o600},
 		"templates/project/codex/config.toml": {
 			content: "model = \"{TOKEN}\"\n",
-			mode:    0o600,
-		},
-		"templates/project/docs-commands/git/references/gitter-history.md": {
-			content: "# Gitter History\n",
 			mode:    0o600,
 		},
 		"templates/project/docs-hub/_index.md": {content: "# Documentation Hub\n", mode: 0o600},

@@ -46,7 +46,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   if [[ "$plugin_mode" -eq 0 && "$remote_ref" == refs/heads/develop ]]; then arch_tip="$local_sha"; fi
 
   # main is release-only: it moves when a release PR into main merges
-  # (gitter Phase RELEASE), never by a direct push. GitHub's ruleset refuses
+  # (/pfm:release), never by a direct push. GitHub's ruleset refuses
   # this too; failing here is faster and names the road to take.
   if [[ "$plugin_mode" -eq 0 && "$remote_ref" == refs/heads/main ]]; then
     echo "PUSH BLOCKED: refs/heads/main is release-only — push develop and merge the release PR (gh pr merge), never push main directly" >&2

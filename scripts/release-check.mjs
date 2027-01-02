@@ -926,8 +926,6 @@ const SEAM_EXCLUDES = [
 // repo's own install copy of it; a new entry there joins this list in the same
 // change.
 const SEAM_DEPRECATED = new Set([
-  "templates/project/rules/git-writes-through-gitter.md",
-  ".claude/rules/git-writes-through-gitter.md",
   "templates/project/scripts/worktree.sh",
   ".claude/scripts/worktree.sh",
 ]);

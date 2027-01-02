@@ -52,7 +52,7 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 
 ## OpenCode
 
-- Reads the same `AGENTS.md` (preferred over `CLAUDE.md`) plus `.opencode/`: `agent/*.md`, flat `/name` commands, skill links, and `opencode.jsonc` pinning the Git-write denies.
+- Reads the same `AGENTS.md` (preferred over `CLAUDE.md`) plus `.opencode/`: `agent/*.md`, flat `/name` commands, skill links, and `opencode.jsonc` pinning its permission denies.
 
 ## Local
 
@@ -83,8 +83,8 @@ Where Vocabulary or Runtime disagrees with the code on a path, command or conven
 
 ## Publication (this repo's sacred ground)
 
-- **Every commit is pushed at once, unasked, by `worktree.sh` or `gitter`; no tag, release or push to `main` without an explicit request in the current turn.** A finished task, a green build, a "finish it" or a release document is NEVER that request.
-- **`main` is release-only:** all work lands on `develop`; `main` moves only when `/pfm:release` merges the release PR from `release/v{X.Y.Z}` into `main` (gitter Phase RELEASE) — GitHub's ruleset refuses every other route; the merge tags the release, and no tag is pushed by hand · guard `.githooks/pre-push`
+- **Every commit is pushed at once, unasked; no tag, release or push to `main` without an explicit request in the current turn.** A finished task, a green build, a "finish it" or a release document is NEVER that request.
+- **`main` is release-only:** all work lands on `develop`; `main` moves only when `/pfm:release` merges the release PR from `release/v{X.Y.Z}` into `main` — GitHub's ruleset refuses every other route; the merge tags the release, and no tag is pushed by hand · guard `.githooks/pre-push`
 - **Nothing identifying ships:** no source-project brand, user PII, client domain content or machine-absolute path (`/home/…`, `/Users/…`) in any tracked file; write it clean the first time · guard `scripts/leak-check.sh`, run by `.githooks/pre-push`
 - **A private overlay file is NEVER `git add`ed to this repo;** delete one with `.private/sync.sh rm {path}`: a missing file is restored · guard `.githooks/pre-push`
 - **Template example values are invented placeholders**, NEVER mined from a live private repo.

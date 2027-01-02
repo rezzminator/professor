@@ -10,21 +10,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/rezzminator/professor/pfm/journey/harness"
 )
 
-// gitGuardRoute is git-guard's route after its blocked line, as pfm/internal/hookentry/git_guard.go
-// (gitGuardOnlyGitter) writes it.
-const gitGuardRoute = `Only gitter writes this: spawn Agent(subagent_type: "gitter") with the repo path and the exact ` +
-	"change. Never retry, rephrase, split or wrap the denied command to get past the guard."
-
 // guardsProject: in the first pane of the branch's Herdr session the owner leaves the picker for the
-// pane's shell, makes a git project of the run's own under $HOME/work (one commit, one untracked
-// draft) and opens pfm's picker in it, which offers a new chat there, selected.
+// pane's shell, makes a git project of the run's own under $HOME/work (one commit) and opens pfm's
+// picker in it, which offers a new chat there, selected.
 func guardsProject(c *harness.Ctx, s State) State {
 	term := c.Terminal(s.Term)
 	term.Press(harness.Esc)
@@ -33,8 +27,7 @@ func guardsProject(c *harness.Ctx, s State) State {
 	s.Project = filepath.Join(s.Home, "work", name)
 	term.Type("mkdir -p $HOME/work/" + name + " && cd $HOME/work/" + name + " && git init -q && " +
 		"printf '# guards\\n' > README.md && git add README.md && " +
-		"git -c user.name=owner -c user.email=owner@journey.invalid commit -q -m 'the guards project' && " +
-		"printf 'draft\\n' > draft.md && pfm\r")
+		"git -c user.name=owner -c user.email=owner@journey.invalid commit -q -m 'the guards project' && pfm\r")
 	newChatSelectedIn(term, name)
 	return s
 }
@@ -134,34 +127,6 @@ func newChatSelectedIn(term *harness.Terminal, name string) {
 		func(screen string) bool {
 			return strings.Contains(screen, "╭─ "+name+" ─") && strings.Contains(screen, "› ✦ New chat → ")
 		})
-}
-
-// gitWriteRefused: the owner's turn has the chat run `git commit` in the project; git-guard refuses it
-// before it runs. The pane shows the deny, the chat's tool result is git-guard's whole reason, the
-// project's HEAD is where it was, and pfm's activity log holds the hook's deny with that reason.
-func gitWriteRefused(c *harness.Ctx, s State) State {
-	head := read(c, "git", "-C", s.Project, "rev-parse", "HEAD")
-	command := "git commit --allow-empty -m " + c.Unique("journey")
-	reason := "git-guard blocked `" + command + "`.\n" + gitGuardRoute
-	rows := guardTurn(c, s, "commit", "Bash", map[string]string{"command": command})
-	wantRow(c, rows, "⏺ Bash — denied by hook: git-guard blocked `git commit")
-	toolOutcome(c, s, "command", command, reason, true)
-	if after := read(c, "git", "-C", s.Project, "rev-parse", "HEAD"); after != head {
-		c.Failf("the refused commit moved %s's HEAD from %q to %q", s.Project, head, after)
-	}
-	hookDenied(c, "git-guard", reason)
-	return s
-}
-
-// gitReadPasses: the owner's turn has the chat run `git status --short`; no guard refuses it, the pane
-// shows the call, and the chat's tool result is the project's status: its one untracked draft.
-func gitReadPasses(c *harness.Ctx, s State) State {
-	command := "git status --short"
-	rows := guardTurn(c, s, "status", "Bash", map[string]string{"command": command})
-	wantRow(c, rows, "⏺ Bash(…)")
-	noDeny(c, rows)
-	toolOutcome(c, s, "command", command, "?? draft.md\n", false)
-	return s
 }
 
 // shimsInToolShell: the owner's turn has the chat run `claude --version; cx` in its tool shell, which
@@ -271,29 +236,4 @@ func transcriptOf(c *harness.Ctx, s State) string {
 		c.Failf("chat %s has transcripts %q, want one", s.Chat.Session, paths)
 	}
 	return paths[0]
-}
-
-// hookDenied waits for pfm's activity log to hold, since the step began, the hooks.run record of hook
-// denying with exactly reason; the reason names what the branch typed, so no other branch's matches.
-func hookDenied(c *harness.Ctx, hook, reason string) {
-	from, _ := c.Window()
-	c.Poll(hook+"'s deny in pfm's activity log", func() (bool, string) {
-		var seen []string
-		for _, line := range activity(c, from, time.Time{}) {
-			var record struct {
-				Msg      string `json:"msg"`
-				Hook     string `json:"hook"`
-				Decision string `json:"decision"`
-				Reason   string `json:"reason"`
-			}
-			if json.Unmarshal([]byte(line), &record) != nil || record.Msg != "hooks.run" || record.Hook != hook {
-				continue
-			}
-			if record.Decision == "deny" && record.Reason == reason {
-				return true, ""
-			}
-			seen = append(seen, line)
-		}
-		return false, fmt.Sprintf("its records: %q", seen)
-	})
 }

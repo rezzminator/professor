@@ -121,14 +121,6 @@
     "global/skills/sources.json": {
       "curated": true
     },
-    "global/rules/git-writes-through-gitter.md": {
-      "curated": true
-    },
-    "project/agents/gitter.md": {
-      "sources": {
-        ".claude/agents/gitter.md": "58fb69d44305534f7eef5a61dbf3b9fac3b8a42f8a6b0bb47874f8900ab2fbb2"
-      }
-    },
     "project/codex/README.md": {
       "curated": true
     },
@@ -150,31 +142,6 @@
         ".claude/commands/audit/security.md": "9e31c001184143838657407a8ce251cd50511209e0ddc4c99c8c8a680167f877"
       }
     },
-    "project/docs-commands/git/references/gitter-history.md": {
-      "sources": {
-        "docs/commands/git/references/gitter-history.md": "efc3cb1c8f6510a0272738c05795c1449a09960959e70073260b2ee25d5357f2"
-      }
-    },
-    "project/docs-commands/git/references/gitter-phase-docs.md": {
-      "sources": {
-        "docs/references/gitter-phase-docs.md": "0a202bb2380e411b2de142dfbd9e4cc4c9e1ad9af39fd21ebed56c615306acea"
-      }
-    },
-    "project/docs-commands/git/references/gitter-phase-merge.md": {
-      "sources": {
-        "docs/references/gitter-phase-merge.md": "7d5c8960c85bc8c6c57d77de5e0f23ee2475eba1b57dd713ec3130768b7e849f"
-      }
-    },
-    "project/docs-commands/git/references/gitter-phase-push.md": {
-      "sources": {
-        "docs/references/gitter-phase-push.md": "06132834176876412001c7b2aa38dff26e77bccff1fa077fc8ab3897790b8753"
-      }
-    },
-    "project/docs-commands/git/references/gitter-phase-setup.md": {
-      "sources": {
-        "docs/references/gitter-phase-setup.md": "0ad4ff2e1d174e8db9fcb652fd6bd42d4fd7679395cba7205f90e6a1bbe1502c"
-      }
-    },
     "project/docs-hub/_index.md": {
       "curated": true
     },
@@ -193,18 +160,8 @@
     "project/scripts/alloc-ports.sh": {
       "curated": true
     },
-    "project/scripts/checkpoint.sh": {
-      "sources": {
-        ".claude/scripts/checkpoint.sh": "8184d92715dd35504d17af80a5111d6ea1989047f59bd50c051f3fe65ec178dc"
-      }
-    },
     "project/scripts/format-md.sh": {
       "curated": true
-    },
-    "project/scripts/git-lock.sh": {
-      "sources": {
-        ".claude/scripts/git-lock.sh": "05fafa1527026175f8cbaca74fc03155f2a6bb359304f826a830e44b3e798b43"
-      }
     },
     "project/scripts/worktree.conf": {
       "curated": true

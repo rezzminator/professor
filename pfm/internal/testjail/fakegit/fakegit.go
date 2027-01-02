@@ -163,7 +163,7 @@ func (c *fakeGitCall) dispatch(args []string) (int, error) {
 	verbs := map[string]func(*fakeGitRepo, []string) (int, error){
 		gitAdd: c.add, "branch": c.branch, "checkout": c.checkout, "commit": c.commit,
 		"config": c.config, "describe": c.describe, "diff": c.diff, "fetch": c.fetch,
-		"hash-object": c.hashObject, "log": c.log, "ls-files": c.lsFiles, "ls-remote": c.lsRemote,
+		"log": c.log, "ls-files": c.lsFiles, "ls-remote": c.lsRemote,
 		"ls-tree": c.lsTree,
 		"merge":   c.merge, "merge-base": c.mergeBase, "push": c.push, "remote": c.remote,
 		"reset": c.reset, "rev-parse": c.revParse, "show": c.show, "status": c.status,

@@ -54,8 +54,9 @@ func RetiredInternalHook(home, name string) (bool, error) {
 }
 
 // retiredHookCommandName reports whether command matches a retired hook of
-// lists — a hook subcommand behind pfm or a former binary name, or a
-// shell-script hint — and, if so, the name to report it under.
+// lists — a hook subcommand behind pfm or a former binary name, with or
+// without trailing arguments, or a shell-script hint — and, if so, the name to
+// report it under.
 func retiredHookCommandName(lists retired.Lists, command string) (string, bool) {
 	command = strings.TrimSpace(command)
 	if command == "" {
@@ -64,7 +65,11 @@ func retiredHookCommandName(lists retired.Lists, command string) (string, bool) 
 	for _, binary := range append([]string{MCPClientPFM}, lists.HookBinaries...) {
 		for _, hook := range lists.HookCommands {
 			full := binary + " " + hook.Subcommand
-			if command == full || strings.HasSuffix(command, "/"+full) {
+			head := command
+			if i := strings.Index(command, full+" "); i >= 0 {
+				head = command[:i+len(full)]
+			}
+			if head == full || strings.HasSuffix(head, "/"+full) {
 				return hook.Name, true
 			}
 		}

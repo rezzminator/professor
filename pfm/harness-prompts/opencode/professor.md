@@ -20,6 +20,6 @@ Effort of a spawn whose role sets none: `medium` the default · `high` for an un
 
 # OpenCode
 
-- The project contract is the compiled `AGENTS.md`; the `.opencode/` layer holds the compiled agents (`.opencode/agent/*.md`), the commands under their flat names (`/pfm-update` for `/pfm:update`) and `opencode.jsonc`, where the generated-file and Git-write denies are pinned. Git writes are Claude's alone: no OpenCode agent, gitter included, writes git but for a `git clone` into a new folder outside every git repository, to read it, and pfm's engine-guard plugin denies each other write. A deny is a rule, not an obstacle: return the exact change to the user instead of routing around it.
+- The project contract is the compiled `AGENTS.md`; the `.opencode/` layer holds the compiled agents (`.opencode/agent/*.md`), the commands under their flat names (`/pfm-update` for `/pfm:update`) and `opencode.jsonc`, where the generated-file denies are pinned. A deny is a rule, not an obstacle: return the exact change to the user instead of routing around it.
 - Executors and probes are the compiled agents; spawn them by name and wait by ending the turn.
 - A spawn takes its agent's pinned model: pick the agent whose pin § Model Selection gives the work, reading `gpt-6.1-sol` as the strongest model the agents pin and `gpt-6-luna` as the cheaper ones.

@@ -28,7 +28,7 @@ const claudeLines = `{"type":"user","timestamp":"t1","message":{"role":"user","c
 const codexLines = `{"timestamp":"t1","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"read the report"}]}}
 {"timestamp":"t2","type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<permissions instructions>"}]}}
 {"timestamp":"t3","type":"response_item","payload":{"type":"custom_tool_call","name":"exec","input":"const r = await tools.exec_command({\"cmd\":\"ls\"})"}}
-{"timestamp":"t4","type":"response_item","payload":{"type":"function_call","name":"spawn_agent","arguments":"{\"agent_type\":\"gitter\"}"}}
+{"timestamp":"t4","type":"response_item","payload":{"type":"function_call","name":"spawn_agent","arguments":"{\"agent_type\":\"scribe\"}"}}
 {"timestamp":"t5","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"the report is clean"}]}}
 {"timestamp":"t6","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":23515},"model_context_window":272000}}}
 `
@@ -74,7 +74,7 @@ func TestParseKeepsWhatWasSaidAndDropsTheRest(t *testing.T) {
 			want: []string{
 				"U read the report",
 				`T exec|const r = await tools.exec_command({"cmd":"ls"})`,
-				`T spawn_agent|{"agent_type":"gitter"}`,
+				`T spawn_agent|{"agent_type":"scribe"}`,
 				"A the report is clean",
 			},
 		},
@@ -271,7 +271,7 @@ func TestACompressedRolloutReadsAsItsLines(t *testing.T) {
 	want := []string{
 		"U read the report",
 		`T exec|const r = await tools.exec_command({"cmd":"ls"})`,
-		`T spawn_agent|{"agent_type":"gitter"}`,
+		`T spawn_agent|{"agent_type":"scribe"}`,
 		"A the report is clean",
 	}
 	all, err := All(context.Background(), compressed, "cx")

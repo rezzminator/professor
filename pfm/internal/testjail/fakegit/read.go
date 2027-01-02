@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 )
@@ -36,9 +35,6 @@ func (c *fakeGitCall) revParse(r *fakeGitRepo, args []string) (int, error) {
 	case len(rest) != 1:
 		return 0, fmt.Errorf("rev-parse takes one revision")
 	}
-	if rev, name, isPath := strings.Cut(rest[0], ":"); isPath && rev != "" {
-		return c.revParsePath(r, flags["--verify"] != nil, rev, name)
-	}
 	id, ok := r.resolve(rest[0])
 	if !ok {
 		if flags["--verify"] != nil {
@@ -50,65 +46,6 @@ func (c *fakeGitCall) revParse(r *fakeGitRepo, args []string) (int, error) {
 		id = fakeGitShort(id)
 	}
 	fmt.Fprintln(&c.out, id)
-	return 0, nil
-}
-
-// revParsePath prints the id of {rev}:{path}, a blob or a directory's tree
-// ("" the root's), a path starting ./ or ../ read from the directory git runs
-// in and refused when it leaves the work tree; --verify -q (the model drops
-// -q) answers a missing one with exit 1 and no output.
-func (c *fakeGitCall) revParsePath(r *fakeGitRepo, verify bool, rev, name string) (int, error) {
-	if !verify {
-		return 0, fmt.Errorf("rev-parse of {rev}:{path} models --verify -q alone")
-	}
-	if name == "." || name == ".." || strings.HasPrefix(name, "./") || strings.HasPrefix(name, "../") {
-		rel, err := filepath.Rel(r.work, c.path(name))
-		if err != nil {
-			return 0, fmt.Errorf("rev-parse of %q outside the work tree: %w", name, err)
-		}
-		rel = filepath.ToSlash(rel)
-		if rel == ".." || strings.HasPrefix(rel, "../") {
-			return c.fatal("'%s' is outside repository at '%s'", name, r.work), nil
-		}
-		name = rel
-		if name == "." {
-			name = ""
-		}
-	}
-	id, ok := r.resolveCommit(rev)
-	if !ok {
-		return 1, nil
-	}
-	tree := r.state.Commits[id].Tree
-	if entry, ok := tree[name]; ok {
-		fmt.Fprintln(&c.out, entry.Blob)
-		return 0, nil
-	}
-	prefix := name + "/"
-	if name == "" {
-		prefix = ""
-	}
-	for p := range tree {
-		if name == "" || strings.HasPrefix(p, prefix) {
-			fmt.Fprintln(&c.out, fakeGitTreeID(tree, prefix))
-			return 0, nil
-		}
-	}
-	return 1, nil
-}
-
-// hashObject prints the blob id of one file, read from the directory git runs
-// in; a symlink is followed to the file it names, as git reads a path argument.
-func (c *fakeGitCall) hashObject(_ *fakeGitRepo, args []string) (int, error) {
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--" })
-	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		return 0, fmt.Errorf("hash-object models one file alone")
-	}
-	body, err := os.ReadFile(c.path(args[0]))
-	if err != nil {
-		return c.fatal("could not open '%s' for reading: No such file or directory", args[0]), nil
-	}
-	fmt.Fprintln(&c.out, fakeGitHash("blob", body))
 	return 0, nil
 }
 

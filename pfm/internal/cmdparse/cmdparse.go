@@ -1,12 +1,9 @@
 // Package cmdparse turns one Bash call's command string into its simple
 // commands, each with the program it runs and that program's arguments,
 // through mvdan.cc/sh/v3/syntax. It never writes a parser of its own. Its
-// owners are the git guard (internal/hookentry/git_guard.go), which reads every
-// part and denies a git command whose part did not parse or hit a parse bound,
-// and the store guard (internal/hookentry/store_guard.go), which reads each
+// owner is the store guard (internal/hookentry/store_guard.go), which reads each
 // part's Env. Quote and SplitShellWords are the one POSIX single-quoter and
 // its inverse, which removes quoting and expands nothing.
-// Design: docs/design/hooks/git-guard.md § How it reads a command.
 package cmdparse
 
 import (

@@ -24,6 +24,7 @@ What `pfm install` puts into an omp home, and the little of it that reaches the 
 - [Handoff compaction](#handoff-compaction)
 - [/pfm:reload](#pfmreload)
 - [/pfm:space](#pfmspace)
+- [The look of the replies](#the-look-of-the-replies)
 - [/read](#read)
 - [/handoff](#handoff)
 - [crosschat](#crosschat)
@@ -47,7 +48,7 @@ For each omp account in use, `wireOMPPlugins` stages the five plugin parts from 
 | crosschat | `extensions/professor-crosschat.ts` | chat tools and messages |
 | engine-sync | `extensions/professor-engine-sync.ts` | project rules, opted-in user rules and the project's agents |
 | handoff-compaction | `extensions/professor-handoff-compaction.ts` | handoff compaction and frontier tools |
-| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload`, `/pfm:space`, `/read` and the page reader's no-proxy guard |
+| professor | `extensions/professor-professor.ts` | status lines and agent list, mouse selection, agent cap, artifact tool, cache policy, commands inside sentences, `/handoff`, quiet waits, prompt cuts, `/pfm:reload`, `/pfm:space`, `/read`, the look of the replies and the page reader's no-proxy guard |
 | thinking-harder | `extensions/professor-thinking-harder.ts` | effort switch |
 
 - A plugin's `omp/index.ts` exports a default function that starts the extension. It can import from its own `omp/` and sibling `core/`, and nowhere else in the plugin. Relative imports end in `.ts`, types use `import type`, and the code runs under type stripping.
@@ -282,9 +283,19 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 
 `/pfm:space name` moves the chat to the Herdr workspace of that name and keeps it there; bare, it returns the chat to its project's. A name of several words stands in quotes. professor's `omp/space.ts` runs `pfm chat space` and shows its one line, or its reason for a failure, on the screen: no model turn, as in Claude Code. It hands pfm the session on the screen the way omp's own shells do (`PI_SESSION_ID`, `PI_SESSION_FILE`), so it moves the right chat after `/new` too.
 
+## The look of the replies
+
+Every reply in the chat is drawn for a reader whose eye loses its place: each sentence starts a row, and an empty row follows one of more than 100 characters and every third one. Lists and quotes keep their indent and get no empty rows; code, tables, diagrams, links and paths stay as written. Only the drawing changes: the session, `/export` and the model keep the text as it came.
+
+- `/read off` and `/read on` switch it, `/read lines` and `/read bold` its two parts: a row per sentence (on at first) and bold word starts (off at first, since they drown the bold words a reply means). The chat follows at once, other open chats after `/reload`. `~/.local/state/pfm/omp-replies.json` keeps the switches.
+- professor's `omp/replytext.ts` turns markdown into markdown and needs nothing of omp; `omp/reply.ts` registers it with `registerAssistantTextRenderer`, which omp asks only while `extensionRenderers.assistantText` is on.
+- A reply that is still coming is drawn again with every piece, so a row once started must not move: a sentence counts as ended once the next one's first character is there, and nothing behind an open backtick is split.
+- The cost: omp streams replies without its smooth typing while an extension holds a renderer. A chat started with the look off registers none and keeps it.
+- No narrow column: omp does not tell a renderer the width, nor ask again when it changes.
+
 ## /read
 
-`/read` opens the last reply on a screen of its own, drawn for a reader whose eye loses its place: one sentence lit and the rest dimmed, the lit one always at the same height, and the text in parts of about a minute, with a strip of the parts on top and what is left of them below. `/read {file}` opens a text or markdown file the same way. Typed, code alone does it: no model turn, and the chat's own drawing of its replies stays as it is.
+`/read` opens the last reply on a screen of its own, drawn for a reader whose eye loses its place: one sentence lit and the rest dimmed, the lit one always at the same height, and the text in parts of about a minute, with a strip of the parts on top and what is left of them below. `/read {file}` opens a text or markdown file the same way. Typed, code alone does it: no model turn.
 
 - Keys: `↓` next sentence, `space` next part, `p` moves on by itself, `?` lists them all, `esc` goes back. A click reads on from that sentence; the wheel looks around.
 - Off until switched on: every sentence on a line of its own (`l`), bold word starts (`b`).

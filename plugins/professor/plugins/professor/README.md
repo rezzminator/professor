@@ -245,9 +245,11 @@ The plugin ships one MCP server, `headless-chrome` (tools `mcp__plugin_professor
 
 ## In omp
 
-`omp/index.ts` is the plugin's part for [omp](https://github.com/can1357/oh-my-pi), an extension. `pfm install` puts it in the `extensions/` folder of every omp home while Claude Code has this plugin enabled, and turns on the omp setting it needs, `extensionRenderers.transcriptPresenters`.
+`omp/index.ts` is the plugin's part for [omp](https://github.com/can1357/oh-my-pi), an extension. `pfm install` puts it in the `extensions/` folder of every omp home while Claude Code has this plugin enabled, and turns on the omp settings it needs, `extensionRenderers.transcriptPresenters` and `extensionRenderers.assistantText`.
 
 It leaves out the line `Wait interrupted by message`, which omp draws when a message arrives while the model waits for a running job. Only the pause ended: the turn and the job go on. A wait that a job's own output ended keeps its card, since omp shows that output inside it. The model still reads omp's own text.
+
+It draws every reply in the chat with each sentence on a row of its own, and an empty row after a long sentence or a third one. Only the drawing changes: the session, a copy and the model keep the text as written. `/read off` switches it off, `/read on` on again, `/read bold` adds bold word starts.
 
 ## Failures and logs
 

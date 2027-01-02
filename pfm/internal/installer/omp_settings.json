@@ -16,6 +16,10 @@
       "value": "off",
       "reason": "The professor plugin's omp/ui.ts lists the sub-agents; omp's own list would show them twice."
     },
+    "extensionRenderers.assistantText": {
+      "value": true,
+      "reason": "Let the professor plugin's omp/reply.ts draw each sentence of a reply on a row of its own; omp asks no extension while this is off. The cost: replies come without omp's smooth typing."
+    },
     "extensionRenderers.transcriptPresenters": {
       "value": true,
       "reason": "Let the professor plugin's omp/waits.ts leave out the line of a wait that a message ended; omp asks no extension while this is off."

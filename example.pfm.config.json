@@ -130,6 +130,7 @@
       "dev.autoqa": false,
       "display.collapseCompacted": false,
       "display.pinnedAgents": "off",
+      "extensionRenderers.assistantText": true,
       "extensionRenderers.transcriptPresenters": true,
       "providers.webKeyless": true,
       "statusLine.contextLine": "off",

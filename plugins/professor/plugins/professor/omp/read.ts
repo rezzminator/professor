@@ -7,6 +7,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { boldLetters, lastReply, readingOf, wordMs, wordText } from "./readtext.ts";
 import type { Doc, Token, Word } from "./readtext.ts";
+import { change, SWITCHES } from "./reply.ts";
+import type { Chat as ReplyChat } from "./reply.ts";
 
 type Paint = (text: string) => string;
 type Theme = { fg(tone: string, text: string): string; bold: Paint; italic: Paint; underline: Paint; strikethrough: Paint; inverse: Paint };
@@ -15,9 +17,10 @@ type Mouse = { row: number; col: number; button: string; action: string };
 type Screen = { size(): { rows: number; columns: number } };
 type Chat = {
 	mode: string;
-	sessionManager: { getBranch(): Parameters<typeof lastReply>[0]; getCwd(): string };
+	sessionManager: { getBranch(): Parameters<typeof lastReply>[0] & ReturnType<ReplyChat["sessionManager"]["getBranch"]>; getCwd(): string };
 	ui: {
 		notify(text: string, type: "info" | "warning"): void;
+		rerenderMessage(timestamp: number): void;
 		custom(
 			view: (screen: Screen, theme: Theme, keys: unknown, done: (result?: undefined) => void) => unknown,
 			options: { overlay: true; fullscreen: true; mouse: "click" },
@@ -454,9 +457,11 @@ async function show(typed: string, chat: Chat, warn: (text: string) => void): Pr
 
 export default function (pi: Api): void {
 	pi.registerCommand("read", {
-		description: "Read the last reply one sentence at a time, in short parts; a path reads that text or markdown file",
+		description: "Read the last reply one sentence at a time, in short parts; a path reads that text or markdown file; on, off, lines or bold changes the look of every reply",
 		async handler(words, chat) {
 			if (chat.mode !== "tui") return chat.ui.notify("/read needs the terminal screen", "warning");
+			const word = SWITCHES.find((each) => each === words.trim());
+			if (word) return change(word, chat);
 			// Not awaited: omp holds the prompt until a command returns.
 			void show(words.trim(), chat, (text) => pi.logger.warn(text))
 				.catch((error: Error) => chat.ui.notify(`/read failed: ${error.message}`, "warning"));

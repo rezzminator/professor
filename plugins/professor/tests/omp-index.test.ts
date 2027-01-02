@@ -41,6 +41,7 @@ function setup(trial: string | undefined) {
 		part("prompt", (await actual<typeof import("../plugins/professor/omp/prompt.ts")>()).default));
 	vi.doMock("../plugins/professor/omp/read.ts", () => part("read"));
 	vi.doMock("../plugins/professor/omp/reload.ts", () => part("reload"));
+	vi.doMock("../plugins/professor/omp/reply.ts", () => part("reply"));
 	vi.doMock("../plugins/professor/omp/space.ts", () => part("space"));
 	vi.doMock("../plugins/professor/omp/ui.ts", () => part("ui"));
 	vi.doMock("../plugins/professor/omp/web.ts", () => part("web"));
@@ -57,7 +58,7 @@ test("an import failure and an async start failure each warn and leave the other
 	await professor(pi);
 	expect(order).toEqual([
 		"import agents", "import artifacts", "start artifacts",
-		...["cache", "commands", "mouse", "newchat", "waits", "prompt", "read", "reload", "space", "ui", "web"]
+		...["cache", "commands", "mouse", "newchat", "waits", "prompt", "read", "reload", "reply", "space", "ui", "web"]
 			.flatMap((name) => [`import ${name}`, `start ${name}`, `done ${name}`]),
 	]);
 	expect(warn.mock.calls).toEqual([[expect.stringMatching(/^professor-agents: /)], ["professor-artifacts: Error: start failed"]]);

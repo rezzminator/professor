@@ -8,13 +8,14 @@ import type newchat from "./newchat.ts";
 import type prompt from "./prompt.ts";
 import type read from "./read.ts";
 import type reload from "./reload.ts";
+import type reply from "./reply.ts";
 import type space from "./space.ts";
 import type ui from "./ui.ts";
 import type waits from "./waits.ts";
 
 export type Api = Parameters<typeof agents>[0] & Parameters<typeof artifacts>[0] & Parameters<typeof cache>[0]
 	& Parameters<typeof commands>[0] & Parameters<typeof mouse>[0] & Parameters<typeof newchat>[0]
-	& Parameters<typeof waits>[0] & Parameters<typeof prompt>[0] & Parameters<typeof read>[0] & Parameters<typeof reload>[0] & Parameters<typeof space>[0]
+	& Parameters<typeof waits>[0] & Parameters<typeof prompt>[0] & Parameters<typeof read>[0] & Parameters<typeof reload>[0] & Parameters<typeof reply>[0] & Parameters<typeof space>[0]
 	& Parameters<typeof ui>[0];
 type Part = { default(pi: Api): void | Promise<void> };
 
@@ -44,6 +45,7 @@ export default async function professor(pi: Api): Promise<void> {
 	await start("prompt", () => import("./prompt.ts"));
 	await start("read", () => import("./read.ts"));
 	await start("reload", () => import("./reload.ts"));
+	await start("reply", () => import("./reply.ts"));
 	await start("space", () => import("./space.ts"));
 	await start("ui", () => import("./ui.ts"));
 	await start("web", () => import("./web.ts"));

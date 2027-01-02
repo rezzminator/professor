@@ -200,10 +200,9 @@ func shellQuote(text string) string { return "'" + strings.ReplaceAll(text, "'",
 const composerTail = 128
 
 // composerEnds reports whether the fake Claude's composer on a Herdr screen ends with typed: the pane's
-// rows, each cut of the scrollbar Herdr draws on its right edge (track `▕`, thumb `▐`) once the pane
-// scrolls, joined, spaces dropped (a wrapped row's trailing blank is trimmed from the screen), hold
-// typed's last composerTail bytes right before the rule under the composer. It is TypeDrawn's condition
-// for a draft typed into a chat.
+// rows joined, spaces dropped (a wrapped row's trailing blank is trimmed from the screen), hold typed's
+// last composerTail bytes right before the rule under the composer. It is TypeDrawn's condition for a
+// draft typed into a chat.
 func composerEnds(typed, screen string) bool {
 	start := max(0, len(typed)-composerTail)
 	for start > 0 && !utf8.RuneStart(typed[start]) {
@@ -211,7 +210,7 @@ func composerEnds(typed, screen string) bool {
 	}
 	var pane strings.Builder
 	for _, line := range strings.Split(screen, "\n") {
-		pane.WriteString(strings.TrimRight(paneText(line), " ▕▐"))
+		pane.WriteString(paneText(line))
 	}
 	return strings.Contains(strings.ReplaceAll(pane.String(), " ", ""), strings.ReplaceAll(typed[start:], " ", "")+"─")
 }

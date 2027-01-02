@@ -47,7 +47,7 @@ holdbin=$T/holdbin; mkdir -p "$holdbin"
 printf '#!/usr/bin/env bash\n%q "$@"; rc=$?\n[[ $rc != 0 && ${1-} == %q ]] && echo held >> %q\nexit $rc\n' \
   "$(command -v mkdir)" "$ledger.lock" "$T/lock.attempts" > "$holdbin/mkdir"
 chmod +x "$holdbin/mkdir"
-mkdir "$ledger.lock"; ( shtest_wait_until 'the ledger lock waiter found the lock held' test -s "$T/lock.attempts" && rmdir "$ledger.lock" ) &
+lab_ledger_lock "$ledger"; ( shtest_wait_until 'the ledger lock waiter found the lock held' test -s "$T/lock.attempts" && lab_ledger_unlock "$ledger" ) &
 PATH=$holdbin:$PATH lab_ledger_lock "$ledger"; rc=$?; wait
 expect_eq 'a held ledger lock is waited for' "$rc $([[ -d $ledger.lock ]] && echo held)" '0 held'
 lab_ledger_unlock "$ledger"
@@ -63,6 +63,17 @@ chmod +x "$fakebin/mkdir"
 PATH=$fakebin:$PATH lab_ledger_lock "$ledger" 2>/dev/null; rc=$?
 expect_eq 'a lock released before the recheck is retried' "$rc $([[ -d $ledger.lock ]] && echo held)" '0 held'
 lab_ledger_unlock "$ledger"
+# a mkdir that exits 0 on a folder already there (uutils mkdir when it loses the race) is no second holder
+racebin=$T/racebin; mkdir -p "$racebin"
+printf '#!/usr/bin/env bash\n[[ ${1-} == %q ]] && echo try >> %q\n%q "$@" 2>/dev/null\nexit 0\n' \
+  "$ledger.lock" "$T/race.attempts" "$realmkdir" > "$racebin/mkdir"
+chmod +x "$racebin/mkdir"
+lab_ledger_lock "$ledger"
+( shtest_wait_until 'the second locker tried' test -s "$T/race.attempts"; : > "$T/race.released"; lab_ledger_unlock "$ledger" ) &
+PATH=$racebin:$PATH lab_ledger_lock "$ledger"; rc=$?; released=$([[ -e $T/race.released ]] && echo after-release); wait
+expect_eq 'a mkdir that lies about the race admits no second holder' "$rc $released" '0 after-release'
+lab_ledger_unlock "$ledger"
+expect_eq 'unlock leaves no lock behind' "$([[ -e $ledger.lock ]] && echo left)" ''
 lab_ledger_append "$T/l2/ledger.tsv" r1 s p rev dirty PASS 0.02 0.25 2026-01-01T00:00:00Z 9 lab-reports/r1.md
 expect_eq 'ledger append is one tab row' "$(cat "$T/l2/ledger.tsv")" "$(printf 'r1\ts\tp\trev\tdirty\tPASS\t0.02\t0.25\t2026-01-01T00:00:00Z\t9\tlab-reports/r1.md')"
 

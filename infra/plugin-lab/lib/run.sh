@@ -3,6 +3,9 @@
 # cross-run budget preflight (D9, L1), prune (L18). Errors print one named line on
 # stderr and return 2; the lab entry decides to exit.
 
+# shellcheck source=../../fence/mkdir-lock.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../../fence/mkdir-lock.sh" || { printf 'ERROR lock-unloadable infra/fence/mkdir-lock.sh\n' >&2; exit 2; }
+
 lab_sha256() { # <string>: hex sha256, either tool
   if command -v sha256sum >/dev/null 2>&1; then printf '%s' "$1" | sha256sum | cut -c1-64
   else printf '%s' "$1" | shasum -a 256 | cut -c1-64; fi
@@ -88,20 +91,21 @@ lab_budget_preflight() { # <ledger> <cap> <budget>: refuses when spent + cap > b
   }'
 }
 
-lab_ledger_lock() { # <ledger>: one ledger writer at a time across runs ({ledger}.lock, mkdir is atomic); waits 10 s
-  local l=$1 err i
-  mkdir -p "$(dirname "$l")" 2>/dev/null || { printf 'ERROR ledger cannot create %s\n' "$(dirname "$l")" >&2; return 2; }
+lab_ledger_lock() { # <ledger>: one ledger writer at a time across runs (mkdir_lock_try on {ledger}.lock); waits 10 s
+  local l=$1 dir i
+  dir=$(dirname "$l")
+  mkdir -p "$dir" 2>/dev/null || { printf 'ERROR ledger cannot create %s\n' "$dir" >&2; return 2; }
   for (( i = 0; i < 100; i++ )); do
-    err=$(LC_ALL=C mkdir "$l.lock" 2>&1) && return 0
-    # an EEXIST whose holder released before this recheck is retried, never an error
-    [[ -d $l.lock || $err == *'File exists'* ]] || { printf 'ERROR ledger cannot lock %s.lock: %s\n' "$l" "${err%%$'\n'*}" >&2; return 2; }
+    mkdir_lock_try "$l.lock" "$BASHPID" && return 0
+    # no lock there and a writable folder: its holder released before this recheck, retried, never an error
+    [[ -d $l.lock || -w $dir ]] || { printf 'ERROR ledger cannot lock %s.lock: %s is not writable\n' "$l" "$dir" >&2; return 2; }
     sleep 0.1
   done
-  printf 'ERROR ledger locked %s.lock for over 10 s (remove it when no lab run is writing)\n' "$l" >&2
+  printf 'ERROR ledger locked %s.lock for over 10 s by pid %s\n' "$l" "${MKDIR_LOCK_HOLDER:-unknown}" >&2
   return 2
 }
 
-lab_ledger_unlock() { rmdir "$1.lock" 2>/dev/null || true; } # <ledger>
+lab_ledger_unlock() { rm -f "$1.lock/pid"; rmdir "$1.lock" 2>/dev/null || true; } # <ledger>: a waiter that claimed it in between keeps it
 
 lab_ledger_append() { # <ledger> <field>...: one tab-separated row
   local f=$1; shift

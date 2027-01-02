@@ -61,6 +61,10 @@ func TestServerLeavesWithTheCodeItsReasonCarries(t *testing.T) {
 		log    string
 	}{
 		{name: "binary replaced", change: func(s *Server) { s.Replaced = func() (bool, error) { return true, nil } }, code: 75, after: time.Second, log: "pfm internal statusline-source: own executable was replaced by a new build; going on as it\n" + stayed},
+		{name: "told to stop while going on as the new build", change: func(s *Server) {
+			s.Replaced = func() (bool, error) { return true, nil }
+			s.Continue = func(*net.UnixListener) error { return context.Canceled }
+		}, after: time.Second, log: "pfm internal statusline-source: own executable was replaced by a new build; going on as it\n"},
 		{name: "config changed", change: func(s *Server) { s.Reconfigured = func() bool { return true } }, code: 75, after: time.Second, log: "pfm internal statusline-source: the config changed; starting over to read it\n" + stayed},
 		{name: "socket gone", ticked: func(s Server) { _ = os.Remove(s.Socket) }, code: 75, after: time.Second, log: "pfm internal statusline-source: own socket is gone; leaving so the next daemon binds it\n"},
 		{name: "detached and a service took over", change: func(s *Server) { s.Detached, s.Managed = true, yes }, after: time.Second, log: "pfm internal statusline-source: a service manages the daemon now; leaving it the socket\n"},

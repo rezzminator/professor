@@ -42,7 +42,8 @@ type Server struct {
 	// for; nil never does.
 	Reconfigured func() bool
 	// Continue makes this process the installed build, serving on the same
-	// listening socket; it returns only when that failed.
+	// listening socket; it returns only when that failed, or with
+	// context.Canceled when the server was told to stop before it happened.
 	Continue func(listener *net.UnixListener) error
 	// Inherited is the socket such a predecessor left; nil binds one.
 	Inherited *net.UnixListener
@@ -86,7 +87,9 @@ func (server Server) Run(ctx context.Context) int {
 	// moment it closes: a daemon a render starts then finds no other in its way.
 	server.Daemon.Close()
 	if outdated {
-		if err := server.handOver(listener, broken, &conversations); err != nil {
+		if err := server.handOver(listener, broken, &conversations); errors.Is(err, context.Canceled) {
+			code = 0
+		} else if err != nil {
 			server.say(fmt.Sprintf("cannot go on, leaving for the next daemon: %v", err))
 		}
 	}

@@ -1,19 +1,20 @@
 // The easier look of a reply in the chat (reply.ts), worked out on its markdown: each sentence on a row of its own,
-// and bold word starts. Only the spaces between sentences change and only escape codes are added, so no word is lost;
+// a narrow column, and bold word starts. Only the spaces between sentences change and only escape codes are added, so no word is lost;
 // code, tables, diagrams, links, paths and math stay as written. Nothing here needs omp, so the tests run it alone.
 import { boldLetters, sentenceStarts } from "./readtext.ts";
 import type { Token } from "./readtext.ts";
 
-export type Look = { lines: boolean; bold: boolean };
+/** `column`: how many characters a row may hold when each sentence has its own; 0 leaves that to the pane. */
+export type Look = { lines: boolean; bold: boolean; column: number };
 type Lex = (source: string) => Token[];
 type Edit = { from: number; to: number; text: string };
-/** The characters of some prose, each with its place in the markdown, whether it may turn bold, and whether no mark is open around it. */
-type Shown = { text: string; at: number[]; plain: boolean[]; free: boolean[] };
+/** The characters of some prose, each with its place in the markdown, whether it may turn bold, whether no mark is open around it, and how wide omp draws it. */
+type Shown = { text: string; at: number[]; wide: number[]; plain: boolean[]; free: boolean[] };
 
 /** Stands for a character that is not prose: code, a link, a path. */
 const OPAQUE = "\uE000";
 const BOLD = "\x1b[1m", UNBOLD = "\x1b[22m";
-/** An empty row follows a sentence this long, which takes more than one row in most panes, and every third sentence. */
+/** An empty row follows a sentence wider than the column, or than this without one, and every third sentence. */
 const LONG = 100, CLOSE = 3;
 /** What stands before the text on its line: quotes, list markers, a task's box. */
 const PREFIX = /^((?:\s*(?:>|[-*+](?=\s)|\d{1,9}[.)](?=\s)))*\s*)(?:\[[ xX]\]\s+)?$/;
@@ -26,8 +27,8 @@ const rawOf = (tokens: Token[]): string => tokens.map((token) => token.raw).join
 
 function read(tokens: Token[], from: number, plain: boolean, free: boolean, shown: Shown): void {
 	let at = from;
-	const put = (text: string, bold: boolean) => {
-		for (let i = 0; i < text.length; i++) { shown.at.push(at + i); shown.plain.push(bold); shown.free.push(free); }
+	const put = (text: string, bold: boolean, width = text.length) => {
+		for (let i = 0; i < text.length; i++) { shown.at.push(at + i); shown.wide.push(i < width ? 1 : 0); shown.plain.push(bold); shown.free.push(free); }
 		shown.text += text;
 	};
 	for (const token of tokens) {
@@ -39,7 +40,8 @@ function read(tokens: Token[], from: number, plain: boolean, free: boolean, show
 		else if (token.type !== "ansi") {
 			// A link's label may end the sentence.
 			const mark = token.type === "link" ? /[.!?…]$/.exec(token.text ?? "")?.[0] ?? OPAQUE : OPAQUE;
-			put(OPAQUE.repeat(raw.length - 1) + mark, false);
+			// Of a link only its label is drawn, of code not its backticks.
+			put(OPAQUE.repeat(raw.length - 1) + mark, false, token.text?.length);
 		}
 		at += raw.length;
 	}
@@ -47,28 +49,54 @@ function read(tokens: Token[], from: number, plain: boolean, free: boolean, show
 
 /** The edits to one paragraph, in places of its own markdown; `airy` lets empty rows in, and a break's text is bare line ends. */
 function editsOf(tokens: Token[], look: Look, plain: boolean, airy: boolean, growing: boolean): Edit[] {
-	const shown: Shown = { text: "", at: [], plain: [], free: [] };
+	const shown: Shown = { text: "", at: [], wide: [], plain: [], free: [] };
 	read(tokens, 0, plain, true, shown);
 	const edits: Edit[] = [];
 	const source = rawOf(tokens);
 	// Behind a backtick that nothing closes yet, the text may still turn out to be code.
 	const open = growing ? shown.text.indexOf("`") : -1;
 	if (look.lines) {
-		let before = 0, close = 0;
-		for (const start of sentenceStarts(shown.text)) {
-			const long = start - before > LONG;
-			before = start;
-			close++;
-			if (open >= 0 && start > open) break;
+		const widthOf = (from: number, to: number) => {
+			let width = 0;
+			for (let i = from; i < to; i++) width += shown.wide[i] ?? 0;
+			return width;
+		};
+		/** The space before `start`, when a row may begin there. */
+		const spaceAt = (start: number): { gap: number; from: number; to: number } | undefined => {
 			let gap = start;
 			while (gap > 0 && /\s/.test(shown.text[gap - 1] ?? "")) gap--;
 			const from = shown.at[gap], last = shown.at[start - 1];
-			if (gap === start || from === undefined || last === undefined) continue;
-			const space = source.slice(from, last + 1);
-			if (/\S|\n/.test(space) || BLOCK.test(source.slice(last + 1))) continue;
-			const air = airy && (long || close >= CLOSE) && shown.free[gap] && shown.free[start];
+			if (gap === start || from === undefined || last === undefined) return undefined;
+			if (/\S|\n/.test(source.slice(from, last + 1)) || BLOCK.test(source.slice(last + 1))) return undefined;
+			return { gap, from, to: last + 1 };
+		};
+		const rows = new Set<number>();
+		let before = 0, close = 0;
+		for (const start of sentenceStarts(shown.text)) {
+			const long = widthOf(before, start) > (look.column || LONG);
+			before = start;
+			close++;
+			if (open >= 0 && start > open) break;
+			const space = spaceAt(start);
+			if (!space) continue;
+			const air = airy && (long || close >= CLOSE) && shown.free[space.gap] && shown.free[start];
 			if (air) close = 0;
-			edits.push({ from, to: last + 1, text: air ? "\n\n" : "\n" });
+			rows.add(start);
+			edits.push({ from: space.from, to: space.to, text: air ? "\n\n" : "\n" });
+		}
+		if (look.column) {
+			let used = 0, end = 0;
+			for (const { 0: word, index } of shown.text.matchAll(/\S+/g)) {
+				if (open >= 0 && index > open) break;
+				const width = widthOf(index, index + word.length), gap = widthOf(end, index);
+				if (rows.has(index) || shown.text.slice(end, index).includes("\n")) used = width;
+				else {
+					const space = used + gap + width > look.column ? spaceAt(index) : undefined;
+					if (space) edits.push({ from: space.from, to: space.to, text: "\n" });
+					used = space ? width : used + gap + width;
+				}
+				end = index + word.length;
+			}
 		}
 	}
 	if (look.bold && plain) {
@@ -160,7 +188,7 @@ export function easier(lex: Lex): (source: string, look: Look, streaming: boolea
 		return tokens.map((token, index) => {
 			const growing = streaming && index === tokens.length - 1;
 			if (growing) return block(token, look, true);
-			const key = `${Number(look.lines)}${Number(look.bold)}${token.raw}`;
+			const key = `${Number(look.lines)}${Number(look.bold)}${look.column} ${token.raw}`;
 			let text = made.get(key);
 			if (text === undefined) {
 				text = block(token, look, false);

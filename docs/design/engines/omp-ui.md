@@ -285,13 +285,14 @@ pfm reads the words (`pfm internal omp-reload read`), so they mean what they mea
 
 ## The look of the replies
 
-Every reply in the chat is drawn for a reader whose eye loses its place: each sentence starts a row, and an empty row follows one of more than 100 characters and every third one. Lists and quotes keep their indent and get no empty rows; code, tables, diagrams, links and paths stay as written. Only the drawing changes: the session, `/export` and the model keep the text as it came.
+Every reply in the chat is drawn for a reader whose eye loses its place: each sentence starts a row, no row is wider than 80 characters however wide the pane, and an empty row follows a sentence of more than one row and every third one. Lists and quotes keep their indent and get no empty rows; code, tables, diagrams, links and paths stay as written. Only the drawing changes: the session, `/export` and the model keep the text as it came.
 
 - `/read off` and `/read on` switch it, `/read lines` and `/read bold` its two parts: a row per sentence (on at first) and bold word starts (off at first, since they drown the bold words a reply means). The chat follows at once, other open chats after `/reload`. `~/.local/state/pfm/omp-replies.json` keeps the switches.
 - professor's `omp/replytext.ts` turns markdown into markdown and needs nothing of omp; `omp/reply.ts` registers it with `registerAssistantTextRenderer`, which omp asks only while `extensionRenderers.assistantText` is on.
 - A reply that is still coming is drawn again with every piece, so a row once started must not move: a sentence counts as ended once the next one's first character is there, and nothing behind an open backtick is split.
 - The cost: omp streams replies without its smooth typing while an extension holds a renderer. A chat started with the look off registers none and keeps it.
-- No narrow column: omp does not tell a renderer the width, nor ask again when it changes.
+- The column: without it a sentence on a pane of 250 columns is one line of 200 characters, and the look is hardly seen. omp does not tell a renderer the width, so `reply.ts` reads it off the terminal; under 90 columns the pane breaks the rows itself, and crossing that width draws the replies again. Tables, code and headings keep their width.
+- Not covered: the model's thinking. omp lets an extension add below a thought, never change how it is drawn.
 
 ## /read
 

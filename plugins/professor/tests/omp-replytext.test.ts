@@ -6,7 +6,7 @@ const text = (raw: string): Token => ({ type: "text", raw, text: raw });
 const code = (value: string): Token => ({ type: "codespan", raw: `\`${value}\``, text: value });
 const strong = (value: string): Token => ({ type: "strong", raw: `**${value}**`, text: value, tokens: [text(value)] });
 const block = (type: string, tokens: Token[], raw = tokens.map((token) => token.raw).join("")): Token => ({ type, raw, tokens });
-const lines = { lines: true, bold: false }, bold = { lines: false, bold: true };
+const lines = { lines: true, bold: false, column: 0 }, bold = { lines: false, bold: true, column: 0 };
 const draw = (tokens: Token[], look = lines, streaming = false) =>
 	easier(() => tokens)(tokens.map(({ raw }) => raw).join(""), look, streaming);
 const long = `It ${"goes on and ".repeat(9)}ends.`;
@@ -14,6 +14,17 @@ const long = `It ${"goes on and ".repeat(9)}ends.`;
 test("each sentence starts a row, a long one and every third are followed by an empty row", () => {
 	expect(draw([block("paragraph", [text("One is. Two is. Three is. Four is.")])])).toBe("One is.\nTwo is.\nThree is.\n\nFour is.");
 	expect(draw([block("paragraph", [text(`${long} Then this.`)])])).toBe(`${long}\n\nThen this.`);
+});
+
+test("a column breaks a long sentence between words, counting a link by its label and code without its marks", () => {
+	const narrow = { ...lines, column: 20 };
+	const link: Token = { type: "link", raw: "[the page](https://example.com/a/long/one)", text: "the page", tokens: [text("the page")] };
+	expect(draw([block("paragraph", [text("One two three four five six seven. Go.")])], narrow)).toBe("One two three four\nfive six seven.\n\nGo.");
+	expect(draw([block("paragraph", [text("See "), link, text(" and go on now.")])], narrow)).toBe(`See ${link.raw} and go\non now.`);
+	expect(draw([block("paragraph", [text("Then it runs "), code("a b c d"), text(" here.")])], narrow)).toBe("Then it runs `a b c d`\nhere.");
+	expect(draw([block("paragraph", [text("One two three four - five six.")])], narrow)).not.toContain("\n-");
+	const list: Token = { type: "list", raw: "- One two three four five six.", items: [{ ...block("list_item", [block("text", [text("One two three four five six.")])]), raw: "" }] };
+	expect(draw([list], narrow)).toBe("- One two three four\n  five six.");
 });
 
 test("code does not end a sentence, and no empty row tears a bold run apart", () => {

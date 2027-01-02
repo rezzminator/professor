@@ -249,7 +249,7 @@ The plugin ships one MCP server, `headless-chrome` (tools `mcp__plugin_professor
 
 It leaves out the line `Wait interrupted by message`, which omp draws when a message arrives while the model waits for a running job. Only the pause ended: the turn and the job go on. A wait that a job's own output ended keeps its card, since omp shows that output inside it. The model still reads omp's own text.
 
-It draws every reply in the chat with each sentence on a row of its own, and an empty row after a long sentence or a third one. Only the drawing changes: the session, a copy and the model keep the text as written. `/read off` switches it off, `/read on` on again, `/read bold` adds bold word starts.
+It draws every reply in the chat with each sentence on a row of its own, in a column of 80 characters, and an empty row after a long sentence or a third one. Only the drawing changes: the session, a copy and the model keep the text as written. `/read off` switches it off, `/read on` on again, `/read bold` adds bold word starts.
 
 ## Failures and logs
 

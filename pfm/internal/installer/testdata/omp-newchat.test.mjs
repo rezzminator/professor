@@ -14,8 +14,8 @@ const { heldFrom, load, newest, openingText, save, typed } = await import(new UR
 const { applyCall, emptyFrontier, factsOf, TAKEN } = await import(loader("handoff-compaction"));
 
 const frontier = applyCall(emptyFrontier(), {
-	next: "Fix discount()", keep_skills: ["terse"], model: "opus", load_files: [{ path: "/w/prices.py" }],
-	orders: { add: ["Never commit"] }, remaining: { add: ["Fix discount()"] },
+	changes: ["## orders", "+ Never commit", "## new Prices", "goals:", "+ Right prices", "todo:", "+ Fix discount()", "next: Fix discount()"].join("\n"),
+	keep_skills: ["terse"], model: "opus", load_files: [{ path: "/w/prices.py" }],
 }).frontier;
 const facts = {
 	said: [{ at: "2026-12-31 07:22", text: "Fix the prices" }], parent: [], files: [{ path: "prices.py", tag: "E" }], commands: [{ command: "python3 prices.py" }],
@@ -70,7 +70,7 @@ test("--again takes this chat's handoff, else this folder's, else the newest", a
 
 test("the new chat opens on its orders, the facts and the frontier, and reads the old chat by its id", () => {
 	const text = opening();
-	const at = ["[handoff]", "[1] Never commit", "Fix the prices", "E prices.py", "python3 prices.py", "Be brief.", "\n## Next\nFix discount()"].map((part) => text.indexOf(part));
+	const at = ["[handoff]", "[1] Never commit", "Fix the prices", "E prices.py", "python3 prices.py", "Be brief.", "\n## T1 Prices\n", "\n## next\nFix discount()"].map((part) => text.indexOf(part));
 	assert.ok(at.every((place, i) => place >= 0 && (i === 0 || place > at[i - 1])), `${at}\n${text}`);
 	assert.match(text, /session:\/\/aaaaaaaa-old-chat-000001\?detail=result:full/);
 	assert.ok(!text.includes("SHOUT."), "the text of a skill not in force came along");
@@ -91,7 +91,7 @@ test("without a frontier the old chat's last reply comes along", () => {
 
 test("the new chat holds the frontier with its numbers, not its files or model", () => {
 	const { frontier: held } = heldFrom(handoff());
-	assert.deepEqual(held.lists, frontier.lists);
+	assert.deepEqual([held.orders, held.threads], [frontier.orders, frontier.threads]);
 	assert.deepEqual([held.next, held.files, held.model], [frontier.next, undefined, undefined]);
 });
 

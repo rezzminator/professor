@@ -76,12 +76,12 @@ export const TEXT = {
 		[
 			`The user typed /handoff${words && `: "${words}"`}. A fresh chat takes over this work. This is your last frontier: it and the recorded facts are all the fresh chat starts from, so nothing it still needs may be missing. Call handoff_compaction ${args}.`,
 			words && "His words reach it as his first message there.",
-			stopped.length > 0 && `These end with this chat, so what they were to do goes in remaining: ${stopped.map(named).join(", ")}.`,
+			stopped.length > 0 && `These end with this chat, so what they were to do goes in the todo of its thread: ${stopped.map(named).join(", ")}.`,
 		].filter(Boolean).join(" "),
 	side: "Of the tools, only handoff_compaction runs now: call it.",
 	head: ({ from, beside, frontier: f, updated, reply }: Handoff) => {
-		const next = f?.next === undefined ? "go on from it" : "continue from its ## Next";
-		const orders = f && f.lists.orders.length > 0 ? ", within the standing orders" : "";
+		const next = f?.next === undefined ? "go on from it" : "continue from its ## next";
+		const orders = f && f.orders.length > 0 ? ", within the standing orders" : "";
 		const record = `[handoff] You take over the work of another chat${beside ? ", which stays open beside you" : ""}. Below is what its record holds ("you" in it means that chat)`;
 		const then = !f
 			? `. It left no frontier: take the goal from the user's messages and do what is still open${reply ? " after your last reply" : ""}.`
@@ -142,7 +142,7 @@ class Dropped extends Error {}
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const idOf = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
-const isFrontier = (f?: Frontier): f is Frontier => f !== undefined && (f.next !== undefined || Object.values(f.lists).some((list) => list.length > 0));
+const isFrontier = (f?: Frontier): f is Frontier => f !== undefined && handoff?.isEmpty(f) === false;
 async function until(is: () => boolean, ms: number): Promise<boolean> {
 	for (const end = Date.now() + ms; !is(); await sleep(20)) if (Date.now() > end) return false;
 	return true;
@@ -194,9 +194,11 @@ export async function save(handoff: Handoff, dir = folder()): Promise<string> {
 }
 
 export async function load(path: string): Promise<Handoff> {
-	const handoff = JSON.parse(await readFile(path, "utf8")) as Handoff;
-	if (handoff?.version !== 1 || !handoff.from || !handoff.facts) throw new Error(SAY.badFile(path));
-	return handoff;
+	const saved = JSON.parse(await readFile(path, "utf8")) as Handoff;
+	if (saved?.version !== 1 || !saved.from || !saved.facts) throw new Error(SAY.badFile(path));
+	// A file may be older than threads in the frontier.
+	if (handoff && saved.frontier) saved.frontier = handoff.upgraded({ frontier: saved.frontier, changes: [] }).frontier;
+	return saved;
 }
 
 /** The newest handoff made by this chat, else in this folder, else at all. */
@@ -304,7 +306,7 @@ export default async function (pi: Api) {
 	if (!handoff) return;
 	const {
 		applyCall, argsFor, ASK_MS, canvas, EFFORT, emptyFrontier, factsOf, KEEP, keptSaid, loadKit, localNames, localRoot, marksOf,
-		modelsNamed, NAME, openIn, Rows, readCarried, SIDE_MARK, sizesFor, TAKEN, textOf, turnIn,
+		modelsNamed, NAME, openIn, Rows, readCarried, SIDE_MARK, sizesFor, TAKEN, textOf, turnIn, upgraded,
 	} = handoff;
 	const localOf = (ctx: Ctx) => localRoot(ctx.localProtocolOptions.getArtifactsDir?.(), ctx.sessionManager.getSessionId());
 	/** The text of the last thing the model said to the user. */
@@ -329,10 +331,11 @@ export default async function (pi: Api) {
 				(width) => {
 					turned();
 					const rows = new Rows(kit, theme, width, (key, kind) => openIn(flipped, `${d.file}${expanded}`, key, expanded && kind === "item"));
+					const stored = upgraded(d.stored);
 					const about = [`from ${d.from}`, d.model && `on ${d.model}`].filter(Boolean).join(" · ");
-					rows.head("Took over", [theme.style("muted", about)], isFrontier(d.stored.frontier) ? rows.held(d.stored.frontier) : SAY.bare);
+					rows.head("Took over", [theme.style("muted", about)], isFrontier(stored.frontier) ? rows.held(stored.frontier) : SAY.bare);
 					if (expanded) {
-						rows.frontier(d.stored);
+						rows.frontier(stored);
 						rows.rule();
 						if (d.said > 0) rows.say("messages", theme.style("text", `${d.said}, whole`));
 						if (d.files.length > 0) rows.more("files", theme.style("text", `${d.files.length} touched`), d.files);

@@ -644,6 +644,66 @@ func TestHerdrTabNativePaneWithoutAgentSession(t *testing.T) {
 	}
 }
 
+// `herdr pane move` renames a chat's pane and keeps its terminal. The painter's read-only scan names the
+// new pane first; its tab must still be viewed, as the view's proof is what records the new pane.
+func TestHerdrTabNativePaneMovedToAnotherWorkspace(t *testing.T) {
+	for _, tc := range []struct {
+		name, seatTerminal string
+		session            string
+		views              int
+	}{
+		{name: "the same terminal", seatTerminal: "term1", views: 1},
+		{name: "another terminal", seatTerminal: "term2"},
+		{
+			name:    "no recorded terminal",
+			session: `{"source":"herdr:claude","agent":"claude","kind":"id","value":"s1"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testjail.Fleet(t)
+			values := got(paths.Resolve())(t)
+			ctx := context.Background()
+			store := func(ctx context.Context, seat fleetdb.Seat) error {
+				db := fleetdb.OpenSharedState(ctx, values)
+				return errors.Join(db.PutSeat(ctx, seat), db.Close())
+			}
+			must(t, store(ctx, fleetdb.Seat{
+				SeatID: "seat1", SessionID: "s1", Engine: "cc", Backend: "herdr", HerdrSocket: "endpoint",
+				HerdrPane: "w1:p1", HerdrWorkspace: "w1", HerdrTerminalID: tc.seatTerminal, State: "live",
+			}))
+			pane := herdr.TabPane{Pane: "w2:p1", Terminal: "term1", Tab: "w2:t1", Workspace: "w2"}
+			if tc.session != "" {
+				pane.Session = []byte(tc.session)
+			}
+			reader := tabViewReader{
+				runtime: &config.Runtime{Paths: values},
+				warn:    &bytes.Buffer{},
+				prove: func(ctx context.Context, seat fleetdb.Seat, _ paths.Values) (fleetdb.Seat, bool, error) {
+					seat.HerdrPane, seat.HerdrWorkspace = pane.Pane, pane.Workspace
+					return seat, true, store(ctx, seat)
+				},
+				engine: func(context.Context, fleetdb.Seat) (bool, error) { return true, nil },
+			}
+			target := headless.Chat{
+				ID: "s1", SeatID: "seat1", Backend: "herdr", Socket: "endpoint", Pane: "w2:p1", Live: true,
+			}
+			got, err := reader.views(ctx, target, "endpoint", []herdr.TabPane{pane})
+			if err != nil || len(got) != tc.views {
+				t.Fatalf("views=%+v err=%v, want %d", got, err, tc.views)
+			}
+			if tc.views == 0 {
+				return
+			}
+			if valid, err := got[0].Validate(ctx); err != nil || !valid {
+				t.Fatalf("moved pane valid=%t err=%v", valid, err)
+			}
+			if seat, found, err := reader.seat(ctx, "s1", "seat1"); err != nil || !found || seat.HerdrPane != "w2:p1" {
+				t.Fatalf("recorded seat=%+v found=%t err=%v, want pane w2:p1", seat, found, err)
+			}
+		})
+	}
+}
+
 // A live bridge tab is acted on only while the proof names the view's own tmux client and session.
 func TestHerdrTabBridgeProofGatesLiveViews(t *testing.T) {
 	focused := false

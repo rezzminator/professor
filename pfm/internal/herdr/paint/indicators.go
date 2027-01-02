@@ -676,7 +676,9 @@ func (reader *tabViewReader) nativeView(
 	// A seat's recorded terminal must be the pane's. Herdr emits no
 	// agent_session for a pfm-native pane: absent, that terminal is the only
 	// proof; present, it must name the chat, unless it is a replaced chat's
-	// claim Herdr kept (reader.staleTabClaim).
+	// claim Herdr kept (reader.staleTabClaim). `herdr pane move` keeps the
+	// terminal and renames the pane: the recorded pane may lag behind it here,
+	// since the proof in reader.liveness below is what records the new one.
 	sessionNamed := len(pane.Session) != 0 && string(pane.Session) != "null"
 	matches, claimErr := tabPaneSession(pane, target, reader.ompRoots())
 	if claimErr != nil && !errors.Is(claimErr, errUnusableTabClaim) {
@@ -686,8 +688,11 @@ func (reader *tabViewReader) nativeView(
 	if err != nil {
 		return nil, fmt.Errorf("read native tab seat: %w", err)
 	}
-	if !found || seat.HerdrSocket != socket || seat.HerdrPane != pane.Pane ||
-		seat.HerdrTerminalID != pane.Terminal && (seat.HerdrTerminalID != "" || !sessionNamed) {
+	if !found || seat.HerdrSocket != socket {
+		return nil, nil
+	}
+	if seat.HerdrTerminalID == "" && (!sessionNamed || seat.HerdrPane != pane.Pane) ||
+		seat.HerdrTerminalID != "" && seat.HerdrTerminalID != pane.Terminal {
 		return nil, nil
 	}
 	if sessionNamed && !matches && claimErr != nil {

@@ -89,6 +89,9 @@ fi
 printf 'export GOFLAGS="%s"\n' "$caller_goflags$goflags" >>"$HOME/.zshenv"
 
 # 4. Herdr: its config names no shell, so pfm's install wires its own wrapper, as on any owner's machine.
+# Its pane scrollbars are off: with them on, Herdr 0.9.5 now and then leaves a pane whose program quits the
+# alternate screen (`pfm ls`) one column wider than it draws, so the last character of every full row is
+# hidden and a step that waits for the text it typed waits for ever.
 install -d -m 0700 "$HOME/.config/herdr" || fail "herdr: cannot create $HOME/.config/herdr"
 cat >"$HOME/.config/herdr/config.toml" <<TOML
 onboarding = false
@@ -99,6 +102,9 @@ manifest_check = false
 
 [terminal]
 shell_mode = "non_login"
+
+[ui]
+pane_scrollbars = false
 
 [ui.toast]
 delivery = "off"

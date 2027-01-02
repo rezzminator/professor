@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"sync"
 	"syscall"
 
 	"github.com/rezzminator/professor/pfm/internal/binwatch"
@@ -88,6 +89,29 @@ func (watch *configWatch) tell(err error) {
 	fmt.Fprintf(watch.log, "pfm internal %s: keeping the running sources: %v\n", source.Verb, err)
 }
 
+// stopRequests is a context an interrupt or a SIGTERM ends. settle stops
+// listening and returns the context's error: a signal that came before is in
+// it, one that comes later kills the process. An exec right after settle
+// therefore loses none, which would leave a daemon nobody can stop: the new
+// image knows nothing of a signal the old one only remembered.
+func stopRequests() (ctx context.Context, settle func() error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	signals, heard := make(chan os.Signal, 1), make(chan struct{})
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		defer close(heard)
+		if _, told := <-signals; told {
+			cancel()
+		}
+	}()
+	return ctx, sync.OnceValue(func() error {
+		signal.Stop(signals) // returns once every signal caught so far is in the channel
+		close(signals)
+		<-heard
+		return ctx.Err()
+	})
+}
+
 // SourceEntry is `pfm internal statusline-source [--detached]`, the source
 // daemon: a service manager runs it plain, a render detached.
 func SourceEntry(args []string, stderr io.Writer, machine pfmconfig.Runtime, env paths.Env) int {
@@ -109,8 +133,8 @@ func SourceEntry(args []string, stderr io.Writer, machine pfmconfig.Runtime, env
 		fmt.Fprintf(stderr, "pfm internal %s: %v\n", source.Verb, err)
 		return 1
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, settle := stopRequests()
+	defer settle() //nolint:errcheck // the process leaves, told to or not
 	log := loggedWarn(stderr)
 	inherited, started, err := source.InheritedListener(env)
 	if err != nil {
@@ -136,6 +160,9 @@ func SourceEntry(args []string, stderr io.Writer, machine pfmconfig.Runtime, env
 		},
 		Reconfigured: config.changed,
 		Continue: func(listener *net.UnixListener) error {
+			if err := settle(); err != nil {
+				return err
+			}
 			return source.Continue(listener, image.Path, seen, syscall.Exec)
 		},
 		Inherited: inherited,

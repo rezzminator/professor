@@ -2,13 +2,17 @@ package statusline
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	pfmconfig "github.com/rezzminator/professor/pfm/internal/config"
 	"github.com/rezzminator/professor/pfm/internal/deps"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/testwait"
 )
 
 func TestSourceEntryRefusesArguments(t *testing.T) {
@@ -20,6 +24,24 @@ func TestSourceEntryRefusesArguments(t *testing.T) {
 		&paths.MapEnv{},
 	); code != 2 {
 		t.Fatalf("code %d, stderr %q; want 2", code, stderr.String())
+	}
+}
+
+// A signal caught before settle is in its answer, each time it is asked.
+func TestSettleKeepsTheStopRequestThatCameBefore(t *testing.T) {
+	untold, settle := stopRequests()
+	if err := settle(); err != nil || untold.Err() != nil {
+		t.Fatalf("nobody asked to stop: %v, %v; want nil", err, untold.Err())
+	}
+	told, settle := stopRequests()
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	testwait.Until(t, "the signal arriving", func() (bool, string) { return told.Err() != nil, "not told yet" })
+	for range 2 {
+		if err := settle(); !errors.Is(err, context.Canceled) {
+			t.Fatalf("settle after a SIGTERM = %v, want %v", err, context.Canceled)
+		}
 	}
 }
 

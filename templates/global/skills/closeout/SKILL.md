@@ -30,7 +30,7 @@ A check that could not run (no tool, an error) is an open item, never a clean on
 
 ## 3. Do
 
-Finish every Do item through the project's own gates and verify each by running it; retry your own errors. Background work this chat started is stopped when its result no longer matters; when it still does, end the turn saying what runs and go on once it returns — nothing stays running unannounced. Remove the scratch this chat created. Commit only where the project's rules let you commit unasked; otherwise the commit is an Ask.
+Finish every Do item through the project's own gates and verify each by running it; retry your own errors. Background work this chat started is stopped when its result no longer matters; when it still does, say what runs, wait for it the way your engine's prompt says (Codex: inside the turn, since a return wakes no idle chat there; elsewhere by ending the turn) and go on once it returns — nothing stays running unannounced. Remove the scratch this chat created. Commit only where the project's rules let you commit unasked; otherwise the commit is an Ask.
 
 ## 4. Ask
 

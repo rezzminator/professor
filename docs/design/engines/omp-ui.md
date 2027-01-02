@@ -372,10 +372,10 @@ What a project keeps in its own `.claude/` reaches omp; what stands in `~/.claud
 
 ## The prompt
 
-omp's own words are shortened to the lines the owner kept: what his rules contradict, what stands twice, and what a tool's text or help page says anyway is gone. A few lines are reworded, among them that a failing test is fixed whoever broke it. Professor adds one text, the next point.
+omp's own words are shortened to the lines the owner kept: what his rules contradict, what stands twice, and what a tool's text or help page says anyway is gone. A few lines are reworded, among them that a failing test is fixed whoever broke it. Professor adds two texts, the next two points.
 
 - `APPEND_SYSTEM.md`, which omp puts behind its own prompt in the main chat and in no sub-agent, is how the chat talks to the user: shape, Verdict, what it holds back. It is a link to `pfm/harness-prompts/omp/professor.md`, so an edit there reaches the next chat, and an open one on `/reload`. The shared head and tail of the other engines' prompts stay out.
-- `SYSTEM_TEMPLATE.md` replaces omp's first block, for the chat and every sub-agent; it is omp's file of that version with the lines taken out. A research agent never sees it: harvester's extension puts its own three sentences there.
+- `SYSTEM_TEMPLATE.md` replaces omp's first block, for the chat and every sub-agent; it is omp's file of that version with the lines taken out and seven coding rules put in, six at the end of its `# Engineering` list and one on new tests, since omp gives no other text to the chat and its sub-agents alike. A research agent never sees it: harvester's extension puts its own three sentences there.
 - professor's `omp/prompt.ts` cuts the rest: the browser, commit and binary-analysis blocks, the closing reminders and a sub-agent's instructions (`before_agent_start`), the texts of `bash`, `eval` and `task` (`before_provider_request`). The role text of the agent `task` alone is cut; another agent's is its author's.
 - A project's `SYSTEM.md` or `SYSTEM_TEMPLATE.md`, or a user's `SYSTEM.md`, beats the template.
 - After an omp update: omp's own changes to its first block do not arrive. Compare `packages/coding-agent/src/prompts/system/system-prompt.md` between the version named in the template's last line and the new one, take over what is wanted, and name the new version there. A cut that no longer finds its line in the main chat or the `task` agent warns once in omp's log: `professor-prompt: omp's text no longer has …`.

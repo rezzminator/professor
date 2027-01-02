@@ -92,6 +92,10 @@ class PromptConflictsTests(unittest.TestCase):
         self.write(self.repo, "templates/global/rules/reports.md", NEW_ORDER)
         return self.commit(self.repo)
 
+    def pair(self, **changed: str) -> dict:
+        """The new machine-wide order against the project's old one, as the model would return it."""
+        return {"new": 1, "existing": OLD_ORDER, "file": "CLAUDE.md", "situation": "a report is due", "why": "one forbids the file", "wrong_winner": "", **changed}
+
     def test_no_prompt_line_added_asks_no_model(self) -> None:
         self.write(self.repo, "README.md", "A page that no agent receives as its prompt.")
         self.write(self.repo, "CLAUDE.md", "# A new heading over the same order", OLD_ORDER)
@@ -103,8 +107,7 @@ class PromptConflictsTests(unittest.TestCase):
 
     def test_a_conflict_opens_a_chat_with_both_lines(self) -> None:
         last = self.add_orders()
-        pair = {"new": 1, "existing": OLD_ORDER, "file": "CLAUDE.md", "situation": "a report is due", "why": "one forbids the file"}
-        result = self.run_check([pair])
+        result = self.run_check([self.pair(wrong_winner="the later rule dropped the file")])
         self.assertEqual(result.returncode, 0, result.stderr)
         asked = (self.root / "asked").read_text().split("THE NEW LINES:")
         self.assertIn(f"1. [templates/global/rules/reports.md] {NEW_ORDER}", asked[1])
@@ -113,7 +116,32 @@ class PromptConflictsTests(unittest.TestCase):
         self.assertIn(f"prompt-conflicts-{last[:9]}", (self.root / "chat").read_text())
         brief = (self.root / "brief").read_text()
         self.assertEqual((brief.count(NEW_ORDER), brief.count(OLD_ORDER)), (1, 1), brief)
+        self.assertIn("The wrong one wins: the later rule dropped the file", brief)
         self.assertEqual(self.state.read_text().strip(), last)
+
+    def test_a_pair_that_precedence_decides_opens_no_chat(self) -> None:
+        last = self.add_orders()
+        result = self.run_check([self.pair()])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("0 conflicts, 1 more decided by precedence", result.stdout)
+        self.assertFalse((self.root / "chat").exists())
+        self.assertEqual(self.state.read_text().strip(), last)
+
+    def test_only_the_pairs_precedence_leaves_open_reach_the_chat(self) -> None:
+        self.add_orders()
+        same_rank = ("templates/global/rules/other.md", "plugins/flights/plugins/flights/rules/life-cycle.md")
+        unknown = "a file the model misnamed"
+        pairs = [self.pair(file=name, existing=f"Order of {name}") for name in (*same_rank, unknown)]
+        outranked = [self.pair(file=name, existing=f"Order of {name}") for name in (
+            "pfm/harness-prompts/generated/claude.md", "templates/global/commands/report.md", "plugins/flights/plugins/flights/agents/reviewer.md")]
+        result = self.run_check(pairs + outranked)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("3 conflicts, 3 more decided by precedence", result.stdout)
+        brief = (self.root / "brief").read_text()
+        for pair in pairs:
+            self.assertIn(pair["existing"], brief)
+        for pair in outranked:
+            self.assertNotIn(pair["existing"], brief)
 
     def test_a_failed_model_call_leaves_the_range_for_the_next_run(self) -> None:
         self.add_orders()

@@ -11,8 +11,11 @@ It reads commits, never the working tree, so an unfinished edit in the checkout 
 No prompt line added: no model call. The commit last checked is kept in STATE, and moves only when the
 run finished, so a failed run is made up by the next one.
 
+A pair whose files differ in precedence (RANKS) is already decided for the agent that meets it, so it
+opens no chat unless the model says the wrong one wins; the count of these stands in the printed line.
+
     --since REV   check from REV instead of the last checked commit
-    --print       print what was found; open no chat, leave STATE alone
+    --print       print what was found, the decided pairs too; open no chat, leave STATE alone
 """
 
 from __future__ import annotations
@@ -33,7 +36,9 @@ MODEL = "anthropic/claude-sonnet-5-6"
 LINES_PER_CALL = 120
 
 # What each reader gets. A file outside these groups is no prompt.
-SHARED = ("CLAUDE.md", ".claude/rules/", "templates/global/rules/")
+PROJECT = ("CLAUDE.md", ".claude/rules/")
+MACHINE = ("templates/global/rules/",)
+SHARED = PROJECT + MACHINE
 MAIN = ("pfm/harness-prompts/generated/claude.md", "pfm/harness-prompts/omp/professor.md")
 # The other engines' prompts are the Claude one with another middle part.
 MAIN_PARTS = ("pfm/harness-prompts/codex/professor.md", "pfm/harness-prompts/opencode/professor.md")
@@ -43,21 +48,30 @@ PLUGIN_AGENTS = {
     "plugins/flights": ("plugins/flights/agents/", "plugins/flights/agent-rules/", "plugins/flights/rules/"),
     "plugins/harvester": ("plugins/harvester/agents/",),
 }
+PLUGIN_PROMPTS = tuple(f"{plugin}/{group}" for plugin, groups in PLUGIN_AGENTS.items() for group in groups)
+PLUGIN_RULES = tuple(prefix for prefix in PLUGIN_PROMPTS if prefix.endswith("/rules/"))
+# Which file wins when two orders collide, the winner first: the order templates/global/rules/professor.md gives.
+RANKS = (
+    AGENTS + COMMANDS + tuple(prefix for prefix in PLUGIN_PROMPTS if prefix not in PLUGIN_RULES),
+    PROJECT,
+    MACHINE + PLUGIN_RULES,
+    MAIN + MAIN_PARTS,
+)
 
 SYSTEM = "You compare orders in the prompt texts AI agents receive. You answer with JSON only."
 ASK = """Below is the text that many AI agents receive before their work starts; the headings say who gets what. It was written by several owners who never read each other's text. The NEW LINES at the end were added since yesterday and already stand in the text; each says in which file.
 
 Go through the new lines one by one. Name to yourself what the line commands (who acts, when, what, where, in what form), then look for any other order in the text that commands something else for the same act, in the same situation, for an agent that gets both.
 
-It counts only when one real situation makes both orders bind and obeying one breaks the other. It does not count when one names the other as its exception, says which wins, or covers a different case, agent or engine, nor when the two merely overlap, repeat each other or differ in detail. The line about two orders that collide settles what an agent does on meeting a conflict; it does not make a conflict right, so report the pair all the same.
+It counts only when one real situation makes both orders bind and obeying one breaks the other. It does not count when one names the other as its exception, says which wins, or covers a different case, agent or engine, nor when the two merely overlap, repeat each other or differ in detail. The line about two orders that collide says which file wins; report the pair all the same, and judge in "wrong_winner" whether that is the right one.
 
 Return only a JSON array; [] when there is none, which is the usual result. One item per contradiction:
-{"new": <number of the new line>, "existing": "<exact words of the existing order, copied, at most 200 characters>", "file": "<the file the existing order stands in>", "situation": "<the concrete moment both bind>", "why": "<what obeying one breaks>"}
+{"new": <number of the new line>, "existing": "<exact words of the existing order, copied, at most 200 characters>", "file": "<the file the existing order stands in>", "situation": "<the concrete moment both bind>", "why": "<what obeying one breaks>", "wrong_winner": "<empty when the order that wins by the line about colliding orders is the one meant to hold, or when neither wins; else why the losing one is meant to hold: the winner orders what a guard, a tool or the engine refuses, drops a safety limit, or is stale beside a later decision the text shows>"}
 
 THE TEXT:
 
 """
-BRIEF = """The daily check of {repo}'s prompt files found {count} line(s) added between {old} and {new} that seem to contradict an order already there. Settle each one:
+BRIEF = """The daily check of {repo}'s prompt files found {count} line(s) added between {old} and {new} that seem to contradict an order already there. Pairs that the order of precedence in `templates/global/rules/professor.md` already decides are left out, unless the wrong one seems to win. Settle each one:
 
 1. Open both files and read the two orders in their place. Drop the pair if no real situation makes both bind for one agent.
 2. Real: decide which order is meant to hold. The newer line is usually the later decision; its commit message (`git log -S`) says why it came. Then remove or rewrite the other one where it stands, so that one order is left in one place. Load `/law:prompt` before the first edit.
@@ -170,9 +184,20 @@ def find(old: str, new: str) -> tuple[list[dict], int, float]:
     return list(pairs.values()), len(everyone + agents + commands), total
 
 
+def rank(path: str) -> int | None:
+    return next((i for i, prefixes in enumerate(RANKS) if path.startswith(prefixes)), None)
+
+
+def decided(pair: dict) -> bool:
+    """One file outranks the other and the model found nothing wrong with that; a file of unknown rank decides nothing."""
+    new, existing = rank(pair["new_file"]), rank(pair["file"])
+    return None not in (new, existing) and new != existing and pair.get("wrong_winner") == ""
+
+
 def described(pairs: list[dict]) -> str:
     return "\n\n".join(
         f"{i}. New, in {p['new_file']}:\n   {p['new']}\n   Against, in {p['file']}:\n   {p['existing']}\n   When: {p['situation']}\n   Why: {p['why']}"
+        + (f"\n   The wrong one wins: {p['wrong_winner']}" if p.get("wrong_winner") else "")
         for i, p in enumerate(pairs, 1)
     )
 
@@ -203,12 +228,16 @@ def main() -> int:
     count, cost = 0, 0.0
     if any(changes(old, new)):
         pairs, count, cost = find(old, new)
-    print(f"{old[:9]}..{new[:9]}: {count} new prompt lines, {len(pairs)} conflicts, ${cost:.2f}", flush=True)
+    unsettled = [pair for pair in pairs if not decided(pair)]
+    settled = [pair for pair in pairs if decided(pair)]
+    print(f"{old[:9]}..{new[:9]}: {count} new prompt lines, {len(unsettled)} conflicts, {len(settled)} more decided by precedence, ${cost:.2f}", flush=True)
     if options.only_print:
-        print(described(pairs))
+        print(described(unsettled))
+        if settled:
+            print(f"\nDecided by precedence, no chat:\n\n{described(settled)}")
         return 0
-    if pairs:
-        open_chat(pairs, old, new)
+    if unsettled:
+        open_chat(unsettled, old, new)
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(new + "\n", encoding="utf-8")
     return 0

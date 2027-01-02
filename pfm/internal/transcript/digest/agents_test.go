@@ -24,7 +24,7 @@ func TestAgentsListsEachSubAgentEarliestFirst(t *testing.T) {
 	write(session, "{}\n")
 	write(filepath.Join(folder, "agent-late.jsonl"), `{"type":"assistant","timestamp":"2026-09-29T20:00:30Z",`+
 		`"message":{"content":[{"type":"tool_use"},{"type":"text"},{"type":"tool_use"}]}}`+"\n\n")
-	write(filepath.Join(folder, "agent-late.meta.json"), `{"agentType":"gitter","description":"Commit"}`)
+	write(filepath.Join(folder, "agent-late.meta.json"), `{"agentType":"scribe","description":"Commit"}`)
 	write(filepath.Join(folder, "agent-early.jsonl"), `{"type":"user","timestamp":"2026-09-29T23:00:10+03:00"}`+"\n")
 	write(filepath.Join(folder, "agent-none.jsonl"), "not json\n")
 	text, err := sessionAgents(session)
@@ -38,7 +38,7 @@ func TestAgentsListsEachSubAgentEarliestFirst(t *testing.T) {
 	wantPrefix := []string{
 		"early · META ERROR missing " + filepath.Join(folder, "agent-early.meta.json") +
 			" · 2026-09-29 20:00:10Z → 2026-09-29 20:00:10Z · 1 records · ",
-		"late · gitter · Commit · 2026-09-29 20:00:30Z → 2026-09-29 20:00:30Z · 1 records · ",
+		"late · scribe · Commit · 2026-09-29 20:00:30Z → 2026-09-29 20:00:30Z · 1 records · ",
 		"none · META ERROR missing " + filepath.Join(
 			folder,
 			"agent-none.meta.json",

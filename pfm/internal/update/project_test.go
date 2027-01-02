@@ -211,7 +211,7 @@ func TestUpdateAdoptPinsExistingInstall(t *testing.T) {
 	runtime := config.Runtime{Paths: paths.Values{Home: home}}
 	headSHA := projectGitShortSHA(t, store)
 
-	const planSize = 11
+	const planSize = 9
 
 	// An unreadable local file costs its own pin only: the readable one
 	// still pins and saves, the unreadable one is named and reads NEW.
@@ -304,8 +304,8 @@ func TestUpdateAdoptAtPinsAgainstBlueprintRefAndValidatesIt(t *testing.T) {
 	if !strings.Contains(stdout.String(), "absent-at-ref 1") {
 		t.Fatalf("adopt --at stdout missing absent-at-ref: %q", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "  absent        11  (mapped template, no local file") {
-		t.Fatalf("adopt --at stdout missing absent 11 (docs-hub/standards.md mapped): %q", stdout.String())
+	if !strings.Contains(stdout.String(), "  absent        9   (mapped template, no local file") {
+		t.Fatalf("adopt --at stdout missing absent 9 (docs-hub/standards.md mapped): %q", stdout.String())
 	}
 	baseline, err := professor.Load(project)
 	if err != nil {
@@ -351,18 +351,16 @@ func TestUpdateAdoptAtPinsAgainstBlueprintRefAndValidatesIt(t *testing.T) {
 
 	noGitStore := t.TempDir()
 	for relative, content := range map[string]string{
-		"VERSION":                                                          "0.65.0\n",
-		"templates/project/settings.json":                                  "{}\n",
-		"templates/project/rumdl-policy.toml":                              "[global]\n",
-		"templates/project/pfm.config.json":                                "{}\n",
-		"templates/project/commands/dev.md":                                "old\n",
-		"templates/project/agents/gitter.md":                               "body\n",
-		"templates/project/scripts/format-md.sh":                           "#!/usr/bin/env bash\n",
-		"templates/project/skills/legal/SKILL.md":                          "body\n",
-		"templates/project/epics/TEMPLATE.md":                              "# Epic\n",
-		"templates/project/codex/config.toml":                              "model=\"x\"\n",
-		"templates/project/docs-commands/git/references/gitter-history.md": "# Gitter History\n",
-		"templates/project/docs-hub/_index.md":                             "# Documentation Hub\n",
+		"VERSION":                                 "0.65.0\n",
+		"templates/project/settings.json":         "{}\n",
+		"templates/project/rumdl-policy.toml":     "[global]\n",
+		"templates/project/pfm.config.json":       "{}\n",
+		"templates/project/commands/dev.md":       "old\n",
+		"templates/project/scripts/format-md.sh":  "#!/usr/bin/env bash\n",
+		"templates/project/skills/legal/SKILL.md": "body\n",
+		"templates/project/epics/TEMPLATE.md":     "# Epic\n",
+		"templates/project/codex/config.toml":     "model=\"x\"\n",
+		"templates/project/docs-hub/_index.md":    "# Documentation Hub\n",
 	} {
 		writeProjectFixtureFile(t, noGitStore, relative, content)
 	}

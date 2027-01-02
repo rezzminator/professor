@@ -58,7 +58,7 @@ func TestRunInternalRecordsEveryDispatchUnderTheHooksComponent(t *testing.T) {
 }
 
 // TestHookEventDecidesAsItsSeparateCommands: a Bash call judged by the one
-// merged PreToolUse command gets the decision, and every reason, that the three
+// merged PreToolUse command gets the decision, and every reason, that the two
 // commands of a chat opened before it give one by one.
 func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
 	home := t.TempDir()
@@ -86,10 +86,10 @@ func TestHookEventDecidesAsItsSeparateCommands(t *testing.T) {
 		{`{"tool_name":"Bash","tool_input":{"command":"ls -la"}}`, 0},
 		{`{"tool_name":"Bash","agent_type":"flights:speccer","tool_input":{"command":"echo waiting"}}`, 1},
 		{`{"tool_name":"Bash","tool_input":{"command":"CLAUDE_CONFIG_DIR=~/.claude claude plugin list"}}`, 1},
-		{`{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}`, 1},
+		{`{"tool_name":"Bash","tool_input":{"command":"git commit -m x"}}`, 0},
 		{
-			`{"tool_name":"Bash","tool_input":{"command":"git commit -m x; ` +
-				`CLAUDE_CONFIG_DIR=~/.claude claude plugin list"}}`, 2,
+			`{"tool_name":"Bash","agent_type":"flights:speccer","tool_input":{"command":"until [ -s returns/a ]; ` +
+				`do CLAUDE_CONFIG_DIR=~/.claude claude plugin list; done"}}`, 2,
 		},
 		{`{"tool_name":"Write","tool_input":{"file_path":"` + prompt + `"}}`, 0},
 		{`{"tool_name":"Read","tool_input":{"file_path":"` + prompt + `"}}`, 0},

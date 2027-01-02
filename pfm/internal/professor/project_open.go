@@ -133,7 +133,7 @@ func buildProjectReportWithContext(ctx context.Context, root, home string) (proj
 			)
 		}
 	}
-	report.addDeprecatedCopies(root, baseline.Files, pinned)
+	markDeprecatedPinned(pinned)
 	projectTemplates := filepath.Join(store.Templates, "project")
 	if err := filepath.WalkDir(projectTemplates, func(path string, entry fs.DirEntry, walkErr error) error {
 		relative, err := filepath.Rel(store.Templates, path)

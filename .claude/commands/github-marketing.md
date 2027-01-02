@@ -145,7 +145,7 @@ The § 2 launch sequence fitted to the repo: the steps the audit shows done, the
 
 ## 4. Hand-off
 
-Target = this repo → first `.claude/scripts/test.sh {the changed files}` (the leak scan among its checks). Commit exact paths with `~/.claude/scripts/worktree.sh commit`, run from the target, which pushes at once; a red check is fixed and rerun, every other refusal goes to `gitter`. A push to `main` or `master`, a `gh repo edit`, a post or a PR to another repo runs only on the user's explicit ask in this turn.
+Target = this repo → first `.claude/scripts/test.sh {the changed files}` (the leak scan among its checks). Commit exact paths with `~/.claude/scripts/worktree.sh commit`, run from the target, which pushes at once; a red check is fixed and rerun, any other refusal traced to its cause, fixed and rerun. A push to `main` or `master`, a `gh repo edit`, a post or a PR to another repo runs only on the user's explicit ask in this turn.
 
 ## Never
 

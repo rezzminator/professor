@@ -427,7 +427,7 @@ func isNodeLauncher(command string) bool {
 func isShellOrPfm(command string) bool {
 	base := filepath.Base(strings.TrimPrefix(command, "-"))
 	switch base {
-	case "sh", bashShell, "zsh", "dash", "fish", "pfm":
+	case "sh", "bash", "zsh", "dash", "fish", "pfm":
 		return true
 	}
 	return strings.HasPrefix(base, "pfm.")

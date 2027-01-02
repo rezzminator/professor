@@ -23,7 +23,7 @@ func TestOpenCodePluginsRoundTrip(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	dir := filepath.Join(home, ".config", "opencode", "plugins")
-	guard, reporter := filepath.Join(dir, "pfm-engine-guard.js"), filepath.Join(dir, "pfm-herdr.js")
+	reporter := filepath.Join(dir, "pfm-herdr.js")
 	dotfiles := filepath.Join(home, "dotfiles")
 	writeFixture(t, filepath.Join(dotfiles, "opencode.jsonc"), "{}")
 	if err := os.MkdirAll(filepath.Dir(OpenCodeConfigPath(home)), 0o700); err != nil {
@@ -45,7 +45,7 @@ func TestOpenCodePluginsRoundTrip(t *testing.T) {
 			t.Fatalf("probe states=%q, want %q", got, want)
 		}
 	}
-	const missing = "pfm-engine-guard.js missing,pfm-herdr.js missing"
+	const missing = "pfm-herdr.js missing"
 	probe(missing)
 	var output bytes.Buffer
 	e := &engine{apply: true, options: Options{
@@ -58,28 +58,22 @@ func TestOpenCodePluginsRoundTrip(t *testing.T) {
 		t.Fatalf("plugin staged beside the symlink's target %s: %v", dotfiles, err)
 	}
 	probe("")
-	var raw []byte
-	for plugin, wants := range map[string][]string{
-		guard: {
-			`const ENTRY = ["internal", "engine-guard", "--engine", "opencode"]`,
-			`const SHELL_TOOL = "bash"`,
-		},
-		reporter: {`const ENTRY = ["internal", "herdr-state", "--engine", "opencode"]`},
+	raw, err := os.ReadFile(reporter)
+	if err != nil {
+		t.Fatalf("plugin not staged at %s: %v\noutput:\n%s", reporter, err, output.String())
+	}
+	lines := strings.Split(string(raw), "\n")
+	for _, want := range []string{
+		`const ENTRY = ["internal", "herdr-state", "--engine", "opencode"]`,
+		`const PFM_BINARY = "` + home + `/.local/bin/pfm"`,
 	} {
-		var err error
-		if raw, err = os.ReadFile(plugin); err != nil {
-			t.Fatalf("plugin not staged at %s: %v\noutput:\n%s", plugin, err, output.String())
-		}
-		lines := strings.Split(string(raw), "\n")
-		for _, want := range append(wants, `const PFM_BINARY = "`+home+`/.local/bin/pfm"`) {
-			if !slices.Contains(lines, want) {
-				t.Fatalf("staged plugin %s lacks the line\n%s\ngot:\n%s", plugin, want, raw)
-			}
+		if !slices.Contains(lines, want) {
+			t.Fatalf("staged plugin %s lacks the line\n%s\ngot:\n%s", reporter, want, raw)
 		}
 	}
 	wantOutput := func(step, verb string) {
 		t.Helper()
-		if want := verb + guard + "\n" + verb + reporter + "\n"; output.String() != want {
+		if want := verb + reporter + "\n"; output.String() != want {
 			t.Fatalf("%s output=%q, want %q", step, output.String(), want)
 		}
 	}
@@ -241,8 +235,9 @@ func TestOpenCodePluginLogDirPluginFollowsTheClaudeSettings(t *testing.T) {
 }
 
 // TestOpenCodeCrosschatPluginFile: crosschat's plugin is staged as
-// crosschat.js, the name OpenCode lists it by; pfm's former file goes on every
-// run, and a crosschat.js pfm did not write is kept as it is.
+// crosschat.js, the name OpenCode lists it by; pfm's former files (the old
+// crosschat name and the retired engine guard) go on every run, and a
+// crosschat.js pfm did not write is kept as it is.
 func TestOpenCodeCrosschatPluginFile(t *testing.T) {
 	t.Parallel()
 	const foreign = "export const Mine = async () => ({})\n"
@@ -253,7 +248,7 @@ func TestOpenCodeCrosschatPluginFile(t *testing.T) {
 		want       string // what crosschat.js holds after: "pfm", "" absent, else itself
 	}{
 		{name: "install stages it", mode: ModeApply, want: "pfm"},
-		{name: "install replaces the former file", mode: ModeApply, legacy: true, want: "pfm"},
+		{name: "install replaces the former files", mode: ModeApply, legacy: true, want: "pfm"},
 		{name: "install keeps a foreign file", held: foreign, mode: ModeApply, want: foreign},
 		{name: "uninstall keeps a foreign file", held: foreign, mode: ModeUninstall, legacy: true, want: foreign},
 		{name: "uninstall removes pfm's own", held: "export const PfmCrosschat = 1\n", mode: ModeUninstall},
@@ -262,12 +257,15 @@ func TestOpenCodeCrosschatPluginFile(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
 			dir := filepath.Join(home, ".config", "opencode", "plugins")
-			current, former := filepath.Join(dir, "crosschat.js"), filepath.Join(dir, "pfm-crosschat.js")
+			current := filepath.Join(dir, "crosschat.js")
+			formers := []string{filepath.Join(dir, "pfm-crosschat.js"), filepath.Join(dir, "pfm-engine-guard.js")}
 			if row.held != "" {
 				writeFixture(t, current, row.held)
 			}
 			if row.legacy {
-				writeFixture(t, former, "old\n")
+				for _, former := range formers {
+					writeFixture(t, former, "old\n")
+				}
 			}
 			var output bytes.Buffer
 			e := &engine{apply: true, options: Options{
@@ -288,8 +286,10 @@ func TestOpenCodeCrosschatPluginFile(t *testing.T) {
 			if got != row.want {
 				t.Fatalf("%s holds %q, want %q\noutput:\n%s", current, got, row.want, output.String())
 			}
-			if _, err := os.Stat(former); !errors.Is(err, fs.ErrNotExist) {
-				t.Fatalf("former plugin %s left behind: %v\noutput:\n%s", former, err, output.String())
+			for _, former := range formers {
+				if _, err := os.Stat(former); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("former plugin %s left behind: %v\noutput:\n%s", former, err, output.String())
+				}
 			}
 			kept := "  warn    keep " + current + " as it is: pfm did not write it\n"
 			if strings.Contains(output.String(), kept) != (row.held == foreign) {

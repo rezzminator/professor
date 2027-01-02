@@ -30,15 +30,15 @@ func TestOpenCodePaneReportsThroughPfmsHerdrPlugin(t *testing.T) {
 	if err := testjail.WriteExecutable(reporter, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	guard, herdrPlugin := filepath.Join(fix.root, "guard.js"), filepath.Join(fix.root, "herdr.mjs")
-	if err := workbench.StageOpenCodeEngineGuardPlugin(guard, reporter); err != nil {
+	logDir, herdrPlugin := filepath.Join(fix.root, "log-dir.js"), filepath.Join(fix.root, "herdr.mjs")
+	if err := workbench.StageOpenCodePluginLogDirPlugin(logDir, filepath.Join(fix.root, "logs")); err != nil {
 		t.Fatal(err)
 	}
 	if err := workbench.StageOpenCodeHerdrPlugin(herdrPlugin, reporter); err != nil {
 		t.Fatal(err)
 	}
 	config, err := json.Marshal(map[string][]string{"plugin": {
-		(&url.URL{Scheme: "file", Path: guard}).String(), (&url.URL{Scheme: "file", Path: herdrPlugin}).String(),
+		(&url.URL{Scheme: "file", Path: logDir}).String(), (&url.URL{Scheme: "file", Path: herdrPlugin}).String(),
 	}})
 	if err != nil {
 		t.Fatal(err)

@@ -14,15 +14,14 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/deps"
 )
 
-// fakeGitContractStep writes files, removes files, links symlinks, then runs
+// fakeGitContractStep writes files, removes files, then runs
 // one git argv in the repository directory.
 type fakeGitContractStep struct {
-	write   map[string]string
-	remove  []string
-	symlink map[string]string // path → the target it names
-	dir     string            // the directory under the repository to run in
-	argv    []string
-	stderr  bool // compare stderr too: the caller reads git's wording
+	write  map[string]string
+	remove []string
+	dir    string // the directory under the repository to run in
+	argv   []string
+	stderr bool // compare stderr too: the caller reads git's wording
 }
 
 // TestFakeGitAgreesWithRealGit runs one table through real git and through
@@ -100,13 +99,7 @@ func TestFakeGitAgreesWithRealGit(t *testing.T) {
 		{argv: []string{"worktree", "remove", "--force", "../stage"}},
 		{argv: []string{"merge", "--ff-only", "--quiet", "v2.0.0"}},
 		{argv: []string{"rev-parse", "--verify", "HEAD"}},
-		{argv: []string{"rev-parse", "--verify", "-q", "HEAD:./README.md"}},
-		{argv: []string{"rev-parse", "--verify", "-q", "HEAD:./missing.md"}},
-		{dir: "releases", argv: []string{"rev-parse", "--verify", "-q", "HEAD:./v2.0.0.md"}},
-		{argv: []string{"hash-object", "--", "README.md"}},
-		{dir: "releases", argv: []string{"hash-object", "--", "v2.0.0.md"}},
 		{dir: "releases", argv: []string{"status", "--porcelain", "--untracked-files=all", "--ignored", "--", "."}},
-		{argv: []string{"hash-object", "--", "missing.md"}, stderr: true},
 		{
 			write: map[string]string{"prices.json": "{\"refreshed\":true}\n"},
 			argv:  []string{"reset", "--keep", "v1.0.0"},
@@ -167,10 +160,6 @@ func TestFakeGitAgreesWithRealGit(t *testing.T) {
 			remove: []string{"q.txt"},
 			argv:   []string{"diff", "--no-ext-diff", "--no-textconv", "--no-color", "HEAD", "--", "q.txt"},
 		},
-		{symlink: map[string]string{"link.md": "README.md"}, argv: []string{"hash-object", "--", "link.md"}},
-		{argv: []string{"rev-parse", "--verify", "-q", "HEAD:releases"}},
-		{dir: "releases", argv: []string{"rev-parse", "--verify", "-q", "HEAD:./"}},
-		{dir: "releases", argv: []string{"rev-parse", "--verify", "-q", "HEAD:../../x"}},
 		{
 			dir:  "releases",
 			argv: []string{"ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate"},
@@ -196,11 +185,6 @@ func TestFakeGitAgreesWithRealGit(t *testing.T) {
 			}
 			for _, rel := range step.remove {
 				if err := os.Remove(filepath.Join(dir, rel)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			for rel, target := range step.symlink {
-				if err := os.Symlink(target, filepath.Join(dir, rel)); err != nil {
 					t.Fatal(err)
 				}
 			}

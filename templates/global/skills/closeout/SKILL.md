@@ -57,7 +57,7 @@ Turn 4 said "I'll add a test for the empty case later" and no later turn did. Do
 
 ### Example — a green commit that is not on the remote
 
-On a work branch its push failed. Do: `gitter` finishes the push. On `main` the commit stays as it is; the push is an Ask, unless the user asked for it in this turn.
+On a work branch its push failed. Do: push it again and read the branch's remote tip back. On `main` the commit stays as it is; the push is an Ask, unless the user asked for it in this turn.
 
 ### Example — an agent still running
 

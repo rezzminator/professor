@@ -518,7 +518,7 @@ done
 refuses 'a file of a submodule named from its superproject' "$w" "vendor/lib.txt lies in another checkout ($w/vendor); name it with --repo" --repo "$w" -m m -- vendor/lib.txt
 refuses 'a detached HEAD' "$w/vendor" "$w/vendor is on a detached HEAD" --repo "$w/vendor" -m m -- lib.txt
 fgit "$w" rm -q --cached theirs.txt || exit 2
-refuses 'a file staged as deleted that still lies on disk' "$w" "theirs.txt is staged as deleted while it still lies on disk, which is gitter's" --repo "$w" -m m -- theirs.txt
+refuses 'a file staged as deleted that still lies on disk' "$w" "theirs.txt is staged as deleted while it still lies on disk, which only a commit from the index records" --repo "$w" -m m -- theirs.txt
 fgit "$w" reset -q -- theirs.txt && mv "$w/dir" "$T/dir" || exit 2
 refuses 'a tracked directory gone from disk' "$w" 'dir is a directory holding dir/kept.txt; name each file' --repo "$w" -m m -- dir
 mv "$T/dir" "$w/dir" && fgit "$w" symbolic-ref HEAD refs/heads/unborn || exit 2
@@ -960,7 +960,7 @@ if [[ "$rc" -eq 0 && -e "$repo/vendor/.git" && ! -e "$repo/.worktrees/skipped/ve
 else bad 'create: a skipped submodule gives its parent no remote' "rc=$rc; out=$out; remotes=$(fgit "$repo" remote -v)"; fi
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 
-# The fixed interface: the header and the case dispatch name one verb set (git-guard keys on it).
+# The fixed interface: the header and the case dispatch name one verb set (the header is what callers read).
 source "$SOURCE_ROOT/scripts/worktree-verbs.sh"
 worktree_verbs_agree "$SUT"; agree=$?
 if [[ "$agree" -eq 0 && "$WORKTREE_VERBS_REPORT" == "header($SUT)={commit create land list prune remove sync } case={commit create land list prune remove sync }" ]]; then

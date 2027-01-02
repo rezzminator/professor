@@ -18,6 +18,7 @@ import (
 	"github.com/rezzminator/professor/pfm/internal/fleetdb"
 	"github.com/rezzminator/professor/pfm/internal/installer"
 	"github.com/rezzminator/professor/pfm/internal/paths"
+	"github.com/rezzminator/professor/pfm/internal/professor"
 	"github.com/rezzminator/professor/pfm/internal/store"
 	"github.com/rezzminator/professor/pfm/internal/testwait"
 	"github.com/rezzminator/professor/pfm/internal/update"
@@ -53,9 +54,6 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 	t.Chdir(cwd)
 	var before bytes.Buffer
 	beforeCode := runDoctor(nil, &before, &bytes.Buffer{}, runtime)
-	// A current directory under no baseline that holds a deprecated rule
-	// copy: a project_updates warning line, never a machine warning.
-	writeProjectUpdatesFixture(t, cwd, ".claude/rules/git-writes-through-gitter.md", "# a hand copy\n")
 
 	blueprint := newProjectUpdatesStore(t)
 	open := scaffoldAdopter(t, blueprint)
@@ -63,10 +61,14 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 	writeProjectUpdatesFixture(t, broken, ".professor/baseline.json", "{not json")
 	// closed was scaffolded from a blueprint that has moved nowhere since.
 	closed := scaffoldAdopter(t, newProjectUpdatesStore(t))
-	// DEPRECATED: a project copy of a rule that now ships machine-global gets
-	// a warning line of its own, naming the file and its successor.
+	// DEPRECATED: a pinned project copy of a script that now ships
+	// machine-global gets a warning line of its own, naming the file and its
+	// successor.
 	deprecated := scaffoldAdopter(t, newProjectUpdatesStore(t))
-	writeProjectUpdatesFixture(t, deprecated, ".claude/rules/git-writes-through-gitter.md", "# a project copy\n")
+	writeProjectUpdatesFixture(t, deprecated, ".claude/scripts/worktree.sh", "#!/bin/sh\n")
+	baseline := mustValue(professor.Load(deprecated))(t)
+	baseline.Files[".claude/scripts/worktree.sh"] = professor.FilePin{Template: "project/scripts/worktree.sh", TemplateHash: "old"}
+	must(t, professor.Save(deprecated, baseline))
 	// UPDATED: upstream moved a pinned template; NEW: upstream added one.
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/settings.json", "{\"changed\": true}\n")
 	writeProjectUpdatesFixture(t, blueprint, "templates/project/commands/added.md", "# added upstream\n")
@@ -107,9 +109,9 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 			rows++
 		}
 	}
-	if rows != 4 {
+	if rows != 3 {
 		t.Fatalf(
-			"project_updates warning rows = %d, want 4 (the open, both deprecated and the unreadable ones):\n%s",
+			"project_updates warning rows = %d, want 3 (the open, the deprecated and the unreadable ones):\n%s",
 			rows,
 			out,
 		)
@@ -120,13 +122,12 @@ func TestDoctorWarnsOncePerProjectNamingEveryUnresolvedRow(t *testing.T) {
 		"NEW project/commands/added.md",
 		"pfm doctor --project-updates --root " + open,
 		"doctor: warning project_updates root=" + broken + " UNREADABLE: ",
-		"doctor: warning project_updates root=" + deprecated + " DEPRECATED .claude/rules/git-writes-through-gitter.md" +
-			" — replaced by the machine-global rule ~/.claude/rules/git-writes-through-gitter.md, so the project loads" +
-			" the rule twice — move any project-only lines into their own rule, then delete" +
-			" .claude/rules/git-writes-through-gitter.md (it has no pin)\n",
-		"doctor: warning project_updates root=" + cwd + " DEPRECATED .claude/rules/git-writes-through-gitter.md — ",
-		"doctor: project_updates projects=5 unresolved=4 ",
-		"doctor: machine checks clean; project_updates warnings=4\n",
+		"doctor: warning project_updates root=" + deprecated + " DEPRECATED .claude/scripts/worktree.sh" +
+			" — replaced by the machine-global script ~/.claude/scripts/worktree.sh, which reads this project's settings" +
+			" from .claude/scripts/worktree.conf — ",
+		", delete .claude/scripts/worktree.sh, then pfm update drop .claude/scripts/worktree.sh\n",
+		"doctor: project_updates projects=4 unresolved=3 ",
+		"doctor: machine checks clean; project_updates warnings=3\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("doctor output lacks %q:\n%s", want, out)

@@ -1,6 +1,6 @@
 # Isolated Dev Foundation — worktree + container for pfm development
 
-**Rulings:** (a) markdown-only waves stay on `develop` (`main` is release-only, moved by the release PR), code changes only in `.worktrees/`; (b) the mirror runs when a fenced wave fully closes — QA pass, orchestrator review with issues fixed, stable — then gitter merges and the host build runs; (c) one image for dev+e2e, files edited on the HOST worktree, the container mounts it for build/test only, and `infra/` at root holds the compose so the setup replicates every time.
+**Rulings:** (a) markdown-only waves stay on `develop` (`main` is release-only, moved by the release PR), code changes only in `.worktrees/`; (b) the mirror runs when a fenced wave fully closes — QA pass, orchestrator review with issues fixed, stable — then the wave merges and the host build runs; (c) one image for dev+e2e, files edited on the HOST worktree, the container mounts it for build/test only, and `infra/` at root holds the compose so the setup replicates every time.
 
 ## Contents
 
@@ -20,7 +20,7 @@ This mirrors the pattern already proven in the user's other projects: developmen
 
 ### 1. Worktree — code never changes on the live checkout
 
-All train/code work happens in a `git worktree` under `.worktrees/{train-or-wave}/` (gitignored). The main checkout is the user's stable instrument: its binary, docs, and prompts change only by a gitter merge of verified work. The builder seat's cwd IS the worktree.
+All train/code work happens in a `git worktree` under `.worktrees/{train-or-wave}/` (gitignored). The main checkout is the user's stable instrument: its binary, docs, and prompts change only by a merge of verified work. The builder seat's cwd IS the worktree.
 
 ### 2. Container — one shared machine, a fresh run inside it
 
@@ -47,7 +47,7 @@ One long-lived dev container (`ubuntu:24.04` + zsh/tmux/git, pinned Go 1.27 carr
 
 ### 4. The mirror — landing on live is explicit and last
 
-gitter merges worktree → develop only after in-fence verification (project gates + walker). The live install (`go build -o ~/.local/bin/pfm` + `pfm install --yes` on the host) is a separate, user-gated mirror step — never a side effect of a task finishing. "Ship = installed" is redefined: ship = installed **in the container**; the host install is the mirror.
+A worktree merges → develop only after in-fence verification (project gates + walker). The live install (`go build -o ~/.local/bin/pfm` + `pfm install --yes` on the host) is a separate, user-gated mirror step — never a side effect of a task finishing. "Ship = installed" is redefined: ship = installed **in the container**; the host install is the mirror.
 
 ## Mechanics
 
@@ -151,4 +151,4 @@ These values are hardcoded on purpose, not tuning knobs:
 
 ## Unchanged
 
-gitter-only git writes; the leak gate; the publication boundary; flight verification order.
+The leak gate; the publication boundary; flight verification order.

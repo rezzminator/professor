@@ -31,10 +31,6 @@ const pluginLogDirPluginName = "plugin-log-dir"
 
 var openCodePlugins = []openCodePlugin{
 	{
-		"pfm-engine-guard.js", "engine-guard", "tool.execute.before", openCodePluginBinary,
-		workbench.OpenCodeEngineGuardPluginBody, workbench.StageOpenCodeEngineGuardPlugin,
-	},
-	{
 		"pfm-herdr.js", "herdr-state", "event", openCodePluginBinary,
 		workbench.OpenCodeHerdrPluginBody, workbench.StageOpenCodeHerdrPlugin,
 	},
@@ -86,7 +82,7 @@ func (plugin openCodePlugin) staging(config string) string {
 // home's OpenCode config: MISSING when absent, STALE when a body is not the one
 // install writes or install would remove it, UNREADABLE when it, or what it
 // carries, cannot be read or rendered; none when current. A chat without one
-// runs on unguarded, unreported in Herdr or logging to each plugin's fallback,
+// runs unreported in Herdr or logging to each plugin's fallback,
 // so its absence is a failure, never silence.
 func probeOpenCodePlugins(home string, claudeDirs []string) []HookProbeResult {
 	var rows []HookProbeResult
@@ -123,18 +119,24 @@ func probeOpenCodePlugins(home string, claudeDirs []string) []HookProbeResult {
 	return rows
 }
 
-// formerOpenCodeCrosschat is the name pfm staged crosschat's plugin under,
-// which OpenCode listed the server by; every run removes it.
-const formerOpenCodeCrosschat = "pfm-crosschat.js"
+// formerOpenCodePlugins are plugin files pfm once staged and no longer ships:
+// crosschat's plugin under the name OpenCode listed the server by, and the
+// retired engine guard. Every run removes them.
+var formerOpenCodePlugins = []string{"pfm-crosschat.js", "pfm-engine-guard.js"}
 
-func (installer *engine) removeFormerOpenCodeCrosschat(config string) error {
-	path := openCodePlugin{file: formerOpenCodeCrosschat}.staging(config)
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("look at the former OpenCode crosschat plugin %s: %w", path, err)
+func (installer *engine) removeFormerOpenCodePlugins(config string) error {
+	var failed error
+	for _, file := range formerOpenCodePlugins {
+		path := openCodePlugin{file: file}.staging(config)
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("look at the former OpenCode plugin %s: %w", path, err))
+			continue
+		}
+		failed = errors.Join(failed, installer.change("remove "+path, func() error { return os.Remove(path) }))
 	}
-	return installer.change("remove "+path, func() error { return os.Remove(path) })
+	return failed
 }
 
 // owns reports whether raw, found at the plugin's file, is pfm's to replace or
@@ -154,7 +156,7 @@ func (installer *engine) wireOpenCodePlugins() error {
 		installer.skip("no OpenCode config path configured — the OpenCode plugins have no home")
 		return nil
 	}
-	failed := installer.removeFormerOpenCodeCrosschat(config)
+	failed := installer.removeFormerOpenCodePlugins(config)
 	for _, plugin := range openCodePlugins {
 		failed = errors.Join(failed, installer.wireOpenCodePlugin(plugin, config))
 	}

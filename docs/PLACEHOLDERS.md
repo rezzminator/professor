@@ -137,7 +137,7 @@ Codex-touched shipped templates: `scripts/format-md.sh` (keep `AGENTS.md` OUT of
 
 ## Ignored artifacts (do NOT ship, drop references)
 
-A live-source command, script or rule the blueprint does not ship (`ignore_sources` in `templates/refresh-map.json`) is **out of scope**. When a shipped template (`settings.json`, `gitter`) references one, drop that row/rule/line so the blueprint has no dangling pointers.
+A live-source command, script or rule the blueprint does not ship (`ignore_sources` in `templates/refresh-map.json`) is **out of scope**. When a shipped template (`settings.json`, an agent) references one, drop that row/rule/line so the blueprint has no dangling pointers.
 
 ## Tokens (additional canonical entries)
 
@@ -168,7 +168,6 @@ They are listed because the template token gate (`dev.sh verify templates`) FAIL
 | Token | Owner template | Filled at runtime with |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | `{SHA}` | `epics/TEMPLATE.md` | a commit sha |
-| `{MB}` | `docs-commands/git/references/gitter-history.md` | a file size in megabytes |
 | `{STATUS_LITERAL}` | `commands/audit/code-hygiene.md` | an example status string literal in the code being audited |
 | `{HHMMSS}` | `global/agents/agent-investigator.md` | the UTC time of the report's write, hours, minutes and seconds |
 | `{WORKTREE}` / `{TARGET}` / `{REPORT_PATH}` | `plugins/flights/plugins/flights/agents/lander.md` | the brief's worktree and target branch; the brief's report path |

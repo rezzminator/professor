@@ -79,7 +79,6 @@ internal/herdr/resolve.go 241
 internal/herdr/tab_label.go 298
 internal/herdr/tab_status.go 369
 internal/herdr/wire.go 583
-internal/hookentry/git_guard.go 637
 internal/hookentry/herdr_activity.go 439
 internal/hookentry/herdr_clients.go 757
 internal/hookentry/herdr_codex.go 430

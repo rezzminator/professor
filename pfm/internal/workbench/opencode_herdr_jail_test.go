@@ -551,40 +551,11 @@ func TestOpenCodeHerdrPluginReportsActualPromptWithoutPromptText(t *testing.T) {
 	}
 }
 
-// engineGuardPluginDriver loads the staged engine-guard plugin and runs its
-// tool.execute.before over each call, printing each outcome, the warnings it
-// logged and whether OpenCode's event loop ran while the guard did.
-const engineGuardPluginDriver = `import fs from "node:fs"
-import {pathToFileURL} from "node:url"
-const row = JSON.parse(fs.readFileSync(0, "utf8"))
-const logs = []
-const mod = await import(pathToFileURL(row.plugin).href)
-const hooks = await mod.PfmEngineGuard({directory: row.directory, client: {app: {log: async ({body}) => { logs.push(body.level + " " + body.message.split("\n")[0]) }}}})
-const outcomes = []
-let ticks = 0
-let spinning = true
-const spin = () => { ticks++; if (spinning) setImmediate(spin) }
-setImmediate(spin)
-for (const call of row.calls) {
-  try {
-    await hooks["tool.execute.before"]({tool: call.tool, sessionID: "s", callID: "c"}, {args: call.args})
-    outcomes.push("allow")
-  } catch (error) {
-    outcomes.push("deny " + error.message)
-  }
-}
-spinning = false
-process.stdout.write(JSON.stringify({outcomes, logs, loopRan: ticks > 0}))
-`
-
-// TestOpenCodeEngineGuardPlugin runs the staged plugin under node against a
-// recording pfm: a shell call reaches the guard as the hook payload, a deny
-// throws its reason, no other tool spawns it, and a guard that fails lets
-// the call through with one warning; the guard never blocks
-// OpenCode's event loop. The plugin-log-dir plugin loads beside it, as in every
-// chat: the process the guard starts, like an MCP server OpenCode starts, gets
-// the staged folder as PLUGIN_LOG_DIR unless the chat started with a value.
-func TestOpenCodeEngineGuardPlugin(t *testing.T) {
+// TestOpenCodePluginLogDirPlugin loads the staged plugin-log-dir plugin under
+// node, as every chat does: a process the chat starts afterwards, like an MCP
+// server OpenCode starts, gets the staged folder as PLUGIN_LOG_DIR unless the
+// chat started with a value.
+func TestOpenCodePluginLogDirPlugin(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("OpenCode plugin fixtures require node: %v", err)
@@ -599,80 +570,28 @@ func TestOpenCodeEngineGuardPlugin(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
-			record := filepath.Join(dir, "calls.log")
-			binary := filepath.Join(dir, "bin", "pfm")
-			script := "#!/bin/sh\npayload=$(cat)\nprintf '%s|%s|%s\\n' \"$PLUGIN_LOG_DIR\" \"$*\" \"$payload\" >> '" + record + "'\n" +
-				"case $payload in *deny-me*) printf '%s\\n' " +
-				`'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no git writes"}}'` +
-				" ;; *crash*) echo broken >&2; exit 3 ;; esac\n"
-			if err := os.MkdirAll(filepath.Dir(binary), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := testjail.WriteExecutable(binary, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			plugin := filepath.Join(dir, "guard.mjs")
-			if err := StageOpenCodeEngineGuardPlugin(plugin, binary); err != nil {
-				t.Fatal(err)
-			}
 			logDir := filepath.Join(dir, "log-dir.mjs")
 			if err := StageOpenCodePluginLogDirPlugin(logDir, "/host logs"); err != nil {
-				t.Fatal(err)
-			}
-			payload, err := json.Marshal(
-				map[string]any{"plugin": plugin, "directory": "/proj", "calls": []map[string]any{
-					{"tool": "bash", "args": map[string]any{"command": "ls", "workdir": "src"}},
-					{"tool": "bash", "args": map[string]any{"command": "deny-me"}},
-					{"tool": "write", "args": map[string]any{"filePath": "/proj/deny-me"}},
-					{"tool": "apply_patch", "args": map[string]any{"patchText": "deny-me"}},
-					{"tool": "bash", "args": map[string]any{"command": "crash"}},
-				}},
-			)
-			if err != nil {
 				t.Fatal(err)
 			}
 			command := exec.Command(
 				node,
 				"--input-type=module",
 				"-e",
-				"for (const plugin of Object.values(await import(process.argv[1]))) await plugin({})\n"+engineGuardPluginDriver,
+				`import {execFileSync} from "node:child_process"
+for (const plugin of Object.values(await import(process.argv[1]))) await plugin({})
+process.stdout.write(execFileSync("/bin/sh", ["-c", 'printf %s "$PLUGIN_LOG_DIR"']))`,
 				logDir,
 			)
 			command.Env = append([]string{"PATH=" + filepath.Dir(node) + ":/usr/bin:/bin", "HOME=" + dir}, test.env...)
-			command.Stdin = bytes.NewReader(payload)
 			var stderr bytes.Buffer
 			command.Stderr = &stderr
 			output, err := command.Output()
 			if err != nil {
 				t.Fatalf("Node plugin driver: %v\n%s\n%s", err, output, stderr.String())
 			}
-			var run struct {
-				Outcomes []string `json:"outcomes"`
-				Logs     []string `json:"logs"`
-				LoopRan  bool     `json:"loopRan"`
-			}
-			if err := json.Unmarshal(output, &run); err != nil {
-				t.Fatalf("driver output %q: %v", output, err)
-			}
-			wantOutcomes := []string{"allow", "deny no git writes", "allow", "allow", "allow"}
-			wantLogs := []string{"warn engine guard did not run (fail-open): broken"}
-			if !reflect.DeepEqual(run.Outcomes, wantOutcomes) || !reflect.DeepEqual(run.Logs, wantLogs) ||
-				!run.LoopRan {
-				t.Fatalf("outcomes=%q logs=%q loopRan=%v, want %q and %q and true",
-					run.Outcomes, run.Logs, run.LoopRan, wantOutcomes, wantLogs)
-			}
-			raw, err := os.ReadFile(record)
-			if err != nil {
-				t.Fatalf("read %s: %v", record, err)
-			}
-			wantCalls := test.wantLogDir + "|internal engine-guard --engine opencode|" +
-				`{"tool_name":"bash","tool_input":{"command":"ls","workdir":"src"},"cwd":"/proj"}` + "\n" +
-				test.wantLogDir + "|internal engine-guard --engine opencode|" +
-				`{"tool_name":"bash","tool_input":{"command":"deny-me"},"cwd":"/proj"}` + "\n" +
-				test.wantLogDir + "|internal engine-guard --engine opencode|" +
-				`{"tool_name":"bash","tool_input":{"command":"crash"},"cwd":"/proj"}` + "\n"
-			if string(raw) != wantCalls {
-				t.Fatalf("guard calls in %s=\n%s\nwant\n%s", record, raw, wantCalls)
+			if string(output) != test.wantLogDir {
+				t.Fatalf("child PLUGIN_LOG_DIR=%q, want %q", output, test.wantLogDir)
 			}
 		})
 	}

@@ -32,12 +32,12 @@ Cross-conversation context persists via **Epics** — initiative-level manifest 
 
 ### Tier assignments
 
-**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — root agents (gitter), scripts (alloc-ports.sh), the worktree settings (worktree.conf), the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
+**Tier A** — `Professor` (persona), `/pfm` (with its `update` and `release` subcommands), `/flights:doctor`, `/save` **Tier C** — scripts (alloc-ports.sh), the worktree settings (worktree.conf), the optional per-project specialists (ui-ux, db-admin, devops, ai-engineer)
 
 ### Preservation (untouchable across tiers)
 
 - Voice/tone of every Tier A character
-- Pipeline mechanics (planner → architect → developer → QA → gitter; worktree isolation; only-gitter-touches-git; QA gates pre+post merge; path variables)
+- Pipeline mechanics (planner → architect → developer → QA; worktree isolation; QA gates pre+post merge; path variables)
 - Discipline frame (zero-tolerance tests, mock policy, never-destructive-git, never-edit-main)
 
 ### Placeholders (project-specific → generic at refresh)
@@ -148,9 +148,8 @@ One-paragraph pitch: portable .claude/ that turns Claude Code into a self-discip
 
 ## What you get
 - Full cast (Professor, Audit)
-- Pipeline (planner→architect→developer→QA→gitter)
+- Pipeline (planner→architect→developer→QA)
 - Worktree isolation + port allocation
-- Single git owner (gitter)
 - Self-improvement at source (/pfm)
 - Scaffold-and-own updates (`pfm doctor --project-updates` — reported template diffs, ported by judgment, per-file pins)
 - Epics — cross-conversation context persistence via manifest files (PLANNING → IN_PROGRESS → SHIPPED)
@@ -163,12 +162,11 @@ install pfm, cd your-project, `pfm init .`, claude → follow the printed SETUP.
 ## The cast — Tier A
 Professor, /pfm, /flights:doctor
 
-## The five load-bearing walls
-1. Only gitter touches git
-2. QA gates the merge (pre+post)
-3. Path variables, not hardcoded
-4. Worktree isolation per pipeline
-5. Self-improvement at the source
+## The four load-bearing walls
+1. QA gates the merge (pre+post)
+2. Path variables, not hardcoded
+3. Worktree isolation per pipeline
+4. Self-improvement at the source
 
 ## When to use it
 ✅ Multi-project monorepos, complex pipelines, teams losing work to half-finished branches, decision-audit matters, agents with voice

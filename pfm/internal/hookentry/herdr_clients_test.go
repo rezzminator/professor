@@ -530,7 +530,7 @@ func TestHerdrStateEndBlanksTheTmuxTitle(t *testing.T) {
 
 // The tmux hook verbs are not fired by an engine: a nested-engine guard that
 // cannot read the process table never silences them.
-func TestHerdrStateTmuxHookVerbsSkipTheNestedEngineGuard(t *testing.T) {
+func TestHerdrStateTmuxHookVerbsSkipTheNestedEngineCheck(t *testing.T) {
 	rig := newChatRig(t)
 	rig.jail.procs = map[int]fakeProc{}
 	rig.seed(rig.registered("working", nil))

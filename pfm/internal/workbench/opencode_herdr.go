@@ -16,9 +16,6 @@ import (
 //go:embed opencode_herdr_plugin.mjs
 var openCodeHerdrPlugin string
 
-//go:embed opencode_engine_guard_plugin.js
-var openCodeEngineGuardPlugin string
-
 //go:embed opencode_plugin_log_dir_plugin.js
 var openCodePluginLogDirPlugin string
 
@@ -39,9 +36,6 @@ var (
 	herdrPluginTemplate = openCodePluginTemplate{
 		"OpenCode Herdr plugin", openCodeHerdrPlugin, "pfm binary", herdrPluginBinaryToken,
 	}
-	engineGuardPluginTemplate = openCodePluginTemplate{
-		"OpenCode engine-guard plugin", openCodeEngineGuardPlugin, "pfm binary", herdrPluginBinaryToken,
-	}
 	pluginLogDirPluginTemplate = openCodePluginTemplate{
 		"OpenCode plugin-log-dir plugin", openCodePluginLogDirPlugin, "plugin log folder", `"__PLUGIN_LOG_DIR__"`,
 	}
@@ -61,19 +55,6 @@ func StageOpenCodeHerdrPlugin(path, pfmBinary string) error {
 // pfmBinary, for a caller judging whether a staged copy is current.
 func OpenCodeHerdrPluginBody(pfmBinary string) (string, error) {
 	return herdrPluginTemplate.render(pfmBinary)
-}
-
-// StageOpenCodeEngineGuardPlugin atomically replaces an absent or stale
-// engine-guard plugin with the embedded one, carrying pfmBinary, the guard
-// it runs before every OpenCode write tool.
-func StageOpenCodeEngineGuardPlugin(path, pfmBinary string) error {
-	return engineGuardPluginTemplate.stage(path, pfmBinary)
-}
-
-// OpenCodeEngineGuardPluginBody is the engine-guard plugin as staged with
-// pfmBinary, for a caller judging whether a staged copy is current.
-func OpenCodeEngineGuardPluginBody(pfmBinary string) (string, error) {
-	return engineGuardPluginTemplate.render(pfmBinary)
 }
 
 // StageOpenCodePluginLogDirPlugin atomically replaces an absent or stale

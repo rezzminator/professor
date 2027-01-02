@@ -56,7 +56,7 @@ func newScaffoldFixtureStore(t *testing.T) string {
 		writeFile(t, filepath.Join(root, filepath.FromSlash(relative)), content)
 	}
 	for _, dir := range []string{
-		"commands", "agents", "scripts", "skills", "epics", "codex", "docs-commands", "docs-hub",
+		"commands", "scripts", "skills", "epics", "codex", "docs-hub",
 	} {
 		makeDir(t, filepath.Join(root, "templates", "project", dir))
 	}
@@ -109,7 +109,7 @@ func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 	templates := filepath.Join(source, "templates", "project")
 	locked := filepath.Join(templates, "commands", "locked.md")
 	writeFile(t, locked, "# locked\n")
-	writeFile(t, filepath.Join(templates, "agents", "after.md"), "# after\n")
+	writeFile(t, filepath.Join(templates, "skills", "after.md"), "# after\n")
 	writeFile(t, filepath.Join(templates, "docs-hub", "after.md"), "# after doc\n")
 	if err := os.Chmod(locked, 0); err != nil {
 		t.Fatal(err)
@@ -139,8 +139,8 @@ func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 	}
 	sort.Strings(pinned)
 	want := []string{
-		".claude/agents/after.md=project/agents/after.md",
 		".claude/settings.json=project/settings.json",
+		".claude/skills/after.md=project/skills/after.md",
 		"docs/after.md=project/docs-hub/after.md",
 		"pfm.config.json=project/pfm.config.json",
 	}
@@ -150,7 +150,7 @@ func TestScaffoldPersistsPinsForEntriesWrittenBeforeAFailure(t *testing.T) {
 }
 
 // TestScaffoldRefusesTwoTemplatesForOneLocalPath: project/docs-hub deploys
-// into docs/, the parent of the docs/epics and docs/commands targets, so a
+// into docs/, the parent of the docs/epics target, so a
 // blueprint shipping docs-hub/epics/TEMPLATE.md beside epics/TEMPLATE.md maps
 // two templates onto one local path. Scaffold refuses the store before it
 // writes anything, naming the path and both templates, rather than letting

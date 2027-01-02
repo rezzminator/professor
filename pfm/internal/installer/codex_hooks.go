@@ -24,21 +24,6 @@ const codexResumeUnkillTimeoutSeconds = 30
 // codexToolMatcher matches Codex's shell and edit tools, for the rule hooks.
 const codexToolMatcher = "Bash|apply_patch"
 
-// codexEngineGuardTimeoutSeconds bounds the engine guard; past it Codex runs
-// the tool unjudged, as a failed hook does.
-const codexEngineGuardTimeoutSeconds = 10
-
-// codexEngineGuardHook denies a Codex chat's git writes (hookentry.EngineGuard).
-func codexEngineGuardHook(home string) ExpectedHook {
-	return ExpectedHook{
-		Target:  hookTargetCodex,
-		Event:   "PreToolUse",
-		Matcher: "Bash",
-		Command: home + "/.local/bin/pfm internal engine-guard --engine codex",
-		Name:    "engine-guard",
-	}
-}
-
 // codexResumeUnkillHook is the expected SessionStart "resume" hook of a Codex
 // account, read from the same template list the Claude settings use.
 func codexResumeUnkillHook(home string) (ExpectedHook, error) {
@@ -151,13 +136,10 @@ func updateCodexHooks(
 		if err != nil {
 			return nil, false, nil, err
 		}
-		guard := codexEngineGuardHook(home)
 		stale := settingsHookCounts{}
 		for key, count := range owned {
 			if key.Event == resumeUnkill.Event && key.Matcher == resumeUnkill.Matcher &&
-				key.Command != resumeUnkill.Command && strings.HasSuffix(key.Command, "/.local/bin/pfm internal resume-unkill") ||
-				// The guard under another matcher would judge each call twice.
-				key.Event == guard.Event && key.Command == guard.Command && key.Matcher != guard.Matcher {
+				key.Command != resumeUnkill.Command && strings.HasSuffix(key.Command, "/.local/bin/pfm internal resume-unkill") {
 				stale[key] = count
 			}
 		}
@@ -168,12 +150,6 @@ func updateCodexHooks(
 			changed = true
 		}
 		if ensureCodexEventHooks(document, home) {
-			changed = true
-		}
-		if ensureCodexHook(document, guard, codexEngineGuardTimeoutSeconds) {
-			changed = true
-		}
-		if setCodexHookTimeout(document, guard, codexEngineGuardTimeoutSeconds) {
 			changed = true
 		}
 	}
@@ -422,13 +398,13 @@ func (installer *engine) wireCodexHooks() error {
 }
 
 // codexOwnedHooks is every handler pfm owns in a Codex hooks.json: the
-// resume-unkill handler, then the event handlers and the engine guard.
+// resume-unkill handler, then the event handlers.
 func codexOwnedHooks(home string) ([]ExpectedHook, error) {
 	unkill, err := codexResumeUnkillHook(home)
 	if err != nil {
 		return nil, err
 	}
-	return append(append([]ExpectedHook{unkill}, codexEventHooks(home)...), codexEngineGuardHook(home)), nil
+	return append([]ExpectedHook{unkill}, codexEventHooks(home)...), nil
 }
 
 // codexHandler is the native-hook handler an owned hook becomes: Codex's own

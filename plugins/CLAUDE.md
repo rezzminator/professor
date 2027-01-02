@@ -80,8 +80,14 @@ Professor tracks only each submodule plugin's commit: an edit under `{name}/` be
 
 ## Git
 
-- Git inside a plugin goes through gitter, by `{name}/.claude/agents/gitter.md` where it exists, and by `../.claude/agents/gitter.md` § Submodules for setup, gitlink bumps, push order, pull and worktree removal.
-- Read a plugin's state with `git -C plugins/{name} status`.
+- Read a plugin's state with `git -C plugins/{name} status`: `ignore = dirty` keeps its edits out of professor's `git status`.
+- A new professor worktree runs `git -C {worktree} submodule update --init` before anything mounts it, since the fence mounts it read-only and cannot clone. A gitlink the plugin's remote lacks yet is initialised from the main checkout's copy (`git -C {worktree} -c protocol.file.allow=always -c submodule.{name}.url={repo}/plugins/{name} submodule update --init plugins/{name}`), whose `origin` is then replaced by the URL `git -C {repo}/plugins/{name} config remote.origin.url` prints.
+- A commit inside a plugin goes on its `develop` (`git -C plugins/{name} switch develop`), never on the detached HEAD `submodule update` leaves, and follows that plugin's own `CLAUDE.md`.
+- The gitlink bump is a professor commit of its own, `git commit -m 'chore(plugins): bump {name} to {short-sha}' -- plugins/{name}`, holding no other path.
+- Before a professor push that moves a gitlink, `git -C plugins/{name} fetch --prune origin` and `git -C plugins/{name} branch -r --contains {sha}` names an `origin/` branch; when it names none, the plugin's branch is pushed first, and when that cannot go, professor is not pushed.
+- `git pull --ff-only --recurse-submodules` runs only while `git submodule status` marks no plugin `+`, since the recursion detaches a plugin whose `develop` is ahead; otherwise a plain `git pull --ff-only`, then `git submodule update --init plugins/{name}` only for a new plugin or a clean one still at its old gitlink; every other plugin keeps its local commits and edits.
+- A gitlink merge conflict takes the commit that contains the other (`git -C plugins/{name} merge-base --is-ancestor {a} {b}`); when neither does, the merge stops.
+- `git worktree remove --force` deletes `.git/worktrees/{wt}/modules/`, the only copy of a commit made there: it runs only when every `plugins/{name}` of that worktree is clean or holds only staged `D` entries, has no `refs/stash`, and each commit `git rev-list HEAD --branches --not --remotes --tags` lists there exists in the main checkout's copy (`git -C {repo}/plugins/{name} cat-file -e {sha}^{commit}`).
 
 ## Testing
 

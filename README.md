@@ -93,17 +93,6 @@ A Claude chat hands a review to a Codex chat and a docs task to an OpenCode chat
 
 At 96% of an account's usage window the chat is warned, finishes the step in hand and restarts itself on your next account, in the same pane with every earlier turn still there. [Limits and reload](docs/guide/fleet-cli.md#reload-without-losing-the-conversation).
 
-### Rules that refuse
-
-A sub-agent tries to run `git commit`. A hook answers before the command runs:
-
-```text
-git-guard blocked `git commit -m wip`.
-Only gitter writes this: spawn Agent(subagent_type: "gitter") with the repo path and the exact change. Never retry, rephrase, split or wrap the denied command to get past the guard.
-```
-
-The refusal names the right way, so the agent takes it instead of trying again. [The rules and the agents behind them](docs/guide/discipline-layer.md).
-
 ## Also in the box
 
 | | What it is | Read more |

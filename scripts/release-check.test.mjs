@@ -804,14 +804,14 @@ describe("preflight S1, D1, T1", { concurrency: availableParallelism() }, () => 
   test("S1 a deprecated project template pfm still detects stays nameable", async () => {
     const f = await fixture();
     const before = await commit(f.r0, {
-      "templates/project/rules/git-writes-through-gitter.md": "g\n",
-      ".claude/rules/git-writes-through-gitter.md": "g\n",
-    }, "the project rule before it moves machine-global");
+      "templates/project/scripts/worktree.sh": "w\n",
+      ".claude/scripts/worktree.sh": "w\n",
+    }, "the project script before it moves machine-global");
     await commit(f.r0, {
-      "templates/project/rules/git-writes-through-gitter.md": null,
-      ".claude/rules/git-writes-through-gitter.md": null,
-      "docs/setup.md": "DEPRECATED: delete .claude/rules/git-writes-through-gitter.md\n",
-    }, "the rule moves machine-global");
+      "templates/project/scripts/worktree.sh": null,
+      ".claude/scripts/worktree.sh": null,
+      "docs/setup.md": "DEPRECATED: delete .claude/scripts/worktree.sh\n",
+    }, "the script moves machine-global");
     const r = await run(f.r0, "preflight", "--base", before, "--head", "HEAD");
     assertClean(r, "preflight");
     assert.ok(

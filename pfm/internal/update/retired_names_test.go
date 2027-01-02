@@ -122,15 +122,15 @@ func TestScanRetiredNamesReportsEachHitByPathAndLine(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	writeRetiredFixture(t, root, map[string]string{
-		"scripts/legacy.sh":            "#!/bin/sh\nclaude -p '/wave:refine the spec'\n# gitter Phase: JC-COMMIT\n",
+		"scripts/legacy.sh":            "#!/bin/sh\nclaude -p '/wave:refine the spec'\n# scribe Phase: JC-COMMIT\n",
 		".claude/codex-build.json":     "{\n  \"skills\": [],\n  \"tools\": [\"mcp__chat__chat_inject\"]\n}\n",
 		".codex/config.toml":           "[mcp]\nallow = \"chat_inject\"\n",
 		"CLAUDE.md":                    "run /jc first\n",
 		".professor/baseline.json":     "{\"files\": {\".claude/commands/pfm.md\": {}}}\n",
 		"AGENTS.md":                    "/wave\n",
 		"sub/AGENTS.md":                "/wave\n",
-		".codex/agents/gitter.toml":    "JC-COMMIT\n",
-		".opencode/agent/gitter.md":    "JC-COMMIT\n",
+		".codex/agents/scribe.toml":    "JC-COMMIT\n",
+		".opencode/agent/scribe.md":    "JC-COMMIT\n",
 		".git/HEAD":                    "/wave\n",
 		".worktrees/flight/scripts.sh": "/wave\n",
 		"node_modules/pkg/index.js":    "\"/wave\"\n",

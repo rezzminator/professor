@@ -109,15 +109,15 @@ func (stage ruleTrustStage) recordedPlaces(t *testing.T) (rules []string, total 
 	return rules, len(receipt)
 }
 
-// Install trusts exactly engine-sync's four entries beside pfm's fourteen, a
+// Install trusts exactly engine-sync's four entries beside pfm's thirteen, a
 // repeat changes nothing, and uninstall takes their trust back.
 func TestCodexRuleHooksAreTrustedExactlyAndOnce(t *testing.T) {
 	t.Parallel()
 	stage := stageRuleTrust(t)
 	stage.run(t, ModeApply)
 	want := []string{"post_compact:0:0", "post_tool_use:0:0", "pre_tool_use:1:0", "session_start:0:0"}
-	if got, total := stage.recordedPlaces(t); !slices.Equal(got, want) || total != 18 {
-		t.Fatalf("rule places=%v of %d receipt rows, want %v of 18", got, total, want)
+	if got, total := stage.recordedPlaces(t); !slices.Equal(got, want) || total != 17 {
+		t.Fatalf("rule places=%v of %d receipt rows, want %v of 17", got, total, want)
 	}
 	files := func() string {
 		return readFixture(t, filepath.Join(stage.account, "hooks.json")) +

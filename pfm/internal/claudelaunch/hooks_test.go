@@ -27,12 +27,11 @@ func TestBashGuardsRideEveryLaunch(t *testing.T) {
 		}
 	}
 	want := []string{
-		home + "/.local/bin/pfm internal git-guard",
 		home + "/.local/bin/pfm internal store-guard",
 		home + "/.local/bin/pfm internal orchestrator-wait",
 	}
 	if len(got) != len(want) {
-		t.Fatalf("PreToolUse Bash hooks=%+v, want git-guard, store-guard and orchestrator-wait", got)
+		t.Fatalf("PreToolUse Bash hooks=%+v, want store-guard and orchestrator-wait", got)
 	}
 	for i, hook := range got {
 		if hook.Command != want[i] {

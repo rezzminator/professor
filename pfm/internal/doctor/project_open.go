@@ -93,14 +93,6 @@ func printOpenProjectsDoctor(
 		}
 	}
 	projects := len(roots) + len(unreadable)
-	if cwdErr == nil {
-		// A current directory under no baseline: its deprecated rule copies.
-		if copies := professor.PrintDeprecatedDoctor(stdout, cwd, home); copies > 0 {
-			projects++
-			open++
-			warned += copies
-		}
-	}
 	fmt.Fprintf(
 		stdout,
 		"doctor: project_updates projects=%d unresolved=%d (every project a chat ran in; pfm doctor --project-updates --root DIR lists the rows)\n",

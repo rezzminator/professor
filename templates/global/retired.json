@@ -228,6 +228,11 @@
       "match": "exact"
     },
     {
+      "name": "gitter",
+      "kind": "agent",
+      "match": "exact"
+    },
+    {
       "name": "lander-inventory",
       "kind": "skill",
       "match": "exact"
@@ -436,6 +441,14 @@
   "stateDirs": [],
   "hookCommands": [
     {
+      "name": "git-guard",
+      "subcommand": "internal git-guard"
+    },
+    {
+      "name": "engine-guard",
+      "subcommand": "internal engine-guard"
+    },
+    {
       "name": "pcm-guard",
       "subcommand": "internal pcm-guard"
     },
@@ -477,6 +490,7 @@
     ]
   },
   "globalAgents": [
+    "gitter",
     "pcm",
     "flights-foreman",
     "flights-foreman-sonnet",
@@ -501,6 +515,10 @@
     {
       "path": "commands/reload.md",
       "reason": "retired /reload command link; successor /pfm:reload"
+    },
+    {
+      "path": "rules/git-writes-through-gitter.md",
+      "reason": "retired git-write rule link; git is no longer gated"
     }
   ],
   "commands": {

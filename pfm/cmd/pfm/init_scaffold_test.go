@@ -31,7 +31,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load deployed baseline: %v", err)
 	}
-	if got, want := len(baseline.Files), 12; got != want {
+	if got, want := len(baseline.Files), 10; got != want {
 		t.Fatalf("pin count=%d, want %d: %#v", got, want, baseline.Files)
 	}
 	if _, ok := baseline.Files[".claude/settings-global.json"]; ok {
@@ -45,13 +45,11 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 		".rumdl.toml",
 		"pfm.config.json",
 		".claude/commands/dev.md",
-		".claude/agents/gitter.md",
 		".claude/scripts/format-md.sh",
 		".claude/scripts/worktree.conf",
 		".claude/skills/legal/SKILL.md",
 		"docs/epics/TEMPLATE.md",
 		".codex/config.toml",
-		"docs/commands/git/references/gitter-history.md",
 		"docs/_index.md",
 	} {
 		if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(relative))); err != nil {
@@ -99,7 +97,7 @@ func TestInitDeploysMappedTemplatesAndPinsExactlyTheDeployedSet(t *testing.T) {
 	) + " § Install interview — it records your answers in .professor/manifest.json, " +
 		"runs pfm init --render and deploys the per-project files"
 	next := "\nnext: write CLAUDE.md with /law:prompt loaded\n"
-	if !strings.Contains(stdout.String(), "deployed 12 project files") || !strings.Contains(stdout.String(), handoff) ||
+	if !strings.Contains(stdout.String(), "deployed 10 project files") || !strings.Contains(stdout.String(), handoff) ||
 		!strings.HasSuffix(stdout.String(), next) {
 		t.Fatalf("init output=%q", stdout.String())
 	}
@@ -350,10 +348,6 @@ func newScaffoldStoreFixture(t *testing.T) string {
 			content: "---\nname: dev\n---\n{TOKEN}\n",
 			mode:    0o600,
 		},
-		"templates/project/agents/gitter.md": {
-			content: "---\nname: gitter\n---\nbody\n",
-			mode:    0o600,
-		},
 		"templates/project/settings-global.json": {content: "{}\n", mode: 0o600},
 		"templates/project/scripts/format-md.sh": {
 			content: "#!/usr/bin/env bash\nset -euo pipefail\n",
@@ -367,10 +361,6 @@ func newScaffoldStoreFixture(t *testing.T) string {
 		"templates/project/epics/TEMPLATE.md": {content: "# Epic\n", mode: 0o600},
 		"templates/project/codex/config.toml": {
 			content: "model = \"{TOKEN}\"\n",
-			mode:    0o600,
-		},
-		"templates/project/docs-commands/git/references/gitter-history.md": {
-			content: "# Gitter History\n",
 			mode:    0o600,
 		},
 		"templates/project/docs-hub/_index.md": {content: "# Documentation Hub\n", mode: 0o600},

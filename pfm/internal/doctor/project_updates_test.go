@@ -124,7 +124,7 @@ func newProjectUpdatesStore(t *testing.T) string {
 		writeProjectUpdatesFixture(t, store, relative, content)
 	}
 	for _, dir := range []string{
-		"commands", "agents", "scripts", "skills", "epics", "codex", "docs-commands", "docs-hub", "rules",
+		"commands", "scripts", "skills", "epics", "codex", "docs-hub", "rules",
 	} {
 		mkdir(t, filepath.Join(store, "templates", "project", dir))
 	}

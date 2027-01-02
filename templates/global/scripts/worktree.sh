@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # worktree.sh — every project's flight worktrees and plain commits, one script for the whole machine.
 #
-# Interface, fixed: `pfm install` links this file to ~/.claude/scripts/worktree.sh, the one path pfm's
-# git-guard (Claude) and engine guard (Codex) accept it under. Both leave it, every verb below, to a Claude
-# or Codex main chat alone while all are unchanged from HEAD: this file in the Professor clone, the project's
-# settings file, each script that names; sub-agents but Claude's gitter are denied. Every refusal exits non-zero
-# with one stderr line: a red check is fixed and rerun, every other refusal goes to gitter, on Codex to the user.
-# Exit 3 is no refusal: the commit or merge stands and only its push failed. Never commit again; gitter pushes.
+# Interface, fixed: `pfm install` links this file to ~/.claude/scripts/worktree.sh; any chat or agent runs it
+# from the project. It runs only while the project's settings file and each script that names are unchanged
+# from HEAD. Every refusal exits non-zero with one stderr line: the caller fixes its cause and reruns.
+# Exit 3 is no refusal: the commit or merge stands and only its push failed. Never commit again; push the
+# branch the error line names.
 #
 #   ~/.claude/scripts/worktree.sh create <name> [base]        # base defaults to main-branch
 #   ~/.claude/scripts/worktree.sh sync <name>                 # merge main-branch into the flight's branch
@@ -359,7 +358,7 @@ provisioned_env_hashes() {
     fi
     if [[ -L "$tree/$path" || ( -e "$tree/$path" && ! -f "$tree/$path" ) ]]; then
       if [ "$mode" = record ]; then echo "$error: $path is not a regular file" >&2
-      else echo "Error: dirty worktree refused; provisioned file changed type: $path; gitter decides on discarding it: $tree" >&2; fi
+      else echo "Error: dirty worktree refused; provisioned file changed type: $path; the user decides on discarding it: $tree" >&2; fi
       return 1
     fi
     digest=absent
@@ -375,7 +374,7 @@ provisioned_env_hashes() {
         echo "$error: missing, unreadable or invalid snapshot for $path; nothing torn down" >&2; return 1
       fi
       if [ "$saved" != "$digest" ]; then
-        echo "Error: dirty worktree refused; provisioned bytes changed: $path; gitter decides on discarding it: $tree" >&2; return 1
+        echo "Error: dirty worktree refused; provisioned bytes changed: $path; the user decides on discarding it: $tree" >&2; return 1
       fi
     fi
   done
@@ -688,7 +687,7 @@ cmd_remove() {
     case "$1" in
       --delete-branch) delete_branch=1 ;;
       --discard)
-        [[ "$DISCARD" == on ]] || { echo "Error: --discard is off in this project, discarding is gitter's; nothing removed" >&2; return 2; }
+        [[ "$DISCARD" == on ]] || { echo "Error: --discard is off in this project, discarding is the user's call; nothing removed" >&2; return 2; }
         discard=1 ;;
       *) echo "Error: unknown removal option: $1; nothing removed" >&2; return 2 ;;
     esac
@@ -715,7 +714,7 @@ cmd_remove() {
         echo "Error: could not inspect worktree; nothing removed: $worktree_dir" >&2; return 1
       fi
       if [[ -n "$status" ]]; then
-        echo "Error: dirty worktree refused; gitter decides on discarding it; nothing removed: $worktree_dir" >&2; return 1
+        echo "Error: dirty worktree refused; the user decides on discarding it; nothing removed: $worktree_dir" >&2; return 1
       fi
       # shellcheck disable=SC2016 # expanded by each submodule's shell, not this one
       if ! unsafe="$(env MAIN_CHECKOUT="$ROOT" git -C "$worktree_dir" submodule foreach --quiet --recursive '
@@ -1325,7 +1324,7 @@ cmd_commit() {
     done < <("${read_git[@]}" ls-files -s -z -- "$spec")
     IFS= read -r -d '' row < <("${read_git[@]}" ls-tree -z HEAD -- "$spec") && hmode="${row%% *}"
     if [[ -n "$hmode" && "$hmode" != 040000 && -z "$imode" ]] && [[ -e "$dir/$p" || -L "$dir/$p" ]]; then
-      commit_refuse "$p is staged as deleted while it still lies on disk, which is gitter's"
+      commit_refuse "$p is staged as deleted while it still lies on disk, which only a commit from the index records"
     fi
     if [[ -d "$dir/$p" && ! -L "$dir/$p" && "$imode" != 160000 ]]; then
       commit_refuse "$p is a directory; name each file"

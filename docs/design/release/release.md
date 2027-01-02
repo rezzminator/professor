@@ -46,7 +46,6 @@ The note grammar that serves this reader is public, because adopters read it: `d
 | `/pfm:release` | command | The one pass: pull, cut, checks, the release commit, publication, close; the run ledger | the main chat |
 | `changelogger` | agent | Writes the draft note, the `CHANGELOG.md` line and the coverage ledger into the release directory; revises on the check's failure lines | `opus`, effort `high` |
 | `flights:reviewer` | agent (existing) | One round over the `pfm-update` area, only when the cut changes it | its own pin |
-| `gitter` | agent (existing) | Every git write: the pull, the push, the release worktree, the release commit, Phase RELEASE, the close | its own pin |
 | `scripts/release-check.mjs` | script | Everything computable: the scope and its tiers, the note grammar and coverage, the version floor, the preflight | — |
 | `.github/workflows/ci.yml` | workflow | Gates the release PR: every layer on Linux and macOS in parallel; its aggregate `ci` job is `main`'s only required check | GitHub Actions |
 | `.github/workflows/publish.yml` | workflow | Publishes the release PR's merge, verifies what GitHub serves | GitHub Actions |
@@ -55,12 +54,12 @@ The note grammar that serves this reader is public, because adopters read it: `d
 
 ## The cut
 
-1. `gitter` Phase PULL fast-forwards `develop` and fetches tags. `origin/main` must be an ancestor of `develop`; the cut commit `C` is `develop`'s HEAD; `PREV` is the newest suffix-free `v*` tag and `NEW` is `PREV` bumped. An empty `origin/main..C` is a STOP. Then every plugin `.gitmodules` registers at `C` must be released: neither its gitlink nor its own `develop` holds a commit that changes a file past its latest GitHub release, read through the GitHub API; an empty merge-back changes none, so it never blocks a cut. A plugin the user leaves out of the cut, `--hold {plugin,…}` (a prose "all plugins except X" is `--hold X`), counts on its gitlink alone and is never released by the cut: it ships pinned at its latest release, a gitlink past that release pinned back to it in the pin commit (its line `BACK`), while its own `develop` keeps the work for a later cut and the next host update moves the gitlink forward again; once pinned, its line reads `HELD`. Any other plugin that is ahead is released inside the cut, all such plugins at once, each through its own release pull request; professor's gitlinks on `develop` are then pinned at those releases, and the cut goes on from that commit. A gitlink behind its plugin's latest release, a plugin released between cuts, is pinned forward to that release in the same pin commit, so every cut ships each plugin at its newest release. A plugin the API could not answer for is a STOP.
-2. `gitter` Phase SETUP makes `.worktrees/release/` on a new branch `release/v{NEW}` at `C`.
+1. The main chat fast-forwards `develop` and fetches tags. `origin/main` must be an ancestor of `develop`; the cut commit `C` is `develop`'s HEAD; `PREV` is the newest suffix-free `v*` tag and `NEW` is `PREV` bumped. An empty `origin/main..C` is a STOP. Then every plugin `.gitmodules` registers at `C` must be released: neither its gitlink nor its own `develop` holds a commit that changes a file past its latest GitHub release, read through the GitHub API; an empty merge-back changes none, so it never blocks a cut. A plugin the user leaves out of the cut, `--hold {plugin,…}` (a prose "all plugins except X" is `--hold X`), counts on its gitlink alone and is never released by the cut: it ships pinned at its latest release, a gitlink past that release pinned back to it in the pin commit (its line `BACK`), while its own `develop` keeps the work for a later cut and the next host update moves the gitlink forward again; once pinned, its line reads `HELD`. Any other plugin that is ahead is released inside the cut, all such plugins at once, each through its own release pull request; professor's gitlinks on `develop` are then pinned at those releases, and the cut goes on from that commit. A gitlink behind its plugin's latest release, a plugin released between cuts, is pinned forward to that release in the same pin commit, so every cut ships each plugin at its newest release. A plugin the API could not answer for is a STOP.
+2. The main chat makes `.worktrees/release/` on a new branch `release/v{NEW}` at `C`.
 3. The checks of [§ The checks](#the-checks) run in parallel; each failure is a STOP.
-4. The main chat copies the note into `releases/v{NEW}.md`, prepends the index line, writes `## Verification` from the checks' results, stamps `VERSION` and `.professor/VERSION` to `NEW`, runs the full notes check, and `gitter` commits `release: v{NEW} — {summary}`. A release commit touching any file outside the four release files is a STOP.
-5. `gitter` Phase RELEASE runs `make release-check`, pushes `release/v{NEW}`, opens the PR into `main`, which starts `ci.yml`, waits for its `ci` check, `main`'s only required check, to pass, merges with a merge commit, and watches `publish.yml`'s `publish` job tag `v{NEW}` and its `verify` job check the assets.
-6. One `gitter` close merges `origin/main` back into `develop`, opens `{NEXT}-alpha`, pushes `develop`, deletes `release/v{NEW}` and removes the worktree.
+4. The main chat copies the note into `releases/v{NEW}.md`, prepends the index line, writes `## Verification` from the checks' results, stamps `VERSION` and `.professor/VERSION` to `NEW`, runs the full notes check, and commits `release: v{NEW} — {summary}`. A release commit touching any file outside the four release files is a STOP.
+5. The main chat runs `make release-check`, pushes `release/v{NEW}`, opens the PR into `main`, which starts `ci.yml`, waits for its `ci` check, `main`'s only required check, to pass, merges with a merge commit, and watches `publish.yml`'s `publish` job tag `v{NEW}` and its `verify` job check the assets.
+6. The close merges `origin/main` back into `develop`, opens `{NEXT}-alpha`, pushes `develop`, deletes `release/v{NEW}` and removes the worktree.
 
 A STOP before step 5 removes the release worktree and its unpushed branch and keeps the release directory; a STOP at step 5 or later removes nothing and reports every ref that stands. A failure after the tag exists is reported as it is: the tag is public, and the fix is a patch release, never a moved tag.
 
@@ -99,7 +98,7 @@ $HOME/.local/state/pfm/releases/{project}/v{NEW}/
 
 ## The invariants
 
-1. The gated commit is the published commit. The gate, the leak scan, the preflight and the review all run at `C`, and `ci.yml` on the release pull request, whose head is `C` plus the release files; the release commit may touch only `releases/v{NEW}.md`, `CHANGELOG.md`, `VERSION` and `.professor/VERSION`, which the main chat checks after the commit and `gitter` Phase RELEASE checks again before the push.
+1. The gated commit is the published commit. The gate, the leak scan, the preflight and the review all run at `C`, and `ci.yml` on the release pull request, whose head is `C` plus the release files; the release commit may touch only `releases/v{NEW}.md`, `CHANGELOG.md`, `VERSION` and `.professor/VERSION`, which the main chat checks after the commit.
 2. Every commit in the range is accounted for. The coverage ledger names, for each commit, the bullet it reached or why it reaches no adopter; the check fails on a missing or extra commit.
 3. The judge is never the judged. `changelogger` writes the note; the script judges it; `## Verification` is written from the checks' own output.
 4. Nothing is fixed inside a release. A check that fails stops the cut; the fix lands on `develop` through a flight.
@@ -126,7 +125,6 @@ The bump has a floor computed from the note's sections, following the left-most 
 | `docs/RELEASE.md` | adopters, `changelogger` | Versioning, the note grammar, what the release PR triggers, how to update |
 | `.claude/commands/pfm/release.md` | the main chat | The cut, the checks, the release commit, publication, the close |
 | `.claude/agents/changelogger.md` | `changelogger` | How to write for the updating adopter: grounding, routes, traps, coverage |
-| `.claude/agents/gitter.md` Phase RELEASE | `gitter` | The release PR, the release commit's file check, the merge back into `develop` |
 | `scripts/release-check.mjs` | everyone, by running it | The tier and area table, the grammar, coverage, the floors, the preflight |
 | `.github/workflows/ci.yml` | GitHub Actions | The PR gate |
 | `.github/workflows/publish.yml` | GitHub Actions | The tag, the published-asset check |
@@ -137,7 +135,7 @@ A rule the script enforces is never restated as a prompt rule; the prompt names 
 ## Names
 
 - The unit is a release; the family is `release`; the verb is `cut`; a directory is `$HOME/.local/state/pfm/releases/{project}/v{NEW}/`.
-- The release branch is `release/v{NEW}`; its worktree is `.worktrees/release/`. `gitter` Phase RELEASE keeps its name: it is the git mechanics of publishing, one step inside the cut.
+- The release branch is `release/v{NEW}`; its worktree is `.worktrees/release/`.
 - `changelogger` is project-local (`.claude/agents/`): it writes for pfm's own update path, which no adopter has.
 
 ## Accepted risk
@@ -150,7 +148,6 @@ The release reviews in full only the `pfm-update` area, and only when the cut ch
 | --- | --- | --- |
 | The command | `.claude/commands/pfm/release.md` | The cut and publication |
 | The agent | `.claude/agents/changelogger.md` | The executable wording |
-| The publish gate | `.claude/agents/gitter.md` Phase RELEASE and its machine-global twin `templates/global/agents/gitter.md` | The release PR, the file check, the merge back |
 | The script | `scripts/release-check.mjs` and its tests | The mechanisms |
 | The public spec | `docs/RELEASE.md`, `CHANGELOG.md` (index and a pointer), `INSTALL.md` § Updating, `docs/SETUP.md` § Staying current | What adopters read |
 | The reader's prompt | `pfm/internal/picker/update_prompt.go` `professorUpdatePrompt`, tested in `update_row_test.go` | Timing, surfaces, stops |

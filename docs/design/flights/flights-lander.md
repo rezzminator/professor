@@ -18,7 +18,7 @@ The lander takes one worktree's whole change after every foreman on it has retur
 
 ## The shape
 
-`flights:lander` is Sonnet, effort medium. It spawns no reader: the reading is the `review` tool's, which asks Haiku one question per call (`$.model.complete`, no tools), so the lander's context holds what stands, and the production code itself only of a small change, never a pack or a raw answer. Its one child is `gitter`. Without the tool (Claude Code's function hooks off, or `REVIEW FAILED`) it reads the change itself, production code first, and writes the report in the same form, with HIGH and MEDIUM findings only.
+`flights:lander` is Sonnet, effort medium. It spawns no agent: the reading is the `review` tool's, which asks Haiku one question per call (`$.model.complete`, no tools), so the lander's context holds what stands, and the production code itself only of a small change, never a pack or a raw answer. Without the tool (Claude Code's function hooks off, or `REVIEW FAILED`) it reads the change itself, production code first, and writes the report in the same form, with HIGH and MEDIUM findings only.
 
 - **Why a plugin tool and not agents:** a lander that spawned its readers got one wake per finished reader and paid about 150 output tokens per spawn, and each agent started on 13,000 to 21,000 tokens of context it never used.
 - **Why Sonnet:** over 225 past Opus landings ($956) the review was 41% of the price and everything after it 58%; the same rest on Sonnet costs 24%.
@@ -41,7 +41,7 @@ request + returns -> sync to TARGET's tip -> `review` (one to six minutes) -> cl
 
 ## Sync to the target
 
-`ls-remote` settles whether origin is ahead of the local branch; a failure is `unknown`, never up to date. When TARGET is not an ancestor of the worktree's HEAD, `gitter` stashes, rebases and pops (on Codex, where no role writes git, the lander returns `BLOCKED sync first` instead); the lander resolves each conflict with the change's intent on the tip's code, and BASE becomes the tip.
+`ls-remote` settles whether origin is ahead of the local branch; a failure is `unknown`, never up to date. When TARGET is not an ancestor of the worktree's HEAD, the lander stashes, rebases and pops itself, resolves each conflict with the change's intent on the tip's code, and BASE becomes the tip.
 
 ## The review tool
 
@@ -57,7 +57,7 @@ request + returns -> sync to TARGET's tip -> `review` (one to six minutes) -> cl
 
 ## Judge
 
-Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; unless the brief says `LOW: fix`, nobody opens, judges or fixes a LOW (one the readers left undecided is no finding and stands in `dropped.txt`). Why: over 2,523 past findings 58% were LOW and 77% of those were never fixed, while judging and fixing findings is 47% of a lander's money. The findings the lander adds itself (`NEW`) are HIGH or MEDIUM only. `out` needs a line that makes the failure impossible, or the request ordering exactly that: "a later step repairs it" and "the same defect, seen from its test" were the two reasons a lander dropped true findings, so the first is no reason and `mark` refuses to fold findings that stand at different places. One look that does not settle an OPEN waives it as undecided, into RESIDUALS. A defect older than the change is `waived not this change` and never blocks. `mark REPORT_PATH` writes the judgment; the report is the file gitter's MERGE gate reads.
+Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; unless the brief says `LOW: fix`, nobody opens, judges or fixes a LOW (one the readers left undecided is no finding and stands in `dropped.txt`). Why: over 2,523 past findings 58% were LOW and 77% of those were never fixed, while judging and fixing findings is 47% of a lander's money. The findings the lander adds itself (`NEW`) are HIGH or MEDIUM only. `out` needs a line that makes the failure impossible, or the request ordering exactly that: "a later step repairs it" and "the same defect, seen from its test" were the two reasons a lander dropped true findings, so the first is no reason and `mark` refuses to fold findings that stand at different places. One look that does not settle an OPEN waives it as undecided, into RESIDUALS. A defect older than the change is `waived not this change` and never blocks. `mark REPORT_PATH` writes the judgment; the report is the file the main chat reads before it merges, merging only when every finding there is resolved or waived.
 
 ## Fix, test, gate
 
@@ -66,7 +66,7 @@ Each HIGH, MEDIUM and OPEN is read at its code in one or two calls; unless the b
 - The full gate runs every suite of each touched project after the fixes.
 - **Early gate:** where the manual says its full gate may start while files still change, the lander starts it in the background in the same message as the review call (never under STOP_AT `review`), waits for it at the gate step, and reruns the same command if it fixed anything since that start, the gate's own reds included.
 - **A red** is the lander's, inside the change or outside it: fixed at its cause, its own tests greened (that run skipped where the gate keeps verdicts) and that suite rerun.
-- **A red on the base:** one the gate's own output names as red on the base too, by the same failure, goes to RESIDUALS as `red on the base` with its test named. The lander does not search it, and it does not make the landing `FAIL`. The commit gate of gitter stays strict: the main chat mends the base before such a landing merges.
+- **A red on the base:** one the gate's own output names as red on the base too, by the same failure, goes to RESIDUALS as `red on the base` with its test named. The lander does not search it, and it does not make the landing `FAIL`. The main chat mends the base before such a landing merges.
 - A line of a prompt file goes to RESIDUALS with its exact new text; the main chat writes it.
 - **`rm`:** an `rm` names a literal path, never one built from a variable or a substitution (`rm -f /tmp/gate/*.rc`, not `L=/tmp/gate; rm -f $L/*.rc`). Why: `rm -f $L/*.rc` inside a multi-line command was held 52.4 minutes on Claude Code's dangerous-rm approval although permission prompts were off. Reproduced live on Claude Code 2.1.327 on 2026-11-18 with four shapes: a literal directory with a glob ran, a variable without a glob ran, a variable with a glob on one line ran, and the multi-line variable-with-glob shape was held ("Dangerous rm operation on possibly-empty variable path").
 
@@ -119,5 +119,5 @@ The older ledger is [flights-lander-bench.md](flights-lander-bench.md).
 
 ## Declaration
 
-- `plugins/flights/plugins/flights/agents/lander.md`: sonnet, effort medium, no `effortControl`; `tools:` Read, Write, Edit, Bash, Agent (gitter), `mcp__flights__review`, `mcp__flights__wait-4-min`, the two handoff-compaction tools, `mcp__thinking-harder__effort_ask`.
+- `plugins/flights/plugins/flights/agents/lander.md`: sonnet, effort medium, no `effortControl`; `tools:` Read, Write, Edit, Bash, `mcp__flights__review`, `mcp__flights__wait-4-min`, the two handoff-compaction tools, `mcp__thinking-harder__effort_ask`.
 - Kits: `skills/review/`, `skills/wait-4-min/`; tools: `hooks/review.ts`, `hooks/wait-4-min.ts`, sharing `hooks/ask.ts`.

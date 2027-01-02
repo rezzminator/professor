@@ -18,7 +18,7 @@
 
 - **Verdict by MODE:** pre-merge gives MERGE or DO NOT MERGE; post-merge gives KEEP, FIX-FORWARD or REVERT. A HIGH finding left open decides against.
 - **Refused names:** Claude Code refuses a sub-agent's write to a `.md` named `REPORT*` or `SUMMARY*`, and the reviewer then returns `NOT SAVED` with the report inline.
-- **Readers:** `gitter` Phase MERGE refuses while the file is absent or a finding is neither `resolved` nor `waived`; `/pfm:release` dispatches one `flights:reviewer` over the `pfm-update` area's PATHSPECS when the cut changes that area. `flights:lander` dispatches no reviewer: it has its worktree read by the same tool ([flights-lander.md](../flights/flights-lander.md)).
+- **Readers:** the main chat merges only once the file exists and every finding in it is `resolved` or `waived`; `/pfm:release` dispatches one `flights:reviewer` over the `pfm-update` area's PATHSPECS when the cut changes that area. `flights:lander` dispatches no reviewer: it has its worktree read by the same tool ([flights-lander.md](../flights/flights-lander.md)).
 
 ## Bench
 

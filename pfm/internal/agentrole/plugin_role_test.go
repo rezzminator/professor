@@ -111,13 +111,13 @@ func TestResolveClaudePluginRole(t *testing.T) {
 		},
 		{
 			name: "plain role unchanged",
-			role: "gitter",
+			role: "scribe",
 			prepare: func(t *testing.T, config, _, _, repo string) {
 				enablePlugin(t, config, "flights@professor", true)
-				mustWrite(t, filepath.Join(repo, ".claude", "agents", "gitter.md"), "---\nname: gitter\n---\nCommit.\n")
+				mustWrite(t, filepath.Join(repo, ".claude", "agents", "scribe.md"), "---\nname: scribe\n---\nWrite.\n")
 			},
-			wantBody: "Commit.\n",
-			wantPath: func(_, _, _, repo string) string { return filepath.Join(repo, ".claude", "agents", "gitter.md") },
+			wantBody: "Write.\n",
+			wantPath: func(_, _, _, repo string) string { return filepath.Join(repo, ".claude", "agents", "scribe.md") },
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {

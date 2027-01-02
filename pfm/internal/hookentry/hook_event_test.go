@@ -147,7 +147,7 @@ func TestJobRecordsAPanicAsABlock(t *testing.T) {
 	entries := HookEntries{Internal: func([]string, io.Reader, io.Writer, io.Writer) int { panic("boom") }}
 	func() {
 		defer func() { _ = recover() }()
-		entries.Job([]string{internalCommand, "git-guard"}, strings.NewReader(""), io.Discard, io.Discard)
+		entries.Job([]string{internalCommand, "store-guard"}, strings.NewReader(""), io.Discard, io.Discard)
 	}()
 	records := recorder.Records()
 	if len(records) != 1 {

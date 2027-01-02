@@ -214,7 +214,7 @@ No C-check becomes meaningless. Two become stronger (C8 empties; C12's exclusion
 
 ## (f) Ordered steps for the executor
 
-Each step is one commit (gitter, pathspec = the step's files plus `.arch/`), leaves `go build ./... && go vet ./...` green in the fence, and ends with `bash scripts/arch-check.sh` reporting every line PASS (no MEASURE, no FAIL, no ERROR). Run from `pfm/`. `git mv` everywhere, never `mv`.
+Each step is one commit (pathspec = the step's files plus `.arch/`), leaves `go build ./... && go vet ./...` green in the fence, and ends with `bash scripts/arch-check.sh` reporting every line PASS (no MEASURE, no FAIL, no ERROR). Run from `pfm/`. `git mv` everywhere, never `mv`.
 
 0. **Precondition.** `test ! -d internal/dream && test ! -d prompts && test ! -e cmd/pfm/dream_command.go` — else stop: P2b incomplete. `go build ./...` green at the start.
 1. **`shared` → `fleetdb`** (#1, #2, #4, #5). `git mv internal/shared internal/fleetdb && git mv internal/fleetdb/shared.go internal/fleetdb/fleetdb.go && git mv internal/fleetdb/shared_test.go internal/fleetdb/fleetdb_test.go`; in `internal/fleetdb/*.go` `package shared` → `package fleetdb` and the `// Package shared` line → `// Package fleetdb is the fleet's authoritative state store — operator decisions: kills, comms.`; over every file importing it (`grep -rl '"github.com/rezzminator/professor/pfm/internal/shared"' --include='*.go' .`, 48 files): rewrite the import path and `sed -E 's/\bshared\.([A-Za-z])/fleetdb.\1/g'` (verified: every `shared.` in the tree is the package selector). Re-key `.arch/` (`negation-dirs.txt` drops `internal/shared`; `dup-functions.txt` `open:` row). Build, vet, arch.

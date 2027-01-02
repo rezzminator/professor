@@ -2,6 +2,7 @@ package hookentry
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,34 @@ func storeGuardHome(t *testing.T) string {
 	return home
 }
 
+func storeGuardPayload(t *testing.T, tool, command, cwd string) string {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"tool_name": tool, "tool_input": map[string]any{"command": command}, "cwd": cwd})
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	return string(raw)
+}
+
+// storeGuardDecision is the permissionDecision and its reason a guard's stdout
+// carries, both "" for a silent allow.
+func storeGuardDecision(t *testing.T, stdout string) (decision, reason string) {
+	t.Helper()
+	if stdout == "" {
+		return "", ""
+	}
+	var response struct {
+		HookSpecificOutput struct {
+			PermissionDecision       string `json:"permissionDecision"`
+			PermissionDecisionReason string `json:"permissionDecisionReason"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &response); err != nil {
+		t.Fatalf("decode decision %q: %v", stdout, err)
+	}
+	return response.HookSpecificOutput.PermissionDecision, response.HookSpecificOutput.PermissionDecisionReason
+}
+
 func runStoreGuard(payload string) (int, string, string) {
 	var stdout, stderr bytes.Buffer
 	code := StoreGuard(strings.NewReader(payload), &stdout, &stderr)
@@ -49,9 +78,9 @@ func TestStoreGuardDeniesClaudeRunOnTheStore(t *testing.T) {
 		`eval "CLAUDE_CONFIG_DIR=~/.claude claude plugin list"`,
 	} {
 		t.Run(command, func(t *testing.T) {
-			code, stdout, stderr := runStoreGuard(gitGuardPayload(t, "Bash", command, "/tmp", ""))
-			if code != 0 || gitGuardDecision(t, stdout) != "deny" ||
-				gitGuardDenyReason(t, stdout) != storeGuardDenyText {
+			code, stdout, stderr := runStoreGuard(storeGuardPayload(t, "Bash", command, "/tmp"))
+			if decision, reason := storeGuardDecision(t, stdout); code != 0 || decision != "deny" ||
+				reason != storeGuardDenyText {
 				t.Fatalf("code=%d stdout=%q stderr=%q, want deny with %q", code, stdout, stderr, storeGuardDenyText)
 			}
 		})
@@ -70,7 +99,7 @@ func TestStoreGuardAllowsEverythingElse(t *testing.T) {
 		`CLAUDE_CONFIG_DIR=$HOME/.claude; echo set`,
 	} {
 		t.Run(command, func(t *testing.T) {
-			code, stdout, stderr := runStoreGuard(gitGuardPayload(t, "Bash", command, "/tmp", ""))
+			code, stdout, stderr := runStoreGuard(storeGuardPayload(t, "Bash", command, "/tmp"))
 			if code != 0 || stdout != "" || stderr != "" {
 				t.Fatalf("code=%d stdout=%q stderr=%q, want allowed in silence", code, stdout, stderr)
 			}
@@ -82,7 +111,7 @@ func TestStoreGuardAllowsTheOverrideWhenTheChatAlreadyRunsOnTheStore(t *testing.
 	home := storeGuardHome(t)
 	t.Setenv("CLAUDE_CONFIG_DIR", home+"/.claude")
 	code, stdout, stderr := runStoreGuard(
-		gitGuardPayload(t, "Bash", `CLAUDE_CONFIG_DIR=$HOME/.claude claude plugin list`, "/tmp", ""),
+		storeGuardPayload(t, "Bash", `CLAUDE_CONFIG_DIR=$HOME/.claude claude plugin list`, "/tmp"),
 	)
 	if code != 0 || stdout != "" || stderr != "" {
 		t.Fatalf("code=%d stdout=%q stderr=%q, want allowed: the override changes nothing", code, stdout, stderr)
@@ -92,11 +121,11 @@ func TestStoreGuardAllowsTheOverrideWhenTheChatAlreadyRunsOnTheStore(t *testing.
 func TestStoreGuardFailsOpenAndSaysWhy(t *testing.T) {
 	storeGuardHome(t)
 	denied := `CLAUDE_CONFIG_DIR=$HOME/.claude claude plugin list`
-	payload := func(command string) string { return gitGuardPayload(t, "Bash", command, "/tmp", "") }
+	payload := func(command string) string { return storeGuardPayload(t, "Bash", command, "/tmp") }
 	for _, test := range []struct{ name, payload, stderr string }{
 		{"malformed payload", "not-json", "decode hook payload (fail-open)"},
-		{"unparseable command", gitGuardPayload(t, "Bash", `CLAUDE_CONFIG_DIR=$HOME/.claude claude "unterminated`, "/tmp", ""), "could not parse command (fail-open)"},
-		{"not a Bash call", gitGuardPayload(t, "Read", denied, "/tmp", ""), ""},
+		{"unparseable command", storeGuardPayload(t, "Bash", `CLAUDE_CONFIG_DIR=$HOME/.claude claude "unterminated`, "/tmp"), "could not parse command (fail-open)"},
+		{"not a Bash call", storeGuardPayload(t, "Read", denied, "/tmp"), ""},
 		{"empty payload", "", ""},
 		{"unknown variable", payload(`CLAUDE_CONFIG_DIR=$NOT_SET/.claude claude plugin list`), "cannot resolve CLAUDE_CONFIG_DIR=$NOT_SET/.claude (fail-open)"},
 		{"command substitution", payload(`CLAUDE_CONFIG_DIR=$(echo ~/.claude) claude plugin list`), "cannot resolve CLAUDE_CONFIG_DIR="},
@@ -120,7 +149,7 @@ func TestStoreGuardFailsOpenAndSaysWhy(t *testing.T) {
 	}
 	t.Run("no HOME", func(t *testing.T) {
 		t.Setenv("HOME", "")
-		code, stdout, stderr := runStoreGuard(gitGuardPayload(t, "Bash", denied, "/tmp", ""))
+		code, stdout, stderr := runStoreGuard(storeGuardPayload(t, "Bash", denied, "/tmp"))
 		if code != 0 || stdout != "" || stderr != "pfm internal store-guard: HOME is empty (fail-open)\n" {
 			t.Fatalf("code=%d stdout=%q stderr=%q, want allowed with the HOME cause on stderr", code, stdout, stderr)
 		}
@@ -142,13 +171,13 @@ func TestStoreGuardDeniesTheStoreBehindItsSymlink(t *testing.T) {
 		`CLAUDE_CONFIG_DIR=$HOME/.claude claude plugin list`,
 		`CLAUDE_CONFIG_DIR=$HOME/dotfiles/claude claude plugin list`,
 	} {
-		code, stdout, stderr := runStoreGuard(gitGuardPayload(t, "Bash", command, home, ""))
+		code, stdout, stderr := runStoreGuard(storeGuardPayload(t, "Bash", command, home))
 		if code != 0 ||
 			stdout != "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Drop the CLAUDE_CONFIG_DIR override and run `claude` as it is: this chat's own config dir already reaches the shared plugin store (its plugins/ and settings.json link into ~/.claude), and a claude run on the store itself writes .claude.json and backups/ into it.\"}}\n" {
 			t.Errorf("%s: code=%d stdout=%q stderr=%q, want deny on a symlinked store", command, code, stdout, stderr)
 		}
 	}
-	relative := gitGuardPayload(t, "Bash", `CLAUDE_CONFIG_DIR=.claude claude plugin list`, home, "")
+	relative := storeGuardPayload(t, "Bash", `CLAUDE_CONFIG_DIR=.claude claude plugin list`, home)
 	code, stdout, _ := runStoreGuard(relative)
 	if code != 0 ||
 		stdout != "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"Drop the CLAUDE_CONFIG_DIR override and run `claude` as it is: this chat's own config dir already reaches the shared plugin store (its plugins/ and settings.json link into ~/.claude), and a claude run on the store itself writes .claude.json and backups/ into it.\"}}\n" {

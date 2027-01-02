@@ -547,12 +547,10 @@ func (h *e2eHarness) assertInit(project, source string) {
 	}
 	for _, mapping := range []struct{ source, target string }{
 		{"commands", ".claude/commands"},
-		{"agents", ".claude/agents"},
 		{"scripts", ".claude/scripts"},
 		{"skills", ".claude/skills"},
 		{"epics", "docs/epics"},
 		{"codex", ".codex"},
-		{"docs-commands", "docs/commands"},
 		{"docs-hub", "docs"},
 	} {
 		sourceDir := filepath.Join(templates, mapping.source)

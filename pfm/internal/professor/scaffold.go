@@ -29,12 +29,10 @@ var initTemplatePaths = []struct {
 	{source: "project/rumdl-policy.toml", target: ".rumdl.toml"},
 	{source: "project/pfm.config.json", target: pfmconfig.FileName},
 	{source: "project/commands", target: ".claude/commands"},
-	{source: "project/agents", target: ".claude/agents"},
 	{source: "project/scripts", target: ".claude/scripts"},
 	{source: "project/skills", target: ".claude/skills"},
 	{source: "project/epics", target: "docs/epics"},
 	{source: "project/codex", target: ".codex"},
-	{source: "project/docs-commands", target: "docs/commands"},
 	{source: "project/docs-hub", target: "docs"},
 }
 
@@ -58,29 +56,21 @@ var renamedProjectTemplates = []struct {
 // deprecatedTemplate is a project template a release retired because what it
 // held now ships once machine-global: the target it was deployed to, the
 // successor that serves in its place, and what the project does before it
-// deletes its copy. pinnedOnly is a path a project may hold a file of its own
-// at, so only a pinned copy is the template's.
+// deletes its copy. Only a pinned copy is the template's: a project may hold a
+// file of its own at the same path.
 type deprecatedTemplate struct {
 	template, local, successor, first string
-	pinnedOnly                        bool
 }
 
-// deprecatedProjectTemplates read DEPRECATED in a project that holds a copy,
+// deprecatedProjectTemplates read DEPRECATED in a project that pins a copy,
 // never GONE-UPSTREAM.
 var deprecatedProjectTemplates = []deprecatedTemplate{
-	{
-		template:  "project/rules/git-writes-through-gitter.md",
-		local:     ".claude/rules/git-writes-through-gitter.md",
-		successor: "the machine-global rule ~/.claude/rules/git-writes-through-gitter.md",
-		first:     "so the project loads the rule twice — move any project-only lines into their own rule",
-	},
 	{
 		template:  "project/scripts/worktree.sh",
 		local:     ".claude/scripts/worktree.sh",
 		successor: "the machine-global script ~/.claude/scripts/worktree.sh",
 		first: "which reads this project's settings from .claude/scripts/worktree.conf — write the copy's values there," +
 			" a commit proof as its check, a verb of its own as a verb line, and commit it with the deletion",
-		pinnedOnly: true,
 	},
 }
 
@@ -222,7 +212,7 @@ func planInitCopies(store Store) ([]initCopy, error) {
 	}
 	sort.Slice(plan, func(i, j int) bool { return plan[i].local < plan[j].local })
 	// Mappings nest (project/docs-hub deploys into docs/, the parent of
-	// docs/epics and docs/commands): two templates on one local path would
+	// docs/epics): two templates on one local path would
 	// overwrite each other's file and pin, so the store is refused.
 	for i := 1; i < len(plan); i++ {
 		if plan[i].local == plan[i-1].local {

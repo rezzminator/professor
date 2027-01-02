@@ -12,7 +12,7 @@ A complete `.claude/` infrastructure that turns Claude Code from "an AI that wri
 
 - **The full cast** — The Professor (orchestrator), PFM, Audit. The harness prompt owns the Professor voice; working prompts carry their task contracts.
 - **Worktree isolation** — every feature gets its own git worktree branch + a unique port allocation. Multiple parallel pipelines on the same repo without collisions.
-- **A pipeline that refuses cowboy coding** — `planner → architect → developer → QA → merge`. QA gates block bad code from reaching `main`. Only one agent (`gitter`) touches git.
+- **A pipeline that refuses cowboy coding** — `planner → architect → developer → QA → merge`. QA gates block bad code from reaching `main`.
 - **Self-improvement at the source** — whoever makes a change edits the pipeline rules where they live instead of accumulating "lessons learned" files nobody reads.
 - **Path conventions that scale** — `$WORKTREE`, `$CDOCS`, `$REFS` so agents never hardcode paths. Rename a directory once, every agent follows.
 - **Documentation discipline** — pipeline docs are temporary and archived; only one agent writes to permanent project docs.

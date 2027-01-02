@@ -3,5 +3,5 @@
 | Topic | File | Covers |
 | --- | --- | --- |
 | Fleet CLI | [fleet-cli.md](fleet-cli.md) | `pfm` features, requirements, fleet picker and cosmos, `pfm chat call`/`ask`, reload |
-| Discipline layer | [discipline-layer.md](discipline-layer.md) | `templates/`, the honest-looking absence, rules, flight pipeline, git-guard |
+| Discipline layer | [discipline-layer.md](discipline-layer.md) | `templates/`, the honest-looking absence, rules, flight pipeline |
 | Plugins | [plugins.md](plugins.md) | plugin marketplace and list, install and options rules, engine-sync ordering, harvester, mirrors |
